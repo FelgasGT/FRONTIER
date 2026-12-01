@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+node_modules/
+*.dump
+*.backup
+*.bak
+*.log
+*.key
+*.pem
+/game/cabin-ambience.wav

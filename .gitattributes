@@ -1,0 +1,6 @@
+# The server checks the raw UTF-8 bytes of these files against persistent world metadata.
+/game/engine.js -text
+/game/logistics.js -text
+/game/modules.js -text
+/game/contracts.js -text
+/game/planner.js -text

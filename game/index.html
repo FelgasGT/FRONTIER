@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0c101b">
+<meta name="description" content="A persistent star chart and single-ship exploration game.">
+<title>FRONTIER | Flight console</title>
+<link rel="icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css?v=32">
+<script src="engine.js?v=32" defer></script>
+<script src="logistics.js?v=17" defer></script>
+<script src="modules.js?v=8" defer></script>
+<script src="contracts.js?v=4" defer></script>
+<script src="planner.js?v=3" defer></script>
+<script src="world-store.js?v=2" defer></script>
+<script src="art.js?v=28" defer></script>
+<script src="base.js?v=14" defer></script>
+<script src="online.js?v=1" defer></script>
+<script src="dossiers.js?v=1" defer></script>
+<script src="audio.js?v=9" defer></script>
+<script src="app.js?v=62" defer></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="brand-mark" aria-hidden="true">✦</span><div><strong>FRONTIER</strong><small>Flight console</small></div></div>
+  <div class="telemetry" id="telemetry"></div>
+  <button id="sound-toggle" type="button" aria-label="Sound effects" aria-pressed="true" hidden>Sound on</button>
+  <button id="cabin-toggle" type="button" aria-label="Cabin ambience" aria-pressed="false" hidden>Ambience off</button>
+  <button id="install" hidden>Install app</button>
+</header>
+<div id="passenger-notice" class="passenger-notice" role="status" aria-live="polite" hidden></div>
+<main>
+  <div class="heading">
+    <div><div class="eyebrow" id="galaxy"></div><h1 id="sector">Local Reach</h1></div>
+    <nav class="tabs" aria-label="Console views">
+      <button data-view="chart" aria-pressed="true">Star chart</button><button data-view="atlas" aria-pressed="false">Galaxy map</button><button data-view="ship" aria-pressed="false">Pathfinder</button><button data-view="homebase" aria-pressed="false">Homebase</button><button data-view="missions" aria-pressed="false">Missions</button><button data-view="journal" aria-pressed="false">Flight log</button><button data-view="library" aria-pressed="false">Library</button>
+    </nav>
+  </div>
+  <section id="chart" class="view chart-layout">
+    <div class="panel chart-panel">
+      <div class="panel-heading"><div><h2>Navigation chart</h2><p id="position"></p></div><div class="map-tools"><button id="zoom-out-map" type="button" aria-label="Zoom out">−</button><button id="zoom-in-map" type="button" aria-label="Zoom in">+</button><button id="recenter-map">Recenter</button><button id="systems-toggle" aria-expanded="false" aria-controls="system-list">Systems</button></div></div>
+      <div class="map" id="map" tabindex="0" role="region" aria-label="Star map. Drag or use arrow keys to pan. Pinch to zoom on touchscreens."><canvas id="map-art" aria-hidden="true"></canvas><div id="nodes"></div><canvas id="jump-art" aria-hidden="true" hidden></canvas><div id="system-list" hidden><label>Show <select id="system-filter"><option value="all">All visible systems</option><option value="jump">Within jump range</option><option value="scan">Within deep-scan range</option><option value="fuel">Known fuel sources</option></select></label><div id="system-results"></div></div></div>
+      <div class="map-help"><span>Drag to pan</span><span id="map-offset"></span></div>
+      <div class="legend"><span><i class="here"></i>Pathfinder</span><span><i class="seen"></i>Surveyed</span><span><i class="classified"></i>Primary identified</span><span><i class="unknown"></i>Unsurveyed</span><span id="jump-range" class="range-key jump-range"></span><span id="deep-scan-range" class="range-key deep-scan-range"></span><span class="scale">10 ly grid</span></div>
+      <div class="route-bar" id="routes"></div>
+      <form id="debug-coordinate-jump" class="debug-coordinate-jump" hidden>
+        <label>X (LY) <input name="x" type="number" min="-126000" max="126000" required></label>
+        <label>Y (LY) <input name="y" type="number" min="-105000" max="105000" required></label>
+        <button type="submit">Jump to nearest system</button>
+      </form>
+      <div class="itinerary" id="itinerary"></div>
+    </div>
+    <div id="mobile-system" class="mobile-only" aria-label="Selected system actions"></div>
+    <aside class="panel inspect" id="inspect" aria-label="Selected system"></aside>
+  </section>
+  <nav class="mobile-nav mobile-only" aria-label="Mobile console">
+    <button data-view="chart" aria-pressed="true">Map</button>
+    <button data-view="ship" aria-pressed="false">Ship</button>
+    <button data-view="homebase" aria-pressed="false">Base</button>
+    <button data-view="missions" aria-pressed="false">Missions</button>
+    <button id="mobile-more" aria-expanded="false" aria-controls="mobile-menu">More</button>
+  </nav>
+  <div id="mobile-menu" class="mobile-only" hidden>
+    <button data-view="atlas">Galaxy map</button><button data-view="journal">Flight log</button><button data-view="library">Library</button>
+  </div>
+  <section id="atlas" class="view" hidden></section>
+  <section id="ship" class="view" hidden></section>
+  <section id="homebase" class="view" hidden></section>
+  <section id="missions" class="view" hidden></section>
+  <section id="journal" class="view panel" hidden></section>
+  <section id="library" class="view" hidden></section>
+  <p id="feedback" role="status" aria-live="polite"></p>
+</main>
+<footer><span id="save-status">Connecting to server…</span><a href="README.md">Pilot guide</a></footer>
+</body>
+</html>

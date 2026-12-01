@@ -1,0 +1,1263 @@
+(function (root) {
+  const drives = [
+    { name: 'Survey Drive', range: 17, cost: [0, 0, 0], clearance: 0 },
+    { name: 'Veil Drive', range: 29, cost: [26, 12, 0], clearance: 1 },
+    { name: 'Halo Drive', range: 51, cost: [54, 30, 9], clearance: 3 },
+    { name: 'Slipstream Drive', range: 85, cost: [92, 60, 24], clearance: 6 },
+  ];
+  const galaxies = ['Morrow', 'Vesper', 'Aster Deep'];
+  const sectors = ['Local Reach', 'Outer Veil', 'Deep Halo', 'Galactic Core'];
+  const resources = ['Alloy', 'Crystal', 'Exotics'];
+  const planetTypes = { Rocky: [5, 1, 0], 'Ice world': [1, 5, 0], 'Gas giant': [0, 3, 3],
+    'Ocean world': [0, 5, 1], Desert: [4, 2, 0], 'Debris field': [1, 1, 1],
+    'Barren / Airless': [5, 0, 0], 'Volcanic / Magma': [4, 0, 2], 'Toxic / Greenhouse': [0, 4, 2],
+    'Asteroid / Proto-belt': [3, 3, 0], 'Anomalous / Ruin': [0, 3, 3] };
+  const lifeChance = { Rocky: .28, 'Ice world': .17, 'Gas giant': .08, 'Ocean world': .52, Desert: .22,
+    'Debris field': 0, 'Barren / Airless': 0, 'Volcanic / Magma': .03, 'Toxic / Greenhouse': .11,
+    'Asteroid / Proto-belt': 0, 'Anomalous / Ruin': .06 };
+  const bodyTypes = ['Rocky','Gas giant','Barren / Airless','Ice world','Desert','Asteroid / Proto-belt',
+    'Ocean world','Toxic / Greenhouse','Volcanic / Magma','Debris field','Anomalous / Ruin'];
+  const bodyFamilies = [
+    { name:'Main-sequence', count:[2,7], odds:[22,20,16,12,10,7,6,4,2,.8,.2] },
+    { name:'Young / Hyper-energetic', count:[1,5], odds:[10,16,14,4,8,20,1,10,12,4.5,.5] },
+    { name:'Cold / Substellar', count:[0,4], odds:[12,22,24,26,2,4,1,1,1,6,1] },
+    { name:'Remnant / Singularity', count:[0,3], odds:[6,8,22,14,4,10,0,2,4,27,3] },
+  ];
+  const bodyRegionWeights = [
+    { Rocky:1.3, 'Ocean world':1.4, 'Gas giant':1.2, 'Anomalous / Ruin':.1 },
+    { 'Asteroid / Proto-belt':1.4, 'Debris field':1.4, 'Barren / Airless':1.2, 'Anomalous / Ruin':.6 },
+    { 'Ice world':1.3, 'Barren / Airless':1.3, 'Debris field':1.5, 'Anomalous / Ruin':1.8, 'Ocean world':.5 },
+    { 'Debris field':1.8, 'Volcanic / Magma':1.4, 'Anomalous / Ruin':3, 'Ocean world':.2, Rocky:.6 },
+  ];
+  const legacyBodyTiles = new Set([0,5999,6000,11999,23998,41996,47994,59994,71992,83990,95989,107988,125986]);
+  const landableBody = type => type !== 'Gas giant' && type !== 'Debris field' && type !== 'Asteroid / Proto-belt';
+  function bodyFamily(type) {
+    if (['Yellow dwarf','Red dwarf','Blue giant','Orange giant'].includes(type)) return 0;
+    if (['Protostar','Red supergiant','Blue supergiant','Wolf–Rayet','Thorne–Żytkow object'].includes(type)) return 1;
+    if (['Brown dwarf','Black dwarf','Rogue system'].includes(type)) return 2;
+    return 3;
+  }
+  function bodyWeights(family, region) {
+    return bodyFamilies[family].odds.map((weight,index) => weight * (bodyRegionWeights[region][bodyTypes[index]] ?? 1));
+  }
+  function drawBody(weights, roll) {
+    let remaining = roll * weights.reduce((sum,weight) => sum + weight, 0);
+    for (const [index,weight] of weights.entries()) {
+      remaining -= weight;
+      if (remaining < 0) return bodyTypes[index];
+    }
+    return bodyTypes[0];
+  }
+  const lifeTypes = {
+    Microbial: { description: 'Microbial colonies and biofilms', reward: [0, 1, 1] },
+    Complex: { description: 'Complex organisms with no threat response', reward: [0, 0, 2] },
+    Territorial: { description: 'Aggressive organisms. A remote probe costs 1 crystal', reward: [0, 0, 3] },
+  };
+  const signalTypes = {
+    wreck: { name: 'Crashed ship', action: 'Recover scrap', reward: [6, 3, 0] },
+    cache: { name: 'Buried cache', action: 'Open cache', reward: [4, 2, 0] },
+    beacon: { name: 'Silent beacon', action: 'Decode beacon', reward: [0, 3, 1] },
+    dust: { name: 'Anomalous dust', action: 'Research anomaly', reward: [0, 2, 2] },
+    echo: { name: 'Gravitational echo', action: 'Research anomaly', reward: [0, 0, 3] },
+    rescue: { name: 'Distress capsule', action: 'Locate survivors', reward: [4, 6, 1] },
+    ruins: { name: 'Buried observatory', action: 'Decode the ruins', reward: [2, 7, 3] },
+    fossil: { name: 'Stellar fossil', action: 'Analyze the fossil', reward: [0, 4, 5] },
+    relay: { name: 'Derelict relay', action: 'Recover relay components', reward: [9, 5, 2] },
+  };
+  const nebulaTypes = Object.freeze([
+    { name: 'Emission', color: '#843253', haze: '#f786ab', detail: 'Ionized gas glows under nearby ultraviolet light.' },
+    { name: 'Reflection', color: '#354f89', haze: '#8eb8ff', detail: 'Fine dust scatters the light of nearby stars.' },
+    { name: 'Dark', color: '#242540', haze: '#696586', detail: 'Dense dust blocks the light of stars behind it.' },
+    { name: 'Planetary', color: '#2e7169', haze: '#94ffe3', detail: 'An aging star has shed its outer layers.' },
+    { name: 'Supernova remnant', color: '#814b33', haze: '#ffb379', detail: 'Shock-heated filaments expand from a stellar explosion.' },
+    { name: 'Molecular cloud', color: '#53556e', haze: '#bca8e9', detail: 'A cold reservoir of gas and dust where stars can form.' }
+  ].map(Object.freeze));
+  const cloudNames = ['Cinder', 'Mothlight', 'Harrow', 'Knell', 'Sable', 'Glasswake', 'Vesper', 'Ashfall', 'Rime', 'Horizon', 'Vigil', 'Ember'];
+  const cloudForms = ['Veil', 'Shroud', 'Drift', 'Wreath', 'Reach', 'Coil', 'Basin', 'Lace'];
+  const cloudChance = .025;
+  const ringOdds = { 'Gas giant': .82, Rocky: .012, 'Ice world': .02, 'Ocean world': .003, Desert: .008 };
+  const diskOdds = { 'Yellow dwarf': .15, 'Red dwarf': .06, 'Blue giant': .08, 'Orange giant': .03, 'White dwarf': .04 };
+  const weapons = [
+    { name: 'Pulse Array', type: 'Energy', power: 10, cost: [0, 0, 0] },
+    { name: 'Rail Emitter', type: 'Kinetic', power: 13, cost: [12, 5, 0] },
+    { name: 'Ion Lance', type: 'Disruption', power: 13, cost: [8, 9, 0] },
+  ];
+  const factions = ['Patrolled space', 'Pirate territory', 'Alien territory', 'Contested space'];
+  const opponents = {
+    Pirate: { hp: 33, damage: 8, weak: 'Disruption', resist: 'Energy', reward: [8, 4, 0] },
+    Alien: { hp: 39, damage: 9, weak: 'Kinetic', resist: 'Disruption', reward: [6, 5, 2] },
+  };
+  const density = [1, .88, .73, .58];
+  const classes = {
+    'Yellow dwarf': '#ffc288', 'Red dwarf': '#ff7969', 'Blue giant': '#a6ceff',
+    'White dwarf': '#dce8ff', 'Orange giant': '#ffa266', 'Wolf–Rayet': '#aaa0ff',
+    'Neutron star': '#94edff', Magnetar: '#f1a1ff', 'Black hole': '#ff884f',
+    'Supermassive black hole': '#ffc36c', Quasar: '#c5a6ff',
+    'Brown dwarf': '#bb795f', 'Red supergiant': '#ff9070', 'Blue supergiant': '#8ed6ff',
+    'Black dwarf': '#777886', 'Protostar': '#ffc0ab', 'Pulsar': '#b3f8ff',
+    'Accreting black hole': '#ff9bce', 'Thorne–Żytkow object': '#f6a66f',
+    'Binary black hole': '#bfa5ff', 'Rogue system': '#9da7bb',
+  };
+  const anchors = [
+    [0, 0, 'Haven', 'Yellow dwarf'], [-5, -11, 'Eos', 'Red dwarf'], [10, -7, 'Meridian', 'White dwarf'],
+    [4, 13, 'Kestrel', 'Orange giant'], [-12, 6, 'Vela', 'Blue giant'], [-19, -13, 'Nacre', 'Red dwarf'],
+    [19, 3, 'Cygnus', 'Wolf–Rayet'], [17, -18, 'Sable', 'Neutron star'],
+    [-20, 18, 'Threnody', 'Magnetar'], [24, 16, 'Obsidian', 'Black hole'],
+    [6, -23, 'Lumen', 'Blue giant'], [-8, 23, 'Cinder', 'White dwarf'],
+    [3, 4, 'Crown', 'Supermassive black hole'], [20, -14, 'Beacon', 'Quasar'],
+  ];
+  const regular = Object.keys(classes).slice(0, 5);
+  const rare = Object.keys(classes).slice(5, 9);
+  function random(key) {
+    let hash = 2166136261;
+    for (const char of key) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+    hash ^= hash >>> 16;
+    hash = Math.imul(hash, 0x7feb352d);
+    hash ^= hash >>> 15;
+    return (hash >>> 0) / 4294967296;
+  }
+  const systemRoll = (seed, galaxy, sector, index) => tag => random([seed, galaxy, sector, index, tag].join('/'));
+  function cloudShape(roll) {
+    return { rotation: roll('rotation') * Math.PI * 2, aspect: .52 + roll('aspect') * .48,
+      lobes: 2 + Math.floor(roll('lobes') * 5), phase: roll('phase') * Math.PI * 2,
+      roughness: .08 + roll('roughness') * .18 };
+  }
+  function nebulaEdge(cloud, angle) {
+    return cloud.radius * (1 + cloud.roughness * Math.sin(angle * cloud.lobes + cloud.phase) +
+      .06 * Math.cos(angle * (cloud.lobes + 3) - cloud.phase));
+  }
+  function nebulaPatch(seed, galaxy, sector, cell = 0) {
+    if (!cell) {
+      if (galaxy !== 0 || sector !== 0) return null;
+      const anchor = catalog(seed, galaxy, sector)[8];
+      const roll = tag => random([seed, 'threnody-shape', tag].join('/'));
+      return { ...nebulaTypes[0], type: nebulaTypes[0].name, name: 'Threnody Nebula',
+        ...cloudShape(roll), ...worldPoint(anchor), radius: 15 };
+    }
+    const roll = tag => random([seed, 'nebula-v2', galaxy, sector, cell, tag].join('/'));
+    if (roll('presence') >= cloudChance) return null;
+    const type = nebulaTypes[Math.floor(roll('type') * nebulaTypes.length)];
+    const name = cloudNames[Math.floor(roll('name') * cloudNames.length)];
+    const form = cloudForms[Math.floor(roll('form') * cloudForms.length)];
+    const designation = (((galaxy * sectors.length + sector) * frontierSide * frontierHeight) + cell)
+      .toString(36).toUpperCase();
+    const center = worldPoint({ id: [galaxy, sector, cell, 0].join(':'), x: 0, y: 0 });
+    return { ...type, type: type.name, name: name + ' ' + form + ' ' + designation, ...cloudShape(roll),
+      x: center.x, y: center.y, radius: 11 + roll('radius') * 13 };
+  }
+  function insideNebula(cloud, point) {
+    const dx = point.x - cloud.x, dy = point.y - cloud.y;
+    const cos = Math.cos(cloud.rotation), sin = Math.sin(cloud.rotation);
+    const x = dx * cos + dy * sin, y = (-dx * sin + dy * cos) / cloud.aspect;
+    return Math.hypot(x, y) <= nebulaEdge(cloud, Math.atan2(y, x));
+  }
+  function localNebula(seed, galaxy, sector, record) {
+    if (!record) return null;
+    const { cell } = address(record.id);
+    const point = worldPoint(record);
+    const wrap = isMorrow(galaxy, sector);
+    const column = cell % frontierSide, row = Math.floor(cell / frontierSide);
+    const own = nebulaPatch(seed, galaxy, sector, cell);
+    // Keep the Threnody landmark discoverable at the original surveyed systems.
+    if (own && (insideNebula(own, point) || !cell && Math.hypot(point.x - own.x, point.y - own.y) <= 15)) return own;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue;
+      const x = column + dx, y = row + dy;
+      if (!wrap && (x < 0 || y < 0 || x >= frontierSide || y >= frontierHeight)) continue;
+      const neighbor = ((y + frontierHeight) % frontierHeight) * frontierSide + (x + frontierSide) % frontierSide;
+      const cloud = nebulaPatch(seed, galaxy, sector, neighbor);
+      if (cloud && insideNebula(cloud, point)) return cloud;
+    }
+    return null;
+  }
+  // Existing signal IDs and scan progress depend on the original anomaly distribution.
+  function anomalyRichSystem(seed, galaxy, sector, record) {
+    const { cell } = address(record.id);
+    if (cell) return random([seed, 'cloud', galaxy, sector, cell].join('/')) < .22;
+    if (sector === 1 || (galaxy === 2 && sector === 2)) return true;
+    if (galaxy !== 0 || sector !== 0) return false;
+    const anchor = catalog(seed, galaxy, sector)[8];
+    return distance(record, anchor) <= 15;
+  }
+  function stellarDisk(seed, record) {
+    const {galaxy,sector,cell,index}=address(record.id);
+    const chance=cell?random(seed+'/'+record.id+'/disk'):systemRoll(seed,galaxy,sector,index)('circumstellarDisk');
+    return chance < (diskOdds[record.type] || 0) ? 'debris' : null;
+  }
+  const frontierSide=6000, frontierHeight=5000;
+  const address=id=>{
+    const data=id.split(':').map(Number);
+    return {galaxy:data[0],sector:data[1],cell:data.length===4?data[2]:0,index:data.at(-1)};
+  };
+  const regionalStarTypes = ['Yellow dwarf','Red dwarf','Orange giant','Blue giant','Brown dwarf','White dwarf',
+    'Protostar','Red supergiant','Blue supergiant','Wolf–Rayet','Black dwarf','Neutron star','Pulsar','Black hole','Magnetar'];
+  const regionalStarOdds = [
+    [30,26,14,10,8,6,3,1.5,1,.25,.10,.08,.05,.02,0],
+    [23,21,11,8,14,12,4,3,2,1.2,.8,.5,.3,.15,.05],
+    [14,16,8,6,18,16,5,3.5,2.5,2.5,4,2.5,2,2.5,1.5],
+    [11,10,6,6,15,16,5,3,3,5.5,8,4.5,2,4.5,2.5],
+  ];
+  const specialCharts = {
+    15000510: ['Supermassive black hole','Crown of Silence'],
+    15001020: ['Quasar','Far Lantern'],
+    15001530: ['Accreting black hole','The Furnace'],
+    15002040: ['Thorne–Żytkow object','The Double Heart'],
+    15002550: ['Binary black hole','The Last Duet'],
+    9002300: ['Rogue system','Lightless Anchorage']
+  };
+  // Preserve the catalogue of tiles already explored in the shared Morrow save.
+  const legacyMorrowTiles = new Set([5999,6000,11999,23998]);
+  const primaryMasses = { 'Yellow dwarf':1, 'Red dwarf':.25, 'Blue giant':13, 'White dwarf':.65, 'Orange giant':2,
+    'Wolf–Rayet':21,'Neutron star':1.5,Magnetar:1.65,'Black hole':9,'Brown dwarf':.05,
+    'Red supergiant':17,'Blue supergiant':65,'Black dwarf':.6,Protostar:1.8,Pulsar:1.6,
+    'Supermassive black hole':4e6,Quasar:9e7,'Accreting black hole':14,
+    'Thorne–Żytkow object':19,'Binary black hole':47,'Rogue system':.004 };
+  function regionalPrimary(seed, record, randomValue) {
+    const point = worldPoint(record);
+    const zone = regionName(point);
+    const region = Math.max(0, galaxyZones.findIndex(entry => entry.name === zone));
+    const cloud = localNebula(seed, 0, 0, record);
+    const weights = regionalStarOdds[region].map((weight,index) => index === 6 && !cloud ? 0 : weight);
+    let cursor = randomValue * weights.reduce((sum,weight) => sum + weight, 0);
+    for (const [index, weight] of weights.entries()) {
+      cursor -= weight;
+      if (cursor < 0) return regionalStarTypes[index];
+    }
+    return regionalStarTypes[0];
+  }
+  const compactTestSystems = {
+    '0:0:209979:4': ['Ashmouth','Black hole',18.4],
+    '0:0:209978:9': ['The Iron Bell','Magnetar',1.9],
+    '0:0:209979:5': ['The Hollow Crown','Supermassive black hole',4200000],
+    '0:0:215978:10': ['Last Ember','Neutron star',1.45],
+  };
+  function supermassiveCompanions(seed, id) {
+    const roll = salt => random(seed+'/'+id+'/supermassive-companion/'+salt);
+    const starMass = Number((.65+roll('stellar-mass')*8).toFixed(2));
+    const companions = [{type:starMass>2.5?'Blue giant':'Yellow dwarf',mass:starMass}];
+    if (id==='0:0:209979:5' || roll('compact')<.32) {
+      companions.push({type:'Black hole',mass:Number((9+roll('compact-mass')*48).toFixed(2))});
+    } else if (roll('binary')<.52) {
+      companions.push({type:'Red dwarf',mass:Number((.20+roll('secondary-mass')*.37).toFixed(2))});
+    }
+    return companions;
+  }
+  function catalog(seed, galaxy, sector, cell=0) {
+    if(cell) {
+      const roll=(index,tag)=>random([seed,'frontier-v1',galaxy,sector,cell,index,tag].join('/'));
+      const columns=['K','M','N','V','Z'];
+      return Array.from({length:sector===3?14:12},(_,index)=>{
+        const id = [galaxy,sector,cell,index].join(':');
+        const [baseX,baseY] = anchors[index];
+        const x = index ? (baseX+(roll(index,'x')-.5)*5)*density[sector] : 0;
+        const y = index ? (baseY+(roll(index,'y')-.5)*5)*density[sector] : 0;
+        const testSystem = compactTestSystems[id];
+        if (testSystem) {
+          const [name,type,mass] = testSystem;
+          const companions = type==='Supermassive black hole' ? supermassiveCompanions(seed,id) : [];
+          const totalMass = Number((mass+companions.reduce((sum,body)=>sum+body.mass,0)).toFixed(2));
+          return {id,name,type,x,y,primaryMass:mass,mass:totalMass,companions,depot:false};
+        }
+        const revised = isMorrow(galaxy,sector) && !legacyMorrowTiles.has(cell);
+        const special = revised && index === 11 ? specialCharts[cell] : null;
+        const type = index === 0 ? 'Yellow dwarf' : special ? special[0] :
+          revised ? regionalPrimary(seed,{id,x,y},roll(index,'regional-class')) :
+          roll(index,'rare') < .09 ? rare[Math.floor(roll(index,'rareType')*rare.length)] :
+          regular[Math.floor(roll(index,'class')*regular.length)];
+        const mass = Number((primaryMasses[type]*(.8+roll(index,'mass')*.5)).toFixed(type==='Rogue system'?4:2));
+        const multiplicity=roll(index,'companions');
+        const companions=type==='Supermassive black hole'?supermassiveCompanions(seed,id):Array.from({length:index===0||type==='Rogue system'?0:multiplicity<.04?2:multiplicity<.29?1:0},(_,n)=>{
+          const companionMass=Number((.12+roll(index,'companion'+n)*.6).toFixed(2));
+          return {type:companionMass<.58?'Red dwarf':'Yellow dwarf',mass:companionMass};
+        });
+        return { id, name: special ? special[1] : index === 0 ? 'Anchorage '+cell :
+          columns[index%columns.length]+String(cell)+'-'+(index+1), x, y,
+          mass:Number((mass+companions.reduce((sum,body)=>sum+body.mass,0)).toFixed(type==='Rogue system'?4:2)),
+          primaryMass:mass,type,companions,depot:index===0 };
+      });
+    }
+    return anchors.slice(0, sector === 3 ? 14 : 12).map(([x, y, name, type], i) => {
+      const roll = systemRoll(seed, galaxy, sector, i);
+      if (sector === 0 && i >= 6 && i <= 9) type = i === 6 ? 'Wolf–Rayet' : regular[i % regular.length];
+      if (sector !== 0 && i > 0 && i < 6) type = roll('rare') < 0.13 ? rare[Math.floor(roll('r') * rare.length)] : regular[Math.floor(roll('type') * regular.length)];
+      if (i === 0 && sector > 0) name = ['Haven', 'Outrider', 'Farwatch', 'Crown Anchorage'][sector];
+      if (i === 12 && galaxy === 1) type = 'Quasar';
+      if (i === 13 && galaxy === 1) type = 'Supermassive black hole';
+      if (i === 13 && sector === 3) { x = 27; y = -9; }
+      const id = galaxy + ':' + sector + ':' + i;
+      const mass = type === 'Quasar' || type === 'Supermassive black hole' ? Math.round((2 + roll('mass') * 49) * 1e6) :
+        Number(({ 'Yellow dwarf': 0.8, 'Red dwarf': 0.18, 'Blue giant': 9, 'White dwarf': 0.55, 'Orange giant': 1.4,
+          'Wolf–Rayet': 18, 'Neutron star': 1.25, Magnetar: 1.35, 'Black hole': 7 }[type] * (1 + roll('mass') * 0.67)).toFixed(2));
+      const companions = type==='Supermassive black hole' ? supermassiveCompanions(seed,id) : [];
+      const multiplicity = roll('multiplicity');
+      if (i > 0 && i < 12 && multiplicity < .32) {
+        const count = multiplicity < .05 ? 2 : 1;
+        for (let c = 0; c < count; c++) {
+          const companionMass = Number((.12 + roll('companion' + c) * Math.min(.95, mass * .6)).toFixed(2));
+          companions.push({ type: companionMass < .58 ? 'Red dwarf' : 'Yellow dwarf', mass: companionMass });
+        }
+      }
+      return { id, name, x: (x + (i ? (roll('x') - 0.5) * 3 : 0)) * density[sector],
+        y: (y + (i ? (roll('y') - 0.5) * 3 : 0)) * density[sector],
+        mass: Number((mass + companions.reduce((sum, star) => sum + star.mass, 0)).toFixed(2)),
+        primaryMass: mass, type, companions, depot: i === 0 };
+    });
+  }
+  const stateCatalog=state=>catalog(state.seed,state.galaxy,state.sector,state.cell||0);
+  const originFor=state=>stateCatalog(state).find(star=>star.id===state.location);
+  const chartSpacing = 42, revealRange = 100;
+  const startingColumn = 2480, startingRow = 2500;
+  const galaxyWidth = frontierSide * chartSpacing, galaxyHeight = frontierHeight * chartSpacing;
+  const galaxyZones = Object.freeze([
+    Object.freeze({ name: 'Core & Inner Reach', edge: .30, color: '#b0978b' }),
+    Object.freeze({ name: 'Fringes', edge: .51, color: '#aa9373' }),
+    Object.freeze({ name: 'Deep Dark', edge: .84, color: '#7099a9' }),
+    Object.freeze({ name: 'Outer Void', edge: 1, color: '#7885af' })
+  ]);
+  const isMorrow = (galaxy, sector) => galaxy === 0 && sector === 0;
+  // A monotonic grid keeps all existing IDs while spacing tiles farther apart toward the rim.
+  function galacticAxis(tile, count) {
+    const half = count / 2;
+    const offset = tile - half;
+    return offset * (33 + 9 * Math.abs(offset) / half);
+  }
+  function galacticTile(position, count) {
+    let low = 0, high = count;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (galacticAxis(middle, count) < position) low = middle + 1;
+      else high = middle;
+    }
+    return low;
+  }
+  const mainBubble = Object.freeze({ x: galacticAxis(startingColumn, frontierSide), y: 0, radius: 500 });
+  const primaryGalaxy = Object.freeze({ width: galaxyWidth, height: galaxyHeight, bubble: mainBubble, zones: galaxyZones });
+  function worldPoint(record) {
+    const { galaxy, sector, cell } = address(record.id);
+    const column = cell % frontierSide, row = Math.floor(cell / frontierSide);
+    if (!isMorrow(galaxy, sector)) {
+      return { x: record.x + column * chartSpacing, y: record.y + row * chartSpacing };
+    }
+    return {
+      x: record.x + galacticAxis((column + startingColumn) % frontierSide, frontierSide),
+      y: record.y + galacticAxis((row + startingRow) % frontierHeight, frontierHeight)
+    };
+  }
+  function regionName(point) {
+    if (distance(point, mainBubble) <= mainBubble.radius) return 'Main Bubble';
+    const radius = Math.hypot(point.x / (galaxyWidth / 2), point.y / (galaxyHeight / 2));
+    return (galaxyZones.find(zone => radius <= zone.edge) || galaxyZones.at(-1)).name;
+  }
+  const navigationDistance=(a,b)=>distance(worldPoint(a),worldPoint(b));
+  function recordAt(seed,id){
+    if(typeof id!=='string'||!/^\d+:\d+:(?:\d+:)?\d+$/.test(id))return null;
+    const {galaxy,sector,cell}=address(id);
+    if(galaxy>=galaxies.length||sector>=sectors.length||cell>=frontierSide*frontierHeight)return null;
+    return catalog(seed,galaxy,sector,cell).find(star=>star.id===id)||null;
+  }
+  function exploredOrigins(state){
+    const charts=new Map();
+    return state.visited.flatMap(id=>{
+      const {galaxy,sector,cell}=address(id);
+      if(galaxy!==state.galaxy||sector!==state.sector)return [];
+      if(!charts.has(cell))charts.set(cell,catalog(state.seed,galaxy,sector,cell));
+      const record=charts.get(cell).find(star=>star.id===id);
+      return record?[worldPoint(record)]:[];
+    });
+  }
+  function visibleCatalog(state,center,radius,origins=exploredOrigins(state)){
+    const primary = isMorrow(state.galaxy, state.sector);
+    const padding = 32;
+    const tileAt = (position, count) => primary ? galacticTile(position, count) : Math.ceil(position / chartSpacing);
+    const x0 = Math.max(0, tileAt(center.x - radius - padding, frontierSide));
+    const y0 = Math.max(0, tileAt(center.y - radius - padding, frontierHeight));
+    const x1 = Math.min(frontierSide, tileAt(center.x + radius + padding, frontierSide) + 1);
+    const y1 = Math.min(frontierHeight, tileAt(center.y + radius + padding, frontierHeight) + 1);
+    const visible = [];
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+      const column = primary ? (x - startingColumn + frontierSide) % frontierSide : x;
+      const row = primary ? (y - startingRow + frontierHeight) % frontierHeight : y;
+      for (const star of catalog(state.seed, state.galaxy, state.sector, row * frontierSide + column)) {
+        const point=worldPoint(star);
+        if(distance(center,point)<=radius&&origins.some(origin=>distance(origin,point)<=revealRange))visible.push(star);
+      }
+    }
+    return visible;
+  }
+  function generateSystem(seed, record) {
+    const { id, name, type } = record;
+    const {galaxy,sector,cell,index:i}=address(id);
+    const roll = cell?tag=>random([seed,'frontier-detail-v1',id,tag].join('/')):systemRoll(seed, galaxy, sector, i);
+    const revised = isMorrow(galaxy,sector) && !legacyBodyTiles.has(cell);
+    const family = bodyFamily(type);
+    const zone = regionName(worldPoint(record));
+    const region = Math.max(0, galaxyZones.findIndex(entry => entry.name === zone));
+    const weights = revised ? bodyWeights(family, region) : null;
+    const [minBodies,maxBodies] = bodyFamilies[family].count;
+    const rawCount = revised ? minBodies + Math.floor(roll('body-count-v2') * (maxBodies-minBodies+1)) :
+      i === 0 ? 3 : type === 'Quasar' ? 0 : Math.floor(roll('planets') * (cell?13:5));
+    const fallback = revised && rawCount === 0 && roll('debris-fallback-v2') < .90;
+    const count = type === 'Rogue system' ? 3 : type === 'Brown dwarf' || fallback ? Math.max(1,rawCount) : rawCount;
+    const planets = Array.from({ length: count }, (_, p) => {
+      const world = type === 'Rogue system' ? (p ? 'Ice world' : 'Gas giant') :
+        type === 'Brown dwarf' && !p ? 'Gas giant' : fallback ? 'Debris field' :
+        revised ? drawBody(weights,roll('body-type-v2'+p)) :
+        ['Rocky', 'Ice world', 'Gas giant', 'Ocean world', 'Desert'][Math.floor(roll('planet' + p) * 5)];
+      const ringRoll = roll('planetRing' + p);
+      return { name: name + ' ' + (['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'][p]), type: world, phase: roll('phase' + p) * Math.PI * 2,
+        rings: ringRoll < ringOdds[world] ? world === 'Gas giant' && ringRoll < .18 ? 'broad' : 'faint' : null };
+    });
+    const disk = stellarDisk(seed, record);
+    const signals = [];
+    const addSignal = (kind, site, suffix, life) => signals.push({
+      id: id + '/' + suffix, kind, site, life,
+      ...(kind === 'bio' ? { name: life + ' life', action: life === 'Territorial' ? 'Research remotely' : 'Research biosignature',
+        reward: lifeTypes[life].reward } : signalTypes[kind]),
+    });
+    planets.forEach((planet, p) => {
+      if (roll('biosphere' + p) < lifeChance[planet.type]) {
+        const behavior = roll('behavior' + p);
+        planet.life = behavior < .55 ? 'Microbial' : behavior < .84 ? 'Complex' : 'Territorial';
+        addSignal('bio', planet.name, 'bio' + p, planet.life);
+      }
+      const secret = roll('secret' + p);
+      if (i && secret < .31) {
+        addSignal(secret < .12 ? 'wreck' : secret < .22 ? 'cache' : 'beacon', planet.name, 'site' + p);
+      }
+    });
+    if (i && (roll('wreckage') < .18 || (sector === 0 && i === 1))) addSignal('wreck', 'Outer orbit', 'wreck');
+    if (i && (roll('anomaly') < (anomalyRichSystem(seed, galaxy, sector, record) ? .58 : .14) ||
+        (sector === 1 && i === 2) || id === '0:0:8')) {
+      addSignal(roll('anomalyType') < .7 ? 'dust' : 'echo', 'Deep-system signal', 'anomaly');
+    }
+    if (['Pulsar','Binary black hole','Accreting black hole','Thorne–Żytkow object'].includes(type)) addSignal('echo','Deep-system signal','compact-echo');
+    if(i===1||i===4||i&&roll('distress')<.15)addSignal('rescue','Outer orbit','rescue');
+    const ruin=planets.find(planet=>landableBody(planet.type));
+    if(ruin&&i&&roll('ruin')<.18)addSignal('ruins',ruin.name,'ruins');
+    if(i&&roll('fossil')<(cell ? .14 : .06))addSignal('fossil','Deep-system signal','fossil');
+    if(i&&roll('relay')<.12)addSignal('relay','Outer orbit','relay');
+    const salvage = i === 0 ? [0, 0, 0] : [9 + sector * 5 + Math.floor(roll('a') * 7),
+      5 + sector * 3 + Math.floor(roll('c') * 5), sector + (rare.includes(type) || i >= 12 ? 5 : 0)];
+    if (type === 'Protostar') { salvage[1] += 18; salvage[2] += 6; }
+    const sources = [...planets, { name: 'Debris field', type: 'Debris field' }];
+    sources.forEach(source => { source.deposit = [0, 0, 0]; });
+    salvage.forEach((total, resource) => {
+      const weights = sources.map(source => planetTypes[source.type][resource]);
+      const sum = weights.reduce((a, b) => a + b);
+      let used = 0;
+      sources.forEach((source, index) => {
+        const amount = index === sources.length - 1 ? total - used : Math.floor(total * weights[index] / sum);
+        source.deposit[resource] = amount;
+        used += amount;
+      });
+    });
+    if (revised) for (const body of planets) {
+      planetTypes[body.type].forEach((weight,index) => {
+        if (weight && !body.deposit[index]) {
+          body.deposit[index] = 1;
+          salvage[index]++;
+        }
+      });
+    }
+    const encounter = sector && i && (i === 2 || roll('hostile') < .32)
+      ? (sector === 1 || (sector === 3 && i % 2 === 0) ? 'Pirate' : 'Alien') : null;
+    return { ...record, disk, planets, debris: sources.at(-1).deposit, yield: salvage, encounter, signals };
+  }
+  const chart = (seed, galaxy, sector) => catalog(seed, galaxy, sector).map(record => generateSystem(seed, record));
+  function create(seed = "frontier-morrow-v1") {
+    return { version: 1, seed, galaxy: 0, sector: 0, location: '0:0:0', fuel: 42,
+      resources: [8, 3, 0], drive: 0, fabricatedDrives: [0], tank: 0, visited: ['0:0:0'], mined: [],
+      weapon: 0, fabricatedWeapons: [0], victories: [], battle: null, surveyed: [], faintScans: [], investigated: [],
+      deepScans: {},
+      log: [{ text: 'Flight control released the Pathfinder at Haven.', kind: 'flight' }] };
+  }
+  const tanks = [{ name: 'Scout Cell', capacity: 42, cost: [0, 0, 0] },
+    { name: 'Reserve Cell', capacity: 80, cost: [18, 10, 0] },
+    { name: 'Deep Storage', capacity: 144, cost: [42, 24, 6] }];
+  const capacity = state => api.modules.stats(state).fuel;
+  const range = state => api.modules.stats(state).range;
+  const currentChart = state => stateCatalog(state).map(record=>generateSystem(state.seed,record));
+  const surveys = state => state.surveyed ?? state.visited;
+  const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const peopleAboard = state => 1+(state.passengerGroups||[]).reduce((sum,group)=>sum+group.people,0);
+  const factionNames = Object.freeze({vane_krupp:'Vane-Krupp',iron_reavers:'Iron Reavers',
+    meridian_drift:'Meridian Drift',fold:'The Fold',independent:'Independent',pirates:'Independent Pirates'});
+  const siteDefinitions = Object.freeze({
+    core_world: ['Core World / Metro-Colony','populated_world','repair market shipyard passenger_dropoff missions','alloy','crystal exotics'],
+    agri_world: ['Agri / Bio-Dome World','populated_world','market passenger_dropoff','life_support','alloy'],
+    frontier_colony: ['Frontier Colony','populated_world','market repair passenger_dropoff','alloy','crystal'],
+    shadow_enclave: ['Shadow Enclave','populated_world','refuel repair missions','catalyst','exotics'],
+    strip_mine: ['Strip-Mining Rig','planetary_outpost','market passenger_dropoff','alloy crystal','parts'],
+    cryo_refinery: ['Cryo-Refinery / Gas Extractor','planetary_outpost','market refuel passenger_dropoff','fuel_cells','alloy'],
+    smuggler_den: ['Smuggler Den / Scrap-Yard','planetary_outpost','black_market','exotics','salvage'],
+    listening_post: ['Listening Post / Relay Bunker','planetary_outpost','intel','','survey_data'],
+    research_dome: ['Research Dome / Xenolab','planetary_outpost','market missions passenger_dropoff','','exotics survey_data'],
+    trade_concourse: ['Trade Concourse / Orbital Exchange','space_station','market refuel repair passenger_dropoff missions','alloy','crystal exotics'],
+    fuel_depot: ['Fuel Depot & Waystation','space_station','refuel repair passenger_dropoff','fuel_cells','alloy'],
+    orbital_foundry: ['Orbital Refinery & Foundry','space_station','market passenger_dropoff','alloy parts','salvage crystal'],
+    freeport: ['Freeport / Lawless Bazaar','space_station','black_market passenger_dropoff','salvage','exotics'],
+    reaver_bastion: ['Reaver Bastion / Hulk-Station','space_station','black_market repair','weapons','salvage'],
+    deep_drydock: ['Deep-Space Drydock / Salvage Rig','space_station','refuel repair passenger_dropoff','parts','alloy'],
+  });
+  const splitList = values => values ? values.split(' ') : [];
+  function siteRecord(star, subtype, ownerFaction, lawLevel, body) {
+    const [label,category,services,exports,imports] = siteDefinitions[subtype];
+    return { id:star.id+'/'+subtype+(body?'/'+body.name:''),
+      name:(body?.name || star.name)+' '+label.split(' / ')[0], category, subtype, ownerFaction, lawLevel,
+      services:splitList(services), exports:splitList(exports), imports:splitList(imports), ...(body ? {body:body.name} : {}) };
+  }
+  function publicStation(seed, star) {
+    if (!star) return null;
+    const { galaxy,sector } = address(star.id);
+    const zone = isMorrow(galaxy,sector) ? regionName(worldPoint(star)) : 'Fringes';
+    const roll = salt => random(seed+'/'+star.id+'/station/'+salt);
+    if (zone === 'Outer Void') return null;
+    if (zone === 'Main Bubble') {
+      if (!star.depot && roll('present') >= .24) return null;
+      return siteRecord(star,star.depot?'fuel_depot':roll('type')<.72?'trade_concourse':'orbital_foundry','vane_krupp','regulated');
+    }
+    if (zone === 'Core & Inner Reach' || zone === 'Fringes') {
+      if (roll('present') >= (star.depot?.78:.105)) return null;
+      const type = roll('type');
+      if (zone==='Fringes' && !star.depot && type<.14) return siteRecord(star,'reaver_bastion','iron_reavers','lawless');
+      if (zone==='Fringes' && !star.depot && type<.46) return siteRecord(star,'freeport','pirates','lawless');
+      if (type>.86) return siteRecord(star,'orbital_foundry','independent','lawless');
+      return siteRecord(star,star.depot?'fuel_depot':'trade_concourse',type>.5?'vane_krupp':'independent',
+        zone==='Fringes'?'lawless':'regulated');
+    }
+    const favorable = ['Neutron star','Pulsar','Magnetar'].includes(star.type) || localNebula(seed,galaxy,sector,star);
+    if (roll('present') >= (favorable?.016:.0025)) return null;
+    return siteRecord(star,roll('type')<.48?'freeport':'deep_drydock','independent','lawless');
+  }
+  function populatedSite(seed, star, planets) {
+    const { galaxy,sector } = address(star.id);
+    const zone = isMorrow(galaxy,sector) ? regionName(worldPoint(star)) : 'Fringes';
+    const roll = random(seed+'/'+star.id+'/colony');
+    if (!['Main Bubble','Core & Inner Reach','Fringes'].includes(zone)) return null;
+    if (roll >= (zone==='Main Bubble'?.68:zone==='Fringes'?.08:.11)) return null;
+    const body = planets.find(planet => ['Rocky','Ocean world','Desert','Ice world'].includes(planet.type));
+    if (!body) return null;
+    const subtype = zone==='Fringes'?'frontier_colony':
+      zone==='Main Bubble' && body.type!=='Ice world' && roll<.28?'core_world':'agri_world';
+    const owner = subtype==='core_world'||roll<.045?'vane_krupp':'independent';
+    return siteRecord(star,subtype,owner,zone==='Fringes'?'lawless':'regulated',body);
+  }
+  function sitesAt(seed, star, revealHidden = false) {
+    const { galaxy,sector } = address(star.id);
+    const zone = isMorrow(galaxy,sector) ? regionName(worldPoint(star)) : 'Fringes';
+    if (zone==='Outer Void') {
+      const body = revealHidden && random(seed+'/'+star.id+'/abandoned-relay') < .12 ? star.planets.find(planet=>landableBody(planet.type)) : null;
+      return body ? [{...siteRecord(star,'listening_post','independent','hidden',body),name:body.name+' Abandoned Relay'}] : [];
+    }
+    if (revealHidden && star.type==='Rogue system') {
+      const refuge = star.planets.find(planet=>planet.type==='Ice world');
+      return refuge ? [siteRecord(star,'shadow_enclave','meridian_drift','hidden',refuge)] : [];
+    }
+    const site = publicStation(seed,star);
+    const colony = populatedSite(seed,star,star.planets);
+    const sites = [site,colony].filter(Boolean);
+    for (const planet of star.planets) {
+      const chance = zone==='Main Bubble'?.23:zone==='Fringes'?.12:zone==='Deep Dark'?.012:.09;
+      const roll = random(seed+'/'+star.id+'/'+planet.name+'/outpost');
+      if (roll >= chance) continue;
+      const type = planet.type;
+      if (zone==='Deep Dark') {
+        if (revealHidden && ['Barren / Airless','Ice world'].includes(type)) sites.push(siteRecord(star,'listening_post','meridian_drift','hidden',planet));
+        continue;
+      }
+      if (zone==='Fringes' && ['Barren / Airless','Asteroid / Proto-belt','Debris field'].includes(type) && roll<.036) {
+        sites.push(siteRecord(star,'smuggler_den','iron_reavers','lawless',planet));
+      } else if (['Ocean world','Anomalous / Ruin','Toxic / Greenhouse'].includes(type)) {
+        sites.push(siteRecord(star,'research_dome','independent','regulated',planet));
+      } else if (['Ice world','Gas giant'].includes(type)) {
+        sites.push(siteRecord(star,'cryo_refinery','independent','regulated',planet));
+      } else if (['Rocky','Barren / Airless','Volcanic / Magma','Desert'].includes(type)) {
+        sites.push(siteRecord(star,'strip_mine',zone==='Main Bubble'?'vane_krupp':'independent',
+          zone==='Fringes'?'lawless':'regulated',planet));
+      }
+    }
+    return sites;
+  }
+  function portService(state, site, service) {
+    if (!site || !['refuel','repair'].includes(service) || !site.services.includes(service)) return {error:'Port service unavailable.'};
+    const reputation = state.factionReputation?.[site.ownerFaction] ?? 0;
+    const cost = Math.max(1,(service==='repair'?5:4) - (reputation>=80?3:reputation>=50?2:reputation>=25?1:0));
+    const error = reputation<=-25 ? 'This port refuses your transponder.' :
+      state.scoop ? 'Finish fuel collection before using port services.' :
+      service==='refuel' && state.fuel>=capacity(state) ? 'Fuel tank is full.' :
+      service==='repair' && state.hullHP>=api.modules.stats(state).hull ? 'Hull is intact.' :
+      state.cargo.materials[0]<cost ? 'Requires '+cost+' alloy aboard.' : '';
+    return {cost,error};
+  }
+  function nearbyRescueStops(state, system) {
+    const { galaxy,sector } = address(system.id);
+    const point = worldPoint(system);
+    return visibleCatalog({...state,galaxy,sector},point,90,[point])
+      .filter(star => star.id !== system.id)
+      .sort((a,b) => distance(point,worldPoint(a))-distance(point,worldPoint(b)));
+  }
+  function nearestRescuePort(state, system, stops = nearbyRescueStops(state,system)) {
+    for (const record of stops) {
+      const station = publicStation(state.seed,record);
+      if (station?.services.includes('passenger_dropoff') && (state.factionReputation?.[station.ownerFaction] ?? 0)>-25) return {record,site:station};
+      const {galaxy,sector} = address(record.id);
+      if (isMorrow(galaxy,sector) && ['Deep Dark','Outer Void'].includes(regionName(worldPoint(record)))) continue;
+      const site = sitesAt(state.seed,generateSystem(state.seed,record))
+        .find(entry => entry.category==='planetary_outpost' && entry.services.includes('passenger_dropoff') && (state.factionReputation?.[entry.ownerFaction] ?? 0)>-25);
+      if (site) return {record,site};
+    }
+    return null;
+  }
+  function quickRescueTarget(state,group) {
+    if (!group.quickTarget || group.quickTarget===group.target) return null;
+    const source=recordAt(state.seed,group.source);
+    const quick=recordAt(state.seed,group.quickTarget);
+    const full=recordAt(state.seed,group.target);
+    return source && quick && full && navigationDistance(source,quick)<navigationDistance(source,full) ? quick.id : null;
+  }
+  function rescueGroup(state,system,signal) {
+    const roll=random(state.seed+'/survivors/'+signal.id);
+    const minimum=state.contract?.id==='rescue'&&state.contract.target===system.id || [1,4].includes(address(system.id).index)?1:0;
+    const people=minimum?1+Math.floor(roll*3):Math.floor(roll*4);
+    if(!people)return null;
+    const nearby = nearbyRescueStops(state,system);
+    const port = nearestRescuePort(state,system,nearby);
+    const colonies = [];
+    for (const star of nearby.slice(0,50)) {
+      const colony = populatedSite(state.seed,star,generateSystem(state.seed,star).planets);
+      if (colony) colonies.push({star,colony});
+    }
+    const alternate = port ? colonies.filter(entry => navigationDistance(system,entry.star)>navigationDistance(system,port.record)) : colonies;
+    const homes = alternate.length ? alternate : colonies;
+    const home = homes[Math.floor(random(state.seed+'/homeworld/'+signal.id)*homes.length)];
+    const local=stateCatalog(state).filter(star=>star.id!==system.id&&distance(system,star)<=30);
+    const reachable=local.filter(star=>navigationDistance(system,star)<=range(state));
+    const choices=reachable.length?reachable:local;
+    const fallback=choices[Math.floor(random(state.seed+'/rendezvous/'+signal.id)*choices.length)];
+    const target=home?.star || fallback || port?.record;
+    if(!target)return null;
+    const quickPort = port && navigationDistance(system,port.record)<navigationDistance(system,target) ? port : null;
+    return {id:signal.id,source:system.id,target:target.id,name:target.name, people,
+      ly:navigationDistance(system,target), faction:home?.colony.ownerFaction || 'independent', homeSite:home?.colony.name,
+      quickTarget:quickPort?.record.id || null, quickSite:quickPort?.site.name, quickFaction:quickPort?.site.ownerFaction};
+  }
+  function changeStanding(state, amount, faction, reputation) {
+    state.frontierStanding = Math.min(100,Math.max(0,(state.frontierStanding ?? 50)+amount));
+    state.factionReputation ??= {};
+    state.factionReputation[faction] = Math.min(100,Math.max(-100,(state.factionReputation[faction] || 0)+reputation));
+  }
+  function awardRescueMaterials(state, id, materials) {
+    if (!api.logistics.cargoError(state,materials)) {
+      api.logistics.addCargo(state,materials);
+      return false;
+    }
+    state.cargoDrops[id] = (state.cargoDrops[id] || [0,0,0]).map((value,index) => value+materials[index]);
+    return true;
+  }
+  function rescueLead(state, group) {
+    if (random(state.seed+'/'+group.id+'/rescue-lead') >= 1-Math.pow(.94,group.people)) return null;
+    const charts = Object.keys(specialCharts);
+    const cell = charts[Math.floor(random(state.seed+'/'+group.id+'/lead-location')*charts.length)];
+    const record = recordAt(state.seed,'0:0:'+cell+':11');
+    const point = worldPoint(record);
+    return { system:record.id, name:record.name, x:Math.round(point.x), y:Math.round(point.y) };
+  }
+  function salvageQuote(state, star, now = Date.now()) {
+    if (star.depot) return { error: 'No salvage on the public depot grid.' };
+    const sharedTime=state.sharedSalvage?.[star.id];
+    if (sharedTime===undefined&&!state.mined.includes(star.id)) return { amounts: star.yield };
+    const remaining = 20 * 60000 - (now - (sharedTime ?? state.salvageTimes?.[star.id] ?? now - 20 * 60000));
+    if (remaining > 0) return { error: 'New salvage in ' + Math.ceil(remaining / 60000) + ' min.' };
+    return { amounts: [6,3,state.sector >= 2 ? 1 : 0], renewed: true };
+  }
+  const harvestProfiles = Object.freeze({
+    gas_giant_skim: { name: 'Gas skimming', duration: 180000, fuel: 40 },
+    main_sequence_siphon: { name: 'Corona tapping', duration: 120000, fuel: 24 },
+    dead_star_core_siphon: { name: 'Core siphoning', duration: 180000, fuel: 48 },
+    singularity_tap: { name: 'Singularity tapping', duration: 240000, fuel: 60 }
+  });
+  const hotStarClasses = ['O','B','A'];
+  const stellarClass = star => {
+    switch (star.type) {
+      case 'Brown dwarf': return ['L','T','Y'][Math.floor(random(star.id + '/spectral-class') * 3)] + ' class · Brown dwarf';
+      case 'Red supergiant': return 'M Ia/Ib · Red supergiant';
+      case 'Blue supergiant': return 'O/B Ia+ · Blue supergiant';
+      case 'Protostar': return 'Protostar · T Tauri';
+      case 'Blue giant': return hotStarClasses[Math.floor(random(star.id + '/spectral-class') * hotStarClasses.length)] + ' class';
+      case 'Yellow dwarf': return (random(star.id + '/spectral-class') < .25 ? 'F' : 'G') + ' class';
+      case 'Red dwarf': return (random(star.id + '/spectral-class') < .20 ? 'K' : 'M') + ' class';
+      default: return star.type;
+    }
+  };
+  function harvestKind(type) {
+    if (type === 'Gas giant') return 'gas_giant_skim';
+    if (['Blue giant','Yellow dwarf','Red dwarf','Orange giant','Red supergiant','Blue supergiant','Protostar','Thorne–Żytkow object'].includes(type)) return 'main_sequence_siphon';
+    if (['White dwarf','Black dwarf','Wolf–Rayet'].includes(type)) return 'dead_star_core_siphon';
+    if (['Black hole','Supermassive black hole','Magnetar','Neutron star','Pulsar','Quasar','Accreting black hole','Binary black hole'].includes(type)) return 'singularity_tap';
+    return null;
+  }
+  const fuelCollectionMethod = type => harvestProfiles[harvestKind(type)]?.name;
+  const harvestStress = (type,tier) => type === 'Red supergiant' && tier === 1 ? 2 :
+    type === 'Accreting black hole' ? 5 : type === 'Quasar' ? 4 : 0;
+  function fuelSource(source, tier) {
+    const kind = harvestKind(source.type);
+    const rate = api.modules.specs.scoop[tier]?.harvestRates[kind];
+    if (!rate) return null;
+    const profile = harvestProfiles[kind];
+    const stellarOutput = {
+      'Red supergiant': [1.35,48], 'Blue supergiant': [2,48], Protostar: [.8,32],
+      Quasar: [1,120], 'Accreting black hole': [1,105], 'Supermassive black hole': [1,100],
+      'Binary black hole': [1,90], 'Thorne–Żytkow object': [1,64]
+    }[source.type] || [1,profile.fuel];
+    return { ...source, method: profile.name, duration: Math.round(profile.duration / (rate * stellarOutput[0])), fuel: stellarOutput[1], stress: harvestStress(source.type,tier) };
+  }
+  function primaryFuelSource(system, tier) {
+    return fuelSource({ id: 'primary', name: system.name + ' primary', type: system.type, rings: system.disk }, tier);
+  }
+  function fuelSources(system, state) {
+    const tier = state ? api.modules.stats(state).scoop : 0;
+    return [
+      primaryFuelSource(system, tier),
+      system.type === 'Thorne–Żytkow object' ? fuelSource({id:'compact-core',name:system.name+' compact core',type:'Neutron star'},tier) : null,
+      ...system.planets.map(planet => planet.type === 'Gas giant'
+        ? fuelSource({ id: planet.name, name: planet.name, type: planet.type, rings: planet.rings }, tier) : null)
+    ].filter(Boolean);
+  }
+  function signalBackdrop(seed, system, signal) {
+    const planet = system.planets.find(body => body.name === signal.site);
+    const [galaxy, sector] = system.id.split(':').map(Number);
+    const cloud = localNebula(seed, galaxy, sector, system);
+    if (planet && landableBody(planet.type)) return { setting: 'surface', body: planet };
+    if (planet) return { setting: 'space', body: planet, cloud };
+    const angle = random(seed + '/scene/' + signal.id) * Math.PI * 2;
+    const radius = signal.site === 'Outer orbit' ? 5.7 : 2.3 + random(signal.id + '/radius') * 5;
+    const location = { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius };
+    const candidates = [{ name: system.name, type: system.type, rings: system.disk, primary: true, x: 0, y: 0 },
+      ...system.planets.map((body, i) => ({
+        ...body, x: Math.cos(body.phase) * (i + 2), y: Math.sin(body.phase) * (i + 2),
+      }))];
+    const nearest = candidates.reduce((a, b) => distance(location, b) < distance(location, a) ? b : a);
+    return { setting: 'space', body: nearest, cloud };
+  }
+  const signalMode = signal => ['bio','rescue'].includes(signal.kind) ? 'echo' :
+    ['wreck', 'cache','relay'].includes(signal.kind) ? 'triangulate' : 'reconstruct';
+  const faintSignal = signal => ['beacon','echo','fossil'].includes(signal.kind);
+  function spectrum(state, id, mode) {
+    const roll = tag => random([state.seed, id, mode, tag].join('/'));
+    const center = 12 + Math.floor(roll('center') * 77);
+    const record = stateCatalog(state).find(star => star.id === id);
+    const cloud = localNebula(state.seed, state.galaxy, state.sector, record);
+    const decoy = center > 50 ? 17 : 83;
+    const array=api.modules.stats(state).survey;
+    const width = (mode === 'faint' ? 3 : 5)+array*(mode==='faint'?2:1);
+    const strength = frequency => Math.max(0, Math.round(100 - Math.abs(center - frequency) *
+      (mode === 'faint' ? 18 : 20)/width));
+    const bands = Array.from({ length: 26 }, (_, i) => {
+      const peak = Math.exp(-(((i * 4 - center) / (width + 3)) ** 2) / 2);
+      const dust = cloud ? (.9-array*.31) * Math.exp(-(((i * 4 - decoy) / 14) ** 2) / 2) : 0;
+      return Math.min(100, Math.round((peak * .76 + dust + roll('noise' + i) * .12 + .08) * 100));
+    });
+    return { bands, strength, center, width };
+  }
+  function signalPuzzle(seed, signal) {
+    const roll = tag => random(seed + '/signal/' + signal.id + '/' + tag);
+    const mode = signalMode(signal);
+    if (mode === 'triangulate') {
+      const row = Math.floor(roll('row') * 5), column = Math.floor(roll('column') * 5);
+      return { mode, row, diagonal: column - row, answer: row * 5 + column };
+    }
+    if (mode === 'echo') {
+      const first = Math.floor(roll('bearing') * 8);
+      const offset = ['Territorial', 'Patrol'].includes(signal.life) ? (roll('drift') < .5 ? -2 : 2) : signal.life === 'Complex' ? 1 : 0;
+      const bearings = [first, (first + offset + 8) % 8];
+      return { mode, bearings, answer: bearings.join(',') };
+    }
+    const scramble = (items, key) => [...items].sort((a, b) => roll(key + a) - roll(key + b));
+    const symbols = scramble(['▲', '●', '■', '◆', '✚', '≋', '◉'], 'symbol');
+    const strips = [0, 1, 2].map(index => symbols.slice(index * 2, index * 2 + 3));
+    return { mode, strips, order: scramble([0, 1, 2], 'strip'), answer: '0,1,2' };
+  }
+  const deepScanner = { range: 26, testAccess: true, requiredTier: 2 };
+  const deepScanRange = state => deepScanner.range + api.modules.stats(state).survey * 6;
+  const patrolSignal = star => ({ id: star.id + '/patrol', kind: 'bio', life: 'Patrol' });
+  function deepQuote(state, target) {
+    const here = originFor(state);
+    const next = recordAt(state.seed,target);
+    if (!next || next.id === here.id) return 'Choose a nearby system.';
+    const targetAddress=address(next.id);
+    if(targetAddress.galaxy!==state.galaxy||targetAddress.sector!==state.sector)return 'Choose a system in this region.';
+    if (surveys(state).includes(target) || state.deepScans?.[target]) return 'Primary already identified.';
+    if (!deepScanner.testAccess && (state.scannerTier ?? 0) < deepScanner.requiredTier) return 'Requires an upgraded Deep Scanner.';
+    const range=deepScanRange(state);
+    if (navigationDistance(here, next) > range) return 'Outside Deep Scan range (' + range + ' ly).';
+    return '';
+  }
+  function deepPuzzle(seed, record) {
+    const types = Object.keys(classes);
+    const roll = tag => random(seed + '/deep/' + record.id + '/' + tag);
+    const lines = type => {
+      const i = types.indexOf(type);
+      return [12 + (i % 4) * 8, 43 + (Math.floor(i / 4) % 3) * 8, 73 + (i % 3) * 8];
+    };
+    const pick = (items, key) => [...items].sort((a, b) => roll(key + a) - roll(key + b));
+    const alternatives = pick(types.filter(type => type !== record.type), 'decoy').slice(0, 3);
+    return { observed: lines(record.type), options: pick([record.type, ...alternatives], 'order').map(type => ({ type, lines: lines(type) })) };
+  }
+  const fuelFor = distance => Math.ceil(distance * 0.56) + 2;
+  const debugFuel = state => state.debugFuel ?? true;
+  const debugJumps = state => state.debugJumps === true;
+  function debugDestination(state, x, y) {
+    if (!debugJumps(state) || !isMorrow(state.galaxy, state.sector)) return null;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > galaxyWidth / 2 || Math.abs(y) > galaxyHeight / 2) return null;
+    const point = { x, y };
+    let nearest = null, nearestDistance = Infinity;
+    for (const star of visibleCatalog(state, point, revealRange, [point])) {
+      const gap = distance(point, worldPoint(star));
+      if (gap < nearestDistance) {
+        nearest = star;
+        nearestDistance = gap;
+      }
+    }
+    return nearest;
+  }
+  function jumpQuote(state, target) {
+    const current = originFor(state);
+    const next = recordAt(state.seed,target);
+    if (!next || current.id === target) return { error: 'Choose another system.' };
+    const targetAddress=address(next.id);
+    if(targetAddress.galaxy!==state.galaxy||targetAddress.sector!==state.sector)return {error:'Use a regional jump link.'};
+    const ly = navigationDistance(current, next);
+    const fuel = debugJumps(state) || debugFuel(state) ? 0 : fuelFor(ly);
+    const error = state.scoop ? 'Finish or cancel fuel collection before departure.' :
+      !debugJumps(state) && ly > Math.min(range(state),revealRange) ? 'Target outside jump range.' :
+      state.fuel < fuel ? 'Insufficient fuel for this jump.' : '';
+    return { ly, fuel, error };
+  }
+  function route(state, direction) {
+    if (direction !== -1 && direction !== 1) return { error: 'Choose a neighboring chart.' };
+    if (direction === 1) return { error: 'Intergalactic links are unavailable.' };
+    const index = state.galaxy * sectors.length + state.sector + direction;
+    const link = Math.min(index, state.galaxy * sectors.length + state.sector);
+    const ly = [24, 43, 69, 82][((link % 4) + 4) % 4];
+    const galaxy = Math.floor(index / sectors.length);
+    const sector = index % sectors.length;
+    const fuel = debugFuel(state) ? 0 : fuelFor(ly);
+    const error = (state.cell||0)!==0 ? 'Return to the original chart for regional links.' :
+      index < 0 || galaxy >= galaxies.length ? 'No further chart in this direction.' :
+      state.scoop ? 'Finish or cancel fuel collection before departure.' :
+      !state.location.endsWith(':0') ? 'Depart from the chart depot.' :
+      range(state) < ly ? 'Requires a drive with ' + ly + ' ly range.' :
+      state.fuel < fuel ? 'Refuel at the depot.' : '';
+    return { galaxy, sector, ly, fuel, error };
+  }
+  function buildQuote(state, tier) {
+    const drive = drives[tier];
+    if (!drive || tier !== Math.max(...state.fabricatedDrives) + 1) return 'Fabricate the preceding drive first.';
+    const dock = api.logistics.fittingError(state);
+    if (dock) return dock;
+    if (tier > 1 && !api.logistics.availableItem(state,'modules')) return 'Fabricate a module chassis first.';
+    if (surveys(state).filter(id => !id.endsWith(':0')).length < drive.clearance) return 'Survey ' + drive.clearance + ' field systems.';
+    if (drive.cost.some((amount, i) => state.resources[i] < amount)) return 'Gather the listed materials.';
+    return '';
+  }
+  function act(state, command, now = Date.now()) {
+    const stars = stateCatalog(state);
+    const record = stars.find(star => star.id === state.location);
+    const here = surveys(state).includes(record.id)&&['mine','faint','investigate','track','engage','scoop-start'].includes(command.type)
+      ? generateSystem(state.seed, record) : record;
+    const next = JSON.parse(JSON.stringify(state));
+    const logistics = api.logistics;
+    logistics.init(next);
+    logistics.advance(next,now);
+    next.fabricatedWeapons ??= [0];
+    api.modules.sync(next);
+    next.hullHP??=next.battle?.hull??api.modules.stats(next).hull;
+    next.victories ??= [];
+    next.battle ??= null;
+    next.surveyed ??= [...state.visited];
+    next.investigated ??= [];
+    next.deepScans ??= {};
+    next.faintScans ??= [];
+    next.patrolsTracked ??= [];
+
+    let message, kind = 'flight', scanned;
+    const fail = error => ({ error, state });
+    if (next.battle && !['fire', 'guard', 'retreat', 'debug-fuel'].includes(command.type)) {
+      return fail('Finish the engagement or disengage first.');
+    }
+    if (command.type.startsWith('base-')) {
+      const result = logistics.handle(next,command,now);
+      if (result.error) return fail(result.error);
+      next.log = [{ text: result.message, kind: 'flight' }, ...next.log].slice(0,60);
+      return { state: next, message: result.message };
+    }
+    if (command.type.startsWith('module-')) {
+      const result=api.modules.apply(next,command);
+      if(result.error)return fail(result.error);
+      next.log=[{text:result.message,kind:'flight'},...next.log].slice(0,60);
+      return {state:next,message:result.message};
+    }
+    if(command.type.startsWith('contract-')){
+      const result=api.contracts.handle(next,command,now);
+      if(result.error)return fail(result.error);
+      next.log=[{text:result.message,kind:'flight'},...next.log].slice(0,60);
+      return {state:next,message:result.message};
+    }
+    if (next.home && ['mine','investigate','scoop-start','engage'].includes(command.type)) next.home.docked = false;
+    function arrive(target, fuel) {
+      const recent = Array.isArray(next.recentJumps) ? next.recentJumps : [];
+      next.recentJumps = [...recent.slice(-2), { from: next.location, to: target.id }];
+      next.fuel -= fuel;
+      next.location = target.id;
+      if (next.home) next.home.docked = false;
+      const first = !next.visited.includes(target.id);
+      if (first) next.visited.push(target.id);
+      message = 'Arrived at ' + target.name + (surveys(next).includes(target.id) ? '.' : ' · scan pending.');
+    }
+    switch (command.type) {
+      case 'port-service': {
+        if (!surveys(next).includes(here.id)) return fail('Survey the system to locate port services.');
+        const [service, siteId] = String(command.target).split('|');
+        const revealed = (next.rescueIntel||[]).some(lead=>lead.system===here.id) || next.faintScans.includes(here.id);
+        const site = sitesAt(next.seed, generateSystem(next.seed,record), revealed).find(entry=>entry.id===siteId);
+        const quote = portService(next,site,service);
+        if (quote.error) return fail(quote.error);
+        next.cargo.materials[0] -= quote.cost;
+        if (service==='refuel') next.fuel = capacity(next);
+        else next.hullHP = api.modules.stats(next).hull;
+        message = (service==='refuel'?'Refueled':'Repaired hull')+' at '+site.name+' for '+quote.cost+' alloy.';
+        break;
+      }
+      case 'rescue-choice': {
+        const [decision, signalId] = String(command.target).split('|');
+        const offer = next.rescueOffers?.[signalId];
+        if (!offer || offer.source!==here.id || next.investigated.includes(offer.id)) return fail('There is no survivor decision here.');
+        if (decision!=='take' && decision!=='leave') return fail('Choose whether to take or leave the survivors.');
+        if (decision==='take') {
+          if (peopleAboard(next)+offer.people>api.modules.stats(next).people) return fail('Not enough passenger seats for these survivors.');
+          next.passengerGroups.push(offer);
+          message = 'Took aboard '+offer.people+(offer.people===1?' survivor.':' survivors.')+' Requested drop-off at '+offer.name+'.';
+        } else {
+          next.fuel = Math.min(capacity(next),next.fuel+3);
+          const left = awardRescueMaterials(next,here.id,[2,0,0]);
+          changeStanding(next,-6,offer.faction,-2);
+          message = 'Left the survivors and stripped the pod’s emergency supplies. Frontier Standing fell by 6.' +
+            (left?' Alloy remains in recoverable cargo.':' Recovered 2 alloy and up to 3 fuel.');
+        }
+        next.investigated.push(offer.id);
+        delete next.rescueOffers[signalId];
+        kind = 'discovery';
+        break;
+      }
+      case 'passenger-drop': {
+        const quick = command.target === 'quick';
+        const groups=next.passengerGroups.filter(group=>quick ? quickRescueTarget(next,group)===here.id : group.target===here.id);
+        if(!groups.length)return fail('No eligible survivor drop-off here.');
+        if (quick && groups.some(group=>(next.factionReputation?.[group.quickFaction] ?? 0)<=-25)) return fail('This port refuses your transponder.');
+        const people=groups.reduce((count,group)=>count+group.people,0);
+        const reward = [0,0,0];
+        const leads = [];
+        for (const group of groups) {
+          reward[0] += quick ? 2+group.people : 5+group.people*3;
+          reward[1] += quick ? 1+group.people : 3+group.people*2;
+          changeStanding(next,quick?2:5,quick?(group.quickFaction||'independent'):(group.faction||'independent'),quick?2:8);
+          if (!quick) {
+            api.contracts.record(next,'rescue',group.source,1);
+            const lead = rescueLead(next,group);
+            if (lead && ![...(next.rescueIntel||[]),...leads].some(item=>item.system===lead.system)) leads.push(lead);
+          }
+        }
+        if (leads.length) next.rescueIntel = [...(next.rescueIntel||[]),...leads].slice(-20);
+        const left = awardRescueMaterials(next,here.id,reward);
+        next.passengerGroups=next.passengerGroups.filter(group=>!groups.includes(group));
+        message='Dropped off '+people+(people===1?' survivor':' survivors')+' at '+here.name+'. '+
+          (left?'Bounty held as recoverable cargo: ':'Bounty: ')+reward[0]+' alloy and '+reward[1]+' crystal.'+
+          (leads.length?' Received a special-chart lead.':'');
+        kind='discovery';
+        break;
+      }
+      case 'mission-claim': {
+        const mission=missions.find(entry=>entry.id===command.target);
+        if(!mission||!next.home)return fail('Found a homebase to receive mission rewards.');
+        next.missionClaims??=[];
+        if(next.missionClaims.includes(mission.id))return fail('Already claimed.');
+        if(mission.progress(next)<mission.goal)return fail('Complete this mission first.');
+        next.missionClaims.push(mission.id);
+        next.resources=next.resources.map((amount,i)=>amount+mission.reward[i]);
+        message='Claimed '+mission.title+'. Supplies delivered to homebase.';
+        kind='discovery';
+        break;
+      }
+      case 'debug-jumps':
+        next.debugJumps = !debugJumps(state);
+        message = next.debugJumps ? 'Debug jumps enabled. Range and fuel limits lifted for system jumps.' : 'Debug jumps disabled.';
+        break;
+      case 'debug-fuel':
+        next.debugFuel = !debugFuel(state);
+        message = next.debugFuel ? 'Debug fuel enabled. Jumps cost zero fuel.' : 'Debug fuel disabled. Normal jump costs apply.';
+        break;
+      case 'jump': {
+        const quote = jumpQuote(state, command.target);
+        if (quote.error) return fail(quote.error);
+        const target=recordAt(state.seed,command.target);
+        next.cell=address(target.id).cell;
+        arrive(target, quote.fuel);
+        break;
+      }
+      case 'route': {
+        const quote = route(state, command.direction);
+        if (quote.error) return fail(quote.error);
+        next.galaxy = quote.galaxy;
+        next.sector = quote.sector;
+        arrive(catalog(state.seed, next.galaxy, next.sector)[0], quote.fuel);
+        break;
+      }
+      case 'mine': {
+        if (!surveys(next).includes(here.id)) return fail('Complete the system scan first.');
+        const quote = salvageQuote(next,here,now);
+        if (quote.error) return fail(quote.error);
+        const loaded = logistics.cargoError(next,quote.amounts);
+        if (loaded) return fail(loaded);
+        next.salvageTimes ??= {};
+        next.salvageTimes[here.id] = now;
+        if (!next.mined.includes(here.id)) next.mined.push(here.id);
+        logistics.addCargo(next,quote.amounts);
+        api.contracts.record(next,'salvage',here.id,quote.amounts.reduce((sum,n)=>sum+n,0));
+        message = 'Loaded ' + quote.amounts.map((amount, i) => amount ? amount + ' ' + resources[i].toLowerCase() : '').filter(Boolean).join(', ') + ' at ' + here.name + '.';
+        kind = 'salvage';
+        break;
+      }
+      case 'scan': {
+        if (surveys(next).includes(here.id)) return fail('This system is already surveyed.');
+        const scan = spectrum(next, here.id, 'survey');
+        if (!Number.isInteger(command.frequency) || Math.abs(command.frequency - scan.center) > scan.width) {
+          return fail('No lock. Tune until coherence reaches 80%.');
+        }
+        scanned=generateSystem(state.seed,record);
+        next.surveyed.push(here.id);
+        api.contracts.record(next,'survey',here.id,1);
+        message = 'Survey complete at ' + here.name + ' · ' + here.type + '.';
+        kind = rare.includes(here.type) || here.mass > 1e6 || scanned.signals.length ? 'discovery' : 'flight';
+        break;
+      }
+      case 'faint': {
+        if (!surveys(next).includes(here.id)) return fail('Complete the system survey first.');
+        if (next.faintScans.includes(here.id) || !here.signals.some(faintSignal)) return fail('No faint contacts to isolate.');
+        const scan = spectrum(next, here.id, 'faint');
+        if (!Number.isInteger(command.frequency) || Math.abs(command.frequency - scan.center) > scan.width) {
+          return fail('No lock. Tune until coherence reaches 82%.');
+        }
+        next.faintScans.push(here.id);
+        message = 'Isolated faint signatures at ' + here.name + '.';
+        kind = 'discovery';
+        break;
+      }
+      case 'deep': {
+        const error = deepQuote(state, command.target);
+        if (error) return fail(error);
+        const target = recordAt(state.seed,command.target);
+        if (command.proof !== target.type) return fail('That reference does not match all three spectral lines.');
+        next.deepScans[target.id] = target.type;
+        message = 'Deep Scan classified ' + target.name + ' · ' + target.type + '.';
+        kind = 'discovery';
+        break;
+      }
+      case 'investigate': {
+        if (!surveys(next).includes(here.id)) return fail('Complete the system scan first.');
+        const signal = here.signals.find(item => item.id === command.target);
+        if (!signal || next.investigated.includes(signal.id)) return fail('No new signal to investigate.');
+        if (faintSignal(signal) && !next.faintScans.includes(here.id)) return fail('Isolate the faint signal first.');
+        if (String(command.proof) !== String(signalPuzzle(next.seed, signal).answer)) return fail('The signal is still unresolved. Try again.');
+        if (signal.life === 'Territorial') {
+          if (next.cargo.materials[1] < 1) return fail('A remote probe requires 1 crystal aboard.');
+          next.cargo.materials[1]--;
+        }
+        const group=signal.kind==='rescue'?rescueGroup(next,here,signal):null;
+        if (group) {
+          next.rescueOffers ??= {};
+          next.rescueOffers[signal.id] = group;
+          message = 'Survivors found. Choose whether to take them aboard or leave them.';
+          kind = 'discovery';
+          break;
+        }
+        const cargoIssue=logistics.cargoError(next,signal.reward);
+        if(cargoIssue&&!group)return fail(cargoIssue);
+        next.investigated.push(signal.id);
+        if(!cargoIssue)logistics.addCargo(next,signal.reward);
+        else next.cargoDrops[here.id]=(next.cargoDrops[here.id]||[0,0,0]).map((amount,i)=>amount+signal.reward[i]);
+        message = (group?'Rescued '+group.people+(group.people===1?' survivor':' survivors')+' · requested drop-off at '+group.name+'. ':
+          signal.kind==='rescue'?'The capsule was empty. ':'')+ (cargoIssue?'Salvage remains at the site.':signal.name + ' at ' + signal.site + ' · recovered ' +
+          signal.reward.map((amount, i) => amount ? amount + ' ' + resources[i].toLowerCase() : '').filter(Boolean).join(', ') + '.');
+        kind = signal.kind === 'wreck' || signal.kind === 'cache' ? 'salvage' : 'discovery';
+        break;
+      }
+      case 'refuel':
+        if (next.scoop) return fail('Finish or cancel fuel collection first.');
+        if ((!here.depot && !logistics.docked(next)) || state.fuel === capacity(state)) return fail('Refueling requires a depot or landed homebase and an open tank.');
+        next.fuel = capacity(next);
+        message = 'Refueled at ' + here.name + '.';
+        break;
+      case 'scoop-start': {
+        if (next.scoop) return fail('Fuel collection is already running.');
+        if (!surveys(next).includes(here.id)) return fail('Survey the system before collecting fuel.');
+        if (next.fuel >= capacity(next)) return fail('Fuel tank is full.');
+        const source = fuelSources(here,next).find(item => item.id === command.target);
+        if (!source) return fail('Choose a source for gas skimming or corona tapping.');
+        next.scoop = { location: here.id, name: source.name, type: source.type, rings: source.rings, fuel: source.fuel,
+          startedAt: now, endsAt: now + source.duration };
+        message = fuelCollectionMethod(source.type) + ' started at ' + source.name + '.';
+        break;
+      }
+      case 'scoop-finish': {
+        if (!next.scoop || next.scoop.location !== here.id || now < next.scoop.endsAt) return fail('Fuel collection is still running.');
+        const recovered = Math.min(next.scoop.fuel, capacity(next) - next.fuel);
+        next.fuel += recovered;
+        message = fuelCollectionMethod(next.scoop.type) + ' recovered ' + recovered + ' fuel at ' + next.scoop.name + '.';
+        const sourceType = next.scoop.type;
+        const stress = harvestStress(sourceType, api.modules.stats(next).scoop);
+        if (stress) {
+          const damage = Math.min(Math.max(0,next.hullHP-1),stress);
+          next.hullHP -= damage;
+          if (damage) message += ' Harvest stress damaged the hull by ' + damage + '.';
+        }
+        if (['Accreting black hole','Quasar'].includes(sourceType)) {
+          const alreadySampled = next.harvestSamples || [];
+          const exotics = sourceType === 'Quasar' ? 5 :
+            Number(random(next.seed + '/' + here.id + '/harvest-sample') < .30) * 2;
+          if (!alreadySampled.includes(here.id) && (!exotics || !logistics.cargoError(next,[0,0,exotics]))) {
+            next.harvestSamples = [...alreadySampled,here.id];
+            if (exotics) {
+              next.cargo.materials[2] += exotics;
+              message += ' Recovered ' + exotics + ' exotics.';
+            }
+          }
+        }
+        next.scoop = null;
+        break;
+      }
+      case 'scoop-cancel':
+        if (!next.scoop) return fail('No active fuel collection to cancel.');
+        next.scoop = null;
+        message = 'Fuel collection canceled.';
+        break;
+      case 'engage':
+        if(next.weapon===null)return fail('Install a weapon before engaging.');
+        if (next.scoop) return fail('Finish or cancel fuel collection before engaging.');
+        if (!surveys(next).includes(here.id)) return fail('Complete the system scan first.');
+        if (!here.encounter || next.victories.includes(here.id)) return fail('No hostile contact to engage.');
+        if (!next.patrolsTracked.includes(here.id)) return fail('Track the patrol before engaging.');
+        next.battle = { enemy: here.encounter, hp: opponents[here.encounter].hp, hull: next.hullHP,
+          shield:api.modules.stats(next).shield, turn: 1, focused: false };
+        message = 'Engaged a ' + here.encounter.toLowerCase() + ' patrol.';
+        kind = 'combat';
+        break;
+      case 'track':
+        if (!surveys(next).includes(here.id) || !here.encounter || next.patrolsTracked.includes(here.id)) {
+          return fail('No new patrol to track.');
+        }
+        if (command.proof !== signalPuzzle(next.seed, patrolSignal(here)).answer) return fail('Both bearings need a clean lock.');
+        next.patrolsTracked.push(here.id);
+        message = 'Tracked a ' + here.encounter.toLowerCase() + ' patrol at ' + here.name + '.';
+        kind = 'combat';
+        break;
+      case 'guard':
+      case 'fire': {
+        const battle = next.battle;
+        if (!battle) return fail('No active engagement.');
+        const enemy = opponents[battle.enemy];
+        const guarding = command.type === 'guard';
+        const hardpoints=api.modules.layout(next).weapons;
+        const selection=command.target;
+        const armed=selection===undefined||selection===''||selection==='all'?hardpoints:
+          selection==='0'||selection==='1'?[hardpoints[Number(selection)]]:[];
+        const volley=armed.filter(tier=>tier!==null).map(tier=>weapons[tier]);
+        if(!guarding&&!volley.length)return fail('That hardpoint has no mounted weapon.');
+        const strike = battle.turn % 3 === 0 ? enemy.damage + 6 : enemy.damage;
+        const incoming = guarding ? Math.ceil(strike / 4) : strike;
+        const dealt = guarding ? 0 : volley.reduce((damage,weapon,i)=>{
+          const multiplier=weapon.type===enemy.weak?1.65:weapon.type===enemy.resist?.7:1;
+          return damage+Math.round((weapon.power+(battle.focused&&i===0?6:0))*multiplier);
+        },0);
+        battle.hp -= dealt;
+        if (battle.hp <= 0) {
+          const overflow = logistics.cargoError(next,enemy.reward);
+          if (overflow) next.cargoDrops[here.id] = enemy.reward;
+          else logistics.addCargo(next,enemy.reward);
+          next.victories.push(here.id);
+          next.battle = null;
+          message = overflow ? 'Patrol defeated. Its cargo remains here until you have space.' :
+            'Patrol defeated. Loaded ' + enemy.reward.map((amount, i) =>
+              amount ? amount + ' ' + resources[i].toLowerCase() : '').filter(Boolean).join(', ') + '.';
+        } else {
+          const fit=api.modules.stats(next);
+          const absorbed=Math.min(battle.shield??fit.shield,incoming);
+          const hullDamage=incoming-absorbed;
+          battle.shield=Math.min(fit.shield,(battle.shield??fit.shield)-absorbed+(guarding?fit.recharge:0));
+          next.shieldAbsorbed=(next.shieldAbsorbed||0)+absorbed;
+          battle.hull -= hullDamage;
+          next.hullHP=Math.max(1,battle.hull);
+          battle.focused = guarding;
+          battle.turn++;
+          const damage=hullDamage+' hull damage'+(absorbed?' · '+absorbed+' shield absorbed':'');
+          message = guarding ? 'Guarded · '+damage+'. Next shot charged.' :
+            'Dealt '+dealt+' damage · took '+damage+'.';
+          if (battle.hull <= 0) {
+            next.battle = null;
+            message = 'Emergency disengagement with 1 hull. Land at homebase for repairs.';
+          }
+        }
+        kind = 'combat';
+        break;
+      }
+      case 'retreat':
+        if (!next.battle) return fail('No active engagement.');
+        next.hullHP=Math.max(1,next.battle.hull);
+        next.battle = null;
+        message = 'Disengaged. The patrol remains in the system.';
+        kind = 'combat';
+        break;
+      default:
+        return fail('Unknown command.');
+    }
+    next.log = [{ text: message, kind }, ...next.log].slice(0, 60);
+    return { state: next, message, scanned };
+  }
+  const missions=[
+    {id:'home',title:'Break ground',detail:'Found a homebase on a surveyed, landable world.',goal:1,reward:[10,5,0],progress:s=>Number(!!s.home)},
+    {id:'survey',title:'Chart the frontier',detail:'Survey three field systems. Public depots do not count.',goal:3,reward:[12,6,1],
+      progress:s=>surveys(s).filter(id=>!id.endsWith(':0')).length},
+    {id:'haul',title:'Bring it home',detail:'Land and unload 30 units of materials at homebase.',goal:30,reward:[12,8,0],progress:s=>s.home?.delivered||0},
+    {id:'factory',title:'Build the workshop',detail:'Finish the Factory and fit a Veil Drive or better.',goal:2,reward:[18,10,2],
+      progress:s=>Number(!!s.home?.buildings.factory)+Number(s.fabricatedDrives.some(tier=>tier>=1))},
+    {id:'shield',title:'Hold the line',detail:'Absorb at least 8 damage in combat with a shield. Optional.',goal:8,reward:[16,8,3],
+      progress:s=>s.shieldAbsorbed||0},
+    {id:'trade',title:'Open a supply line',detail:'Deploy a trade depot and assign a ship to an unpaused route.',goal:1,reward:[24,16,4],
+      progress:s=>Number(!!(s.home?.openedTrade||s.home?.routes.some(route=>!route.paused&&route.ships.length)))},
+    {id:'vesper',title:'First light in Vesper',detail:'Reach Vesper and survey an arrival system.',goal:2,reward:[35,20,8],
+      progress:s=>Number(s.visited.some(id=>id.startsWith('1:')))+Number(surveys(s).some(id=>id.startsWith('1:')))},
+  ];
+  const campaignComplete = state => ['trade','vesper'].every(id=>{
+    const mission=missions.find(entry=>entry.id===id);
+    return state.missionClaims?.includes(id)||mission.progress(state)>=mission.goal;
+  });
+  const api = { drives, tanks, weapons, opponents, planetTypes, bodyTypes, bodyFamilies, bodyRegionWeights, bodyWeights, landableBody, lifeChance, lifeTypes, signalTypes, nebulaTypes, nebulaEdge, regionalStarTypes, regionalStarOdds, surveys,missions,campaignComplete,
+    spectrum, signalMode, signalPuzzle, faintSignal, patrolSignal, deepQuote, deepPuzzle, deepScanner, deepScanRange, catalog,stateCatalog,
+    generateSystem,address,frontierSide,frontierHeight,originFor,recordAt,worldPoint,
+    navigationDistance,exploredOrigins,visibleCatalog,revealRange,primaryGalaxy,isMorrow,regionName,
+    fuelSources, primaryFuelSource, fuelCollectionMethod, stellarClass, harvestProfiles, signalBackdrop, salvageQuote, localNebula, nebulaPatch, stellarDisk, ringOdds, diskOdds, debugFuel, debugJumps, debugDestination,
+    factions, density, capacity, range, galaxies, sectors, resources, classes, chart, create, currentChart,
+    distance, jumpQuote, route, buildQuote, act, random,peopleAboard,factionNames,siteDefinitions,sitesAt,publicStation,nearestRescuePort,quickRescueTarget,portService,changeStanding };
+  if (typeof module === 'object') {
+    api.logistics = require('./logistics.js')(api);
+    api.modules = require('./modules.js')(api);
+    api.contracts = require('./contracts.js')(api);
+    api.planner = require('./planner.js')(api);
+    module.exports = api;
+  }
+  else root.Frontier = api;
+})(globalThis);
+
+
+
+
+
