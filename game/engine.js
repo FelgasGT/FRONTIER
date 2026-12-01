@@ -906,7 +906,7 @@
     if (next.home && ['mine','investigate','scoop-start','engage'].includes(command.type)) next.home.docked = false;
     function arrive(target, fuel) {
       const recent = Array.isArray(next.recentJumps) ? next.recentJumps : [];
-      next.recentJumps = [...recent.slice(-2), { from: next.location, to: target.id }];
+      next.recentJumps = [...recent.slice(-4), { from: next.location, to: target.id }];
       next.fuel -= fuel;
       next.location = target.id;
       if (next.home) next.home.docked = false;

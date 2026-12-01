@@ -201,7 +201,9 @@ async function change(command) {
       const to = F.worldPoint(target);
       mobileDetails=false;
       $('chart').classList.remove('mobile-details-open');
-      flight={from,to,approachFrom:mapCenter||from,phase:'approach',start:performance.now(),duration:330,
+      const revealArrival = !state.visited.includes(target.id) &&
+        !surveyedAt(target.id) && !state.deepScans?.[target.id] && target.type !== 'Rogue system';
+      flight={from,to,targetId:target.id,revealArrival,approachFrom:mapCenter||from,phase:'approach',start:performance.now(),duration:330,
         center:mapCenter||from,zoom:mapZoom};
       requestAnimationFrame(animateJump);
       await new Promise(resolve=>setTimeout(resolve,330));
@@ -234,6 +236,7 @@ async function change(command) {
       flight.phase='transit';
       flight.start=performance.now();
       flight.duration=timing.transit;
+      flight.progress=0;
     }
   }
   FlightAudio.play(isJump ? 'jump-burst' : commandSounds[command.type]);
@@ -332,6 +335,7 @@ function animateJump(now){
     const t=phase==='charge'?0:easeJump(progress);
     flight.center={x:startPoint.x+(endPoint.x-startPoint.x)*t,y:startPoint.y+(endPoint.y-startPoint.y)*t};
     flight.zoom=mapZoom+(closeZoom-mapZoom)*blend;
+    flight.progress=progress;
     lastFlightFrame=now;
     renderMap();
   }
@@ -342,8 +346,12 @@ function paintJumpShip({ctx,width,height},flight){
   const charging=flight.phase!=='transit';
   const power=charging?.55+.26*Math.sin(performance.now()/90):1;
   const heading=Math.atan2(flight.to.y-flight.from.y,flight.to.x-flight.from.x);
+  ctx.save();
+  if (!charging && flight.revealArrival) {
+    ctx.globalAlpha = 1 - easeJump(Math.max(0, (flight.progress - .8) / .2));
+  }
   glow(ctx,x,y,charging?24+power*15:30,'#8af2d5a0');
-  ctx.save();ctx.translate(x,y);ctx.rotate(heading);
+  ctx.translate(x,y);ctx.rotate(heading);
   if(!charging){
     const trail=ctx.createLinearGradient(-90,0,-8,0);
     trail.addColorStop(0,'#ffd3a100');trail.addColorStop(1,'#ffd3a1de');
@@ -433,8 +441,18 @@ function renderMap(){
     const overlay=canvas('jump-art');
     if(overlay)paintJumpShip(overlay,flight);
     for(const star of viewport) {
+      if (flight.revealArrival && star.id === flight.targetId) continue;
       const point=F.worldPoint(star);
       disc(ctx,x(point),y(point),2,surveyedAt(star.id)?F.classes[star.type]:'#a8b8d5');
+    }
+    if (flight.revealArrival && flight.phase === 'transit' && flight.progress > .55) {
+      const arrival = easeJump((flight.progress - .55) / .45);
+      const starRadius = .7 + 11.3 * arrival;
+      ctx.save();
+      ctx.globalAlpha = arrival;
+      glow(ctx, x(flight.to), y(flight.to), starRadius * 5, '#a6bafaac');
+      disc(ctx, x(flight.to), y(flight.to), starRadius, '#edf3ff');
+      ctx.restore();
     }
     $('map-offset').textContent=flight.phase==='transit'?'In transit':flight.phase==='charge'?'Charging jump drive':'Focusing on Pathfinder';
     return;
@@ -460,7 +478,7 @@ function renderMap(){
   ctx.lineWidth = 2;
   ctx.setLineDash([6, 5]);
   ctx.strokeStyle = '#83c8edbb';
-  for (const leg of Array.isArray(state.recentJumps) ? state.recentJumps.slice(-3) : []) {
+  for (const leg of Array.isArray(state.recentJumps) ? state.recentJumps.slice(-5) : []) {
     const from = F.recordAt(state.seed, leg?.from), to = F.recordAt(state.seed, leg?.to);
     if (!from || !to) continue;
     const onChart = record => {
