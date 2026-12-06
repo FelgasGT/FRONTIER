@@ -11,12 +11,12 @@
   const planetTypes = { Rocky: [5, 1, 0], 'Ice world': [1, 5, 0], 'Gas giant': [0, 3, 3],
     'Ocean world': [0, 5, 1], Desert: [4, 2, 0], 'Debris field': [1, 1, 1],
     'Barren / Airless': [5, 0, 0], 'Volcanic / Magma': [4, 0, 2], 'Toxic / Greenhouse': [0, 4, 2],
-    'Asteroid / Proto-belt': [3, 3, 0], 'Anomalous / Ruin': [0, 3, 3] };
+    'Asteroid / Proto-belt': [3, 3, 0], 'Anomalous / Ruin': [0, 3, 3], 'Ice giant':[0,4,2], 'Iron world':[8,1,0], 'Ammonia ocean world':[0,4,3], 'Ammonia terrestrial world':[2,4,2], 'Earthlike world':[3,5,1] };
   const lifeChance = { Rocky: .28, 'Ice world': .17, 'Gas giant': .08, 'Ocean world': .52, Desert: .22,
     'Debris field': 0, 'Barren / Airless': 0, 'Volcanic / Magma': .03, 'Toxic / Greenhouse': .11,
-    'Asteroid / Proto-belt': 0, 'Anomalous / Ruin': .06 };
+    'Asteroid / Proto-belt': 0, 'Anomalous / Ruin': .06, 'Ice giant':.01, 'Iron world':0, 'Ammonia ocean world':.12, 'Ammonia terrestrial world':.05, 'Earthlike world':.72 };
   const bodyTypes = ['Rocky','Gas giant','Barren / Airless','Ice world','Desert','Asteroid / Proto-belt',
-    'Ocean world','Toxic / Greenhouse','Volcanic / Magma','Debris field','Anomalous / Ruin'];
+    'Ocean world','Toxic / Greenhouse','Volcanic / Magma','Debris field','Anomalous / Ruin','Ice giant','Iron world','Ammonia ocean world','Ammonia terrestrial world','Earthlike world'];
   const bodyFamilies = [
     { name:'Main-sequence', count:[2,7], odds:[22,20,16,12,10,7,6,4,2,.8,.2] },
     { name:'Young / Hyper-energetic', count:[1,5], odds:[10,16,14,4,8,20,1,10,12,4.5,.5] },
@@ -30,7 +30,21 @@
     { 'Debris field':1.8, 'Volcanic / Magma':1.4, 'Anomalous / Ruin':3, 'Ocean world':.2, Rocky:.6 },
   ];
   const legacyBodyTiles = new Set([0,5999,6000,11999,23998,41996,47994,59994,71992,83990,95989,107988,125986]);
-  const landableBody = type => type !== 'Gas giant' && type !== 'Debris field' && type !== 'Asteroid / Proto-belt';
+  const giantBody = type => type==='Gas giant'||type==='Ice giant';
+  const landableBody = type => !giantBody(type)&&type!=='Debris field'&&type!=='Asteroid / Proto-belt';
+  const preservedBodyCatalog=new Set(), preservedAmmoniaCatalog=new Set(), preservedEarthlikeCatalog=new Set();
+  function preserveEarthlikeCatalog(ids){
+    preservedEarthlikeCatalog.clear();
+    for(const id of ids)preservedEarthlikeCatalog.add(id);
+  }
+  function preserveAmmoniaCatalog(ids){
+    preservedAmmoniaCatalog.clear();
+    for(const id of ids)preservedAmmoniaCatalog.add(id);
+  }
+  function preserveBodyCatalog(ids){
+    preservedBodyCatalog.clear();
+    for(const id of ids)preservedBodyCatalog.add(id);
+  }
   function bodyFamily(type) {
     if (['Yellow dwarf','Red dwarf','Blue giant','Orange giant'].includes(type)) return 0;
     if (['Protostar','Red supergiant','Blue supergiant','Wolf–Rayet','Thorne–Żytkow object'].includes(type)) return 1;
@@ -64,6 +78,23 @@
     fossil: { name: 'Stellar fossil', action: 'Analyze the fossil', reward: [0, 4, 5] },
     relay: { name: 'Derelict relay', action: 'Recover relay components', reward: [9, 5, 2] },
   };
+  const humanSignalKinds = new Set(['wreck','cache','beacon','rescue','ruins','relay']);
+  const preservedHumanSignals = new Set();
+  function preserveHumanSignals(ids) {
+    preservedHumanSignals.clear();
+    for (const id of ids) preservedHumanSignals.add(id);
+  }
+  function humanActivity(seed, record) {
+    const {galaxy,sector} = address(record.id);
+    if (!isMorrow(galaxy,sector)) return true;
+    const zone=regionName(worldPoint(record));
+    const chance=zone==='Outer Void'?.002:zone==='Deep Dark'?.08:1;
+    return random(seed+'/'+record.id+'/human-activity-v1') < chance;
+  }
+  function filterHumanSignals(seed, record, signals) {
+    if (humanActivity(seed,record)) return signals;
+    return signals.filter(signal=>!humanSignalKinds.has(signal.kind)||preservedHumanSignals.has(signal.id));
+  }
   const nebulaTypes = Object.freeze([
     { name: 'Emission', color: '#843253', haze: '#f786ab', detail: 'Ionized gas glows under nearby ultraviolet light.' },
     { name: 'Reflection', color: '#354f89', haze: '#8eb8ff', detail: 'Fine dust scatters the light of nearby stars.' },
@@ -75,7 +106,7 @@
   const cloudNames = ['Cinder', 'Mothlight', 'Harrow', 'Knell', 'Sable', 'Glasswake', 'Vesper', 'Ashfall', 'Rime', 'Horizon', 'Vigil', 'Ember'];
   const cloudForms = ['Veil', 'Shroud', 'Drift', 'Wreath', 'Reach', 'Coil', 'Basin', 'Lace'];
   const cloudChance = .025;
-  const ringOdds = { 'Gas giant': .82, Rocky: .012, 'Ice world': .02, 'Ocean world': .003, Desert: .008 };
+  const ringOdds = { 'Gas giant': .82, 'Ice giant':.35, Rocky: .012, 'Ice world': .02, 'Ocean world': .003, Desert: .008 };
   const diskOdds = { 'Yellow dwarf': .15, 'Red dwarf': .06, 'Blue giant': .08, 'Orange giant': .03, 'White dwarf': .04 };
   const weapons = [
     { name: 'Pulse Array', type: 'Energy', power: 10, cost: [0, 0, 0] },
@@ -94,7 +125,7 @@
     'Neutron star': '#94edff', Magnetar: '#f1a1ff', 'Black hole': '#ff884f',
     'Supermassive black hole': '#ffc36c', Quasar: '#c5a6ff',
     'Brown dwarf': '#bb795f', 'Red supergiant': '#ff9070', 'Blue supergiant': '#8ed6ff',
-    'Black dwarf': '#777886', 'Protostar': '#ffc0ab', 'Pulsar': '#b3f8ff',
+    'Protostar': '#ffc0ab', 'Pulsar': '#b3f8ff',
     'Accreting black hole': '#ff9bce', 'Thorne–Żytkow object': '#f6a66f',
     'Binary black hole': '#bfa5ff', 'Rogue system': '#9da7bb',
   };
@@ -189,14 +220,21 @@
     const data=id.split(':').map(Number);
     return {galaxy:data[0],sector:data[1],cell:data.length===4?data[2]:0,index:data.at(-1)};
   };
-  const regionalStarTypes = ['Yellow dwarf','Red dwarf','Orange giant','Blue giant','Brown dwarf','White dwarf',
+  const rolledStarTypes = ['Yellow dwarf','Red dwarf','Orange giant','Blue giant','Brown dwarf','White dwarf',
     'Protostar','Red supergiant','Blue supergiant','Wolf–Rayet','Black dwarf','Neutron star','Pulsar','Black hole','Magnetar'];
-  const regionalStarOdds = [
+  const rolledStarOdds = [
     [30,26,14,10,8,6,3,1.5,1,.25,.10,.08,.05,.02,0],
     [23,21,11,8,14,12,4,3,2,1.2,.8,.5,.3,.15,.05],
     [14,16,8,6,18,16,5,3.5,2.5,2.5,4,2.5,2,2.5,1.5],
     [11,10,6,6,15,16,5,3,3,5.5,8,4.5,2,4.5,2.5],
   ];
+  // Keep the original roll boundaries so existing coordinates retain their systems.
+  const retiredStarIndex = rolledStarTypes.indexOf('Black dwarf');
+  const whiteDwarfIndex = rolledStarTypes.indexOf('White dwarf');
+  const regionalStarTypes = rolledStarTypes.filter((_,index)=>index!==retiredStarIndex);
+  const regionalStarOdds = rolledStarOdds.map(weights=>weights
+    .map((weight,index)=>index===whiteDwarfIndex?weight+weights[retiredStarIndex]:weight)
+    .filter((_,index)=>index!==retiredStarIndex));
   const specialCharts = {
     15000510: ['Supermassive black hole','Crown of Silence'],
     15001020: ['Quasar','Far Lantern'],
@@ -217,20 +255,44 @@
     const zone = regionName(point);
     const region = Math.max(0, galaxyZones.findIndex(entry => entry.name === zone));
     const cloud = localNebula(seed, 0, 0, record);
-    const weights = regionalStarOdds[region].map((weight,index) => index === 6 && !cloud ? 0 : weight);
+    const weights = rolledStarOdds[region].map((weight,index) => index === 6 && !cloud ? 0 : weight);
     let cursor = randomValue * weights.reduce((sum,weight) => sum + weight, 0);
     for (const [index, weight] of weights.entries()) {
       cursor -= weight;
-      if (cursor < 0) return regionalStarTypes[index];
+      if (cursor < 0) return rolledStarTypes[index];
     }
-    return regionalStarTypes[0];
+    return rolledStarTypes[0];
   }
+  const protoplanetaryShowcaseId='0:0:286:6';
+  const protoplanets=[['Rocky',18],['Gas giant',72],['Gas giant',230],['Ice giant',510],['Ice world',930]];
+  const anomalyShowcaseId='0:0:284:10';
+  const bodyShowcases=Object.fromEntries([
+    ['Cinder Crucible','Volcanic / Magma'],['Caustic Garden','Toxic / Greenhouse'],
+    ['Dune Meridian','Desert'],['Bedrock Array','Rocky'],
+    ['Banded Court','Gas giant'],['Silent Impacts','Barren / Airless'],
+    ['Glacial Choir','Ice world'],['Proto Arc','Asteroid / Proto-belt'],
+    ['Pelagic Quartet','Ocean world'],['Wreck Drift','Debris field'],
+    ['Fold Archive','Anomalous / Ruin'],['Azure Giants','Ice giant'],
+    ['Ferric Range','Iron world'],['Viridian Basin','Ammonia ocean world'],
+    ['Ochre Continents','Ammonia terrestrial world'],['Temperate Quartet','Earthlike world'],
+  ].map(([name,type],index)=>['0:0:'+(index<11?285:286)+':'+(index%11+1),{name,type}]));
   const compactTestSystems = {
+    ...Object.fromEntries(Object.entries(bodyShowcases).map(([id,{name}])=>[id,[name,'Yellow dwarf',1.04]])),
+    [protoplanetaryShowcaseId]: ['The Cradle', 'Protostar', 1.65],
+    [anomalyShowcaseId]: ['Broken Geometry','Yellow dwarf',1.04],
     '0:0:209979:4': ['Ashmouth','Black hole',18.4],
     '0:0:209978:9': ['The Iron Bell','Magnetar',1.9],
     '0:0:209979:5': ['The Hollow Crown','Supermassive black hole',4200000],
     '0:0:215978:10': ['Last Ember','Neutron star',1.45],
   };
+  const supergiantShowcaseId = '0:0:29982002:8';
+  const pulsarAnchorageId = '0:0:29316004:0';
+  const smallBlackHoleId = '0:0:29988002:5';
+  const galacticCoreId = '0:0:520:0';
+  const closeBinaryId = '0:0:29988002:6';
+  const cinderAndPearlId = '0:0:29988002:7';
+  const ordinalNames = ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII',
+    'XIII','XIV','XV','XVI','XVII','XVIII','XIX','XX'];
   function supermassiveCompanions(seed, id) {
     const roll = salt => random(seed+'/'+id+'/supermassive-companion/'+salt);
     const starMass = Number((.65+roll('stellar-mass')*8).toFixed(2));
@@ -242,7 +304,31 @@
     }
     return companions;
   }
-  function catalog(seed, galaxy, sector, cell=0) {
+  function classifyBinary(seed,record) {
+    if(preservedSystems.has(record.id)||record.depot)return record;
+    const roll=random(seed+'/'+record.id+'/binary-kind-v1');
+    const {type,companions,id,primaryMass}=record;
+    // Catalogue tuning rates, conditional on the eligible parent population.
+    if(type==='Black hole'&&!companions.length&&roll<.0005){
+      const secondaryMass=Number((primaryMass*.72).toFixed(2));
+      return {...record,type:'Binary black hole',systemKind:'binary_black_hole',
+        secondaryMass,mass:Number((primaryMass+secondaryMass).toFixed(2))};
+    }
+    if(['Neutron star','Pulsar'].includes(type)&&!companions.length&&roll<.005){
+      const companionType=roll<.0008?'Black hole':roll<.0015?'White dwarf':
+        random(seed+'/'+id+'/binary-pulsar')<.45?'Pulsar':'Neutron star';
+      const companionMass={ 'Black hole':8.3,'White dwarf':.7,'Neutron star':1.39,Pulsar:1.55 }[companionType];
+      const systemKind={ 'Black hole':'neutron_black_hole','White dwarf':'neutron_white_dwarf',
+        'Neutron star':'double_neutron_star',Pulsar:'double_neutron_star' }[companionType];
+      return {...record,systemKind,companions:[{type:companionType,mass:companionMass}],
+        mass:Number((primaryMass+companionMass).toFixed(2))};
+    }
+    if(companions.length!==1||!['Yellow dwarf','Red dwarf'].includes(type)||roll>=.006)return record;
+    const [companion]=companions;
+    const radii=stellarDiameterKm(type,primaryMass,id)+stellarDiameterKm(companion.type,companion.mass,id+'/companion/0');
+    return {...record,systemKind:'close_binary',binarySeparationAu:Number((radii*.46/149597870.7).toPrecision(3))};
+  }
+  function catalogCandidates(seed, galaxy, sector, cell=0) {
     if(cell) {
       const roll=(index,tag)=>random([seed,'frontier-v1',galaxy,sector,cell,index,tag].join('/'));
       const columns=['K','M','N','V','Z'];
@@ -251,6 +337,11 @@
         const [baseX,baseY] = anchors[index];
         const x = index ? (baseX+(roll(index,'x')-.5)*5)*density[sector] : 0;
         const y = index ? (baseY+(roll(index,'y')-.5)*5)*density[sector] : 0;
+        if(id===galacticCoreId){
+          const mass=40_000_000_000;
+          return {id,name:'Anchorage 520',type:'Supermassive black hole',x,y,primaryMass:mass,
+            mass:mass+1.4,companions:[{type:'Neutron star',mass:1.4}],depot:false};
+        }
         const testSystem = compactTestSystems[id];
         if (testSystem) {
           const [name,type,mass] = testSystem;
@@ -270,10 +361,32 @@
           const companionMass=Number((.12+roll(index,'companion'+n)*.6).toFixed(2));
           return {type:companionMass<.58?'Red dwarf':'Yellow dwarf',mass:companionMass};
         });
-        return { id, name: special ? special[1] : index === 0 ? 'Anchorage '+cell :
+        const record = { id, name: special ? special[1] : index === 0 ? 'Anchorage '+cell :
           columns[index%columns.length]+String(cell)+'-'+(index+1), x, y,
           mass:Number((mass+companions.reduce((sum,body)=>sum+body.mass,0)).toFixed(type==='Rogue system'?4:2)),
           primaryMass:mass,type,companions,depot:index===0 };
+        if (id === supergiantShowcaseId) {
+          const companion = {type:'Red dwarf',mass:.47};
+          return {...record,type:'Red supergiant',primaryMass:60,primaryRadiusSolar:2400,
+            mass:60.47,companions:[companion]};
+        }
+        if (id === pulsarAnchorageId) {
+          return {...record,type:'Pulsar',primaryMass:1.6,mass:1.6};
+        }
+        if (id === smallBlackHoleId) {
+          return {...record,type:'Black hole',primaryMass:5.2,mass:5.83,compactScale:.48};
+        }
+        if (id === cinderAndPearlId) {
+          return {...record,name:'Cinder and Pearl',type:'Blue supergiant',systemKind:'close_binary',primaryMass:24,mass:24.92,
+            diameterKm:42600000,binarySeparationAu:(42600000+13000)/299195741.4,
+            companions:[{type:'White dwarf',mass:.92,diameterKm:13000}]};
+        }
+        if (id === closeBinaryId) {
+          return {...record,name:'Twin Furnaces',type:'Blue supergiant',systemKind:'close_binary',primaryMass:55,mass:98,
+            diameterKm:155837920,binarySeparationAu:1.08,
+            companions:[{type:'Blue supergiant',mass:43,diameterKm:122444080}]};
+        }
+        return special ? record : classifyBinary(seed,classifyCoolRemnant(record));
       });
     }
     return anchors.slice(0, sector === 3 ? 14 : 12).map(([x, y, name, type], i) => {
@@ -303,16 +416,32 @@
         primaryMass: mass, type, companions, depot: i === 0 };
     });
   }
+  const preservedSystems = new Set();
+  const catalogVersion = 'frontier-catalog-20261202-spiral-v2';
+  function preserveCatalogSystems(ids) {
+    preservedSystems.clear();
+    for (const id of ids) preservedSystems.add(id);
+  }
+  function catalog(seed, galaxy, sector, cell=0) {
+    const records = catalogCandidates(seed,galaxy,sector,cell);
+    if (!cell || !isMorrow(galaxy,sector)) return records;
+    return records.filter(star => {
+      if (preservedSystems.has(star.id) || compactTestSystems[star.id] || star.id==='0:0:209978:3' ||
+          star.id===pulsarAnchorageId || star.id===supergiantShowcaseId || star.id===smallBlackHoleId || star.id===closeBinaryId || star.id===galacticCoreId ||
+          (specialCharts[cell] && address(star.id).index===11)) return true;
+      return random(seed+'/spiral-population-v2/'+star.id) < galacticStructure(worldPoint(star)).population;
+    });
+  }
   const stateCatalog=state=>catalog(state.seed,state.galaxy,state.sector,state.cell||0);
   const originFor=state=>stateCatalog(state).find(star=>star.id===state.location);
   const chartSpacing = 42, revealRange = 100;
   const startingColumn = 2480, startingRow = 2500;
   const galaxyWidth = frontierSide * chartSpacing, galaxyHeight = frontierHeight * chartSpacing;
   const galaxyZones = Object.freeze([
-    Object.freeze({ name: 'Core & Inner Reach', edge: .30, color: '#b0978b' }),
-    Object.freeze({ name: 'Fringes', edge: .51, color: '#aa9373' }),
-    Object.freeze({ name: 'Deep Dark', edge: .84, color: '#7099a9' }),
-    Object.freeze({ name: 'Outer Void', edge: 1, color: '#7885af' })
+    Object.freeze({ name: 'Core & Inner Reach', edge: .30, color: '#b0978b', arm:.96, gap:.58 }),
+    Object.freeze({ name: 'Fringes', edge: .51, color: '#aa9373', arm:.88, gap:.20 }),
+    Object.freeze({ name: 'Deep Dark', edge: .84, color: '#7099a9', arm:.62, gap:.065 }),
+    Object.freeze({ name: 'Outer Void', edge: 1, color: '#7885af', arm:.25, gap:.012 })
   ]);
   const isMorrow = (galaxy, sector) => galaxy === 0 && sector === 0;
   // A monotonic grid keeps all existing IDs while spacing tiles farther apart toward the rim.
@@ -331,7 +460,32 @@
     return low;
   }
   const mainBubble = Object.freeze({ x: galacticAxis(startingColumn, frontierSide), y: 0, radius: 500 });
-  const primaryGalaxy = Object.freeze({ width: galaxyWidth, height: galaxyHeight, bubble: mainBubble, zones: galaxyZones });
+  const alienNear = mainBubble.radius+80;
+  const deepDarkMidpoint = (galaxyZones[1].edge+galaxyZones[2].edge)/2;
+  const alienFar = galaxyHeight/2*Math.sqrt(deepDarkMidpoint**2-(mainBubble.x/(galaxyWidth/2))**2);
+  const activityZones = Object.freeze([
+    Object.freeze({id:'alien',name:'Alien activity',x:mainBubble.x,y:-(alienNear+alienFar)/2,
+      rx:8200,ry:(alienFar-alienNear)/2,color:'#ba9bff',encounter:'Alien',chance:.38}),
+    Object.freeze({id:'pirate',name:'Pirate activity',x:mainBubble.x+785,y:0,
+      rx:350,ry:350,color:'#ff9471',encounter:'Pirate',chance:.52}),
+    Object.freeze({id:'hidden',name:'Hidden Mini-Bubble',x:0,y:28000,
+      rx:380,ry:380,color:'#7ed4c5',hidden:true}),
+  ]);
+  const inActivityZone = (point,zone) =>
+    ((point.x-zone.x)/zone.rx)**2+((point.y-zone.y)/zone.ry)**2<=1;
+  function activityZone(record) {
+    const {galaxy,sector} = address(record.id);
+    if (!isMorrow(galaxy,sector)) return null;
+    const point=worldPoint(record);
+    return activityZones.find(zone=>inActivityZone(point,zone)) ?? null;
+  }
+  function activityEncounter(seed,record) {
+    const zone=activityZone(record);
+    return zone?.encounter && random(seed+'/'+record.id+'/territory-patrol-v1')<zone.chance
+      ? zone.encounter : null;
+  }
+  const armCount = 5, armTwist = 5.2;
+  const primaryGalaxy = Object.freeze({ width: galaxyWidth, height: galaxyHeight, bubble: mainBubble, zones: galaxyZones, activityZones, armCount, armTwist });
   function worldPoint(record) {
     const { galaxy, sector, cell } = address(record.id);
     const column = cell % frontierSide, row = Math.floor(cell / frontierSide);
@@ -347,6 +501,23 @@
     if (distance(point, mainBubble) <= mainBubble.radius) return 'Main Bubble';
     const radius = Math.hypot(point.x / (galaxyWidth / 2), point.y / (galaxyHeight / 2));
     return (galaxyZones.find(zone => radius <= zone.edge) || galaxyZones.at(-1)).name;
+  }
+  function galacticStructure(point) {
+    if (distance(point,mainBubble)<=mainBubble.radius) return {band:'Main Bubble',population:1};
+    if (inActivityZone(point,activityZones[2])) return {band:'Hidden Mini-Bubble',population:1};
+    const x=point.x/(galaxyWidth/2), y=point.y/(galaxyHeight/2);
+    const radius=Math.hypot(x,y);
+    if (radius<.10) return {band:'Central core',population:1};
+    const zone=galaxyZones.find(entry=>radius<=entry.edge) ?? galaxyZones.at(-1);
+    const spacing=2*Math.PI/armCount;
+    const winding=(Math.atan2(y,x)-radius*armTwist)/spacing;
+    const armIndex=Math.round(winding);
+    const offset=Math.abs(winding-armIndex);
+    const arm=1+(armIndex%armCount+armCount)%armCount;
+    const band=offset<=.13?'Spiral Arm '+arm:offset<=.27?'Arm '+arm+' edge':'Interarm gap';
+    const blend=Math.max(0,Math.min(1,(.30-offset)/.20));
+    const population=zone.gap+(zone.arm-zone.gap)*blend*blend*(3-2*blend);
+    return {band,population};
   }
   const navigationDistance=(a,b)=>distance(worldPoint(a),worldPoint(b));
   function recordAt(seed,id){
@@ -365,7 +536,7 @@
       return record?[worldPoint(record)]:[];
     });
   }
-  function visibleCatalog(state,center,radius,origins=exploredOrigins(state)){
+  function visibleCatalog(state,center,radius,origins=exploredOrigins(state),readCatalog=catalog){
     const primary = isMorrow(state.galaxy, state.sector);
     const padding = 32;
     const tileAt = (position, count) => primary ? galacticTile(position, count) : Math.ceil(position / chartSpacing);
@@ -377,7 +548,7 @@
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
       const column = primary ? (x - startingColumn + frontierSide) % frontierSide : x;
       const row = primary ? (y - startingRow + frontierHeight) % frontierHeight : y;
-      for (const star of catalog(state.seed, state.galaxy, state.sector, row * frontierSide + column)) {
+      for (const star of readCatalog(state.seed, state.galaxy, state.sector, row * frontierSide + column)) {
         const point=worldPoint(star);
         if(distance(center,point)<=radius&&origins.some(origin=>distance(origin,point)<=revealRange))visible.push(star);
       }
@@ -386,10 +557,14 @@
   }
   function generateSystem(seed, record) {
     const { id, name, type } = record;
+    if(id===galacticCoreId||id===cinderAndPearlId)return {...withStellarDiameters(record),disk:null,planets:[],debris:[0,0,0],yield:[0,0,0],encounter:null,signals:[]};
     const {galaxy,sector,cell,index:i}=address(id);
     const roll = cell?tag=>random([seed,'frontier-detail-v1',id,tag].join('/')):systemRoll(seed, galaxy, sector, i);
     const revised = isMorrow(galaxy,sector) && !legacyBodyTiles.has(cell);
-    const family = bodyFamily(type);
+    const showcase = id === supergiantShowcaseId;
+    const bodyPrimary = id===smallBlackHoleId ? 'Blue supergiant' :
+      showcase || id===pulsarAnchorageId ? 'Yellow dwarf' : record.coolRemnant ? 'Black dwarf' : type;
+    const family = bodyFamily(bodyPrimary);
     const zone = regionName(worldPoint(record));
     const region = Math.max(0, galaxyZones.findIndex(entry => entry.name === zone));
     const weights = revised ? bodyWeights(family, region) : null;
@@ -397,17 +572,38 @@
     const rawCount = revised ? minBodies + Math.floor(roll('body-count-v2') * (maxBodies-minBodies+1)) :
       i === 0 ? 3 : type === 'Quasar' ? 0 : Math.floor(roll('planets') * (cell?13:5));
     const fallback = revised && rawCount === 0 && roll('debris-fallback-v2') < .90;
-    const count = type === 'Rogue system' ? 3 : type === 'Brown dwarf' || fallback ? Math.max(1,rawCount) : rawCount;
+    const bodyShowcase=bodyShowcases[id];
+    const expandedGasShowcase = bodyShowcase?.name === 'Banded Court';
+    const jetProtostar=type==='Protostar'&&localNebula(seed,galaxy,sector,record)?.type==='Molecular cloud'&&roll('jet-protostar')<.21;
+    const youngDisk=id===protoplanetaryShowcaseId;
+    const count = youngDisk ? protoplanets.length : bodyShowcase ? (expandedGasShowcase ? 14 : 4) : id===anomalyShowcaseId ? 3 : id===closeBinaryId ? 2 : showcase ? 20 : type === 'Rogue system' ? 3 :
+      type === 'Brown dwarf' || fallback ? Math.max(1,rawCount) : rawCount;
+    const showcaseWeights = showcase
+      ? weights.map((weight,index) => bodyTypes[index]==='Asteroid / Proto-belt'||bodyTypes[index]==='Debris field' ? 0 : weight)
+      : null;
     const planets = Array.from({ length: count }, (_, p) => {
-      const world = type === 'Rogue system' ? (p ? 'Ice world' : 'Gas giant') :
+      let world = youngDisk ? protoplanets[p][0] : bodyShowcase ? bodyShowcase.type : id===anomalyShowcaseId ? 'Anomalous / Ruin' : id===closeBinaryId ? (p?'Gas giant':'Rocky') : type === 'Rogue system' ? (p ? 'Ice world' : 'Gas giant') :
         type === 'Brown dwarf' && !p ? 'Gas giant' : fallback ? 'Debris field' :
-        revised ? drawBody(weights,roll('body-type-v2'+p)) :
+        revised ? drawBody(showcase && p>=2 ? showcaseWeights : weights,roll('body-type-v2'+p)) :
         ['Rocky', 'Ice world', 'Gas giant', 'Ocean world', 'Desert'][Math.floor(roll('planet' + p) * 5)];
+      if(revised&&i&&!youngDisk&&!showcase&&!bodyShowcase&&id!==closeBinaryId&&type!=='Rogue system'&&!preservedBodyCatalog.has(id)){
+        const variant=roll('body-variant-v1/'+p);
+        if(['Gas giant','Ice world'].includes(world)&&p>=Math.floor(count/2)&&variant<[.06,.12,.19,.24][region])world='Ice giant';
+        if(['Rocky','Barren / Airless'].includes(world)&&variant<[.014,.025,.038,.045][region])world='Iron world';
+      }
+      if(revised&&i&&!youngDisk&&!showcase&&!bodyShowcase&&id!==closeBinaryId&&type!=='Rogue system'&&!preservedAmmoniaCatalog.has(id)){
+        const chance=roll('ammonia-world/'+p);
+        if(['Ocean world','Ice world'].includes(world)&&chance<[.012,.03,.065,.09][region])world='Ammonia ocean world';
+        else if(['Ice world','Barren / Airless','Toxic / Greenhouse'].includes(world)&&chance<[.025,.055,.10,.14][region])world='Ammonia terrestrial world';
+      }
+      if(revised&&i&&!youngDisk&&!showcase&&!bodyShowcase&&!preservedEarthlikeCatalog.has(id)&&world==='Ocean world'
+        &&['Yellow dwarf','Red dwarf','Orange giant'].includes(type)&&roll('earthlike-world/'+p)<.18)world='Earthlike world';
       const ringRoll = roll('planetRing' + p);
-      return { name: name + ' ' + (['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'][p]), type: world, phase: roll('phase' + p) * Math.PI * 2,
+      return { name: name + ' ' + (ordinalNames[p] ?? p+1), type: world, phase: roll('phase' + p) * Math.PI * 2,
+        ...(youngDisk?{orbitAu:protoplanets[p][1]}:{}),
         rings: ringRoll < ringOdds[world] ? world === 'Gas giant' && ringRoll < .18 ? 'broad' : 'faint' : null };
     });
-    const disk = stellarDisk(seed, record);
+    const disk = youngDisk||jetProtostar ? 'protoplanetary' : stellarDisk(seed, record);
     const signals = [];
     const addSignal = (kind, site, suffix, life) => signals.push({
       id: id + '/' + suffix, kind, site, life,
@@ -439,8 +635,9 @@
     const salvage = i === 0 ? [0, 0, 0] : [9 + sector * 5 + Math.floor(roll('a') * 7),
       5 + sector * 3 + Math.floor(roll('c') * 5), sector + (rare.includes(type) || i >= 12 ? 5 : 0)];
     if (type === 'Protostar') { salvage[1] += 18; salvage[2] += 6; }
-    const sources = [...planets, { name: 'Debris field', type: 'Debris field' }];
-    sources.forEach(source => { source.deposit = [0, 0, 0]; });
+    const debrisSource = { name: 'Debris field', type: 'Debris field', deposit: [0, 0, 0] };
+    planets.forEach(planet => { planet.deposit = [0, 0, 0]; });
+    const sources = [...(expandedGasShowcase ? planets.slice(0,4) : planets), debrisSource];
     salvage.forEach((total, resource) => {
       const weights = sources.map(source => planetTypes[source.type][resource]);
       const sum = weights.reduce((a, b) => a + b);
@@ -459,9 +656,72 @@
         }
       });
     }
-    const encounter = sector && i && (i === 2 || roll('hostile') < .32)
+    const legacyEncounter = sector && i && (i === 2 || roll('hostile') < .32)
       ? (sector === 1 || (sector === 3 && i % 2 === 0) ? 'Pirate' : 'Alien') : null;
-    return { ...record, disk, planets, debris: sources.at(-1).deposit, yield: salvage, encounter, signals };
+    const encounter = activityEncounter(seed,record) ?? legacyEncounter;
+    return { ...withStellarDiameters(record), disk, ...(youngDisk?{diskRadiusAu:2150}:jetProtostar?{jetProtostar:true,diskRadiusAu:Math.round(95+roll('jet-disk-radius')*480)}:{}), planets:withPlanetaryBodies(seed,id,planets), debris: sources.at(-1).deposit, yield: salvage, encounter,
+      signals:filterHumanSignals(seed,record,signals) };
+  }
+  const nominalSolarDiameters={
+    'Red dwarf':.35,'Yellow dwarf':1,'Orange giant':12,'Blue giant':7,'Red supergiant':650,
+    'Blue supergiant':45,Protostar:3,'Wolf–Rayet':5,'Brown dwarf':.10,
+    'White dwarf':.009,'Black dwarf':.009,'Thorne–Żytkow object':520,
+  };
+  function stellarDiameterKm(type,mass,key) {
+    if(/black hole|quasar/i.test(type))return Math.max(1,Math.round(mass*5.906));
+    if(['Neutron star','Pulsar','Magnetar'].includes(type))return 20+Math.floor(random(key+'/diameter')*9);
+    if(type==='Rogue system')return null;
+    return Math.round(1391410*(nominalSolarDiameters[type]??1)*(.78+random(key+'/diameter')*.44));
+  }
+  function classifyCoolRemnant(record) {
+    return record.type==='Black dwarf' ? {...record,type:'White dwarf',coolRemnant:true} : record;
+  }
+  function withStellarDiameters(record) {
+    record = classifyCoolRemnant(record);
+    if(record.binarySeparationAu)record={...record,systemKind:'close_binary'};
+    if(record.type==='Binary black hole')record={...record,systemKind:'binary_black_hole'};
+    return {...record,diameterKm:record.diameterKm??
+      (record.primaryRadiusSolar ? Math.round(record.primaryRadiusSolar*1391410) :
+        stellarDiameterKm(record.type,record.primaryMass,record.id)),
+      companions:record.companions.map((star,index)=>({...star,diameterKm:star.diameterKm??
+        stellarDiameterKm(star.type,star.mass,record.id+'/companion/'+index)}))};
+  }
+  const bodyDimensions = {
+    Rocky:[5500,15500,1], 'Ice world':[1300,9500,.55], 'Gas giant':[46000,155000,.24],
+    'Ocean world':[8000,18000,.85], Desert:[4200,14000,.86], 'Barren / Airless':[750,8800,.69],
+    'Volcanic / Magma':[2700,14500,1.04], 'Toxic / Greenhouse':[6400,16800,.94],
+    'Anomalous / Ruin':[3600,14600,.81], 'Ice giant':[36000,58000,.26], 'Iron world':[3300,12900,1.42], 'Ammonia ocean world':[7200,17200,.76], 'Ammonia terrestrial world':[2600,12300,.69], 'Earthlike world':[8700,15600,.96],
+  };
+  const bodyMass = (diameterKm,density) => (diameterKm/12742)**3*density;
+  function withPlanetaryBodies(seed,id,planets) {
+    return planets.map((planet,index)=>{
+      const dimensions=bodyDimensions[planet.type];
+      if(!dimensions||planet.diameterKm&&Array.isArray(planet.moons))return planet;
+      const key=seed+'/'+id+'/body-dimensions/'+index;
+      const roll=salt=>random(key+'/'+salt);
+      const [min,max,density]=dimensions;
+      const diameterKm=Math.round(min+(max-min)*(.12*roll('diameter')+.88*roll('diameter')**1.4));
+      const massEarth=bodyMass(diameterKm,density*(.74+.52*roll('density')));
+      const mode=roll('moon-count');
+      const giant=giantBody(planet.type);
+      const count=giant
+        ? mode<.10?0:mode<.63?1+Math.floor(roll('moon-group')*3):
+          mode<.95?4+Math.floor(roll('moon-group')*4):mode<.99?8+Math.floor(roll('moon-group')*2):10+Math.floor(roll('moon-group')*3)
+        :mode<.73?0:mode<.95?1:mode<.998?2:3;
+      const moons=Array.from({length:count},(_,moonIndex)=>{
+        const salt='moon/'+moonIndex+'/';
+        const sample=tag=>roll(salt+tag);
+        const maximum=Math.min(giant?5900:3200,diameterKm*(giant?.095:.29));
+        const ceiling=Math.max(8,maximum);
+        const moonDiameter=Math.round(8+(ceiling-8)*sample('diameter')**2.5);
+        const ice=sample('type')<(giant||planet.type==='Ice world'?.66:.24);
+        return {id:id+'/planet/'+index+'/moon/'+moonIndex,name:planet.name+'-'+String.fromCharCode(97+moonIndex),
+          type:ice?'Ice moon':'Rocky moon',diameterKm:moonDiameter,
+          massEarth:bodyMass(moonDiameter,(ice?.37:.64)*(.78+.44*sample('density'))),
+          orbitKm:Math.round(diameterKm*(2.5+(moonIndex+1)**1.37*.88+sample('spacing')*.55))};
+      });
+      return {...planet,diameterKm,massEarth,moons};
+    });
   }
   const chart = (seed, galaxy, sector) => catalog(seed, galaxy, sector).map(record => generateSystem(seed, record));
   function create(seed = "frontier-morrow-v1") {
@@ -498,6 +758,9 @@
     freeport: ['Freeport / Lawless Bazaar','space_station','black_market passenger_dropoff','salvage','exotics'],
     reaver_bastion: ['Reaver Bastion / Hulk-Station','space_station','black_market repair','weapons','salvage'],
     deep_drydock: ['Deep-Space Drydock / Salvage Rig','space_station','refuel repair passenger_dropoff','parts','alloy'],
+    lunar_settlement: ['Lunar Settlement','lunar_site','market repair passenger_dropoff','parts','alloy'],
+    lunar_refinery: ['Lunar Refinery','lunar_site','refuel repair','fuel_cells','alloy'],
+    lunar_listening_post: ['Lunar Listening Post','lunar_site','intel','','survey_data'],
   });
   const splitList = values => values ? values.split(' ') : [];
   function siteRecord(star, subtype, ownerFaction, lawLevel, body) {
@@ -506,8 +769,17 @@
       name:(body?.name || star.name)+' '+label.split(' / ')[0], category, subtype, ownerFaction, lawLevel,
       services:splitList(services), exports:splitList(exports), imports:splitList(imports), ...(body ? {body:body.name} : {}) };
   }
+  function settlementDensity(star) {
+    const {galaxy,sector}=address(star.id);
+    if(!isMorrow(galaxy,sector))return 1;
+    const distanceToBubble=distance(worldPoint(star),mainBubble);
+    const limit=Math.hypot(mainBubble.x,mainBubble.y)*1.1;
+    if(distanceToBubble<=mainBubble.radius)return 1;
+    return Math.max(0,1-(distanceToBubble-mainBubble.radius)/(limit-mainBubble.radius))**2;
+  }
   function publicStation(seed, star) {
     if (!star) return null;
+    if (activityZone(star)?.hidden) return null;
     const { galaxy,sector } = address(star.id);
     const zone = isMorrow(galaxy,sector) ? regionName(worldPoint(star)) : 'Fringes';
     const roll = salt => random(seed+'/'+star.id+'/station/'+salt);
@@ -517,7 +789,7 @@
       return siteRecord(star,star.depot?'fuel_depot':roll('type')<.72?'trade_concourse':'orbital_foundry','vane_krupp','regulated');
     }
     if (zone === 'Core & Inner Reach' || zone === 'Fringes') {
-      if (roll('present') >= (star.depot?.78:.105)) return null;
+      if (roll('present') >= (star.depot?.78:.105)*settlementDensity(star)) return null;
       const type = roll('type');
       if (zone==='Fringes' && !star.depot && type<.14) return siteRecord(star,'reaver_bastion','iron_reavers','lawless');
       if (zone==='Fringes' && !star.depot && type<.46) return siteRecord(star,'freeport','pirates','lawless');
@@ -526,16 +798,17 @@
         zone==='Fringes'?'lawless':'regulated');
     }
     const favorable = ['Neutron star','Pulsar','Magnetar'].includes(star.type) || localNebula(seed,galaxy,sector,star);
-    if (roll('present') >= (favorable?.016:.0025)) return null;
+    if (roll('present') >= (favorable?.016:.0025)*settlementDensity(star)) return null;
     return siteRecord(star,roll('type')<.48?'freeport':'deep_drydock','independent','lawless');
   }
   function populatedSite(seed, star, planets) {
+    if (activityZone(star)?.hidden) return null;
     const { galaxy,sector } = address(star.id);
     const zone = isMorrow(galaxy,sector) ? regionName(worldPoint(star)) : 'Fringes';
     const roll = random(seed+'/'+star.id+'/colony');
     if (!['Main Bubble','Core & Inner Reach','Fringes'].includes(zone)) return null;
-    if (roll >= (zone==='Main Bubble'?.68:zone==='Fringes'?.08:.11)) return null;
-    const body = planets.find(planet => ['Rocky','Ocean world','Desert','Ice world'].includes(planet.type));
+    if (roll >= (zone==='Main Bubble'?.68:zone==='Fringes'?.08:.11)*settlementDensity(star)) return null;
+    const body = planets.find(planet => ['Rocky','Ocean world','Earthlike world','Desert','Ice world'].includes(planet.type));
     if (!body) return null;
     const subtype = zone==='Fringes'?'frontier_colony':
       zone==='Main Bubble' && body.type!=='Ice world' && roll<.28?'core_world':'agri_world';
@@ -543,10 +816,17 @@
     return siteRecord(star,subtype,owner,zone==='Fringes'?'lawless':'regulated',body);
   }
   function sitesAt(seed, star, revealHidden = false) {
+    if(star.id===galacticCoreId)return [];
     const { galaxy,sector } = address(star.id);
     const zone = isMorrow(galaxy,sector) ? regionName(worldPoint(star)) : 'Fringes';
+    if (activityZone(star)?.hidden) {
+      const world=star.planets.find(planet=>['Ice world','Barren / Airless','Rocky'].includes(planet.type));
+      return world && random(seed+'/'+star.id+'/hidden-enclave')<.12
+        ? [siteRecord(star,'shadow_enclave','meridian_drift','hidden',world)] : [];
+    }
     if (zone==='Outer Void') {
-      const body = revealHidden && random(seed+'/'+star.id+'/abandoned-relay') < .12 ? star.planets.find(planet=>landableBody(planet.type)) : null;
+      const body = revealHidden && humanActivity(seed,star) && random(seed+'/'+star.id+'/abandoned-relay') < .12
+        ? star.planets.find(planet=>landableBody(planet.type)) : null;
       return body ? [{...siteRecord(star,'listening_post','independent','hidden',body),name:body.name+' Abandoned Relay'}] : [];
     }
     if (revealHidden && star.type==='Rogue system') {
@@ -556,10 +836,24 @@
     const site = publicStation(seed,star);
     const colony = populatedSite(seed,star,star.planets);
     const sites = [site,colony].filter(Boolean);
+    const density=settlementDensity(star);
     for (const planet of star.planets) {
+      for (const moon of planet.moons||[]) {
+        if(moon.diameterKm<300)continue;
+        const chance=zone==='Main Bubble'?.045:zone==='Core & Inner Reach'?.016:zone==='Fringes'?.007:.002;
+        const lunarRoll=random(seed+'/'+moon.id+'/lunar-site');
+        if(lunarRoll>=chance*(zone==='Deep Dark'?1:density))continue;
+        if(zone==='Deep Dark'){
+          if(revealHidden)sites.push(siteRecord(star,'lunar_listening_post','meridian_drift','hidden',moon));
+        }else{
+          const subtype=moon.type==='Ice moon'?'lunar_refinery':'lunar_settlement';
+          const owner=zone==='Main Bubble'?'vane_krupp':'independent';
+          sites.push(siteRecord(star,subtype,owner,zone==='Fringes'?'lawless':'regulated',moon));
+        }
+      }
       const chance = zone==='Main Bubble'?.23:zone==='Fringes'?.12:zone==='Deep Dark'?.012:.09;
       const roll = random(seed+'/'+star.id+'/'+planet.name+'/outpost');
-      if (roll >= chance) continue;
+      if (roll >= chance*(zone==='Deep Dark'?1:density)) continue;
       const type = planet.type;
       if (zone==='Deep Dark') {
         if (revealHidden && ['Barren / Airless','Ice world'].includes(type)) sites.push(siteRecord(star,'listening_post','meridian_drift','hidden',planet));
@@ -567,7 +861,7 @@
       }
       if (zone==='Fringes' && ['Barren / Airless','Asteroid / Proto-belt','Debris field'].includes(type) && roll<.036) {
         sites.push(siteRecord(star,'smuggler_den','iron_reavers','lawless',planet));
-      } else if (['Ocean world','Anomalous / Ruin','Toxic / Greenhouse'].includes(type)) {
+      } else if (['Ocean world','Earthlike world','Anomalous / Ruin','Toxic / Greenhouse'].includes(type)) {
         sites.push(siteRecord(star,'research_dome','independent','regulated',planet));
       } else if (['Ice world','Gas giant'].includes(type)) {
         sites.push(siteRecord(star,'cryo_refinery','independent','regulated',planet));
@@ -609,6 +903,7 @@
     return null;
   }
   function quickRescueTarget(state,group) {
+    if(group.contract==='port')return null;
     if (!group.quickTarget || group.quickTarget===group.target) return null;
     const source=recordAt(state.seed,group.source);
     const quick=recordAt(state.seed,group.quickTarget);
@@ -662,18 +957,10 @@
     const point = worldPoint(record);
     return { system:record.id, name:record.name, x:Math.round(point.x), y:Math.round(point.y) };
   }
-  function salvageQuote(state, star, now = Date.now()) {
-    if (star.depot) return { error: 'No salvage on the public depot grid.' };
-    const sharedTime=state.sharedSalvage?.[star.id];
-    if (sharedTime===undefined&&!state.mined.includes(star.id)) return { amounts: star.yield };
-    const remaining = 20 * 60000 - (now - (sharedTime ?? state.salvageTimes?.[star.id] ?? now - 20 * 60000));
-    if (remaining > 0) return { error: 'New salvage in ' + Math.ceil(remaining / 60000) + ' min.' };
-    return { amounts: [6,3,state.sector >= 2 ? 1 : 0], renewed: true };
-  }
   const harvestProfiles = Object.freeze({
     gas_giant_skim: { name: 'Gas skimming', duration: 180000, fuel: 40 },
     main_sequence_siphon: { name: 'Corona tapping', duration: 120000, fuel: 24 },
-    dead_star_core_siphon: { name: 'Core siphoning', duration: 180000, fuel: 48 },
+    dead_star_core_siphon: { name: 'Core siphoning', duration: 7000, fuel: 48 },
     singularity_tap: { name: 'Singularity tapping', duration: 240000, fuel: 60 }
   });
   const hotStarClasses = ['O','B','A'];
@@ -689,8 +976,29 @@
       default: return star.type;
     }
   };
+  const spectralTemperatures={
+    O:[31000,50000],B:[10500,30000],A:[7500,10000],F:[6100,7400],G:[5300,6000],
+    K:[3850,5100],M:[2450,3800],L:[1300,2300],T:[500,1300],Y:[250,500],
+  };
+  const stellarTemperatures={
+    'Orange giant':[3900,5000],'Red supergiant':[3350,4150],'Blue supergiant':[11500,42000],
+    Protostar:[2900,5300],'Wolf–Rayet':[55000,200000],'White dwarf':[5000,35000],
+    'Neutron star':[170000,1100000],Pulsar:[250000,1600000],Magnetar:[2000000,6500000],
+    'Thorne–Żytkow object':[3150,4200],
+  };
+
+  function stellarTemperatureValue({id,type,coolRemnant}){
+    const spectral=stellarClass({id,type}).match(/^([OBAFGKMLTY]) class/);
+    const bounds=coolRemnant?[3000,5000]:spectral?spectralTemperatures[spectral[1]]:stellarTemperatures[type];
+    if(!bounds)return null;
+    const [min,max]=bounds, value=min+(max-min)*random(id+'/temperature');
+    const step=value>=100000?10000:value>=10000?100:10;
+    return Math.round(value/step)*step;
+  }
+
+
   function harvestKind(type) {
-    if (type === 'Gas giant') return 'gas_giant_skim';
+    if (giantBody(type)) return 'gas_giant_skim';
     if (['Blue giant','Yellow dwarf','Red dwarf','Orange giant','Red supergiant','Blue supergiant','Protostar','Thorne–Żytkow object'].includes(type)) return 'main_sequence_siphon';
     if (['White dwarf','Black dwarf','Wolf–Rayet'].includes(type)) return 'dead_star_core_siphon';
     if (['Black hole','Supermassive black hole','Magnetar','Neutron star','Pulsar','Quasar','Accreting black hole','Binary black hole'].includes(type)) return 'singularity_tap';
@@ -706,10 +1014,82 @@
     const profile = harvestProfiles[kind];
     const stellarOutput = {
       'Red supergiant': [1.35,48], 'Blue supergiant': [2,48], Protostar: [.8,32],
-      Quasar: [1,120], 'Accreting black hole': [1,105], 'Supermassive black hole': [1,100],
+      'Ice giant':[.8,32], Quasar: [1,120], 'Accreting black hole': [1,105], 'Supermassive black hole': [1,100],
       'Binary black hole': [1,90], 'Thorne–Żytkow object': [1,64]
     }[source.type] || [1,profile.fuel];
     return { ...source, method: profile.name, duration: Math.round(profile.duration / (rate * stellarOutput[0])), fuel: stellarOutput[1], stress: harvestStress(source.type,tier) };
+  }
+  function scoopFuelAt(state,now=Date.now()) {
+    const job=state.scoop;
+    if(!job||job.location!==state.location||!Number.isFinite(job.fuelAtStart))return state.fuel;
+    const elapsed=Math.max(0,Math.min(1,(now-job.startedAt)/Math.max(1,job.endsAt-job.startedAt)));
+    return Math.min(capacity(state),Math.max(state.fuel,job.fuelAtStart+job.fuel*elapsed));
+  }
+  function advanceScoopFuel(state,now) {
+    const job=state.scoop;
+    if(!job||job.location!==state.location)return false;
+    const legacy=!Number.isFinite(job.fuelAtStart);
+    if(legacy)job.fuelAtStart=state.fuel;
+    const fuel=Math.floor(scoopFuelAt(state,now));
+    const changed=fuel!==state.fuel;
+    state.fuel=fuel;
+    return legacy||changed;
+  }
+  const heatCoolingRate=1.1;
+  const coreLockTolerance=8;
+  function coreFrequency(job,now){
+    const t=Math.max(0,(now-job.startedAt)/1000);
+    return 50+21*Math.sin(t*.32)+13*Math.sin(t*.53);
+  }
+  function thermalReading(state,now=Date.now()){
+    const job=state.scoop,thermal=job?.thermal;
+    if(!thermal){
+      const recorded=state.thermal;
+      const heat=recorded?Math.max(0,recorded.heat-heatCoolingRate*Math.max(0,now-recorded.at)/1000):0;
+      return {heat,locked:Boolean(recorded?.locked&&heat>25)};
+    }
+    const until=Math.max(thermal.at,Math.min(now,job.endsAt));
+    let heat=thermal.heat,ejectAt=null;
+    if(thermal.mode==='corona'){
+      heat=thermal.target+(heat-thermal.target)*Math.exp(-(until-thermal.at)/4700);
+    }else{
+      const warmup=thermal.warmup??9000;
+      const warmUntil=job.startedAt+warmup;
+      const warmRate=Math.max(0,75-thermal.startHeat)*1000/warmup;
+      let at=thermal.at;
+      if(at<warmUntil){
+        const warmEnd=Math.min(warmUntil,until);
+        heat=Math.min(75,heat+warmRate*(warmEnd-at)/1000);
+        at=warmEnd;
+      }
+      while(at<until&&ejectAt===null){
+        const span=Math.min(200,until-at);
+        const synced=Math.abs(thermal.frequency-coreFrequency(job,at+span/2))<=coreLockTolerance;
+        const rate=synced?-2.4:(thermal.warmup?6:3.3);
+        const next=Math.max(75,heat+rate*span/1000);
+        if(next>=95){
+          ejectAt=at+(95-heat)/rate*1000;
+          heat=95;
+        }else heat=next;
+        at+=span;
+      }
+    }
+    const cooledSince=ejectAt??job.endsAt;
+    if(now>cooledSince)heat=Math.max(0,heat-heatCoolingRate*(now-cooledSince)/1000);
+    return {heat,locked:ejectAt!==null&&heat>25,ejectAt};
+  }
+  function advanceHarvest(state,now){
+    const reading=thermalReading(state,now);
+    const fuelChanged=advanceScoopFuel(state,reading.ejectAt??now);
+    if(reading.ejectAt==null)return {fuelChanged};
+    state.thermal={heat:95,at:reading.ejectAt,locked:true};
+    state.scoop=null;
+    const message='Emergency ejection at 95% heat. Cool to 25% before another stellar pass.';
+    state.log=[{text:message,kind:'flight'},...state.log].slice(0,60);
+    return {fuelChanged,ejected:message};
+  }
+  function rememberHarvestHeat(state,now){
+    if(state.scoop?.thermal)state.thermal={heat:thermalReading(state,now).heat,at:now,locked:false};
   }
   function primaryFuelSource(system, tier) {
     return fuelSource({ id: 'primary', name: system.name + ' primary', type: system.type, rings: system.disk }, tier);
@@ -719,7 +1099,7 @@
     return [
       primaryFuelSource(system, tier),
       system.type === 'Thorne–Żytkow object' ? fuelSource({id:'compact-core',name:system.name+' compact core',type:'Neutron star'},tier) : null,
-      ...system.planets.map(planet => planet.type === 'Gas giant'
+      ...system.planets.map(planet => giantBody(planet.type)
         ? fuelSource({ id: planet.name, name: planet.name, type: planet.type, rings: planet.rings }, tier) : null)
     ].filter(Boolean);
   }
@@ -784,9 +1164,10 @@
     const here = originFor(state);
     const next = recordAt(state.seed,target);
     if (!next || next.id === here.id) return 'Choose a nearby system.';
+    if (surveys(state).includes(target) || state.deepScans?.[target]) return 'Primary already identified.';
+    if (debugMode(state)) return '';
     const targetAddress=address(next.id);
     if(targetAddress.galaxy!==state.galaxy||targetAddress.sector!==state.sector)return 'Choose a system in this region.';
-    if (surveys(state).includes(target) || state.deepScans?.[target]) return 'Primary already identified.';
     if (!deepScanner.testAccess && (state.scannerTier ?? 0) < deepScanner.requiredTier) return 'Requires an upgraded Deep Scanner.';
     const range=deepScanRange(state);
     if (navigationDistance(here, next) > range) return 'Outside Deep Scan range (' + range + ' ly).';
@@ -804,8 +1185,10 @@
     return { observed: lines(record.type), options: pick([record.type, ...alternatives], 'order').map(type => ({ type, lines: lines(type) })) };
   }
   const fuelFor = distance => Math.ceil(distance * 0.56) + 2;
-  const debugFuel = state => state.debugFuel ?? true;
-  const debugJumps = state => state.debugJumps === true;
+  const debugMode = state => state.debugMode ?? (state.debugJumps === true);
+  const debugFuel = debugMode;
+  const debugJumps = debugMode;
+  const bookmarks = state => Array.isArray(state.bookmarks) ? state.bookmarks : [];
   function debugDestination(state, x, y) {
     if (!debugJumps(state) || !isMorrow(state.galaxy, state.sector)) return null;
     if (!Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > galaxyWidth / 2 || Math.abs(y) > galaxyHeight / 2) return null;
@@ -820,18 +1203,55 @@
     }
     return nearest;
   }
-  function jumpQuote(state, target) {
+  function systemsNamed(seed, name) {
+    const normalize = value => String(value).trim().replace(/\s+/g,' ').toLowerCase();
+    const query = normalize(name);
+    if (!query) return [];
+    const tile = /^(?:anchorage (\d+)|[kmnvz](\d+)-\d+)$/.exec(query);
+    if (tile) {
+      const cell = Number(tile[1] ?? tile[2]);
+      return cell > 0 && cell < frontierSide*frontierHeight
+        ? catalog(seed,0,0,cell).filter(star => normalize(star.name)===query) : [];
+    }
+    const named = [...Object.keys(compactTestSystems),closeBinaryId].map(id => recordAt(seed,id));
+    for (const cell of Object.keys(specialCharts)) {
+      named.push(recordAt(seed,'0:0:'+cell+':11'));
+    }
+    for (const [galaxy] of galaxies.entries()) {
+      for (const [sector] of sectors.entries()) named.push(...catalog(seed,galaxy,sector));
+    }
+    return named.filter(star => star && normalize(star.name)===query);
+  }
+  function jumpQuote(state, target, teleport = false) {
+    if (teleport && !debugJumps(state)) return {error:'Enable Debug jumps before teleporting.'};
     const current = originFor(state);
     const next = recordAt(state.seed,target);
     if (!next || current.id === target) return { error: 'Choose another system.' };
     const targetAddress=address(next.id);
-    if(targetAddress.galaxy!==state.galaxy||targetAddress.sector!==state.sector)return {error:'Use a regional jump link.'};
+    if(!teleport&&(targetAddress.galaxy!==state.galaxy||targetAddress.sector!==state.sector))return {error:'Use a regional jump link.'};
     const ly = navigationDistance(current, next);
     const fuel = debugJumps(state) || debugFuel(state) ? 0 : fuelFor(ly);
     const error = state.scoop ? 'Finish or cancel fuel collection before departure.' :
+      !debugJumps(state) && !surveys(state).includes(target) && !Object.hasOwn(state.deepScans??{},target) ? 'Spectral Survey required before jumping.' :
       !debugJumps(state) && ly > Math.min(range(state),revealRange) ? 'Target outside jump range.' :
       state.fuel < fuel ? 'Insufficient fuel for this jump.' : '';
     return { ly, fuel, error };
+  }
+  function intersticeQuote(state,target=state.interstice?.target) {
+    const current=state.interstice;
+    const destination=recordAt(state.seed,target);
+    if(!current||!destination)return {error:'The return vector is unavailable.'};
+    const ly=distance(current,worldPoint(destination));
+    if(target===current.target)return {ly,fuel:0};
+    const addressOfTarget=address(target);
+    if(!debugJumps(state)&&(addressOfTarget.galaxy!==state.galaxy||addressOfTarget.sector!==state.sector))
+      return {error:'Choose a system in this chart.'};
+    const fuel=fuelFor(ly);
+    const error=!debugJumps(state)&&!surveys(state).includes(target)&&!Object.hasOwn(state.deepScans??{},target)
+      ? 'Spectral Survey required for a new exit vector.'
+      : !debugJumps(state)&&ly>Math.min(range(state),revealRange) ? 'Outside jump range from In-Between.'
+      : state.fuel<fuel?'Insufficient fuel for this exit vector.':'';
+    return {ly,fuel,error};
   }
   function route(state, direction) {
     if (direction !== -1 && direction !== 1) return { error: 'Choose a neighboring chart.' };
@@ -846,6 +1266,7 @@
       index < 0 || galaxy >= galaxies.length ? 'No further chart in this direction.' :
       state.scoop ? 'Finish or cancel fuel collection before departure.' :
       !state.location.endsWith(':0') ? 'Depart from the chart depot.' :
+      !debugJumps(state) && !surveys(state).includes(catalog(state.seed,galaxy,sector)[0].id) ? 'Survey the destination depot first.' :
       range(state) < ly ? 'Requires a drive with ' + ly + ' ly range.' :
       state.fuel < fuel ? 'Refuel at the depot.' : '';
     return { galaxy, sector, ly, fuel, error };
@@ -860,7 +1281,7 @@
     if (drive.cost.some((amount, i) => state.resources[i] < amount)) return 'Gather the listed materials.';
     return '';
   }
-  function act(state, command, now = Date.now()) {
+  function act(state, command, now = Date.now(), intersticeRoll = false) {
     const stars = stateCatalog(state);
     const record = stars.find(star => star.id === state.location);
     const here = surveys(state).includes(record.id)&&['mine','faint','investigate','track','engage','scoop-start'].includes(command.type)
@@ -871,6 +1292,8 @@
     logistics.advance(next,now);
     next.fabricatedWeapons ??= [0];
     api.modules.sync(next);
+    const harvest=advanceHarvest(next,now);
+    if(harvest.ejected)return {state:next,message:harvest.ejected};
     next.hullHP??=next.battle?.hull??api.modules.stats(next).hull;
     next.victories ??= [];
     next.battle ??= null;
@@ -882,7 +1305,8 @@
 
     let message, kind = 'flight', scanned;
     const fail = error => ({ error, state });
-    if (next.battle && !['fire', 'guard', 'retreat', 'debug-fuel'].includes(command.type)) {
+    if(next.interstice&&command.type!=='exit-interstice')return fail('Leave In-Between before taking another flight action.');
+    if (next.battle && !['fire', 'guard', 'retreat', 'debug-mode', 'debug-fuel', 'debug-jumps', 'bookmark-add', 'bookmark-remove'].includes(command.type)) {
       return fail('Finish the engagement or disengage first.');
     }
     if (command.type.startsWith('base-')) {
@@ -906,7 +1330,7 @@
     if (next.home && ['mine','investigate','scoop-start','engage'].includes(command.type)) next.home.docked = false;
     function arrive(target, fuel) {
       const recent = Array.isArray(next.recentJumps) ? next.recentJumps : [];
-      next.recentJumps = [...recent.slice(-4), { from: next.location, to: target.id }];
+      next.recentJumps = [...recent.slice(-5), { from: next.location, to: target.id }];
       next.fuel -= fuel;
       next.location = target.id;
       if (next.home) next.home.docked = false;
@@ -914,7 +1338,30 @@
       if (first) next.visited.push(target.id);
       message = 'Arrived at ' + target.name + (surveys(next).includes(target.id) ? '.' : ' · scan pending.');
     }
+    function jumpTo(target,fuel,allowInterception){
+      if(intersticeRoll==='forced'||(allowInterception&&intersticeRoll)){
+        const from=worldPoint(record),to=worldPoint(target);
+        next.interstice={target:target.id,x:(from.x+to.x)/2,y:(from.y+to.y)/2};
+        next.fuel-=fuel;
+        if(next.home)next.home.docked=false;
+        message='Jump interrupted. Arrived in In-Between.';
+        return;
+      }
+      const {galaxy,sector,cell}=address(target.id);
+      Object.assign(next,{galaxy,sector,cell});
+      arrive(target,fuel);
+    }
     switch (command.type) {
+      case 'exit-interstice': {
+        if(!next.interstice)return fail('You are not in In-Between.');
+        const target=command.target||next.interstice.target;
+        const quote=intersticeQuote(next,target);
+        if(quote.error)return fail(quote.error);
+        const destination=recordAt(next.seed,target);
+        delete next.interstice;
+        jumpTo(destination,quote.fuel,false);
+        break;
+      }
       case 'port-service': {
         if (!surveys(next).includes(here.id)) return fail('Survey the system to locate port services.');
         const [service, siteId] = String(command.target).split('|');
@@ -951,7 +1398,7 @@
       }
       case 'passenger-drop': {
         const quick = command.target === 'quick';
-        const groups=next.passengerGroups.filter(group=>quick ? quickRescueTarget(next,group)===here.id : group.target===here.id);
+        const groups=next.passengerGroups.filter(group=>group.contract!=='port'&&(quick ? quickRescueTarget(next,group)===here.id : group.target===here.id));
         if(!groups.length)return fail('No eligible survivor drop-off here.');
         if (quick && groups.some(group=>(next.factionReputation?.[group.quickFaction] ?? 0)<=-25)) return fail('This port refuses your transponder.');
         const people=groups.reduce((count,group)=>count+group.people,0);
@@ -988,43 +1435,34 @@
         kind='discovery';
         break;
       }
+      case 'bookmark-add':
+      case 'bookmark-remove': {
+        const target = recordAt(state.seed,command.target);
+        if (!target) return fail('Choose a system to bookmark.');
+        const saved = bookmarks(next).filter(id=>id!==target.id);
+        const adding = command.type==='bookmark-add';
+        next.bookmarks = adding ? [...saved,target.id] : saved;
+        return {state:next,message:adding ? 'Bookmarked '+target.name+'.' : 'Removed '+target.name+' from bookmarks.'};
+      }
+      case 'debug-mode':
       case 'debug-jumps':
-        next.debugJumps = !debugJumps(state);
-        message = next.debugJumps ? 'Debug jumps enabled. Range and fuel limits lifted for system jumps.' : 'Debug jumps disabled.';
-        break;
       case 'debug-fuel':
-        next.debugFuel = !debugFuel(state);
-        message = next.debugFuel ? 'Debug fuel enabled. Jumps cost zero fuel.' : 'Debug fuel disabled. Normal jump costs apply.';
+        next.debugMode = !debugMode(state);
+        next.debugJumps = next.debugFuel = next.debugMode;
+        message = next.debugMode ? 'Debug mode ON.' : 'Debug mode OFF.';
         break;
-      case 'jump': {
-        const quote = jumpQuote(state, command.target);
+      case 'jump':
+      case 'debug-teleport': {
+        const quote = jumpQuote(state, command.target, command.type==='debug-teleport');
         if (quote.error) return fail(quote.error);
         const target=recordAt(state.seed,command.target);
-        next.cell=address(target.id).cell;
-        arrive(target, quote.fuel);
+        jumpTo(target,quote.fuel,command.type==='jump');
         break;
       }
       case 'route': {
         const quote = route(state, command.direction);
         if (quote.error) return fail(quote.error);
-        next.galaxy = quote.galaxy;
-        next.sector = quote.sector;
-        arrive(catalog(state.seed, next.galaxy, next.sector)[0], quote.fuel);
-        break;
-      }
-      case 'mine': {
-        if (!surveys(next).includes(here.id)) return fail('Complete the system scan first.');
-        const quote = salvageQuote(next,here,now);
-        if (quote.error) return fail(quote.error);
-        const loaded = logistics.cargoError(next,quote.amounts);
-        if (loaded) return fail(loaded);
-        next.salvageTimes ??= {};
-        next.salvageTimes[here.id] = now;
-        if (!next.mined.includes(here.id)) next.mined.push(here.id);
-        logistics.addCargo(next,quote.amounts);
-        api.contracts.record(next,'salvage',here.id,quote.amounts.reduce((sum,n)=>sum+n,0));
-        message = 'Loaded ' + quote.amounts.map((amount, i) => amount ? amount + ' ' + resources[i].toLowerCase() : '').filter(Boolean).join(', ') + ' at ' + here.name + '.';
-        kind = 'salvage';
+        jumpTo(catalog(state.seed,quote.galaxy,quote.sector)[0],quote.fuel,true);
         break;
       }
       case 'scan': {
@@ -1036,6 +1474,7 @@
         scanned=generateSystem(state.seed,record);
         next.surveyed.push(here.id);
         api.contracts.record(next,'survey',here.id,1);
+        if(scanned.planets.some(body=>body.type==='Iron world'))api.contracts.record(next,'iron-survey',here.id,1);
         message = 'Survey complete at ' + here.name + ' · ' + here.type + '.';
         kind = rare.includes(here.type) || here.mass > 1e6 || scanned.signals.length ? 'discovery' : 'flight';
         break;
@@ -1083,7 +1522,10 @@
         const cargoIssue=logistics.cargoError(next,signal.reward);
         if(cargoIssue&&!group)return fail(cargoIssue);
         next.investigated.push(signal.id);
-        if(!cargoIssue)logistics.addCargo(next,signal.reward);
+        if(!cargoIssue){
+          logistics.addCargo(next,signal.reward);
+          if(signal.reward[0]>0)api.contracts.record(next,'salvage',here.id,signal.reward.reduce((sum,n)=>sum+n,0));
+        }
         else next.cargoDrops[here.id]=(next.cargoDrops[here.id]||[0,0,0]).map((amount,i)=>amount+signal.reward[i]);
         message = (group?'Rescued '+group.people+(group.people===1?' survivor':' survivors')+' · requested drop-off at '+group.name+'. ':
           signal.kind==='rescue'?'The capsule was empty. ':'')+ (cargoIssue?'Salvage remains at the site.':signal.name + ' at ' + signal.site + ' · recovered ' +
@@ -1093,7 +1535,7 @@
       }
       case 'refuel':
         if (next.scoop) return fail('Finish or cancel fuel collection first.');
-        if ((!here.depot && !logistics.docked(next)) || state.fuel === capacity(state)) return fail('Refueling requires a depot or landed homebase and an open tank.');
+        if (!logistics.docked(next) || state.fuel >= capacity(state)) return fail('Land at your homebase or request refueling from a docked port.');
         next.fuel = capacity(next);
         message = 'Refueled at ' + here.name + '.';
         break;
@@ -1102,16 +1544,37 @@
         if (!surveys(next).includes(here.id)) return fail('Survey the system before collecting fuel.');
         if (next.fuel >= capacity(next)) return fail('Fuel tank is full.');
         const source = fuelSources(here,next).find(item => item.id === command.target);
-        if (!source) return fail('Choose a source for gas skimming or corona tapping.');
-        next.scoop = { location: here.id, name: source.name, type: source.type, rings: source.rings, fuel: source.fuel,
-          startedAt: now, endsAt: now + source.duration };
+        if (!source) return fail('Choose a fuel source compatible with the installed scoop.');
+        const method=fuelCollectionMethod(source.type);
+        const core=method==='Core siphoning';
+        const corona=method==='Corona tapping';
+        const reading=thermalReading(next,now);
+        if((core||corona)&&reading.locked)return fail('Heat lockout. Cool to 25% before another stellar pass.');
+        if(core&&reading.heat>75)return fail('Cool to 75% before approaching the core.');
+        const fuel=capacity(next)-next.fuel;
+        const duration=core?source.duration:Math.max(1,Math.ceil(source.duration*fuel/source.fuel));
+        next.scoop = { location: here.id, name: source.name, type: source.type, rings: source.rings, fuel,
+          fuelAtStart:next.fuel,startedAt:now,endsAt:now+duration };
+        if(core||corona){
+          const kelvin=stellarTemperatureValue({id:here.id,type:source.type})??5000;
+          const relative=Math.max(0,Math.min(1,Math.log(kelvin/2450)/Math.log(50000/2450)));
+          next.scoop.thermal={mode:core?'core':'corona',heat:reading.heat,startHeat:reading.heat,at:now,
+            target:core?75:25+50*relative,frequency:50};
+          if(core)next.scoop.thermal.warmup=2000;
+        }
         message = fuelCollectionMethod(source.type) + ' started at ' + source.name + '.';
         break;
       }
+      case 'scoop-tune': {
+        const job=next.scoop;
+        if(job?.thermal?.mode!=='core'||now>=job.endsAt)return fail('No active core frequency to tune.');
+        if(!Number.isFinite(command.frequency)||command.frequency<0||command.frequency>100)return fail('Choose a frequency between 0 and 100.');
+        job.thermal={...job.thermal,heat:thermalReading(next,now).heat,at:now,frequency:command.frequency};
+        return {state:next};
+      }
       case 'scoop-finish': {
         if (!next.scoop || next.scoop.location !== here.id || now < next.scoop.endsAt) return fail('Fuel collection is still running.');
-        const recovered = Math.min(next.scoop.fuel, capacity(next) - next.fuel);
-        next.fuel += recovered;
+        const recovered=next.fuel-next.scoop.fuelAtStart;
         message = fuelCollectionMethod(next.scoop.type) + ' recovered ' + recovered + ' fuel at ' + next.scoop.name + '.';
         const sourceType = next.scoop.type;
         const stress = harvestStress(sourceType, api.modules.stats(next).scoop);
@@ -1132,13 +1595,23 @@
             }
           }
         }
+        rememberHarvestHeat(next,now);
         next.scoop = null;
         break;
       }
       case 'scoop-cancel':
         if (!next.scoop) return fail('No active fuel collection to cancel.');
-        next.scoop = null;
-        message = 'Fuel collection canceled.';
+        {
+          const job=next.scoop;
+          const collected=next.fuel-job.fuelAtStart;
+          const stress=harvestStress(job.type,api.modules.stats(next).scoop);
+          const damage=Math.min(Math.max(0,next.hullHP-1),Math.ceil(stress*Math.max(0,collected)/job.fuel));
+          next.hullHP-=damage;
+          rememberHarvestHeat(next,now);
+          next.scoop=null;
+          message='Fuel collection stopped. Retained '+collected+' fuel.'+
+            (damage?' Harvest stress damaged the hull by '+damage+'.':'');
+        }
         break;
       case 'engage':
         if(next.weapon===null)return fail('Install a weapon before engaging.');
@@ -1240,13 +1713,15 @@
     const mission=missions.find(entry=>entry.id===id);
     return state.missionClaims?.includes(id)||mission.progress(state)>=mission.goal;
   });
-  const api = { drives, tanks, weapons, opponents, planetTypes, bodyTypes, bodyFamilies, bodyRegionWeights, bodyWeights, landableBody, lifeChance, lifeTypes, signalTypes, nebulaTypes, nebulaEdge, regionalStarTypes, regionalStarOdds, surveys,missions,campaignComplete,
+  const api = { drives, tanks, weapons, opponents, planetTypes, bodyTypes, bodyFamilies, bodyRegionWeights, bodyWeights, giantBody, landableBody, preserveBodyCatalog, preserveAmmoniaCatalog, preserveEarthlikeCatalog, lifeChance, lifeTypes, signalTypes, nebulaTypes, nebulaEdge, regionalStarTypes, regionalStarOdds, surveys,missions,campaignComplete,
     spectrum, signalMode, signalPuzzle, faintSignal, patrolSignal, deepQuote, deepPuzzle, deepScanner, deepScanRange, catalog,stateCatalog,
     generateSystem,address,frontierSide,frontierHeight,originFor,recordAt,worldPoint,
-    navigationDistance,exploredOrigins,visibleCatalog,revealRange,primaryGalaxy,isMorrow,regionName,
-    fuelSources, primaryFuelSource, fuelCollectionMethod, stellarClass, harvestProfiles, signalBackdrop, salvageQuote, localNebula, nebulaPatch, stellarDisk, ringOdds, diskOdds, debugFuel, debugJumps, debugDestination,
+    navigationDistance,exploredOrigins,visibleCatalog,revealRange,primaryGalaxy,isMorrow,regionName,galacticStructure,
+    activityZone,activityEncounter,withStellarDiameters,withPlanetaryBodies,
+    catalogCandidates,preserveCatalogSystems,catalogVersion,preserveHumanSignals,filterHumanSignals,
+    scoopFuelAt,advanceScoopFuel,advanceHarvest,thermalReading,coreFrequency,coreLockTolerance,stellarTemperatureValue,fuelSources, primaryFuelSource, fuelCollectionMethod, stellarClass, harvestProfiles, signalBackdrop, localNebula, nebulaPatch, stellarDisk, ringOdds, diskOdds, debugMode, debugFuel, debugJumps, debugDestination,
     factions, density, capacity, range, galaxies, sectors, resources, classes, chart, create, currentChart,
-    distance, jumpQuote, route, buildQuote, act, random,peopleAboard,factionNames,siteDefinitions,sitesAt,publicStation,nearestRescuePort,quickRescueTarget,portService,changeStanding };
+    distance, jumpQuote, intersticeQuote, systemsNamed, bookmarks, route, buildQuote, act, random,peopleAboard,factionNames,siteDefinitions,sitesAt,publicStation,nearestRescuePort,quickRescueTarget,portService,changeStanding };
   if (typeof module === 'object') {
     api.logistics = require('./logistics.js')(api);
     api.modules = require('./modules.js')(api);

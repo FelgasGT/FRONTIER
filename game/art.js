@@ -1,18 +1,275 @@
 'use strict';
 
+const flareActivity = {
+  'Red dwarf':.66, 'Yellow dwarf':.32, 'Orange giant':.25, 'Blue giant':.30,
+  'Red supergiant':.70, 'Blue supergiant':.63, Protostar:.86, 'Wolf–Rayet':.48, 'White dwarf':.035,
+};
+const hasStellarSurface=type=>Object.hasOwn(flareActivity,type)||type==='Thorne–Żytkow object';
+
+function paintStellarCorona(ctx,x,y,radius,type) {
+  if (!hasStellarSurface(type)) return;
+  const color = F.classes[type];
+  const corona=ctx.createRadialGradient(x,y,radius,x,y,radius*1.5);
+  corona.addColorStop(0,color+'49');
+  corona.addColorStop(.24,color+'33');
+  corona.addColorStop(.56,color+'1d');
+  corona.addColorStop(1,color+'00');
+  disc(ctx,x,y,radius*1.5,corona);
+}
+
+const stellarSurfaces = new Map();
+function stellarSurface(id,type) {
+  if (!hasStellarSurface(type)) return null;
+  const cached=stellarSurfaces.get(id);
+  if(cached)return cached;
+  const preview=id==='0:0:393340:1';
+  const bands=Array.from({length:12},(_,i)=>({
+    angle:i*.93+(preview?0:F.random(id+'/wind-angle')*Math.PI*2),
+    reach:1.045+F.random(id+'/wind/'+i)*(type==='White dwarf'?.10:.205)
+  }));
+  const granules=Array.from({length:1450},(_,i)=>{
+    const roll=key=>F.random(id+'/granule/'+i+'/'+key);
+    const angle=roll('angle')*Math.PI*2, ring=Math.sqrt(roll('radius'));
+    return {x:Math.cos(angle)*ring,y:Math.sin(angle)*ring,r:.009+.027*roll('size'),
+      alpha:(.035+roll('alpha')*.12)*(1-.55*ring)};
+  });
+  const spots=preview?[[.28,-.35,.105,.059],[.40,-.28,.070,.042],[-.44,.32,.068,.046]]:
+    Array.from({length:Math.floor(F.random(id+'/spot-count')*6)},(_,i)=>{
+      const roll=key=>F.random(id+'/spot/'+i+'/'+key);
+      const angle=roll('angle')*Math.PI*2, ring=.8*Math.sqrt(roll('radius'));
+      const width=.035+roll('width')*.08;
+      return [Math.cos(angle)*ring,Math.sin(angle)*ring,width,width*(.38+roll('shape')*.42)];
+    });
+  const surface={bands,granules,spots,color:F.classes[type],id,burstPeriod:38+30*F.random(id+'/burst-period'),
+    burstOffset:68*F.random(id+'/burst-offset')};
+  if(stellarSurfaces.size>=8)stellarSurfaces.delete(stellarSurfaces.keys().next().value);
+  stellarSurfaces.set(id,surface);
+  return surface;
+}
+
+function paintStellarStreamers(ctx,x,y,radius,color,surface) {
+  for(const [band,{angle,reach}] of surface.bands.entries()){
+    const extent=radius*reach;
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.rotate(angle);
+    const base=radius*(.075+(band%3)*.025);
+    const root=Math.sqrt((radius*.95)**2-base*base);
+    const rimAngle=Math.asin(base/(radius*.95));
+    const length=extent-root;
+    const light=ctx.createLinearGradient(root,0,extent,0);
+    light.addColorStop(0,color+'88');
+    light.addColorStop(.35,color+'40');
+    light.addColorStop(1,color+'00');
+    ctx.fillStyle=light;
+    ctx.beginPath();
+    ctx.moveTo(root,-base);
+    ctx.quadraticCurveTo(root+length*.52,-base*.8,extent,base*.42);
+    ctx.quadraticCurveTo(root+length*.36,base*.66,root,base);
+    ctx.arc(0,0,radius*.95,rimAngle,-rimAngle,true);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function paintStellarBursts(ctx,x,y,radius,color,surface,time) {
+  if(!(time>0))return;
+  const clock=time+surface.burstOffset;
+  const cycle=Math.floor(clock/surface.burstPeriod);
+  const roll=tag=>F.random(surface.id+'/corona-burst/'+cycle+'/'+tag);
+  const progress=(clock%surface.burstPeriod)/(4+2*roll('duration'));
+  if(progress>=1)return;
+  const envelope=Math.sin(Math.PI*progress)**.85;
+  const angle=roll('angle')*Math.PI*2;
+  const base=radius*(.07+.04*roll('width'));
+  const root=Math.sqrt((radius*.95)**2-base*base);
+  const rimAngle=Math.asin(base/(radius*.95));
+  const length=radius*(.33+.2*roll('height'))*envelope;
+  const tip=root+length;
+  const sweep=length*(roll('sweep')-.5);
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.rotate(angle);
+  ctx.globalAlpha*=envelope;
+  const light=ctx.createLinearGradient(root,0,tip,0);
+  light.addColorStop(0,color+'c4');
+  light.addColorStop(.28,color+'9c');
+  light.addColorStop(1,color+'00');
+  ctx.fillStyle=light;
+  ctx.beginPath();
+  ctx.moveTo(root,-base);
+  ctx.quadraticCurveTo(root+length*.46,-base*.68,tip,sweep);
+  ctx.quadraticCurveTo(root+length*.35,base*.42,root,base);
+  ctx.arc(0,0,radius*.95,rimAngle,-rimAngle,true);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function paintStellarSurface(ctx,x,y,radius,surface,limbDarkening=true) {
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.scale(radius,radius);
+  ctx.beginPath();
+  ctx.arc(0,0,1,0,Math.PI*2);
+  ctx.clip();
+  const grainStep=radius<24?4:radius<42?2:1;
+  for(let i=0;i<surface.granules.length;i+=grainStep){
+    const grain=surface.granules[i];
+    ctx.globalAlpha=grain.alpha;
+    disc(ctx,grain.x,grain.y,grain.r,'#fff8ff');
+  }
+  ctx.globalAlpha=1;
+  if(limbDarkening){
+    const limb=ctx.createRadialGradient(0,0,.55,0,0,1);
+    limb.addColorStop(0,'#15102000');
+    limb.addColorStop(1,'#23151e46');
+    disc(ctx,0,0,1,limb);
+  }
+  ctx.rotate(-.30);
+  for(const [sx,sy,rx,ry] of surface.spots){
+    const shade=ctx.createRadialGradient(sx,sy,0,sx,sy,rx);
+    shade.addColorStop(0,'#20172629');
+    shade.addColorStop(.58,'#20172616');
+    shade.addColorStop(1,'#20172600');
+    ctx.fillStyle=shade;
+    ctx.beginPath();
+    ctx.ellipse(sx,sy,rx,ry,0,0,Math.PI*2);
+    ctx.fill();
+  }
+  ctx.restore();
+  if(limbDarkening){
+    const feather=ctx.createRadialGradient(x,y,radius*.98,x,y,radius*1.024);
+    feather.addColorStop(0,surface.color+'00');
+    feather.addColorStop(.45,surface.color+'48');
+    feather.addColorStop(1,surface.color+'00');
+    disc(ctx,x,y,radius*1.024,feather);
+  }
+}
+
+const stellarArtProfiles={
+  'Yellow dwarf':{cells:12,contrast:.13,warm:'#fff0cc'},
+  'Red dwarf':{cells:5,contrast:.12,warm:'#ffc397'},
+  'Orange giant':{cells:8,contrast:.19,warm:'#ffe0a0'},
+  'Red supergiant':{cells:5,contrast:.32,warm:'#ffd39e',rim:'#ee8d65'},
+  'Blue giant':{cells:7,contrast:.12,warm:'#ebf7ff',wash:'#daeaff65'},
+  'Blue supergiant':{cells:7,contrast:.16,warm:'#f1f8ff',wash:'#e2efff78',rim:'#a4cbff'},
+  'Wolf–Rayet':{cells:3,contrast:.12,warm:'#f4f3ff',wash:'#e8e4ff83',rim:'#c0b9ff'},
+  'Protostar':{cells:4,contrast:.14,warm:'#ffdab4'},
+  'White dwarf':{cells:0,warm:'#f0f7ff',wash:'#f3f8ff97'},
+  'Brown dwarf':{cells:0,warm:'#dab19a',shade:'#34152454'}
+};
+function paintStellarDetail(ctx,x,y,r,type,key,hasDisk=false){
+  const style=stellarArtProfiles[type];
+  if(!style||r<7)return;
+  const roll=tag=>F.random(key+'/stellar-detail/'+tag);
+  ctx.save();
+  ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.clip();
+  if(style.wash){
+    const white=ctx.createRadialGradient(x-r*.28,y-r*.22,0,x,y,r);
+    white.addColorStop(0,style.wash);white.addColorStop(1,style.warm+'00');
+    disc(ctx,x,y,r,white);
+  }
+  if(style.shade)disc(ctx,x,y,r,style.shade);
+  for(let i=0;i<style.cells;i++){
+    const angle=roll(i+'/angle')*Math.PI*2,spread=Math.sqrt(roll(i+'/distance'))*.83;
+    const px=x+Math.cos(angle)*r*spread,py=y+Math.sin(angle)*r*spread;
+    const wide=r*(.08+roll(i+'/width')*(type==='Red supergiant'?.42:.22));
+    ctx.globalAlpha=style.contrast*(.5+.5*roll(i+'/brightness'));
+    const cell=ctx.createRadialGradient(px-wide*.20,py-wide*.18,0,px,py,wide);
+    cell.addColorStop(0,style.warm);cell.addColorStop(.47,style.warm+'88');cell.addColorStop(1,style.warm+'00');
+    disc(ctx,px,py,wide,cell);
+  }
+  ctx.restore();
+  if(style.rim){
+    const rim=ctx.createRadialGradient(x,y,r*.92,x,y,r*1.52);
+    rim.addColorStop(0,style.rim+'00');rim.addColorStop(.30,style.rim+'39');rim.addColorStop(1,style.rim+'00');
+    disc(ctx,x,y,r*1.52,rim);
+  }
+  if(type==='White dwarf'&&!hasDisk&&roll('dust')<.24){
+    ctx.save();ctx.strokeStyle='#acccee42';ctx.lineWidth=Math.max(.45,r*.016);
+    ctx.beginPath();ctx.ellipse(x,y,r*1.36,r*.29,-.32,0,Math.PI*2);ctx.stroke();ctx.restore();
+  }
+}
+
+function solarFlares(seed, star) {
+  const roll = salt => F.random(seed+'/'+star.id+'/solar-flare/'+salt);
+  if (!star.primaryRadiusSolar && roll('activity') >= (flareActivity[star.type] ?? 0)) return [];
+  return Array.from({length:2+Math.floor(roll('count')*3)},(_,i) => ({
+    angle:roll(i+'/angle')*Math.PI*2,
+    span:.07+roll(i+'/span')*.10,
+    height:.10+roll(i+'/height')*.23,
+    period:38+roll(i+'/period')*38,
+    phase:roll(i+'/phase'),
+  }));
+}
+
+function paintSolarFlares(ctx,x,y,radius,flares,time,color) {
+  const coreColor = 'rgb(' + [1,3,5].map(offset => {
+    const channel = parseInt(color.slice(offset,offset+2),16);
+    return Math.round(channel+(255-channel)*.48);
+  }).join(',') + ')';
+  for (const {angle,span,height,period,phase} of flares) {
+    const position = time===null ? .34 : time/period+phase;
+    const eruption = Math.floor(position);
+    const cycle = position-eruption;
+    if (cycle>=.75) continue;
+    const progress = cycle/.75;
+    const brightness = Math.sin(progress*Math.PI)**1.25;
+    const rise = radius*height*(.18+.82*progress);
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.rotate((angle+eruption*2.39996323)%(Math.PI*2));
+    const footX = Math.cos(span)*radius*.96;
+    const footY = Math.sin(span)*radius;
+    const crestX = footX*.25+radius*.75+rise*.80;
+    const glowStroke=ctx.createLinearGradient(footX,0,crestX,0);
+    glowStroke.addColorStop(0,color);
+    glowStroke.addColorStop(.55,color+'c4');
+    glowStroke.addColorStop(1,color+'3e');
+    const coreStroke=ctx.createLinearGradient(footX,0,crestX,0);
+    coreStroke.addColorStop(0,coreColor);
+    coreStroke.addColorStop(.58,color+'bc');
+    coreStroke.addColorStop(1,color+'0c');
+    ctx.beginPath();
+    ctx.moveTo(footX,-footY);
+    ctx.bezierCurveTo(radius+rise*.74,-footY*1.7,radius+rise*1.35,footY*.95,footX,footY);
+    ctx.lineCap='round';
+    ctx.globalAlpha=brightness;
+    ctx.shadowColor=color;
+    ctx.shadowBlur=Math.max(1,radius*.12);
+    ctx.strokeStyle=glowStroke;
+    ctx.lineWidth=Math.max(.45,radius*.045);
+    ctx.stroke();
+    ctx.shadowBlur=0;
+    ctx.strokeStyle=coreStroke;
+    ctx.lineWidth=Math.max(.25,radius*.018);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 const terrain = {
   Rocky: ['#171c33', '#82685e', '#423735', '#a9866f'],
   'Ice world': ['#172c55', '#9bdce9', '#325c72', '#c5f5ff'],
   'Ocean world': ['#0c284d', '#479ca8', '#0d425e', '#6ad9d4'],
   Desert: ['#352139', '#d78e53', '#61384b', '#f8b97c'],
   'Barren / Airless': ['#121623','#a0a4ad','#434951','#bcc1c5'],
+  'Iron world':['#101725','#838d98','#3d4149','#c9d8db'],
+  'Earthlike world':['#15294b','#a8cae3','#4f7554','#d8eaf0'],
+  'Ammonia ocean world':['#182635','#9ab7a5','#375c51','#e4e6aa'],
+  'Ammonia terrestrial world':['#232231','#ab9d7d','#635442','#f2d394'],
   'Volcanic / Magma': ['#2b1327','#f4803e','#531f22','#ffa750'],
   'Toxic / Greenhouse': ['#24312d','#9dbc5e','#354a33','#c6ce70'],
   'Anomalous / Ruin': ['#282043','#ac8cda','#42346a','#79caca'],
 };
 const planetTones = {
   Rocky: ['#e7ba98', '#673f37'], 'Ice world': ['#d7f5ff', '#367399'],
-  'Gas giant': ['#ffe0aa', '#6f465d'], 'Ocean world': ['#6de3d5', '#153b92'], Desert: ['#ffd091', '#974345'],
+  'Iron world':['#a2abb2','#333640'], 'Ice giant':['#b2f3e5','#15587d'],
+  'Earthlike world':['#477ab0','#0b234f'],
+  'Ammonia ocean world':['#899759','#1a3940'], 'Ammonia terrestrial world':['#d0bc93','#584b54'],
+  'Gas giant': ['#ffe0aa', '#6f465d'], 'Ocean world': ['#3567a6', '#061938'], Desert: ['#ffd091', '#974345'],
   'Barren / Airless': ['#beb8ae','#50515f'], 'Volcanic / Magma': ['#ff944b','#631f37'],
   'Toxic / Greenhouse': ['#c5d784','#446759'], 'Anomalous / Ruin': ['#baa4ec','#523b82'],
   'Asteroid / Proto-belt': ['#d6a881','#5e484d'], 'Debris field': ['#b2c4cd','#586c7a'],
@@ -25,77 +282,1137 @@ function sketch(ctx, points, fill, stroke) {
   if (fill) { ctx.fillStyle = fill; ctx.fill(); }
   if (stroke) { ctx.strokeStyle = stroke; ctx.stroke(); }
 }
-function paintRings(ctx, x, y, r, kind, front) {
-  const bands = kind === 'broad' ? [[1.42,.21,'#e8cf9cbb'],[1.7,.19,'#d6b992a9'],[1.91,.09,'#b39bc58f']] :
-    kind === 'debris' ? [[1.8,.16,'#e2b88675'],[2.06,.09,'#f7dca458']] :
-      [[1.56,.10,'#b9c8e692'],[1.76,.055,'#9fa6cd59']];
+function paintProtoplanetaryDisk(ctx,x,y,r,angle,orbits,starRadius,dense=false,half='all') {
+  const inner=(starRadius*(dense?.40:1)+r*(dense?.009:.012))/.31;
   ctx.save();
   ctx.translate(x,y);
-  ctx.rotate(-.32);
-  for (const [radius, width, color] of bands) {
-    ctx.strokeStyle=color;
-    ctx.lineWidth=Math.max(.6,r*width);
+  ctx.rotate(angle);
+  ctx.scale(1,.31);
+  if(half!=='all'){
+    ctx.beginPath();ctx.rect(-r,half==='front'?0:-r,r*2,r);ctx.clip();
+  }
+  const haze=ctx.createRadialGradient(0,0,0,0,0,r);
+  haze.addColorStop(0,'#ffb97900');
+  haze.addColorStop(inner/r,'#ffb97900');
+  haze.addColorStop(inner/r+.043,dense?'#d09568b3':'#d0956875');
+  haze.addColorStop(.66,dense?'#955f568a':'#955f563b');
+  haze.addColorStop(1,'#85657900');
+  disc(ctx,0,0,r,haze);
+  const bands=dense?260:148;
+  for(let i=0;i<bands;i++){
+    const fraction=(i+1)/bands;
+    const orbit=r*fraction;
+    if(orbit<inner||orbits.some(gap=>Math.abs(gap-orbit)<r*.014))continue;
+    const streak=F.random('cradle-disk/'+i);
+    ctx.strokeStyle=i%4===0?'#ffd4a2':'#c79177';
+    ctx.globalAlpha=(.028+streak*.17)*(dense?1.55:1)*(1-fraction**1.5);
+    ctx.lineWidth=r*(.002+streak*.007);
     ctx.beginPath();
-    ctx.ellipse(0,0,r*radius,r*radius*.27,0,front?0:Math.PI,front?Math.PI:Math.PI*2);
+    ctx.ellipse(0,0,orbit,orbit,0,0,Math.PI*2);
     ctx.stroke();
   }
   ctx.restore();
 }
-function paintBody(ctx, x, y, r, type, key, rings) {
-  const planet = planetTones[type];
-  if (type === 'Asteroid / Proto-belt' || type === 'Debris field') {
-    for (let fragment = 0; fragment < 13; fragment++) {
-      const offsetX = (F.random(key + '/fragment-x/' + fragment) - .5) * r * 2.7;
-      const offsetY = (F.random(key + '/fragment-y/' + fragment) - .5) * r * 1.5;
-      const size = r * (.055 + F.random(key + '/fragment-size/' + fragment) * .16);
-      disc(ctx, x + offsetX, y + offsetY, size, planet[fragment % 2]);
+
+const ringMaterials={
+  Icy:['#d9f3ffcf','#9cccf2a3'],
+  Rocky:['#d2b292cb','#a58068a1'],
+  Metallic:['#c9d0dfcf','#8e91abaf'],
+  Dusty:['#d3a882ad','#bb978375'],
+};
+
+const {ringScanBands,ringComposition,visiblePlanetRings,ringBandLayout}=FrontierRings;
+
+function ringResponse(frequency,band) {
+  const offset=Math.min(1,Math.abs(frequency-band.center)/3.7);
+  return band.concentration*(.5+.5*Math.cos(offset*Math.PI));
+}
+
+function planetRingCamera(width,height,planet) {
+  const bands=ringBandLayout(planet.rings,planet.name,planet.type);
+  const radius=Math.max(width*.49,height*.79)/Math.sqrt(bands.at(-1).radius/1.6);
+  const angle=-.43;
+  return {x:width*.94,y:height*.40,radius,angle,flatten:.51,bands,planet};
+}
+
+function paintPlanetRingBackdrop(ctx,camera) {
+  const {x,y,radius,angle,flatten,bands,planet}=camera;
+  paintRingBands(ctx,x,y,radius,angle,flatten,bands,null,planet.name);
+  paintBody(ctx,x,y,radius,planet.type,planet.name,null,true);
+  paintRingForeground(ctx,x,y,radius,angle,flatten,bands,planet.name);
+}
+
+function paintRingBands(ctx,x,y,radius,angle,flatten,bands,front,key) {
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.rotate(angle);
+  ctx.scale(1,flatten);
+  const end=front?Math.PI:Math.PI*2;
+  for(const [index,band] of bands.entries()){
+    const [light,dark]=ringMaterials[band.material];
+    const orbit=radius*band.radius;
+    const width=radius*band.width;
+    ctx.strokeStyle=dark.slice(0,7);
+    const haze=band.material==='Dusty'?[[1.65,.07],[1.28,.10],[.88,.12]]:
+      band.material==='Icy'?[[1.12,.08],[.94,.18]]:[[1.02,.08],[.92,.22]];
+    for(const [spread,opacity] of haze){
+      ctx.globalAlpha=opacity*band.opacity;
+      ctx.lineWidth=width*spread;
+      ctx.beginPath();
+      ctx.arc(0,0,orbit,0,end);
+      ctx.stroke();
     }
+    const strands=Math.max(3,Math.min(36,Math.ceil(width*.76)));
+    for(let i=0;i<strands;i++){
+      const offset=(i+.5)/strands-.5;
+      const dust=F.random(key+'/ring-dust/'+index+'/'+i);
+      const strand=orbit+offset*width;
+      ctx.globalAlpha=(.11+dust*.32)*(1-Math.abs(offset))*band.opacity;
+      ctx.strokeStyle=(i%3===0?dark:light).slice(0,7);
+      ctx.lineWidth=Math.max(.24,width/strands*(.35+.60*dust));
+      ctx.beginPath();
+      ctx.arc(0,0,strand,0,end);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function ringScanFragments(id,material,dense=false,rocky=false) {
+  const count=dense?(material==='Dusty'?2400:1850):material==='Dusty'?280:120;
+  return Array.from({length:count},(_,index)=>{
+    const roll=tag=>F.random(id+'/ring-particle/'+index+'/'+tag);
+    return {
+      x:roll('x'),y:roll('y'),angle:roll('angle')*Math.PI*2,
+      speed:.0014+roll('speed')*.0019,
+      size:.21+roll('size')**1.8*.79,
+      outline:dense&&(!rocky||index%13!==0)?null:Array.from({length:7},(_,i)=>.65+roll('edge/'+i)*.35),
+    };
+  });
+}
+
+function prepareGasSkim(job) {
+  const palette=atmospherePalette(job.type,job.name);
+  const darken=(hex,amount)=>'#'+[1,3,5].map(i=>
+    Math.round(parseInt(hex.slice(i,i+2),16)*amount).toString(16).padStart(2,'0')).join('');
+  const planet=document.createElement('canvas');
+  planet.width=planet.height=540;
+  paintBody(planet.getContext('2d'),270,270,240,job.type,job.name,null,true);
+  const roll=(index,tag)=>F.random(job.name+'/cloud-skim/'+index+'/'+tag);
+  const clouds=Array.from({length:104},(_,i)=>({
+    x:(roll(i,'x')-.5)*3.25,y:(roll(i,'y')-.37)*1.75,z:roll(i,'depth'),
+    spread:.14+roll(i,'spread')*.41,shade:darken(palette[i%2===0?1:3],.38+roll(i,'shade')*.29),
+  }));
+  const rain=Array.from({length:54},(_,i)=>({
+    x:(roll(i,'rain-x')-.5)*2.6,y:(roll(i,'rain-y')-.49)*2.2,phase:roll(i,'rain-phase'),
+    speed:.9+roll(i,'rain-speed')*.65,
+  }));
+  const weather={
+    near:skimWeatherSchedule(job.name+'/near',3.2,8.5,.28),
+    distant:skimWeatherSchedule(job.name+'/distant',.45,1.55,.18),
+    hull:skimWeatherSchedule(job.name+'/hull',1.4,4.6,.24),
+  };
+  return {palette:palette.map((color,i)=>darken(color,i===2?.55:.50)),planet,clouds,rain,weather};
+}
+
+function skimWeatherSchedule(key,min,max,lifetime) {
+  let index=0,previous=-Infinity,next=min+(max-min)*F.random(key+'/0');
+  return elapsed=>{
+    while(next<=elapsed){
+      previous=next;
+      index++;
+      next+=min+(max-min)*F.random(key+'/'+index);
+    }
+    const age=elapsed-previous;
+    return age>=0&&age<lifetime?{id:index,intensity:1-age/lifetime}:null;
+  };
+}
+
+function paintGasSkim({ctx,width,height},{palette,planet,clouds,rain,weather},elapsed,exitProgress,still,descent=elapsed) {
+  const smooth=t=>t*t*(3-2*t);
+  const unit=t=>Math.max(0,Math.min(1,t));
+  const exiting=exitProgress!=null;
+  const exit=exiting?unit(exitProgress):0;
+  const depth=still?1:smooth(unit(descent/2.5));
+  const atmosphere=exiting?1-smooth(unit(exit/.72)):smooth(unit((depth-.30)/.60));
+  const planetAlpha=exiting?smooth(unit((exit-.57)/.43)):1-atmosphere;
+  if(planetAlpha>0){
+    const size=Math.min(width,height)*(exiting?.94-exit*.29:.55+depth**2.25*4.2);
+    const cx=width*(exiting?1.32-.55*exit:.57+.34*depth);
+    const cy=height*(exiting?1.05-.33*exit:.75+.83*depth);
+    ctx.save();
+    ctx.globalAlpha=planetAlpha;
+    ctx.translate(cx,cy);
+    ctx.rotate(exiting?.37*(1-exit):-.16-.46*depth);
+    ctx.drawImage(planet,-size/2,-size/2,size,size);
+    ctx.restore();
+  }
+  if(!atmosphere)return null;
+  const clock=still?0:elapsed;
+  const pitch=still?0:height*(Math.sin(clock*2.7)*.078+Math.sin(clock*6.8)*.031+Math.sin(clock*11)*.011);
+  const roll=still?0:Math.sin(clock*1.35)*.072+Math.sin(clock*3.1)*.025;
+  const horizon=height*.46+pitch+(exiting?exit*height*.43:0);
+  ctx.save();
+  ctx.globalAlpha=atmosphere;
+  const sky=ctx.createLinearGradient(0,horizon-height*.52,0,horizon+height*.48);
+  sky.addColorStop(0,palette[2]);
+  sky.addColorStop(.52,palette[1]);
+  sky.addColorStop(.64,palette[0]);
+  sky.addColorStop(1,palette[2]);
+  ctx.fillStyle=sky;
+  ctx.fillRect(0,0,width,height);
+  ctx.translate(width/2,horizon);
+  ctx.rotate(roll);
+  const layers=ctx.createLinearGradient(0,-height*.65,0,height*.68);
+  layers.addColorStop(0,'#070d2168');
+  layers.addColorStop(.47,'#c7d7e516');
+  layers.addColorStop(.53,'#c7d7e526');
+  layers.addColorStop(.63,'#07101b08');
+  layers.addColorStop(1,'#070d218f');
+  ctx.fillStyle=layers;
+  ctx.fillRect(-width,-height,width*2,height*2);
+  for(const cloud of clouds){
+    // Increasing scale carries each cloud out from the vanishing point toward the camera.
+    const distance=(cloud.z+clock*.30)%1;
+    const scale=.05+distance**2*2.4;
+    const spread=width*cloud.spread*scale;
+    const x=cloud.x*width*scale,y=cloud.y*height*scale;
+    const fade=Math.sin(Math.PI*distance)**.59;
+    ctx.save();
+    ctx.globalAlpha=atmosphere*fade*.87;
+    ctx.translate(x,y);
+    ctx.scale(1,.31);
+    const mist=ctx.createRadialGradient(0,0,0,0,0,spread);
+    mist.addColorStop(0,cloud.shade+'ef');
+    mist.addColorStop(.50,cloud.shade+'a3');
+    mist.addColorStop(1,cloud.shade+'00');
+    disc(ctx,0,0,spread,mist);
+    ctx.restore();
+  }
+  if(!still){
+    for(const drop of rain){
+      const t=(drop.phase+clock*drop.speed)%1;
+      const scale=.10+t*t*1.6;
+      const tail=Math.max(.04,scale-.025-.092*t);
+      const dx=drop.x*width/2,dy=drop.y*height/2;
+      ctx.globalAlpha=atmosphere*Math.sin(Math.PI*t)*(.07+.25*t);
+      ctx.strokeStyle='#c9dded';
+      ctx.lineWidth=.38+t*.82;
+      ctx.beginPath();
+      ctx.moveTo(dx*tail,dy*tail);
+      ctx.lineTo(dx*scale,dy*scale);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+  if(still||exiting||depth<.95)return null;
+  const near=weather.near(clock),distant=weather.distant(clock),hull=weather.hull(clock);
+  if(distant){
+    const x=width*(.12+.76*F.random('gas-skim/distant-x/'+distant.id));
+    const y=horizon-height*(.04+F.random('gas-skim/distant-y/'+distant.id)*.17);
+    ctx.save();
+    ctx.globalCompositeOperation='screen';
+    ctx.globalAlpha=distant.intensity*.25;
+    glow(ctx,x,y,Math.min(width,height)*.13,'#9fb5ee7d');
+    ctx.strokeStyle='#bacbf6';
+    ctx.lineWidth=.85;
+    ctx.beginPath();
+    ctx.moveTo(x,y-height*.09);
+    ctx.lineTo(x-width*.024,y-height*.05);
+    ctx.lineTo(x+width*.013,y-height*.022);
+    ctx.lineTo(x-width*.01,y+height*.013);
+    ctx.stroke();
+    ctx.restore();
+  }
+  if(!near)return {near,distant,hull};
+  const strike=near.id;
+  const flip=strike%2===0?1:-1;
+  const bolt=Array.from({length:11},(_,i)=>[
+    width*(flip>0?-.03+i*.108:1.03-i*.108),
+    height*(.12+i*.069+(F.random('gas-skim/bolt/'+strike+'/'+i)-.5)*.24),
+  ]);
+  const intensity=near.intensity*(.78+.22*Math.cos((1-near.intensity)*17.36));
+  ctx.save();
+  ctx.globalCompositeOperation='screen';
+  ctx.globalAlpha=intensity*.22;
+  ctx.fillStyle='#bccfff';
+  ctx.fillRect(0,0,width,height);
+  const path=points=>{
+    ctx.beginPath();
+    points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));
+    ctx.stroke();
+  };
+  ctx.strokeStyle='#8baaff';
+  ctx.globalAlpha=intensity*.43;
+  ctx.lineWidth=7;
+  path(bolt);
+  ctx.strokeStyle='#e6edff';
+  ctx.globalAlpha=intensity;
+  ctx.lineWidth=2;
+  path(bolt);
+  ctx.globalAlpha=intensity*.67;
+  ctx.lineWidth=1.1;
+  for(const index of [2,5,7]){
+    const [x,y]=bolt[index];
+    path([[x,y],[x+flip*width*.09,y-height*.14],
+      [x+flip*width*.18,y-height*.17],[x+flip*width*.27,y-height*.29]]);
+  }
+  ctx.restore();
+  return {near,distant,hull};
+}
+
+function paintScoopCameraBackdrop({ctx,width,height},job) {
+  const gas=F.giantBody(job.type);
+  const x=width*(gas?.52:.27),y=height*(gas?1.54:1.40);
+  const radius=Math.max(width*(gas?.58:.46),height*(gas?.94:1.0));
+  const color=gas?atmospherePalette(job.type,job.name)[0]:F.classes[job.type]??'#abd8ff';
+  glow(ctx,x,y,radius*1.18,color+'48');
+  if(!gas)paintStellarCorona(ctx,x,y,radius,job.type);
+  paintBody(ctx,x,y,radius,job.type,job.name,null,true);
+  const limb=ctx.createRadialGradient(x,y,radius*.94,x,y,radius*1.04);
+  limb.addColorStop(0,color+'00');
+  limb.addColorStop(.60,color+(gas?'65':'96'));
+  limb.addColorStop(1,color+'00');
+  disc(ctx,x,y,radius*1.04,limb);
+  const particles=Array.from({length:gas?48:32},(_,i)=>({
+    phase:F.random(job.name+'/scoop-phase/'+i),
+    spread:F.random(job.name+'/scoop-spread/'+i)-.5,
+    speed:.18+F.random(job.name+'/scoop-speed/'+i)*.32,
+  }));
+  return {gas,color,particles};
+}
+
+function paintScoopCameraFlight({ctx,width,height},{gas,color,particles},time) {
+  const scale=Math.min(width/570,height/320);
+  const x=width*.56+Math.sin(time*(gas?.48:.29))*width*(gas?.045:.012);
+  const y=height*.37+Math.sin(time*.67)*height*(gas?.022:.010);
+  for(const particle of particles){
+    const phase=(particle.phase+time*particle.speed)%1;
+    const spread=particle.spread*(1-phase);
+    const sx=x+(gas?-1:1)*width*(1-phase)*(.46+particle.spread*.21);
+    const sy=y+height*((1-phase)*.36+spread*.32);
+    ctx.globalAlpha=Math.sin(Math.PI*phase)*.52;
+    ctx.strokeStyle=gas?'#b9ebf5':color;
+    ctx.lineWidth=.6+phase*1.2;
+    ctx.beginPath();
+    ctx.moveTo(sx,sy);
+    ctx.quadraticCurveTo(sx+(gas?1:-1)*10,sy-2,sx+(gas?1:-1)*(12+phase*8),sy-5);
+    ctx.stroke();
+  }
+  ctx.globalAlpha=1;
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.rotate((gas?-.07:-.14)+Math.sin(time*.48)*(gas?.10:.025));
+  ctx.scale(scale,scale);
+  const cooling=gas?'#9ae6ff':'#ffc17b';
+  glow(ctx,-40,6,25,'#68caff82');
+  glow(ctx,12,17,19,cooling+'8c');
+  sketch(ctx,[[-61,-8],[-34,-16],[20,-14],[53,-5],[61,3],[30,11],[-48,13],[-62,7]],'#52677b','#9eb6cc');
+  sketch(ctx,[[-41,-8],[-50,-24],[-30,-17],[-12,-7]],'#374b64','#7d97b0');
+  sketch(ctx,[[-8,-15],[3,-24],[25,-18],[33,-11]],'#253a53','#92b0ce');
+  sketch(ctx,[[-16,-3],[35,-4],[20,5],[-31,7]],'#78899b','#b2becd');
+  sketch(ctx,[[-10,9],[24,8],[18,18],[-13,19]],'#26394a',cooling);
+  disc(ctx,13,16,2.4,cooling);
+  ctx.restore();
+}
+
+function paintStellarDebrisBackdrop(ctx,width,height,star) {
+  const x=width*.5,y=height*.55,radius=Math.min(width*.34,height*.52);
+  const surface=stellarSurface(star.id,star.type);
+  paintStellarCorona(ctx,x,y,radius,star.type);
+  if(surface)paintStellarStreamers(ctx,x,y,radius,F.classes[star.type],surface);
+  paintBody(ctx,x,y,radius,star.type,star.id,null,true);
+  if(surface)paintStellarSurface(ctx,x,y,radius,surface);
+
+  const edge=height*.57;
+  const dust=ctx.createLinearGradient(0,edge,0,height);
+  dust.addColorStop(0,'#1c162300');
+  dust.addColorStop(.045,'#77604bdb');
+  dust.addColorStop(.18,'#574535eb');
+  dust.addColorStop(1,'#0d0b14f4');
+  ctx.fillStyle=dust;
+  ctx.fillRect(0,edge,width,height-edge);
+  for(let i=0;i<42;i++){
+    const distance=i/42;
+    const streak=F.random(star.id+'/edge-on-disk/'+i);
+    ctx.globalAlpha=.05+.18*streak;
+    ctx.fillStyle=i%4===0?'#ead6b0':'#967d61';
+    ctx.fillRect(0,edge+distance**1.8*(height-edge),width,.35+1.6*streak);
+  }
+  ctx.globalAlpha=1;
+}
+
+function paintRingCloseup(ctx,width,height,material,fragments,time,camera=null,band=null,stellarDisk=false,asteroidBelt=false) {
+  const dense=Boolean(camera);
+  const [light,dark]=ringMaterials[material];
+  const maxRadius=dense?Math.min(1.35,Math.min(width,height)*.004):
+    Math.min(width,height)*(asteroidBelt?.008:stellarDisk?.024:material==='Dusty'?.018:.072);
+  for(const fragment of fragments){
+    const margin=maxRadius+4;
+    let x,y;
+    if(camera){
+      const orbit=camera.radius*(band.radius+(fragment.y-.5)*band.width);
+      const phase=(fragment.x+time*fragment.speed)*Math.PI*2;
+      const localX=orbit*Math.cos(phase),localY=orbit*Math.sin(phase)*camera.flatten;
+      const cos=Math.cos(camera.angle),sin=Math.sin(camera.angle);
+      const dx=localX*cos-localY*sin,dy=localX*sin+localY*cos;
+      if(localY<0&&dx*dx+dy*dy<camera.radius**2)continue;
+      x=camera.x+dx;
+      y=camera.y+dy;
+      if(x<-margin||x>width+margin||y<-margin||y>height+margin)continue;
+    }else{
+      x=(fragment.x+time*fragment.speed)%1*(width+2*margin)-margin;
+      y=asteroidBelt?height*(.69+fragment.y*.25):stellarDisk?height*(.58+fragment.y*.45):
+        height*(.18+fragment.y*.58)+Math.sin(time*.26+fragment.angle)*height*.018;
+    }
+    const radius=maxRadius*fragment.size*(stellarDisk?.25+.95*fragment.y:1);
+    if(dense||!fragment.outline){
+      const size=Math.max(.45,Math.min(1.75,radius*1.35));
+      ctx.fillStyle=light;
+      ctx.globalAlpha=.25+fragment.size*.40;
+      ctx.fillRect(x,y,size,size);
+      ctx.globalAlpha=1;
+      continue;
+    }
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.rotate(fragment.angle+time*fragment.speed*14);
+    const shade=ctx.createLinearGradient(-radius,-radius,radius,radius);
+    shade.addColorStop(0,material==='Dusty'?light:light.slice(0,7));
+    shade.addColorStop(1,material==='Dusty'?dark:dark.slice(0,7));
+    ctx.fillStyle=shade;
+    ctx.beginPath();
+    fragment.outline.forEach((edge,i)=>{
+      const angle=i*Math.PI*2/fragment.outline.length;
+      const px=Math.cos(angle)*radius*edge,py=Math.sin(angle)*radius*edge*.68;
+      if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);
+    });
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function paintRingSpectrum(canvas,bands,frequency) {
+  const width=canvas.clientWidth,height=canvas.clientHeight;
+  if(!width||!height)return;
+  const density=Math.min(3,globalThis.devicePixelRatio||1);
+  const pixelWidth=Math.round(width*density),pixelHeight=Math.round(height*density);
+  if(canvas.width!==pixelWidth)canvas.width=pixelWidth;
+  if(canvas.height!==pixelHeight)canvas.height=pixelHeight;
+  const ctx=canvas.getContext('2d');
+  ctx.setTransform(pixelWidth/width,0,0,pixelHeight/height,0,0);
+  ctx.clearRect(0,0,width,height);
+  const x=band=>9+(width-18)*band/100;
+  const baseline=height-4;
+  ctx.beginPath();
+  ctx.moveTo(x(0),baseline);
+  const samples=Math.max(200,Math.ceil(width));
+  for(let i=0;i<=samples;i++){
+    const band=100*i/samples;
+    const signal=Math.max(...bands.map(entry=>ringResponse(band,entry)));
+    ctx.lineTo(x(band),baseline-signal*(height-8));
+  }
+  ctx.strokeStyle='#b8c5fa';
+  ctx.lineWidth=2;
+  ctx.stroke();
+  ctx.lineTo(x(100),baseline);
+  ctx.lineTo(x(0),baseline);
+  ctx.closePath();
+  ctx.fillStyle='#8c80db48';
+  ctx.fill();
+  ctx.strokeStyle='#ffd38f';
+  ctx.lineWidth=1;
+  ctx.beginPath();
+  ctx.moveTo(x(frequency),1);
+  ctx.lineTo(x(frequency),height);
+  ctx.stroke();
+}
+
+function paintRingForeground(ctx,x,y,r,angle,flatten,bands,key) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x,y,r,0,Math.PI*2);
+  ctx.clip();
+  paintRingBands(ctx,x,y,r,angle,flatten,bands,true,key);
+  ctx.restore();
+}
+
+function paintRings(ctx,x,y,r,kind,front,key,type) {
+  const bands=ringBandLayout(kind,key,type);
+  const name=key.split('/').at(-1);
+  if(front)paintRingForeground(ctx,x,y,r,-.32,.27,bands,name);
+  else paintRingBands(ctx,x,y,r,-.32,.27,bands,null,name);
+}
+function brownDwarfBandAngle(key) {
+  const orbit=orbitalPlaneAngle(key.split('/')[0]);
+  const roll=F.random(key+'/cloud/obliquity');
+  const degrees=F.random(key+'/cloud/tilt')*2-1;
+  const offset=roll<.85?degrees*5:Math.sign(degrees)*(15+Math.abs(degrees)*20);
+  return orbit+offset*Math.PI/180;
+}
+
+function atmospherePalette(type,key) {
+  const brown=type==='Brown dwarf', ice=type==='Ice giant';
+  const roll=tag=>F.random(key+'/cloud/'+tag);
+  const gasPalettes=[
+    ['#fff1c8','#cf927e','#65465e','#ffcc9a'],
+    ['#ffc9a9','#c16546','#622d42','#f59365'],
+    ['#e0e9fb','#7f9cbb','#344163','#b4cde4'],
+    ['#f4e3b2','#98ad8f','#425e62','#cddec4'],
+  ];
+  const rarePalettes=[
+    ['#ffdaed','#df85a8','#774568','#f6afcf'],['#eddaff','#ad7ccf','#4f356f','#c4a4e7'],
+    ['#e1f4bd','#86ac72','#3c5a51','#b3cc89'],['#f5c2df','#82b8e3','#4b4c85','#e994bd'],
+    ['#def6ae','#a483c4','#535475','#a4bc78'],['#ebfbff','#83c9e8','#4278aa','#b0e5f7'],
+    ['#ecae94','#86a975','#723b4b','#b0c582'],
+  ];
+  const vividPalettes=[
+    ['#2588e7','#154fae','#080f48','#44c5fb'],
+    ['#64ee22','#358924','#35253a','#a5fc4e'],
+    ['#7439cc','#582598','#211049','#e378df'],
+  ];
+  const icePalettes=[
+    ['#d9fff3','#6cc1c6','#256d95','#a9e3ed'],['#b8e9ff','#4385d5','#17336e','#79ace6'],
+    ['#ccfff5','#48c1b6','#147975','#80e6d4'],
+  ];
+  const previewPalette=key.match(/^debug-catalogue\/gas-(\d+)\//);
+  const showcase=previewPalette?Number(previewPalette[1]):showcaseBodyIndex(key,'Banded Court');
+  const iceShowcase=showcaseBodyIndex(key,'Azure Giants');
+  const unusual=showcase<0&&roll('unusual-palette')<.06;
+  const vivid=unusual&&roll('vivid-palette')<.05;
+  const palettes=vivid?vividPalettes:unusual?rarePalettes:gasPalettes;
+  const gas=showcase>=0?[...gasPalettes,...rarePalettes,...vividPalettes][showcase]:palettes[Math.floor(roll('palette')*palettes.length)];
+  return brown?['#ffd19d','#b56549','#582f42','#ecb17b']
+    :ice?icePalettes[iceShowcase>=0?iceShowcase%3:Math.floor(roll('palette')*icePalettes.length)]:gas;
+}
+
+function paintAtmosphere(ctx,x,y,r,type,key) {
+  const brown=type==='Brown dwarf', ice=type==='Ice giant';
+  const roll=tag=>F.random(key+'/cloud/'+tag);
+  const palette=atmospherePalette(type,key);
+  const hasEye=!ice&&roll('eye')<(brown?.29:.38);
+  const sx=(roll('eye-x')-.5)*r,sy=(roll('eye-y')-.5)*r*.95;
+  const eyeWidth=r*(.14+roll('eye-width')*.11);
+  const aspect=.51+roll('eye-aspect')*.14;
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.rotate(brown?brownDwarfBandAngle(key):(roll('tilt')-.5)*.52);
+  ctx.lineCap='round';
+  for(let i=0;i<31;i++){
+    if(ice&&i%3!==0)continue;
+    const latitude=(i/30*2-1)*r;
+    const gradient=ctx.createLinearGradient(-r,0,r,0);
+    const color=palette[i%palette.length];
+    const opacity=Math.round((ice?5:36)+roll('opacity/'+i)*(ice?18:100)).toString(16).padStart(2,'0');
+    gradient.addColorStop(0,color+'00');
+    gradient.addColorStop(.34,color+opacity);
+    gradient.addColorStop(.76,color+opacity);
+    gradient.addColorStop(1,color+(ice?'04':'10'));
+    ctx.strokeStyle=gradient;
+    ctx.lineWidth=r*(ice?.13+.15*roll('width/'+i):.015+.105*roll('width/'+i));
+    const bend=ice?0:(roll('bend/'+i)-.5)*r*.35;
+    ctx.beginPath();
+    ctx.moveTo(-r,latitude-r*.08);
+    if(!hasEye||Math.abs(latitude-sy)>eyeWidth*1.65||r<7){
+      ctx.bezierCurveTo(-r*.4,latitude+bend,r*.46,latitude-bend,r,latitude+r*.04);
+    }else{
+      const side=latitude<sy?-1:1;
+      for(let j=1;j<=48;j++){
+        const t=j/48,u=1-t;
+        const px=r*(-(u**3)-1.2*u*u*t+1.38*u*t*t+t**3);
+        const py=latitude-r*.08*u**3+3*bend*u*t*(u-t)+r*.04*t**3;
+        const dx=(px-sx)/(eyeWidth*1.44);
+        const influence=Math.exp(-dx*dx*1.7);
+        const clearance=eyeWidth*aspect*.78;
+        const displaced=side*Math.hypot(py-sy,clearance);
+        const lift=displaced-(py-sy);
+        ctx.lineTo(px,py+lift*influence);
+      }
+    }
+    ctx.stroke();
+  }
+  if(ice){
+    const season=Math.sin((Date.now()/(24*60*60*1000*24)+roll('season'))*2*Math.PI);
+    for(const pole of [-1,1]){
+      const light=Math.round(43+23*pole*season).toString(16).padStart(2,'0');
+      glow(ctx,0,pole*r*.82,r*.68,'#baffeb'+light);
+    }
+  }
+  if(hasEye){
+    ctx.save();
+    ctx.translate(sx,sy);
+    ctx.scale(1,aspect);
+    const vortex=ctx.createRadialGradient(0,0,0,0,0,eyeWidth);
+    vortex.addColorStop(0,palette[2]+'b0');
+    vortex.addColorStop(.36,palette[1]+'85');
+    vortex.addColorStop(.66,palette[3]+'48');
+    vortex.addColorStop(1,palette[3]+'00');
+    disc(ctx,0,0,eyeWidth,vortex);
+    for(let i=0;i<3;i++){
+      ctx.strokeStyle=palette[(i+3)%palette.length]+['56','43','36'][i];
+      ctx.lineWidth=eyeWidth*.075;
+      ctx.beginPath();
+      ctx.arc(0,0,eyeWidth*(.43+i*.21),-.48+i*.52,Math.PI*(1.16+i*.18));
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function paintOrbitalFragments(ctx,x,y,r,type,key){
+  const belt=type==='Asteroid / Proto-belt';
+  const roll=tag=>F.random(key+'/fragments/'+tag);
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.rotate((roll('angle')-.5)*1.4);
+  for(let i=0;i<(belt?42:19+Math.floor(roll('amount')*15));i++){
+    const angle=(.12+roll(i+'/angle')*1.45)*Math.PI;
+    const orbit=.78+roll(i+'/orbit')*.55;
+    const px=belt?Math.cos(angle)*r*orbit:(roll(i+'/x')-.5)*r*2.7;
+    const py=belt?Math.sin(angle)*r*.47*orbit:(roll(i+'/y')-.5)*r*1.5;
+    const size=r*(.015+roll(i+'/size')**2*.14);
+    const points=Array.from({length:belt?7:4},(_,j)=>{
+      const theta=(j/(belt?7:4)+roll(i+'/rot'))*Math.PI*2;
+      const edge=size*(.55+roll(i+'/'+j)*.65);
+      return [px+Math.cos(theta)*edge,py+Math.sin(theta)*edge*(belt?1:.52)];
+    });
+    const color=planetTones[type][i%2];
+    sketch(ctx,points,color);
+    if(!belt&&size>r*.043){
+      ctx.save();
+      ctx.translate(px,py);
+      ctx.rotate(roll(i+'/assembly')*Math.PI*2);
+      ctx.strokeStyle='#9fb5bca3';
+      ctx.lineWidth=Math.max(.35,size*.13);
+      ctx.beginPath();
+      if(roll(i+'/equipment')<.55){
+        ctx.moveTo(-size*.28,size*.24);
+        ctx.lineTo(-size*.28,-size*1.12);
+        ctx.lineTo(size*.43,-size*1.12);
+      }else{
+        ctx.moveTo(0,0);
+        ctx.lineTo(size*1.35,-size*.7);
+        ctx.moveTo(size*1.1,-size*.92);
+        ctx.lineTo(size*1.58,-size*.47);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+    if(!belt&&i%5===0)glow(ctx,px,py,size*2.3,'#c7e9ffbd');
+  }
+  ctx.restore();
+}
+
+const oceanPalettes=[
+  {name:'Blue ocean world',dark:[5,20,52],light:[37,96,157]},
+  {name:'Green algae ocean world',dark:[7,39,34],light:[64,135,79]},
+  {name:'Red algae ocean world',dark:[55,11,32],light:[169,67,62]},
+  {name:'Purple pigment ocean world',dark:[28,13,61],light:[124,67,169]},
+];
+function showcaseBodyIndex(key,name){
+  const designation=key.split('/').at(-1);
+  if(!designation.startsWith(name+' '))return -1;
+  return ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII','XIII','XIV'].indexOf(designation.slice(name.length+1));
+}
+
+function oceanPalette(key){
+  const variant=showcaseBodyIndex(key,'Pelagic Quartet');
+  if(variant>=0)return oceanPalettes[variant];
+  const roll=F.random(key+'/ocean-color');
+  return oceanPalettes[roll<.55?0:roll<.70?1:roll<.85?2:3];
+}
+const isOceanArt=type=>['Ocean world','Earthlike world','Ammonia ocean world','Ammonia terrestrial world'].includes(type);
+const oceanDisplayType=(type,key)=>type==='Ocean world'?oceanPalette(key).name:type;
+const rollAmmoniaTone=key=>F.random(key+'/ammonia-tone')<.36;
+function oceanCloudCoverage(key){
+  if(showcaseBodyIndex(key,'Pelagic Quartet')===0)return 0;
+  const roll=F.random(key+'/ocean-coverage');
+  return roll<.12?0:roll>.9?.91+(roll-.9)*.8:(roll-.12)/.78*.86;
+}
+const terrainTextures=new Map();
+function terrainImpactRelief(key,seed){
+  const clamp=value=>Math.max(0,Math.min(1,value));
+  const smooth=t=>t*t*(3-2*t);
+  const roll=tag=>F.random(key+'/impact-v2/'+tag);
+  const fields=Array.from({length:64},(_,i)=>({
+    x:(roll(i+'x')*2-1)*1.48,y:(roll(i+'y')*2-1)*.92,
+    size:.024+roll(i+'radius')**2*.19,age:roll(i+'age'),phase:roll(i+'shape')*6.28,aspect:.78+roll(i+'shape2')*.38
+  }));
+  function height(u,v){
+    let h=0;
+    for(const crater of fields){
+      const x=(u-crater.x)/crater.size,y=(v-crater.y)/(crater.size*crater.aspect);
+      const radial=x*x+y*y;
+      if(radial>2.65)continue;
+      const angle=Math.atan2(y,x);
+      const rim=1+.09*Math.sin(angle*3+crater.phase)+.07*Math.cos(angle*5-crater.phase)+.045*Math.sin(angle*8);
+      const distance=Math.sqrt(radial)/rim;
+      if(distance>1.3)continue;
+      const basin=-smooth(clamp((1.02-distance)/.63))*(.20+.22*crater.age);
+      const width=.20-crater.age*.08;
+      const raised=Math.exp(-((distance-.93)**2)/(width**2))*(.035+crater.age*.047);
+      const erosion=nebulaNoise(u*35+crater.phase,v*37,seed)*.6+.4;
+      h+=(basin+raised)*crater.size*erosion;
+    }
+    return h;
+  }
+  return (u,v,x,y,z)=>{
+    const step=.004;
+    const slope=(height(u+step,v)+height(u,v+step)-height(u-step,v)-height(u,v-step))/(4*step);
+    const lit=clamp(.65-x*.35-y*.35);
+    return Math.max(-.11,Math.min(.10,slope*.16))*(.34+.66*lit)*Math.sqrt(z);
+  };
+}
+
+function orbitalTerrainTexture(type,key){
+  const cacheKey=type+'/'+key;
+  if(terrainTextures.has(cacheKey))return terrainTextures.get(cacheKey);
+  const size=type==='Volcanic / Magma'?400:type==='Desert'?304:
+    ['Ice world','Toxic / Greenhouse'].includes(type)||isOceanArt(type)?224:112, tile=document.createElement('canvas');
+  tile.width=tile.height=size;
+  const ctx=tile.getContext('2d'),image=ctx.createImageData(size,size);
+  const seed=Math.floor(F.random(cacheKey+'/terrain')*0xffffffff);
+  const colors={
+    Rocky:[[64,37,43],[225,169,116]], 'Iron world':[[38,43,53],[210,222,228]],
+    'Ice world':[[21,61,103],[217,247,255]], Desert:[[111,56,40],[255,207,129]],
+    'Ocean world':[[5,20,52],[37,96,157]], 'Ammonia ocean world':[[13,29,26],[80,118,51]], 'Earthlike world':[[5,20,52],[37,96,157]],
+    'Ammonia terrestrial world':[[13,29,26],[80,118,51]], 'Toxic / Greenhouse':[[36,59,46],[212,224,124]],
+    'Volcanic / Magma':[[21,16,27],[255,151,48]], 'Anomalous / Ruin':[[54,31,96],[181,155,227]],
+  };
+  if(!colors[type])return null;
+  const ocean=isOceanArt(type), ammonia=type.startsWith('Ammonia');
+  const continents=type==='Earthlike world'||type==='Ammonia terrestrial world';
+  const volcanoes=type==='Volcanic / Magma'?Array.from({length:3+Math.floor(F.random(cacheKey+'/volcano-count')*4)},(_,i)=>({
+    x:(F.random(cacheKey+i+'/volcano-x')-.5)*1.48,
+    y:(F.random(cacheKey+i+'/volcano-y')-.5)*1.35,
+    size:.012+F.random(cacheKey+i+'/volcano-size')*.028,
+    aspect:.47+F.random(cacheKey+i+'/vent-aspect')*.38,
+    orientation:F.random(cacheKey+i+'/vent-orientation')*Math.PI*2,
+  })):[];
+  const lavaFlows=volcanoes.flatMap((crater,index)=>Array.from({length:1+Math.floor(F.random(cacheKey+index+'/spring-count')*3)},(_,branch)=>({
+    ...crater,angle:F.random(cacheKey+index+'/flow-angle')*Math.PI*2+branch*2.1,
+    index,
+    width:.012+F.random(cacheKey+index+'/'+branch+'/flow-width')*.030,
+    length:.33+F.random(cacheKey+index+'/'+branch+'/flow-length')*.52,
+    curve:.10+(F.random(cacheKey+index+'/'+branch+'/flow-curve')-.5)*.24,
+  })));
+  const lavaPools=lavaFlows.filter((flow,i)=>flow.index%2===0&&lavaFlows[i-1]?.index!==flow.index).map(flow=>{
+    const roll=tag=>F.random(cacheKey+'/lava-pool/'+flow.index+'/'+tag);
+    const angle=flow.angle+(roll('angle')-.5)*1.3;
+    const distance=.07+roll('distance')*.085;
+    return {
+      x:flow.x+Math.cos(flow.angle)*distance,y:flow.y+Math.sin(flow.angle)*distance,
+      cos:Math.cos(angle),sin:Math.sin(angle),
+      radius:.095+roll('size')*.065,aspect:.48+roll('shape')*.32, phase:roll('edge')*Math.PI*2,
+    };
+  });
+  const palette=type==='Ocean world'?oceanPalette(key):null;
+  const magma=showcaseBodyIndex(key,'Cinder Crucible');
+  const redMagma=magma===2;
+  const impactRelief=['Rocky','Iron world'].includes(type)?terrainImpactRelief(key,seed):null;
+  const toxic=showcaseBodyIndex(key,'Caustic Garden');
+  const dunes=showcaseBodyIndex(key,'Dune Meridian');
+  const showcasePalette=magma>=0?[
+    [[24,14,24],[255,115,31]],[[24,18,24],[255,202,99]],
+    [[34,11,30],[239,76,103]],[[43,22,18],[255,190,133]]
+  ][magma]:toxic>=0?[
+    [[25,40,25],[209,218,87]],[[20,42,37],[98,185,148]],
+    [[53,34,32],[225,153,67]],[[31,23,52],[181,147,205]]
+  ][toxic]:dunes>=0?[
+    [[111,56,40],[255,207,129]],[[131,57,38],[230,156,98]],
+    [[111,88,65],[234,218,176]],[[82,68,71],[188,155,134]]
+  ][dunes]:null;
+  const brownAmmonia=ammonia&&rollAmmoniaTone(key);
+  const [dark,light]=palette?[palette.dark,palette.light]:brownAmmonia?[[35,22,17],[133,93,53]]:showcasePalette??colors[type];
+  const coverage=ocean?oceanCloudCoverage(key):0;
+  const roll=tag=>F.random(cacheKey+'/weather/'+tag);
+  const desert=type==='Desert';
+  const caps=ocean?[.64+roll('north-cap')*.29,.65+roll('south-cap')*.28]
+    :desert?[.73+roll('north-cap')*.16,.74+roll('south-cap')*.16]:null;
+  const dustStorms=Array.from({length:desert?(roll('dust-storms')<.23?2:roll('dust-storms')<.77?1:0):0},(_,i)=>({
+    x:(roll(i+'/dust-x')-.5)*.98,
+    y:(i===0?1:-1)*(.09+roll(i+'/dust-y')*.43),
+    size:.18+roll(i+'/dust-size')*.25,
+    turn:roll(i+'/dust-turn')*Math.PI*2,
+  }));
+  const toxicAtmosphere=type==='Toxic / Greenhouse';
+  const stormCount=toxicAtmosphere?(roll('storms')<.34?2:1)
+    :coverage>.18?(roll('storms')<.24?2:roll('storms')<.83?1:0):0;
+  const storms=Array.from({length:stormCount},(_,i)=>({
+    x:(roll(i+'/longitude')-.5)*.8,
+    y:(i===0?1:-1)*(.13+roll(i+'/latitude')*.32),
+    radius:.17+roll(i+'/size')*.16,
+    phase:roll(i+'/phase')*Math.PI*2,
+    skew:roll(i+'/skew')*.52+.38,
+    stretch:.78+roll(i+'/stretch')*.36,
+  }));
+  for(let j=0;j<size;j++)for(let i=0;i<size;i++){
+    const x=(i+.5)*2/size-1,y=(j+.5)*2/size-1;
+    const z=Math.sqrt(Math.max(0,1-x*x-y*y));
+    const u=Math.atan2(x,z)/1.57,v=Math.asin(y)/1.57;
+    const base=nebulaNoise(u*4,v*4,seed),medium=nebulaNoise(u*11+base*2,v*11,seed);
+    const detail=nebulaNoise(u*38,v*38,seed);
+    let value=.28+base*.49+medium*.16;
+    let ice=0, cloud=0, land=0, ground=0, dust=0, ash=0, redBasin=0;
+    if(type==='Rocky'||type==='Iron world'){
+      const ridge=1-Math.abs(2*medium-1);
+      const blend=Math.max(0,Math.min(1,(base-.43)/.23));
+      if(type==='Iron world'){
+        const fold=v+Math.sin(u*2.7+base*.45)*.15;
+        const luster=nebulaNoise(u*2.6,fold*5.1,seed);
+        value=.29+base*.17+luster*luster*.19+medium*.038;
+      }else value=.23+base*.44+Math.max(0,ridge-.43)*.23*blend+detail*.07;
+    }else if(type==='Ice world'){
+      const flow=nebulaNoise(u*2.7+6,v*2.4-3,seed)-.5;
+      const sweep=v*.72+u*.36+flow*.53;
+      const streak=nebulaNoise(u*2.4+sweep*3,sweep*14,seed);
+      const veil=nebulaNoise(u*3.2-flow,v*3.2+flow,seed);
+      const frost=streak*streak*(.32+.68*veil);
+      value=.48+base*.16+veil*.17+frost*.18+medium*.035;
+    }else if(type==='Desert'){
+      const wind=nebulaNoise(u*1.6,v*2.7,seed);
+      value=.55+wind*.14+base*.055+medium*.035;
+      const swept=v+Math.sin(u*3.1+wind*.55)*.17;
+      const seam=nebulaNoise(u*2.9,swept*8.6,seed);
+      value-=Math.max(0,seam-.54)**2*.18;
+      const field=nebulaNoise(u*5.7+medium,v*7.2,seed);
+      const envelope=Math.min(1,Math.max(0,(field-.48)*5.5))**1.5;
+      const heading=u*.28+v*.93+(wind-.5)*.24;
+      const slope=Math.sin(heading*134+(medium-.5)*2.1);
+      const relief=Math.sign(slope)*Math.abs(slope)**1.7;
+      value+=envelope*(relief*.085+(detail-.5)*.042);
+      const capEdge=caps[v<0?0:1]+(nebulaNoise(u*8,v*6,seed)-.5)*.10;
+      ice=Math.max(0,Math.min(.88,(Math.abs(v)-capEdge)*15));
+      const cirrus=nebulaNoise(u*4+wind,v*11+medium,seed);
+      cloud=Math.max(0,cirrus-.56)*.19;
+      for(const storm of dustStorms){
+        const dx=(u-storm.x)/storm.size,dy=(v-storm.y)/(storm.size*.59);
+        const distance=Math.hypot(dx,dy);
+        if(distance>1.5)continue;
+        const swirl=Math.atan2(dy,dx)+distance*4.4+storm.turn+medium;
+        const plume=.48+.31*Math.cos(swirl)+.17*detail;
+        dust=Math.max(dust,plume*Math.max(0,1-distance/1.5)**1.45*.72);
+      }
+    }else if(ocean){
+      value=.21+base*.30+medium*.09;
+      if(continents){
+        const coast=nebulaNoise(u*3.1+medium*.24,v*3.8,seed)*.72+base*.19+medium*.09;
+        land=Math.max(0,Math.min(1,(coast-.48)*14));
+        ground=Math.min(1,Math.max(0,(medium*.5+base*.6-.33)*1.5));
+      }
+      const capEdge=caps[v<0?0:1]+(nebulaNoise(u*8,v*5,seed)-.5)*.12;
+      ice=Math.max(0,Math.min(1,(Math.abs(v)-capEdge)*23));
+      let wx=u,wy=v,stormCloud=0,eyeMask=1;
+      for(const storm of storms){
+        const dx=(wx-storm.x)/storm.radius,dy=(wy-storm.y)/(storm.radius*storm.stretch);
+        const radius=Math.hypot(dx,dy);
+        if(radius>2.65)continue;
+        const direction=storm.y>0?1:-1;
+        const angle=Math.atan2(dy,dx);
+        const influence=Math.max(0,1-radius/2.65);
+        const twist=direction*influence*influence*(2.9+storm.skew);
+        wx=storm.x+radius*Math.cos(angle+twist)*storm.radius;
+        wy=storm.y+radius*Math.sin(angle+twist)*storm.radius*storm.stretch;
+        if(radius>1.45)continue;
+        const turbulence=nebulaNoise(dx*3.1+storm.phase,dy*3.1,seed);
+        const curl=angle*direction-radius*(5.8+storm.skew)+storm.phase
+          +storm.skew*Math.sin(angle+radius*3)+(turbulence-.5)*.8;
+        const arm=Math.max(0,.40+.43*Math.cos(curl*2)+.18*Math.cos(curl+.7)+.22*turbulence)**2.4;
+        const envelope=Math.min(1,Math.max(0,(1.39-radius)/.65));
+        const eye=Math.min(1,radius/.15);
+        eyeMask=Math.min(eyeMask,eye);
+        stormCloud=Math.max(stormCloud,arm*envelope*eye*.88);
+      }
+      const drift=nebulaNoise(wx*4,wy*4,seed), texture=nebulaNoise(wx*11+drift*2,wy*11,seed);
+      const belt=nebulaNoise(wx*4+texture*.7,wy*8+drift*2,seed);
+      const filaments=nebulaNoise(wx*38,wy*38,seed);
+      const density=belt*.57+texture*.28+filaments*.15;
+      const cover=coverage>.90?.79+.20*density:Math.max(0,Math.min(.86,(density-(.77-.54*coverage))*3.3));
+      cloud=coverage===0?0:Math.min(.99,Math.max(stormCloud,cover)*eyeMask);
+    }else if(type==='Ammonia terrestrial world'){
+      const frost=nebulaNoise(u*4.5-medium,v*6+base,seed);
+      value=.18+base*.24+Math.max(0,frost-.30)*.83+medium*.09;
+    }else if(type==='Toxic / Greenhouse'){
+      let windX=u,windY=v,vortex=0;
+      for(const storm of storms){
+        const dx=(windX-storm.x)/storm.radius,dy=(windY-storm.y)/(storm.radius*storm.stretch);
+        const radial=Math.hypot(dx,dy);
+        if(radial>=2.6)continue;
+        const direction=storm.y>0?1:-1;
+        const bearing=Math.atan2(dy,dx);
+        const influence=1-radial/2.6;
+        const rotation=direction*influence*influence*3.1;
+        windX=storm.x+radial*Math.cos(bearing+rotation)*storm.radius;
+        windY=storm.y+radial*Math.sin(bearing+rotation)*storm.radius*storm.stretch;
+        const coil=bearing*direction-radial*4.8+storm.phase+.46*Math.sin(bearing+.6);
+        const arms=Math.max(0,.37+.54*Math.cos(coil*2)+.18*Math.cos(coil))**1.8;
+        const envelope=Math.min(1,Math.max(0,(1.48-radial)/.66));
+        const eye=Math.min(1,radial/.21);
+        vortex=Math.max(vortex,arms*envelope*eye);
+      }
+      const haze=nebulaNoise(windX*3.2,windY*3.8,seed);
+      const veil=nebulaNoise(windX*7+haze*1.6,windY*10,seed);
+      const swell=Math.sin(windY*15+haze*8+Math.sin(windX*6)*2)*.5+.5;
+      const highDeck=nebulaNoise(windX*3.5+haze*.72,windY*6.9+veil*.41,seed+7);
+      const cover=Math.min(.74,Math.max(0,(highDeck-.36)*1.46));
+      value=.20+swell*.30+veil*.19+vortex*.34;
+      value+=(.44+.30*highDeck-value)*cover;
+    }else if(type==='Volcanic / Magma'){
+      let lava=0;
+      for(const stream of lavaFlows){
+        const dx=u-stream.x,dy=v-stream.y;
+        const cos=Math.cos(stream.angle),sin=Math.sin(stream.angle);
+        const along=dx*cos+dy*sin,across=dy*cos-dx*sin;
+        const bend=Math.sin(along*4.6)*stream.curve+Math.sin(along*9)*.020;
+        const progress=Math.max(0,along)/stream.length;
+        const width=stream.width*(.78+.34*Math.sin(along*7+.7));
+        const heat=Math.exp(-((along/stream.length)**4))*Math.min(1,Math.max(0,(along+.07)/.085));
+        const channel=Math.exp(-(((across-bend)/width)**2));
+        const fringe=Math.exp(-(((across-bend)/(width*2.6))**2));
+        const flicker=.54+.25*Math.sin(along*19+stream.angle)+.19*nebulaNoise(u*19,v*19,seed);
+        lava=Math.max(lava,heat*Math.max(0,1-progress*.29)*flicker*(.43*channel+.12*fringe));
+      }
+      for(const crater of volcanoes){
+        const dx=u-crater.x,dy=v-crater.y;
+        const c=Math.cos(crater.orientation),s=Math.sin(crater.orientation);
+        const vx=dx*c+dy*s,vy=(dy*c-dx*s)/crater.aspect;
+        const theta=Math.atan2(vy,vx);
+        const edge=crater.size*(.84+.18*Math.sin(theta*3+crater.orientation)+.11*Math.cos(theta*5));
+        const vent=Math.exp(-((Math.hypot(vx,vy)/edge)**1.65));
+        lava=Math.max(lava,vent*.74);
+      }
+      for(const pool of lavaPools){
+        const dx=u-pool.x,dy=v-pool.y;
+        if(Math.hypot(dx,dy)>pool.radius*(redMagma?2.45:1.8))continue;
+        const px=dx*pool.cos+dy*pool.sin,py=(dy*pool.cos-dx*pool.sin)/pool.aspect;
+        const angle=Math.atan2(py,px);
+        const shape=redMagma?Math.max(.38,1+.43*Math.sin(angle*2+pool.phase)+.30*Math.sin(angle*3-pool.phase)+
+          .18*Math.cos(angle*5+pool.phase)+.10*Math.cos(angle*7)):
+          1+.24*Math.sin(angle*3+pool.phase)+.15*Math.sin(angle*5-pool.phase);
+        const turbulence=nebulaNoise(u*34,v*34,seed);
+        const edge=Math.hypot(px,py)/(pool.radius*shape)+(turbulence-.5)*.52+(detail-.5)*.28;
+        const melt=Math.max(0,Math.min(1,(1.14-edge)*1.65));
+        const crust=.34+turbulence*.42+detail*.24;
+        if(redMagma){
+          const brokenEdge=Math.max(0,1-Math.abs(edge-.84)/.57)**2;
+          const crusted=Math.min(1,Math.max(0,(medium-.29)*1.8));
+          redBasin=Math.max(redBasin,melt*.8);
+          lava=Math.max(lava,brokenEdge*(.19+crusted*.39)*(.65+.35*turbulence)+melt*.19*crusted);
+        }else lava=Math.max(lava,melt*crust*.82);
+      }
+      const intensity=magma>=0?[.83,1.15,.85,1.35][magma]:1;
+      const plume=nebulaNoise(u*3.4+base*.9,v*4.8+medium*.6,seed);
+      const clouds=plume*.62+medium*.28+detail*.10;
+      const highAsh=redMagma?nebulaNoise(u*7.4+plume,v*5.2,seed+53):0;
+      ash=redMagma?Math.min(.86,Math.max(0,(clouds*.64+highAsh*.36-.28)*2.24)):
+        Math.min(.83,Math.max(0,(clouds-.36)*2.12));
+      value=.21+base*.23+medium*.085+lava*intensity;
+    }
+    const impactShade=impactRelief&&z>0?1+impactRelief(u*1.57,v*1.57,x,y,z)*(type==='Iron world'?.78:1):1;
+    const offset=(j*size+i)*4;
+    for(let channel=0;channel<3;channel++){
+      let color=dark[channel]+(light[channel]-dark[channel])*value;
+      if(ocean){
+        if(continents){
+          const landDark=ammonia?(brownAmmonia?[109,60,37]:[128,89,61]):[33,75,43];
+          const landLight=ammonia?(brownAmmonia?[191,136,82]:[218,189,111]):[161,157,83];
+          const landColor=landDark[channel]+(landLight[channel]-landDark[channel])*ground;
+          color+=(landColor-color)*land;
+        }
+        color+=((ammonia?[218,219,168]:[197,224,236])[channel]-color)*ice;
+        color+=((ammonia?[239,242,217]:[246,251,255])[channel]-color)*cloud;
+      }
+      if(desert){
+        color+=([231,186,128][channel]-color)*dust;
+        color+=([232,226,207][channel]-color)*ice;
+        color+=([247,241,222][channel]-color)*cloud;
+      }
+      if(type==='Volcanic / Magma'){
+        const ashTone=redMagma?[23,15,23]:[45,31,42];
+        color+=(ashTone[channel]-color)*ash;
+        if(redMagma){
+          const heat=Math.max(0,Math.min(1,(value-.34)/.48));
+          color*=.43+.56*heat+.12*redBasin*heat;
+        }
+      }
+      image.data[offset+channel]=color*impactShade;
+    }
+    image.data[offset+3]=type==='Volcanic / Magma'?246:213;
+  }
+  ctx.putImageData(image,0,0);
+  if(terrainTextures.size>=70)terrainTextures.delete(terrainTextures.keys().next().value);
+  terrainTextures.set(cacheKey,tile);
+  return tile;
+}
+
+const anomalyShowcaseForms={
+  'Broken Geometry I':'hexagon',
+  'Broken Geometry II':'circle',
+  'Broken Geometry III':'missing chunk',
+  'Fold Archive I':'hexagon',
+  'Fold Archive II':'circle',
+  'Fold Archive III':'missing chunk',
+  'Fold Archive IV':'fractured arcs',
+};
+function anomalyLandform(key){
+  const designation=key.split('/').at(-1);
+  if(anomalyShowcaseForms[designation])return anomalyShowcaseForms[designation];
+  const roll=F.random(key+'/anomaly-landform');
+  return roll<.50?'hexagon':roll<.80?'circle':'missing chunk';
+}
+
+function anomalyBite(ctx,x,y,r,key){
+  const angle=(F.random(key+'/bite-angle')-.5)*Math.PI*2;
+  const distance=r*.90,bite=r*.28;
+  const bx=x+Math.cos(angle)*distance,by=y+Math.sin(angle)*distance;
+  const outer=Math.acos((r*r+distance*distance-bite*bite)/(2*r*distance));
+  const inner=Math.acos((distance*distance+bite*bite-r*r)/(2*distance*bite));
+  ctx.beginPath();
+  ctx.arc(x,y,r,angle+outer,angle-outer+Math.PI*2);
+  ctx.arc(bx,by,bite,angle+Math.PI+inner,angle+Math.PI-inner,true);
+  ctx.closePath();
+  ctx.clip();
+}
+
+function paintPlanetGeology(ctx,x,y,r,type,key){
+  const texture=orbitalTerrainTexture(type,key);
+  if(texture)ctx.drawImage(texture,x-r,y-r,r*2,r*2);
+  const roll=tag=>F.random(key+'/geology/'+tag);
+  if(type==='Barren / Airless'){
+    for(let i=0;i<52;i++){
+      const cx=x+(roll(i+'/x')*2-1)*r,cy=y+(roll(i+'/y')*2-1)*r;
+      const size=r*(.025+roll(i+'/size')**2*.16);
+      const angle=roll(i+'/slope')*Math.PI*2;
+      const dx=Math.cos(angle)*size,dy=Math.sin(angle)*size;
+      const depth=.65+roll(i+'/depth')*.35;
+      ctx.save();
+      ctx.globalAlpha*=depth;
+      const bowl=ctx.createRadialGradient(cx+dx*.22,cy+dy*.22,0,cx,cy,size);
+      bowl.addColorStop(0,'#50485168');
+      bowl.addColorStop(.58,'#5d545749');
+      bowl.addColorStop(.83,'#695f6319');
+      bowl.addColorStop(1,'#695f6300');
+      disc(ctx,cx,cy,size,bowl);
+      const lip=ctx.createRadialGradient(cx-dx*.56,cy-dy*.56,0,cx-dx*.56,cy-dy*.56,size*.46);
+      lip.addColorStop(0,'#fff0d64c');
+      lip.addColorStop(.42,'#e1d4c335');
+      lip.addColorStop(1,'#e1d4c300');
+      disc(ctx,cx-dx*.56,cy-dy*.56,size*.46,lip);
+      ctx.restore();
+    }
+  }
+  const landform=type==='Anomalous / Ruin'?anomalyLandform(key):null;
+  if(landform&&landform!=='missing chunk'){
+    const circle=landform==='circle'||landform==='fractured arcs';
+    ctx.save();
+    const side=roll('side')<.5?-1:1;
+    ctx.translate(x+r*(circle?side*.47:-.16),y+r*(circle?.20:.03));
+    ctx.rotate(circle?side*-.38+(roll('tilt')-.5)*.24:(roll('tilt')-.5)*1.6);
+    ctx.globalAlpha*=circle?.24:.22;
+    ctx.lineJoin='round';
+    ctx.lineCap='round';
+    const trench=ctx.createLinearGradient(-r*.53,-r*.4,r*.48,r*.36);
+    trench.addColorStop(0,'#38305d25');
+    trench.addColorStop(.55,'#28194656');
+    trench.addColorStop(1,'#65518316');
+    const lip=ctx.createLinearGradient(-r*.54,-r*.35,r*.45,r*.34);
+    lip.addColorStop(0,'#b6b0d121');
+    lip.addColorStop(.53,'#c5b7df29');
+    lip.addColorStop(1,'#8e80ab0b');
+    for(const [width,color,offset] of [[.075,'#7c649825',0],[.040,trench,0],[.013,lip,-.008]]){
+      ctx.lineWidth=r*width;
+      ctx.strokeStyle=color;
+      ctx.beginPath();
+      if(circle){
+        if(landform==='fractured arcs'){
+          for(const [a,b] of [[-.4,.65],[1.10,2.4],[2.95,4.35]]){
+            ctx.moveTo(Math.cos(a)*r*.265,r*offset+Math.sin(a)*r*.145);
+            ctx.ellipse(0,r*offset,r*.265,r*.145,0,a,b);
+          }
+        }else ctx.ellipse(0,r*offset,r*.265,r*.145,0,0,Math.PI*2);
+        ctx.stroke();
+        continue;
+      }
+      for(let i=0;i<6;i++){
+        if(i===3)continue;
+        const start=i*Math.PI/3,end=(i+1)*Math.PI/3;
+        const ax=Math.cos(start),ay=Math.sin(start),bx=Math.cos(end),by=Math.sin(end);
+        for(let j=0;j<=8;j++){
+          const t=j/8,xx=ax+(bx-ax)*t,yy=ay+(by-ay)*t;
+          const curve=1-.18*yy*yy;
+          const px=r*xx*.57*curve,py=r*(yy*.40+offset)-r*xx*xx*.075;
+          if(j===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);
+        }
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+function paintBody(ctx, x, y, r, type, key, rings, hideRings=false) {
+  rings=hideRings?null:visiblePlanetRings(rings,key,type);
+  const atmosphere=F.giantBody(type)?atmospherePalette(type,key):null;
+  const planet=atmosphere?[atmosphere[0],atmosphere[2]]:planetTones[type];
+  if(type==='Asteroid / Proto-belt'||type==='Debris field'){
+    paintOrbitalFragments(ctx,x,y,r,type,key);
     return;
   }
+  const bitten=type==='Anomalous / Ruin'&&anomalyLandform(key)==='missing chunk';
+  if(bitten){ctx.save();anomalyBite(ctx,x,y,r,key);}
   const color = F.classes[type] || '#d4ecff';
   const compact = /hole|Quasar/.test(type);
   const beam = /Neutron|Magnetar|Pulsar|Quasar/.test(type);
   if (!planet) glow(ctx, x, y, r * 2, color + '86');
-  if (rings) paintRings(ctx,x,y,r,rings,false);
+  if (rings) paintRings(ctx,x,y,r,rings,false,key,type);
   if (compact) {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(-.38);
-    ctx.strokeStyle = color;
-    ctx.lineWidth = Math.max(1, r * .18);
-    ctx.beginPath(); ctx.ellipse(0, 0, r * 1.55, r * .40, 0, 0, Math.PI * 2); ctx.stroke();
+    if(type!=='Black hole'){
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Math.max(1, r * .18);
+      ctx.beginPath(); ctx.ellipse(0, 0, r * 1.55, r * .40, 0, 0, Math.PI * 2); ctx.stroke();
+    }
     disc(ctx, 0, 0, r * .62, '#050611');
     ctx.restore();
   } else {
     const shade = ctx.createRadialGradient(x - r * .42, y - r * .42, 0, x + r * .12, y + r * .1, r * 1.25);
-    shade.addColorStop(0, planet ? planet[0] : '#fff7df');
+    shade.addColorStop(0, planet ? planet[0] : type==='Brown dwarf'?'#e4ad85':['Blue supergiant','White dwarf'].includes(type)?'#f2f8ff':'#fff7df');
     shade.addColorStop(.54, planet ? planet[0] : color);
-    shade.addColorStop(1, planet ? planet[1] : color + '65');
+    shade.addColorStop(1, planet ? planet[1] : type==='Brown dwarf'?'#4b2940':color+'65');
     disc(ctx, x, y, r, shade);
     ctx.save();
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.clip();
-    if (type === 'Gas giant') {
-      for (let band = 0; band < 11; band++) {
-        const offset = y + (band / 5 - 1) * r;
-        ctx.strokeStyle = band % 3 ? '#4a274f38' : '#fff7d76c';
-        ctx.lineWidth = r * (.07 + F.random(key + band) * .11);
-        ctx.beginPath();
-        ctx.moveTo(x - r, offset - r * .2);
-        ctx.quadraticCurveTo(x, offset + r * .18, x + r, offset - r * .03);
-        ctx.stroke();
-      }
-    } else {
-      for (let mark = 0; mark < 20; mark++) {
-        const roll = tag => F.random(key + '/' + mark + tag);
-        const dx = (roll('x') * 2 - 1) * r;
-        const dy = (roll('y') * 2 - 1) * r;
-        const tint = planet ? (mark % 2 ? planet[1] : '#ffe9c5') + '36' : (mark % 2 ? '#fff9d94b' : '#f7653f29');
-        disc(ctx, x + dx, y + dy, r * (.02 + roll('r') * .19), tint);
-      }
+    if(F.giantBody(type)||type==='Brown dwarf')paintAtmosphere(ctx,x,y,r,type,key);
+    else if(planet)paintPlanetGeology(ctx,x,y,r,type,key);
+    if(type==='Toxic / Greenhouse'){
+      const haze=ctx.createRadialGradient(x-r*.26,y-r*.29,0,x,y,r*1.14);
+      haze.addColorStop(0,'#e1de9b3a');
+      haze.addColorStop(.60,'#969b4870');
+      haze.addColorStop(1,'#646f2dc9');
+      disc(ctx,x,y,r,haze);
+    }
+    if(F.giantBody(type)||isOceanArt(type)){
+      const haze=ctx.createRadialGradient(x-r*.28,y-r*.31,0,x,y,r*1.1);
+      const tint=type==='Ice giant'?'#d8fff7':isOceanArt(type)?'#bddff6':'#fff0dd';
+      haze.addColorStop(0,tint+'20');
+      haze.addColorStop(.59,tint+'13');
+      haze.addColorStop(1,tint+'2b');
+      disc(ctx,x,y,r,haze);
+    }
+    if(type==='Ice world'){
+      const haze=ctx.createRadialGradient(x-r*.25,y-r*.32,0,x,y,r*1.08);
+      haze.addColorStop(0,'#e6fbff42');
+      haze.addColorStop(.63,'#bde6f82a');
+      haze.addColorStop(1,'#a5e0f25c');
+      disc(ctx,x,y,r,haze);
     }
     const night = ctx.createLinearGradient(x - r * .2, y - r * .5, x + r, y + r);
     night.addColorStop(0, 'transparent');
-    night.addColorStop(1, planet ? '#050919d8' : '#1111256a');
+    night.addColorStop(1, type==='Volcanic / Magma'?'#10071a72':planet?'#050919a8':'#1111256a');
     disc(ctx, x, y, r, night);
     ctx.restore();
   }
@@ -103,7 +1420,32 @@ function paintBody(ctx, x, y, r, type, key, rings) {
     ctx.strokeStyle = color + 'ba'; ctx.lineWidth = Math.max(1, r * .1);
     ctx.beginPath(); ctx.moveTo(x - r * .44, y + r * 1.55); ctx.lineTo(x + r * .44, y - r * 1.55); ctx.stroke();
   }
-  if (rings) paintRings(ctx,x,y,r,rings,true);
+  if(type==='Ice world'){
+    const limb=ctx.createRadialGradient(x,y,r*.92,x,y,r*1.06);
+    limb.addColorStop(0,'#c6f4ff00');
+    limb.addColorStop(.55,'#c6f4ff71');
+    limb.addColorStop(.76,'#9bdef727');
+    limb.addColorStop(1,'#9bdef700');
+    disc(ctx,x,y,r*1.06,limb);
+  }
+  if((F.giantBody(type)||isOceanArt(type))&&r>=5){
+    const tint=type==='Ice giant'?'#a1e5e9':isOceanArt(type)?'#99c9fc':'#f6d5bd';
+    const haze=ctx.createRadialGradient(x,y,r*.94,x,y,r*1.036);
+    haze.addColorStop(0,tint+'00');
+    haze.addColorStop(.58,tint+'39');
+    haze.addColorStop(1,tint+'00');
+    disc(ctx,x,y,r*1.036,haze);
+  }
+  if (rings) paintRings(ctx,x,y,r,rings,true,key,type);
+  if(bitten){
+    const angle=(F.random(key+'/bite-angle')-.5)*Math.PI*2;
+    const bx=x+Math.cos(angle)*r*.90,by=y+Math.sin(angle)*r*.90;
+    const edge=ctx.createRadialGradient(bx,by,r*.277,bx,by,r*.34);
+    edge.addColorStop(0,'#20162c79');
+    edge.addColorStop(1,'#20162c00');
+    disc(ctx,bx,by,r*.34,edge);
+    ctx.restore();
+  }
 }
 function paintSurface(ctx, w, h, body, key) {
   const [sky, haze, ground, highlight] = terrain[body.type];
@@ -220,27 +1562,115 @@ function pipeBeacon(ctx,x,y){
   glow(ctx,x,y,.22,'#ffb99080');disc(ctx,x,y,.065,'#ffe3b3');
   ctx.strokeStyle='#ffc78e9c';ctx.beginPath();ctx.arc(x,y,.15,0,Math.PI*2);ctx.stroke();
 }
-function paintNebula(ctx, width, height, cloud) {
-  if (!cloud) return;
-  ctx.fillStyle = cloud.color + '3a';
-  ctx.fillRect(0, 0, width, height);
-  glow(ctx, width * .70, height * .48, width * .70, cloud.haze + '6e');
-  glow(ctx, width * .15, height * .75, width * .46, cloud.haze + '30');
+const nebulaPalettes = {
+  Emission: [[100,25,66],[210,54,104],[255,166,126]],
+  Reflection: [[29,51,99],[73,142,214],[194,231,255]],
+  Dark: [[25,15,37],[98,60,106],[201,139,145]],
+  Planetary: [[25,65,84],[52,183,161],[203,246,183]],
+  'Supernova remnant': [[99,32,55],[211,91,48],[255,212,137]],
+  'Molecular cloud': [[34,31,76],[115,78,162],[210,177,243]],
+};
+const nebulaForms = {
+  Emission:['Butterfly','Mushroom'], Reflection:['Veil','Butterfly'],
+  Dark:['Pillars','Mushroom'], Planetary:['Butterfly','Shell'],
+  'Supernova remnant':['Shell','Veil'], 'Molecular cloud':['Mushroom','Pillars'],
+};
+
+function nebulaVisualForm(cloud) {
+  const forms=nebulaForms[cloud.type]??nebulaForms.Emission;
+  return forms[Math.floor(F.random(cloud.name+'/silhouette')*forms.length)];
+}
+
+function nebulaNoise(x,y,seed) {
+  const ix=Math.floor(x),iy=Math.floor(y),fx=x-ix,fy=y-iy;
+  const u=fx*fx*(3-2*fx),v=fy*fy*(3-2*fy);
+  const sample=(a,b)=>{
+    let hash=Math.imul(seed^Math.imul(a,198491317)^Math.imul(b,6542989),1597334677);
+    hash=Math.imul(hash^(hash>>>16),73244475);
+    return ((hash^(hash>>>15))>>>0)/4294967296;
+  };
+  return (sample(ix,iy)*(1-u)+sample(ix+1,iy)*u)*(1-v)
+    +(sample(ix,iy+1)*(1-u)+sample(ix+1,iy+1)*u)*v;
+}
+
+function nebulaDensity(form,x,y) {
+  const puff=(cx,cy,rx,ry)=>Math.exp(-2*(((x-cx)/rx)**2+((y-cy)/ry)**2));
+  if(form==='Butterfly'){
+    const wing=Math.abs(x);
+    return puff(x<0?-.64:.64,-.03,.54,.42+wing*.26)*.96
+      +puff(x<0?-.52:.52,.21,.49,.30)*.53+puff(0,0,.24,.21)*.30;
+  }
+  if(form==='Mushroom'){
+    return puff(0,.27,.25,.66)*.71+puff(0,-.46,.75,.32)*1.02+
+      puff(-.42,-.34,.42,.29)*.65+puff(.43,-.33,.43,.31)*.66;
+  }
+  if(form==='Shell'){
+    const r=Math.hypot(x,y*1.12);
+    return Math.exp(-((r-.61-.035*Math.sin(x*11+y*8))**2)/.024)*.85+puff(.05,.06,.52,.45)*.34;
+  }
+  if(form==='Pillars'){
+    return puff(-.55,.18,.28,.66)*.76+puff(-.04,.02,.26,.88)*.96+
+      puff(.47,.32,.28,.60)*.78+puff(.03,.54,.91,.40)*.54;
+  }
+  const ridge=.31*Math.sin(x*3.6)-.12*x;
+  return Math.exp(-((y-ridge)**2)/.055)*Math.exp(-1.9*x*x)*1.04+
+    puff(.36,.20,.63,.36)*.38;
+}
+
+const nebulaTextures=new Map();
+function nebulaTexture(cloud) {
+  const key=cloud.name;
+  if(nebulaTextures.has(key))return nebulaTextures.get(key);
+  const side=180;
+  const canvas=document.createElement('canvas');
+  canvas.width=canvas.height=side;
+  const ctx=canvas.getContext('2d'),image=ctx.createImageData(side,side);
+  const seed=Math.floor(F.random(key+'/texture')*0xffffffff),form=nebulaVisualForm(cloud);
+  const palette=nebulaPalettes[cloud.type]??nebulaPalettes.Emission;
+  const shift=Math.round((F.random(key+'/shade')-.5)*36);
+  for(let row=0;row<side;row++)for(let col=0;col<side;col++){
+    const x=(col+.5)/side*2.7-1.35,y=(row+.5)/side*2.7-1.35;
+    const broad=nebulaNoise(x*3,y*3,seed);
+    const warp=nebulaNoise(x*4+10,y*4-7,seed);
+    const medium=nebulaNoise(x*12+broad*2,y*12+warp*2,seed);
+    const fine=nebulaNoise(x*32,y*32,seed);
+    const wisps=1-Math.abs(2*medium-1);
+    const density=nebulaDensity(form,x+(broad-.5)*.24,y+(warp-.5)*.24);
+    const edge=Math.max(0,Math.min(1,(1.33-Math.max(Math.abs(x),Math.abs(y)))*6));
+    const lanes=cloud.type==='Dark'?.36+.64*wisps:.63+.37*wisps;
+    const opacity=Math.min(1,Math.max(0,density-.045)*lanes*(.43+.75*broad+.33*medium))*edge;
+    if(opacity<.004)continue;
+    const tint=Math.min(2,Math.max(0,(broad*.6+medium*.33+fine*.07)*1.7+density*.45));
+    const band=Math.min(1,Math.floor(tint)),blend=tint-band;
+    const pixel=(row*side+col)*4;
+    for(let i=0;i<3;i++){
+      image.data[pixel+i]=palette[band][i]*(1-blend)+palette[band+1][i]*blend+shift*(i===0?1:i===2?-.7:.2);
+    }
+    image.data[pixel+3]=opacity*242;
+  }
+  ctx.putImageData(image,0,0);
+  if(nebulaTextures.size>=48)nebulaTextures.delete(nebulaTextures.keys().next().value);
+  nebulaTextures.set(key,canvas);
+  return canvas;
+}
+
+function paintNebulaCloud(ctx,cloud,x,y,radius,opacity=1){
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.rotate(cloud.rotation);
+  ctx.scale(1,.74+cloud.aspect*.26);
+  ctx.globalAlpha*=opacity;
+  ctx.drawImage(nebulaTexture(cloud),-radius*1.35,-radius*1.35,radius*2.7,radius*2.7);
+  ctx.restore();
+}
+
+function paintNebula(ctx,width,height,cloud) {
+  if(!cloud)return;
+  ctx.fillStyle=cloud.color+'20';
+  ctx.fillRect(0,0,width,height);
+  paintNebulaCloud(ctx,cloud,width*.57,height*.51,Math.max(width,height)*.61,.64);
 }
 function renderSurveyArt(system, signals) {
-  const cloud = F.localNebula(state.seed,state.galaxy,state.sector,system);
-  for (const icon of document.querySelectorAll('#inspect canvas[data-body-icon]')) {
-    const surface = canvas(icon);
-    if (!surface) continue;
-    const { ctx, width, height } = surface;
-    const portrait=icon.classList.contains('planet-portrait');
-    const key=icon.dataset.bodyKey || icon.dataset.bodyIcon;
-    if (portrait) {
-      backdrop(ctx,width,height,55,key);
-      paintNebula(ctx,width,height,cloud);
-    }
-    paintBody(ctx, width / 2, height / 2, Math.min(width, height) * (portrait ? .36 : .28), icon.dataset.bodyIcon, key, icon.dataset.rings);
-  }
   signals.forEach((signal, index) => {
     const art = canvas('signal-art-' + index);
     if (!art) return;
@@ -265,53 +1695,116 @@ function compactMotionType(type) {
 }
 
 function pulsarPeriod(id) {
+  if (id === '0:0:29316004:0') return 10;
   if (id === '0:0:209978:6') return 50;
   const speed = F.random(id + '/pulsar-period');
   return speed < .20 ? Math.round((1.5 + speed * 77.5)*10)/10 : Math.round(80 + (speed-.20)*1350);
 }
 
-function paintPolarBeams(ctx, type, id, time, phase, span, radius) {
+function polarSpinPeriod(type,id) {
+  if(id==='0:0:520:0/companion/0')return 100;
+  return type==='Pulsar'?pulsarPeriod(id):2000*Math.PI/.85;
+}
+
+const polarPalettes={
+  Blue:{core:'#d8f6ff',jet:'#79bdff',tail:'#4d7bf2'},
+  White:{core:'#fffefa',jet:'#e2efff',tail:'#a0b7da'},
+  Purple:{core:'#f0e2ff',jet:'#bd94ff',tail:'#8053eb'},
+  Pink:{core:'#ffe5f1',jet:'#fda1ca',tail:'#dc538f'},
+};
+const polarPaletteNames=Object.keys(polarPalettes);
+const magnetarPaletteNames=['Blue','Purple'];
+function magnetarPalette(id,variant){
+  const name=magnetarPaletteNames.includes(variant)?variant:
+    magnetarPaletteNames[Math.floor(F.random(id+'/magnetar-palette')*magnetarPaletteNames.length)];
+  return polarPalettes[name];
+}
+function polarPalette(id,variant){
+  return polarPalettes[variant]??polarPalettes[polarPaletteNames[Math.floor(F.random(id+'/polar-palette')*polarPaletteNames.length)]];
+}
+
+function polarBeamProjection(inclination,tilt,orientation,spin){
+  const px=Math.sin(tilt)*Math.cos(spin);
+  const py=-Math.cos(tilt)*Math.sin(inclination)+Math.sin(tilt)*Math.sin(spin)*Math.cos(inclination);
+  const depth=Math.cos(tilt)*Math.cos(inclination)+Math.sin(tilt)*Math.sin(spin)*Math.sin(inclination);
+  return {angle:Math.atan2(py,px)+orientation,depth};
+}
+
+function paintPolarBeams(ctx, type, id, time, phase, span, radius, palette=polarPalette(id), widthScale=1) {
   const pulsar = type === 'Pulsar';
   const roll = salt => F.random(id + '/polar/' + salt);
   const inclination = .9 + roll('inclination')*.47;
   const tilt = .10 + roll('obliquity')*(pulsar ? .52 : .39);
   const orientation = (roll('orientation')-.5)*1.20;
-  const rotationRate = pulsar ? Math.PI * 2000 / pulsarPeriod(id) : .85;
+  const rotationRate = Math.PI*2000/polarSpinPeriod(type,id);
   const spin = phase + time * rotationRate;
+  for(const [delay,opacity] of [[.16,.045],[.09,.075],[.045,.105]]){
+    paintPolarBeamSample(ctx,pulsar,inclination,tilt,orientation,spin-delay*rotationRate,span,radius,opacity,palette,widthScale);
+  }
   const exposure = Math.min(Math.PI*2,rotationRate*.033);
   const samples = exposure > .55 ? 14 : 1;
   for (let sample=0; sample<samples; sample++) {
     const offset = samples===1 ? 0 : exposure*((sample+.5)/samples-.5);
-    paintPolarBeamSample(ctx,pulsar,inclination,tilt,orientation,spin+offset,span,radius,1/samples);
+    paintPolarBeamSample(ctx,pulsar,inclination,tilt,orientation,spin+offset,span,radius,1/samples,palette,widthScale);
   }
+  const {angle,depth}=polarBeamProjection(inclination,tilt,orientation,spin);
+  paintPolarDust(ctx,angle,depth,span,radius,time,phase,palette,widthScale);
 }
 
-function paintPolarBeamSample(ctx,pulsar,inclination,tilt,orientation,spin,span,radius,opacity) {
-  // Project a magnetic pole orbiting a fixed 3D spin axis onto the chart.
-  const px = Math.sin(tilt)*Math.cos(spin);
-  const py = -Math.cos(tilt)*Math.sin(inclination) + Math.sin(tilt)*Math.sin(spin)*Math.cos(inclination);
-  const depth = Math.cos(tilt)*Math.cos(inclination) + Math.sin(tilt)*Math.sin(spin)*Math.sin(inclination);
-  const angle = Math.atan2(py,px)+orientation;
+function paintPolarDust(ctx,angle,depth,span,radius,time,phase,palette,widthScale=1){
+  ctx.save();
+  ctx.rotate(angle);
+  for(const side of [-1,1]){
+    const length=span*(.95+.05*side*depth)*1.95;
+    for(let i=0;i<58;i++){
+      const drift=(i*.61803398875+time*(.25+(i%7)*.016))%1;
+      const twist=phase+side*(time*3.1-drift*13.4)+i*2.39996;
+      const front=(1+Math.cos(twist))*.5;
+      const width=(1.1+span*.045*drift)*(1-drift*.6);
+      const across=Math.sin(twist)*width*(.53+(i%9)*.14)*widthScale;
+      const fade=Math.min(1,drift*16)*(1-drift)**1.65;
+      ctx.globalAlpha=fade*(.16+front*.46);
+      ctx.fillStyle=i%5===0?palette.core:palette.jet;
+      const size=(.32+(i%4)*.18)*(.72+front*.45);
+      const along=side*(radius*.9+drift*(length-radius));
+      const lean=Math.sin(twist+i)*size*.48;
+      const half=size*widthScale*.55;
+      ctx.beginPath();
+      ctx.moveTo(along-side*size*.48,across+lean);
+      ctx.lineTo(along+side*size*.36,across-half);
+      ctx.lineTo(along+side*size*(.83+(i%3)*.17),across+lean*.24);
+      ctx.lineTo(along+side*size*.31,across+half*.77);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+function paintPolarBeamSample(ctx,pulsar,inclination,tilt,orientation,spin,span,radius,opacity,palette,widthScale) {
+  const {angle,depth}=polarBeamProjection(inclination,tilt,orientation,spin);
   ctx.save();
   ctx.rotate(angle);
   for (const side of [-1,1]) {
     const length = span * (.95 + .05*side*depth);
     const start = radius*.86;
-    const spread = (pulsar ? 6.1 : 4.7) + depth*side;
-    const tail = length*1.3;
+    const spread = ((pulsar ? 6.1 : 4.7) + depth*side)*widthScale;
+    const tail = length*1.95;
     const fadeStart = (length-start)/(tail-start);
     const beam = ctx.createLinearGradient(side*start,0,side*tail,0);
-    beam.addColorStop(0,'#e1faffef');
-    beam.addColorStop(.24,pulsar ? '#86c9ffff' : '#82c2f5c2');
-    beam.addColorStop(fadeStart,'#548bf1b8');
-    beam.addColorStop(1,'#305ce000');
+    beam.addColorStop(0,palette.core+'ef');
+    beam.addColorStop(.15,palette.jet+(pulsar?'db':'ae'));
+    beam.addColorStop(fadeStart,palette.tail+'6e');
+    beam.addColorStop(.76,palette.tail+'2a');
+    beam.addColorStop(.91,palette.tail+'10');
+    beam.addColorStop(1,palette.tail+'00');
     for (const width of [2.4,1]) {
       ctx.globalAlpha = opacity * (width > 1 ? .23 : .87);
       ctx.fillStyle = beam;
       ctx.beginPath(); ctx.moveTo(side*start,0);
       ctx.quadraticCurveTo(side*length*.55,-spread*.54*width,side*length,-spread*width);
-      ctx.quadraticCurveTo(side*length*1.17,-spread*.86*width,side*tail,0);
-      ctx.quadraticCurveTo(side*length*1.17,spread*.86*width,side*length,spread*width);
+      ctx.quadraticCurveTo(side*length*1.58,-spread*.86*width,side*tail,0);
+      ctx.quadraticCurveTo(side*length*1.58,spread*.86*width,side*length,spread*width);
       ctx.quadraticCurveTo(side*length*.55,spread*.54*width,side*start,0);
       ctx.fill();
     }
@@ -329,7 +1822,7 @@ function bendBlackHoleLight(ctx,x,y,radius,type) {
   const background=ctx.getImageData(left,top,size,size);
   const lensed=ctx.createImageData(size,size);
   lensed.data.set(background.data);
-  const strength=reach*(type==='Supermassive black hole'?.42:.34);
+  const strength=reach*(type==='Supermassive black hole'?.48:.40);
   for (let row=0; row<size; row++) for (let col=0; col<size; col++) {
     const dx=col-reach,dy=row-reach;
     const distance=Math.hypot(dx,dy);
@@ -351,92 +1844,377 @@ function bendBlackHoleLight(ctx,x,y,radius,type) {
   ctx.putImageData(lensed,left,top);
 }
 
+const stellarDisplayType=type=>type==='Black hole'?'Inactive black hole':type;
+
 function blackHoleActive(system) {
-  return Boolean(system.companions?.length || system.planets?.some(body =>
+  if(system.type==='Black hole')return false;
+  if(system.id==='0:0:520:0')return true;
+  return Boolean(['Quasar','Accreting black hole','Binary black hole'].includes(system.type) || system.companions?.length || system.planets?.some(body =>
     body.type !== 'Asteroid / Proto-belt' && body.type !== 'Debris field'));
 }
 
-function paintAccretionDisk(ctx,span,time,phase) {
-  glow(ctx,0,0,span,'#bd3c143e');
-  const heat = ctx.createLinearGradient(-span,0,span,0);
-  heat.addColorStop(0,'#7c16040d');
-  heat.addColorStop(.24,'#ed4e18a3');
-  heat.addColorStop(.42,'#ffb83dee');
-  heat.addColorStop(.64,'#fd6c20ce');
-  heat.addColorStop(1,'#77130518');
-  ctx.strokeStyle=heat;
-  for (let strand=0; strand<30; strand++) {
-    const t=strand/29;
-    const r=span*(.24+t*.76), lift=span*(.17+t*.18), lowerDepth=span*(.18+t*.23)*.73;
-    ctx.globalAlpha=.54+.29*Math.sin(strand*2.7+time*1.6+phase);
-    ctx.lineWidth=1.15+t*.7;
-    // Back-side light wraps above the shadow and forms a fainter image below it.
-    ctx.beginPath();
-    ctx.moveTo(-r,0);
-    ctx.bezierCurveTo(-r*.24,0,-r*.36,-lift,r*.02,-lift);
-    ctx.bezierCurveTo(r*.38,-lift,r*.24,0,r,0);
-    ctx.stroke();
-    ctx.globalAlpha*=.52;
-    ctx.beginPath();
-    ctx.ellipse(0,0,span*(.235+t*.15),lowerDepth,0,.06,Math.PI-.06);
-    ctx.stroke();
-  }
-  ctx.globalAlpha=1;
-  disc(ctx,0,0,span*.22,'#020309');
-  ctx.strokeStyle='#ff88438e';
-  ctx.lineWidth=.85;
-  ctx.beginPath(); ctx.arc(0,0,span*.23,.08,Math.PI*1.98); ctx.stroke();
-  ctx.strokeStyle=heat;
-  for (let strand=0; strand<29; strand++) {
-    const t=strand/28, r=span*(.29+t*.71);
-    ctx.globalAlpha=.58+.27*Math.sin(strand*2.4-time*2+phase);
-    ctx.lineWidth=.9+t*.52;
-    ctx.beginPath(); ctx.ellipse(0,0,r,span*(.04+t*.105),0,0,Math.PI);ctx.stroke();
-  }
-  ctx.globalAlpha=1;
+function contactBinaryOutline(left,right,r1,r2) {
+  const shoulder=Math.min(r1,r2)*.46;
+  const edge1=Math.asin(shoulder/r1),edge2=Math.asin(shoulder/r2);
+  const x1=left+Math.cos(edge1)*r1,x2=right-Math.cos(edge2)*r2;
+  const h1=shoulder,h2=shoulder;
+  const span=x2-x1;
+  const outline=new Path2D();
+  outline.arc(left,0,r1,edge1,2*Math.PI-edge1);
+  outline.bezierCurveTo(x1+span*.40,-h1*.70,x2-span*.40,-h2*.70,x2,-h2);
+  outline.arc(right,0,r2,Math.PI+edge2,3*Math.PI-edge2);
+  outline.bezierCurveTo(x2-span*.40,h2*.70,x1+span*.40,h1*.70,x1,h1);
+  outline.closePath();
+  return outline;
 }
 
-function paintMagnetarJets(ctx,span,time,phase,color) {
+function paintContactBinary(ctx,outline,components) {
+  const [primary,secondary]=components;
+  for(const component of components){
+    const {x,r,type,color,surface}=component;
+    glow(ctx,x,0,r*1.95,color+'55');
+    paintStellarCorona(ctx,x,0,r,type);
+    if(surface)paintStellarStreamers(ctx,x,0,r,color,surface);
+  }
   ctx.save();
-  ctx.rotate(-.30+Math.sin(phase+time*.65)*.18);
-  for (const side of [-1,1]) {
-    const gradient=ctx.createLinearGradient(0,0,0,side*span*.77);
-    gradient.addColorStop(0,'#e5e9ffdc');
-    gradient.addColorStop(.4,color+'a0');
-    gradient.addColorStop(1,color+'18');
-    ctx.strokeStyle=gradient;
-    for (let thread=0;thread<5;thread++) {
-      const sway=Math.sin(phase+time*2.2+thread*.75)*span*.09;
-      const curl=span*(.31+thread*.045);
-      ctx.lineWidth=1.15-thread*.13;
-      ctx.globalAlpha=.74-thread*.085;
-      ctx.beginPath();ctx.moveTo(0,side*4);
-      ctx.bezierCurveTo(sway,side*span*.67,side*curl,side*span*.96,side*curl,side*span*.38);
-      ctx.quadraticCurveTo(side*curl,side*span*.15,side*span*.19,side*span*.12);
-      ctx.stroke();
+  ctx.clip(outline);
+  const envelope=ctx.createLinearGradient(primary.x,0,secondary.x,0);
+  envelope.addColorStop(0,primary.color);
+  envelope.addColorStop(1,secondary.color);
+  ctx.fillStyle=envelope;
+  ctx.fill(outline);
+  for(const {x,r,color,surface} of components){
+    const light=ctx.createRadialGradient(x-r*.30,-r*.32,0,x,0,r*1.12);
+    light.addColorStop(0,'#fff8ed');
+    light.addColorStop(.58,color);
+    light.addColorStop(1,color+'00');
+    disc(ctx,x,0,r*1.12,light);
+    if(surface)paintStellarSurface(ctx,x,0,r,surface,false);
+  }
+  ctx.restore();
+}
+
+function paintThorneZytkow(ctx,x,y,radius,color,time,surface) {
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.rotate(-.16+Math.sin(time*.33)*.08);
+  for(const side of [-1,1]){
+    const root=side*radius;
+    const length=radius*7.3;
+    const light=ctx.createLinearGradient(0,root,0,side*length);
+    light.addColorStop(0,'#e1edff');
+    light.addColorStop(.30,color+'dc');
+    light.addColorStop(.74,color+'74');
+    light.addColorStop(1,color+'00');
+    ctx.fillStyle=light;
+    for(let i=0;i<6;i++){
+      const drift=Math.sin(time*1.35+i*2.4)*radius*.11;
+      const width=radius*(.15+i*.053);
+      ctx.globalAlpha=.18+(5-i)*.065;
+      ctx.beginPath();
+      ctx.moveTo(-radius*.07,root);
+      ctx.bezierCurveTo(-width,side*radius*1.52,drift-width,side*length*.63,drift,side*length*(.78+i*.035));
+      ctx.bezierCurveTo(drift+width,side*length*.54,width,side*radius*1.45,radius*.07,root);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+  const envelope=ctx.createRadialGradient(x,y,0,x,y,radius);
+  envelope.addColorStop(0,'#aad4ff79');
+  envelope.addColorStop(.45,color+'bb');
+  envelope.addColorStop(.83,color+'d8');
+  envelope.addColorStop(1,color+'91');
+  glow(ctx,x,y,radius*1.7,color+'5c');
+  paintStellarCorona(ctx,x,y,radius,'Thorne–Żytkow object');
+  if(surface){
+    paintStellarStreamers(ctx,x,y,radius,color,surface);
+    paintStellarBursts(ctx,x,y,radius,color,surface,time);
+  }
+  disc(ctx,x,y,radius,envelope);
+  if(surface)paintStellarSurface(ctx,x,y,radius,surface);
+  glow(ctx,x,y,radius*.58,'#6ea7ff78');
+  glow(ctx,x,y,radius*.22,'#bbd2f686');
+  disc(ctx,x,y,radius*.16,'#b3c9f155');
+}
+
+function paintQuasarJets(ctx,span,time,phase,intensity=1,outflow=false) {
+  const matrix=ctx.getTransform();
+  const scale=Math.hypot(matrix.a,matrix.b);
+  const reach=2*Math.hypot(ctx.canvas.width,ctx.canvas.height)/scale;
+  const width=span*.085;
+  ctx.save();
+  ctx.rotate(-Math.PI/2);
+  for(const side of [-1,1]){
+    const root=side*span*.10, tip=side*reach;
+    const light=ctx.createLinearGradient(root,0,tip,0);
+    light.addColorStop(0,'#e5eaff');
+    light.addColorStop(.045,'#c7c0ffdb');
+    light.addColorStop(.20,'#879dffc2');
+    light.addColorStop(1,'#667be273');
+    ctx.fillStyle=light;
+    for(const [spread,opacity] of [[2.3,.16],[1,.47],[.34,.83]]){
+      const base=width*.25*spread, fringe=width*spread;
+      const pulse=.89+.11*Math.sin(time*1.35+phase+side*.6);
+      ctx.globalAlpha=intensity*opacity*pulse;
+      ctx.beginPath();
+      ctx.moveTo(root,-base);
+      ctx.bezierCurveTo(side*span*.46,-fringe*.68,side*span*1.65,-fringe,tip,-fringe*1.4);
+      ctx.lineTo(tip,fringe*1.4);
+      ctx.bezierCurveTo(side*span*1.65,fringe,side*span*.46,fringe*.68,root,base);
+      ctx.closePath();
+      ctx.fill();
+    }
+    if(outflow){
+      const spacing=span*.36, start=span*.17, range=Math.min(reach,span*4);
+      const offset=((time*span*1.35+phase*spacing+side*spacing*.24)%spacing+spacing)%spacing;
+      for(let distance=start+offset-spacing;distance<range;distance+=spacing){
+        if(distance<=start)continue;
+        const length=span*.18;
+        const brightness=Math.min(1,(distance-start)/(spacing*.8));
+        const knot=ctx.createLinearGradient(side*(distance-length),0,side*(distance+length),0);
+        knot.addColorStop(0,'#a4aaff00');
+        knot.addColorStop(.52,'#dfe5ff58');
+        knot.addColorStop(.78,'#f3f5ffb8');
+        knot.addColorStop(1,'#e1deff00');
+        ctx.globalAlpha=brightness*.36;
+        ctx.fillStyle=knot;
+        ctx.beginPath();
+        ctx.ellipse(side*distance,0,length,width*.46,0,0,Math.PI*2);
+        ctx.fill();
+      }
     }
   }
   ctx.restore();
 }
 
-function paintCompactMotion(ctx, x, y, type, id, time, maxRadius, active = true) {
+function paintPhotonRing(ctx,radius,active) {
+  const light=ctx.createLinearGradient(-radius,-radius,radius,radius);
+  light.addColorStop(0,active?'#ffe1b589':'#becfff4a');
+  light.addColorStop(.55,active?'#ffc18a4d':'#92abde28');
+  light.addColorStop(1,active?'#fa8d4a22':'#92abde12');
+  ctx.strokeStyle=light;
+  ctx.lineWidth=Math.max(.55,Math.min(1.05,radius*.07));
+  ctx.beginPath();
+  ctx.arc(0,0,radius,0,Math.PI*2);
+  ctx.stroke();
+}
+
+const accretionDiskPalettes = {
+  orange: ['#bd3c143e','#7c16040d','#ed4e18a3','#ffb83dee','#fd6c20ce','#77130518'],
+  white: ['#c5c8cb38','#8e91990d','#d5d8dda3','#ffffffee','#e8ebeece','#989ba218'],
+  iceBlue: ['#558ee449','#2f60b814','#8bbdffa8','#f1fafff5','#a4d5ffd9','#315eb521'],
+  palePurple: ['#9b69e949','#693ab814','#c29affa8','#fbf3fff5','#d7b6ffd9','#6e42af21'],
+};
+const accretionDiskColors = {
+  '0:0:15001530:11': 'white', // The Furnace
+  '0:0:15001020:11': 'iceBlue', // Far Lantern
+};
+
+function accretionDiskPalette(type,id) {
+  const roll=F.random(id+'/disk-palette');
+  return accretionDiskPalettes[accretionDiskColors[id] ??
+    (id==='0:0:15002550:11'?'orange':type==='Binary black hole'
+      ? ['orange','white','iceBlue','palePurple'][Math.floor(roll*4)]
+      : roll<.70?'orange':roll<.81?'white':roll<.92?'iceBlue':'palePurple')];
+}
+
+function orbitalPlaneAngle(id) {
+  // Preserve Far Lantern's established tilt magnitude.
+  if(id==='0:0:15001020:11')return Math.abs(Math.sin(F.random(id+'/compact-motion')*Math.PI*2))*.24;
+  return Math.abs(F.random(id+'/orbital-plane')*2-1)*25*Math.PI/180;
+}
+
+function paintAccretionDisk(ctx,span,time,phase,palette,paintShadows) {
+  const [halo,outerLeft,left,core,right,outerRight]=palette;
+  glow(ctx,0,0,span,halo);
+  const heat = ctx.createLinearGradient(-span,0,span,0);
+  heat.addColorStop(0,outerLeft);
+  heat.addColorStop(.24,left);
+  heat.addColorStop(.42,core);
+  heat.addColorStop(.64,right);
+  heat.addColorStop(1,outerRight);
+  ctx.strokeStyle=heat;
+  for (let strand=0; strand<30; strand++) {
+    const t=strand/29;
+    const r=span*(.24+t*.76), lift=span*(paintShadows?.172+t*.045:.17+t*.18);
+    const lowerDepth=span*(.18+t*.23)*.73*(paintShadows?.26:1);
+    ctx.globalAlpha=(.54+.29*Math.sin(strand*2.7+time*1.6+phase))*(paintShadows?.48:1);
+    ctx.lineWidth=1.15+t*.7;
+    if(paintShadows){
+      const peakOffset=span*.24;
+      const edge=span*(.49+t*.51);
+      const arc=height=>{
+        const rightHeight=height*.79, saddle=height*(height<0?.58:.69);
+        ctx.beginPath();
+        ctx.moveTo(-edge,0);
+        ctx.bezierCurveTo(-edge*.68,0,-span*.36,height,-peakOffset,height);
+        ctx.bezierCurveTo(-span*.12,height,-span*.08,saddle,0,saddle);
+        ctx.bezierCurveTo(span*.08,saddle,span*.13,rightHeight,peakOffset,rightHeight);
+        ctx.bezierCurveTo(span*.35,rightHeight,edge*.67,0,edge,0);
+        ctx.stroke();
+      };
+      ctx.globalAlpha*=.82;
+      arc(-lift);
+      ctx.globalAlpha*=.48;
+      arc(lift*.91);
+      // A narrow band of the shared disk remains visible between the two shadows.
+      ctx.globalAlpha*=.85;
+      ctx.beginPath();
+      ctx.ellipse(0,0,span*(.115+t*.028),span*(.006+t*.031),0,0,Math.PI*2);
+      ctx.stroke();
+    }else{
+      // Back-side light wraps above the shadow and forms a fainter image below it.
+      ctx.beginPath();
+      ctx.moveTo(-r,0);
+      ctx.bezierCurveTo(-r*.24,0,-r*.36,-lift,r*.02,-lift);
+      ctx.bezierCurveTo(r*.38,-lift,r*.24,0,r,0);
+      ctx.stroke();
+      ctx.globalAlpha*=.52;
+      ctx.beginPath();
+      ctx.ellipse(0,0,span*(.235+t*.15),lowerDepth,0,.06,Math.PI-.06);
+      ctx.stroke();
+    }
+  }
+  ctx.globalAlpha=1;
+  if(paintShadows)paintShadows();
+  else {
+    disc(ctx,0,0,span*.22,'#020309');
+    paintPhotonRing(ctx,span*.228,true);
+  }
+  ctx.strokeStyle=heat;
+  for (let strand=0; strand<29; strand++) {
+    const t=strand/28, r=span*(.29+t*.71);
+    ctx.globalAlpha=.58+.27*Math.sin(strand*2.4-time*2+phase);
+    ctx.lineWidth=.9+t*.52;
+    const depth=span*(paintShadows?.025+t*.060:.04+t*.105);
+    ctx.beginPath(); ctx.ellipse(0,0,r,depth,0,0,Math.PI);ctx.stroke();
+  }
+  ctx.globalAlpha=1;
+}
+
+function paintMagnetarJets(ctx,span,time,phase,color) {
+  const spin=phase+time*8.4;
+  ctx.save();
+  ctx.strokeStyle=color;
+  for(let thread=0;thread<12;thread++){
+    const azimuth=spin+thread*Math.PI*2/12;
+    const projection=Math.cos(azimuth);
+    const depth=Math.sin(azimuth);
+    const reach=span*(.88+.12*Math.cos(thread*Math.PI/3));
+    ctx.lineWidth=.85+(depth+1)*.27;
+    ctx.globalAlpha=.16+(depth+1)*.18;
+    ctx.beginPath();
+    for(let i=0;i<=64;i++){
+      const latitude=i*Math.PI/64;
+      const sine=Math.sin(latitude);
+      const distance=7+reach*sine*sine;
+      const x=distance*sine*projection;
+      const y=-distance*Math.cos(latitude);
+      if(i===0)ctx.moveTo(x,y);
+      else ctx.lineTo(x,y);
+    }
+    // Close through the stellar core, which is painted over the polar footpoints.
+    ctx.closePath();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function coreInfallPosition(span){
+  return {x:-span*.54,y:span*.085};
+}
+
+function paintCoreInfall(ctx,span,time,phase,{span:beamSpan=span*.27,widthScale=.78}={}){
+  const {x,y}=coreInfallPosition(span);
+  const flatten=.175;
+  const radiusAtStart=Math.hypot(x,y/flatten);
+  const angleAtStart=Math.atan2(y/flatten,-x);
+  const trail=ctx.createLinearGradient(x,y,-span*.045,span*.035);
+  trail.addColorStop(0,'#dcf5ffc8');
+  trail.addColorStop(.22,'#fde3c3cf');
+  trail.addColorStop(.58,'#ffb16b9c');
+  trail.addColorStop(.92,'#ff793865');
+  trail.addColorStop(1,'#e4723800');
+  ctx.save();
+  ctx.strokeStyle=trail;
+  ctx.lineCap='round';
+  for(let strand=0;strand<9;strand++){
+    ctx.lineWidth=Math.max(.6,span*.0075)*(strand===4?1.55:1);
+    ctx.globalAlpha=.30+.42*(1-Math.abs(strand-4)/5);
+    ctx.beginPath();
+    ctx.moveTo(x,y);
+    for(let step=1;step<=30;step++){
+      const progress=step/30;
+      const radius=radiusAtStart+(span*.20-radiusAtStart)*progress;
+      const angle=angleAtStart+progress*(1.12+(strand-4)*.068)
+        +Math.sin(time*1.6+progress*8+strand*.58)*.027*Math.sin(progress*Math.PI);
+      ctx.lineTo(-radius*Math.cos(angle),radius*flatten*Math.sin(angle));
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+  ctx.save();
+  ctx.translate(x,y);
+  const radius=Math.max(2.2,span*.017);
+  const palette=polarPalette('0:0:520:0/companion/0');
+  glow(ctx,0,0,radius*6,palette.jet+'88');
+  paintPolarBeams(ctx,'Neutron star','0:0:520:0/companion/0',time,phase,beamSpan,radius,palette,widthScale);
+  disc(ctx,0,0,radius,palette.core);
+  disc(ctx,-radius*.2,-radius*.2,radius*.42,'#ffffff');
+  ctx.restore();
+}
+
+function compactMotionSpan(type,mode,maxRadius,id) {
+  if(id==='0:0:520:0')return maxRadius;
+  return Math.min(maxRadius,type==='Supermassive black hole'?178:mode==='disk'?110:mode==='polar'?130:75);
+}
+
+function paintCompactMotion(ctx, x, y, type, id, time, maxRadius, active = true, planeAngle = orbitalPlaneAngle(id), diskPalette, showCoreCompanion = false, polarVariant, coreBeam) {
   const mode = compactMotionType(type);
-  const color = F.classes[type];
+  const palette=mode==='polar'?polarPalette(id,polarVariant):
+    type==='Magnetar'?magnetarPalette(id,polarVariant):null;
+  const color=palette?.core??F.classes[type];
   const phase = F.random(id + '/compact-motion') * Math.PI * 2;
-  const span = Math.min(maxRadius,type === 'Supermassive black hole' ? 178 : mode === 'disk' ? 110 : mode === 'polar' ? 130 : 75);
+  const span = compactMotionSpan(type,mode,maxRadius,id);
 
   ctx.save();
   ctx.translate(x,y);
   if (mode === 'disk') {
-    if (active) paintAccretionDisk(ctx,span,time,phase);
-    else disc(ctx,0,0,span*.16,'#020309');
+    active=active&&type!=='Black hole';
+    const palette=diskPalette??accretionDiskPalette(type,id);
+    ctx.rotate(planeAngle);
+    if (type==='Quasar'||id==='0:0:520:0') {
+      paintQuasarJets(ctx,span,time,phase,1,id==='0:0:520:0');
+    }
+    if(type==='Binary black hole'){
+      for(const side of [-1,1]){
+        ctx.save();
+        ctx.translate(side*span*.24,0);
+        paintQuasarJets(ctx,span*.62,time,phase+side*.9,.76);
+        ctx.restore();
+      }
+      paintAccretionDisk(ctx,span,time,phase,palette,()=>{
+        for(const [side,radius] of [[-1,span*.155],[1,span*.117]]){
+          ctx.save();
+          ctx.translate(side*span*.24,0);
+          disc(ctx,0,0,radius,'#020309');
+          paintPhotonRing(ctx,radius*1.04,true);
+          ctx.restore();
+        }
+      });
+    } else if (active) paintAccretionDisk(ctx,span,time,phase,palette);
+    if(id==='0:0:520:0'&&showCoreCompanion)paintCoreInfall(ctx,span,time,phase,coreBeam);
+    if(!active){
+      disc(ctx,0,0,span*.16,'#020309');
+      paintPhotonRing(ctx,span*.167,false);
+    }
   } else {
     const pulse = .5 + .5*Math.sin(phase + time*(type === 'Pulsar' ? 3.2 : 2.1));
-    glow(ctx,0,0,span*(.39+pulse*.15),color+'94');
+    glow(ctx,0,0,span*(.39+pulse*.15),(palette?.jet??color)+'94');
     const radius = mode === 'polar' ? 4.25 + pulse*.65 : 7.5 + pulse*1.35;
-    if (mode === 'polar') paintPolarBeams(ctx,type,id,time,phase,span,radius);
+    if (mode === 'polar') paintPolarBeams(ctx,type,id,time,phase,span,radius,palette);
     else {
-      paintMagnetarJets(ctx,span,time,phase,color);
+      paintMagnetarJets(ctx,span,time,phase,palette?.jet??color);
       ctx.globalAlpha = .15 + pulse*.32;
       ctx.strokeStyle = color;
       ctx.lineWidth = 1.15;
@@ -445,6 +2223,327 @@ function paintCompactMotion(ctx, x, y, type, id, time, maxRadius, active = true)
     }
     disc(ctx,0,0,radius,color);
     disc(ctx,-1,-1.5,mode === 'polar' ? 1.8 : 3.55,'#f1ffff');
+  }
+  ctx.restore();
+}
+function paintComet(ctx,x,y,r,comet,id,angle,time) {
+  const roll=tag=>F.random(id+'/comet-art/'+tag);
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.rotate(angle);
+  if(comet.active){
+    glow(ctx,0,0,r*2.35,'#c7e9fd86');
+    for(const [length,spread,color,sweep] of [[7,1.35,'#d9b795',0],[10,.42,'#77caff',0]]){
+      const haze=ctx.createLinearGradient(0,0,r*length,0);
+      haze.addColorStop(0,color+'9c');
+      haze.addColorStop(1,color+'00');
+      ctx.fillStyle=haze;
+      ctx.beginPath();
+      ctx.moveTo(-r*.25,0);
+      ctx.quadraticCurveTo(r*length*.36,-r*spread,r*length,r*sweep);
+      ctx.quadraticCurveTo(r*length*.30,r*spread,-r*.25,0);
+      ctx.fill();
+    }
+    for(let i=0;i<36;i++){
+      const drift=(roll('jet/'+i)+(time||0)*(.12+roll('speed/'+i)*.14))%1;
+      const spread=(roll('spread/'+i)-.5)*r*drift*1.6;
+      ctx.globalAlpha=(1-drift)*.57;
+      disc(ctx,r*(.5+drift*6),spread,.02*r+roll('grain/'+i)*r*.044,'#e1edec');
+    }
+    ctx.globalAlpha=1;
+  }
+  ctx.rotate((time||0)*.16);
+  ctx.beginPath();
+  for(let i=0;i<18;i++){
+    const a=i/18*Math.PI*2,edge=r*(.76+roll('edge/'+i)*.27);
+    const px=Math.cos(a)*edge,py=Math.sin(a)*edge*.78;
+    if(i===0)ctx.moveTo(px,py);
+    else ctx.lineTo(px,py);
+  }
+  ctx.closePath();
+  const rock=ctx.createLinearGradient(-r,-r,r,r);
+  rock.addColorStop(0,'#a5afb0');
+  rock.addColorStop(.42,'#646771');
+  rock.addColorStop(1,'#282433');
+  ctx.fillStyle=rock;
+  ctx.fill();
+  ctx.clip();
+  for(let i=0;i<35;i++){
+    disc(ctx,(roll('x/'+i)*2-1)*r,(roll('y/'+i)*2-1)*r,r*(.03+roll('grain/'+i)*.14),i%3?'#1e21362c':'#d5e0dc55');
+  }
+  ctx.restore();
+}
+function paintProtostarJets(ctx,x,y,r,planeAngle,time=0) {
+  ctx.save();
+  ctx.translate(x,y);
+  const tilt=planeAngle+Math.sin(time*.47)*.085;
+  ctx.rotate(tilt);
+  for(const side of [-1,1]){
+    const length=r*11.6;
+    const jet=ctx.createLinearGradient(0,side*r,0,side*length);
+    jet.addColorStop(0,'#fff2cbe0');
+    jet.addColorStop(.24,'#edc29099');
+    jet.addColorStop(1,'#be9eff00');
+    ctx.fillStyle=jet;
+    ctx.beginPath();
+    const sway=Math.sin(time*.7)*r*.16;
+    ctx.moveTo(-r*.21,side*r*.99);
+    ctx.quadraticCurveTo(-r*.31+sway,side*r*3,-r*.09+sway,side*length);
+    ctx.lineTo(r*.09+sway,side*length);
+    ctx.quadraticCurveTo(r*.34+sway,side*r*2,r*.20,side*r*.99);
+    ctx.fill();
+    for(let i=0;i<5;i++){
+      const motion=(i*.196+time*.075)%1;
+      const distance=r*(1.6+motion*9.5),size=r*(.14+motion*.23);
+      const offset=sway*motion+Math.sin(i*1.3+side-time*1.2)*r*.12;
+      ctx.globalAlpha=Math.min(1,motion*9)*(1-motion)**1.4;
+      glow(ctx,offset,side*distance,size*2.7,'#d7e4f782');
+
+    }
+    ctx.globalAlpha=1;
+  }
+  paintPolarDust(ctx,Math.PI*.5,.5,r*5.7,r,time*.55,0,{core:'#fff4d7',jet:'#e1bc9c'},1.13);
+  ctx.restore();
+}
+
+function paintLightEater(ctx,x,y,r,time) {
+  glow(ctx,x,y,r*1.65,'#ef123e55');
+  disc(ctx,x,y,r,'#020409');
+  for(let i=0;i<125;i++){
+    const seed=F.random('light-eater/'+i),phase=(seed+(time||0)*(.15+seed*.1))%1;
+    const angle=i*2.39996+phase*5.4;
+    const range=r*(1.55-phase*1.5);
+    ctx.strokeStyle=i%5===0?'#e4f0ff':'#8faeca';
+    ctx.globalAlpha=Math.sin(phase*Math.PI)*(.23+.50*seed);
+    ctx.lineWidth=.55+seed*1.15;
+    ctx.beginPath();
+    ctx.moveTo(x+Math.cos(angle)*range,y+Math.sin(angle)*range);
+    ctx.quadraticCurveTo(x+Math.cos(angle+.085)*range*.96,y+Math.sin(angle+.085)*range*.96,
+      x+Math.cos(angle+.17)*range*.91,y+Math.sin(angle+.17)*range*.91);
+    ctx.stroke();
+  }
+  ctx.globalAlpha=1;
+  for(let ring=0;ring<3;ring++){
+    ctx.beginPath();
+    for(let i=0;i<=144;i++){
+      const a=i/144*Math.PI*2;
+      const rim=r*(1+ring*.025+.035*Math.sin(a*7)+.018*Math.sin(a*21+ring+(time||0)*1.5)+.013*Math.sin(a*37));
+      const px=x+Math.cos(a)*rim,py=y+Math.sin(a)*rim;
+      if(i)ctx.lineTo(px,py);
+      else ctx.moveTo(px,py);
+    }
+    ctx.strokeStyle=['#a5143c','#f92d4e','#ff8a86'][ring];
+    ctx.lineWidth=r*[.062,.033,.011][ring];
+    ctx.stroke();
+  }
+}
+function paintNeutronPair(ctx,star,x,y,r,time,beamSpan=r*.87){
+  const phase=(time||0)*5.8;
+  const companion=star.companions[0];
+  const components=[[star,star.id,-1],[companion,star.id+'/companion/0',1]];
+  if(Math.sin(phase)<0)components.reverse();
+  for(const [body,id,side] of components){
+    const offsetX=side*r*.61*Math.cos(phase);
+    const offsetY=side*r*.25*Math.sin(phase);
+    paintCompactMotion(ctx,x+offsetX,y+offsetY,body.type,id,time,beamSpan,true,undefined,undefined,false,body.polarVariant);
+  }
+}
+const sheddingOdds={'Orange giant':.21,'Blue giant':.09,'Red supergiant':.38,'Blue supergiant':.16};
+function sheddingGiant(type,id){
+  const chance=sheddingOdds[type]??0;
+  return chance>0&&F.random(id+'/ejected-envelope')<chance;
+}
+
+function paintSheddingGiant(ctx,x,y,r,type,id,time){
+  const roll=tag=>F.random(id+'/shedding/'+tag);
+  const phase=roll('phase')*Math.PI*2;
+  const live=time??0;
+  const brightness=.63*Math.sin(phase+live*Math.PI*2/(32+roll('cycle')*22))+
+    .37*Math.sin(phase*.74+live*Math.PI*2/(68+roll('slow')*32));
+  const color=F.classes[type];
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.lineCap='round';
+  for(let plume=0;plume<5;plume++){
+    const cycle=(roll(plume+'/delay')+live/(40+roll(plume+'/period')*32))%1;
+    const start=roll(plume+'/angle')*Math.PI*2;
+    const range=.48+roll(plume+'/arc')*1.52;
+    const reach=r*(1.025+cycle*.95);
+    const strength=Math.sin(cycle*Math.PI)**.9;
+    ctx.beginPath();
+    for(let i=0;i<=36;i++){
+      const angle=start+range*i/36;
+      const wave=1+.09*Math.sin(angle*5+plume)+.045*Math.sin(angle*11+phase);
+      const px=Math.cos(angle)*reach*wave,py=Math.sin(angle)*reach*wave;
+      if(i)ctx.lineTo(px,py);
+      else ctx.moveTo(px,py);
+    }
+    const fade=ctx.createLinearGradient(Math.cos(start)*reach,Math.sin(start)*reach,
+      Math.cos(start+range)*reach,Math.sin(start+range)*reach);
+    fade.addColorStop(0,color+'00');
+    fade.addColorStop(.46,color+'90');
+    fade.addColorStop(1,color+'00');
+    ctx.strokeStyle=fade;
+    for(const [width,opacity] of [[.23,.19],[.11,.26],[.043,.31]]){
+      ctx.globalAlpha=opacity*strength;
+      ctx.lineWidth=r*width;
+      ctx.stroke();
+    }
+  }
+  ctx.globalAlpha=1;
+  if(brightness>0){
+    ctx.globalAlpha=brightness*.48;
+    ctx.globalCompositeOperation='screen';
+    glow(ctx,0,0,r*1.88,color+'ae');
+  }else{
+    ctx.globalAlpha=-brightness*.44;
+    disc(ctx,0,0,r,'#23121d');
+  }
+  ctx.restore();
+}
+
+function paintCircumstellarBelt(ctx,x,y,r,angle,id){
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.rotate(angle);
+  const roll=tag=>F.random(id+'/stellar-belt-art/'+tag);
+  ctx.scale(1,.23);
+  const dust=ctx.createRadialGradient(0,0,r*.75,0,0,r);
+  dust.addColorStop(0,'#8f827000');
+  dust.addColorStop(.28,'#b1a08a31');
+  dust.addColorStop(.75,'#897b6948');
+  dust.addColorStop(1,'#8f827000');
+  disc(ctx,0,0,r,dust);
+  for(let i=0;i<460;i++){
+    const phase=roll(i+'/angle')*Math.PI*2;
+    const orbit=r*(.77+roll(i+'/orbit')*.21);
+    const rock=Math.max(.23,r*(.001+roll(i+'/size')**5*.005));
+    ctx.globalAlpha=.23+roll(i+'/light')*.65;
+    ctx.fillStyle=['#a69683','#d6c6b7','#806d62','#c5b7a3'][i%4];
+    ctx.beginPath();
+    ctx.ellipse(Math.cos(phase)*orbit,Math.sin(phase)*orbit,rock,rock*2.35,phase,0,Math.PI*2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+function prepareCoronaPass(job,core=false){
+  const color=F.classes[job.type]??'#ffd08d';
+  const surface=document.createElement('canvas');
+  surface.width=surface.height=720;
+  const ctx=surface.getContext('2d'),radius=340;
+  ctx.beginPath();
+  ctx.arc(360,360,radius,0,Math.PI*2);
+  ctx.clip();
+  paintBody(ctx,360,360,radius,job.type,job.name,null,true);
+  const skin=stellarSurface(job.location+'/'+job.name,job.type);
+  if(skin)paintStellarSurface(ctx,360,360,radius,skin);
+  const filaments=Array.from({length:44},(_,index)=>{
+    const roll=tag=>F.random(job.name+'/corona-pass/'+index+'/'+tag);
+    return {phase:roll('phase'),latitude:roll('latitude'),length:.03+roll('length')*.19,
+      drift:.031+roll('drift')*.047,opacity:.08+roll('brightness')*.22};
+  });
+  const source=F.recordAt(state.seed,job.location);
+  const flares=solarFlares(state.seed,source?.type===job.type?source:{type:job.type,id:job.location+'/'+job.name});
+  const spikes=Array.from({length:12},(_,i)=>{
+    const roll=tag=>F.random(job.location+'/corona-spike/'+i+'/'+tag);
+    return {phase:roll('phase'),x:roll('x'),rise:.045+roll('rise')**1.5*.23,
+      width:.014+roll('width')*.037,period:7+roll('period')*22};
+  });
+  return {color,surface,filaments,spikes,flares,core};
+}
+
+function paintCoronaPass({ctx,width,height},{color,surface,filaments,spikes,flares,core},elapsed,exitProgress,still,descent){
+  const entering=still?1:easeJump(Math.min(1,descent/(core?1.4:3.2)));
+  const exit=exitProgress==null?0:easeJump(Math.min(1,Math.max(0,exitProgress)));
+  const approach=entering*(1-exit);
+  const time=still?0:elapsed;
+  const radius=Math.min(width,height)*(.34+(core?4.05:3.1)*approach);
+  const cx=width*(.63-.15*approach)+Math.sin(time*.49)*width*.015*approach;
+  const cy=height*(.73+(core?-.49:.25)*approach)+radius*(core?approach:.82*approach)+Math.sin(time*.64)*height*.018*approach;
+  ctx.save();
+  if(!core)glow(ctx,cx,cy,radius*1.14,color+'50');
+  // The colored limb fades upward into the existing starfield.
+  const halo=ctx.createRadialGradient(cx,cy,radius*.98,cx,cy,radius*(1+(core?.038:.09)+.016*Math.sin(time*.4)));
+  halo.addColorStop(0,color+'00');
+  halo.addColorStop(.24,color+'8c');
+  halo.addColorStop(1,color+'00');
+  disc(ctx,cx,cy,radius*1.11,halo);
+  ctx.save();
+  ctx.translate(cx,cy);
+  ctx.rotate(-.16+time*.032);
+  const imageRadius=radius*360/340;
+  ctx.drawImage(surface,-imageRadius,-imageRadius,2*imageRadius,2*imageRadius);
+  ctx.restore();
+  if(approach>.15)paintCoronaProminences(ctx,width,height,cx,cy,radius,color,time,approach,spikes,flares,core);
+  ctx.beginPath();
+  ctx.arc(cx,cy,radius,0,Math.PI*2);
+  ctx.clip();
+  ctx.globalCompositeOperation='screen';
+  for(const filament of filaments){
+    const phase=(filament.phase+time*filament.drift)%1;
+    const x=width*(1.16-1.42*phase);
+    const y=cy-radius+height*(.08+filament.latitude*.43)+height*.024*Math.sin(phase*Math.PI*4);
+    const length=filament.length*width;
+    const streak=ctx.createLinearGradient(x,y,x+length,y);
+    streak.addColorStop(0,color+'00');
+    streak.addColorStop(.4,color+'ac');
+    streak.addColorStop(1,color+'00');
+    ctx.globalAlpha=filament.opacity*approach;
+    ctx.strokeStyle=streak;
+    ctx.lineWidth=.6+filament.latitude*2.7;
+    ctx.beginPath();
+    ctx.moveTo(x,y);
+    ctx.quadraticCurveTo(x+length*.43,y-height*.028,x+length,y+height*.016);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function paintCoronaProminences(ctx,width,height,cx,cy,radius,color,time,approach,spikes,flares,core){
+  const horizon=x=>cy-Math.sqrt(Math.max(0,radius**2-(x-cx)**2));
+  ctx.save();
+  ctx.globalCompositeOperation='screen';
+  for(const spike of spikes){
+    const cycle=(spike.phase+time/spike.period)%1;
+    const strength=Math.sin(Math.PI*cycle)**2*approach;
+    const x=width*(.03+.94*spike.x)-Math.sin(time*.12+spike.phase*6.28)*width*.04;
+    if(Math.abs(x-cx)>=radius*.98)continue;
+    const y=horizon(x),tip=y-height*spike.rise*strength;
+    const halfWidth=width*spike.width;
+    const light=ctx.createLinearGradient(0,y,0,tip-1);
+    light.addColorStop(0,color+'9c');
+    light.addColorStop(.58,color+'55');
+    light.addColorStop(1,color+'00');
+    ctx.fillStyle=light;
+    ctx.beginPath();
+    ctx.moveTo(x-halfWidth,y+3);
+    ctx.bezierCurveTo(x-halfWidth*.65,y-height*spike.rise*.11,x+halfWidth*.75,tip,x+halfWidth*.37,tip);
+    ctx.quadraticCurveTo(x+halfWidth*1.6,y-height*spike.rise*.15,x+halfWidth,y+3);
+    ctx.fill();
+  }
+  const flareLoops=core?[{x:-.19,span:1.39,rise:.49,strength:1}]:[];
+  for(const flare of flares){
+    const cycle=(flare.phase+time/(flare.period*.47))%1;
+    if(cycle>.65)continue;
+    const strength=Math.sin(Math.PI*cycle/.65)**.8;
+    flareLoops.push({x:.12+.58*(1+Math.sin(flare.angle))*.5,span:.14+flare.span*.9,
+      rise:.26+flare.height*1.7,strength});
+  }
+  for(const loop of flareLoops){
+    const left=width*loop.x,right=width*(loop.x+loop.span);
+    const y1=horizon(left),y2=horizon(right);
+    const rise=height*loop.rise;
+    const crown=Math.min(y1,y2)-rise*(.91+.09*Math.sin(time*.83));
+    for(let i=0;i<5;i++){
+      const bend=width*(core?.22-i*.026:.035+i*.011);
+      ctx.beginPath();
+      ctx.moveTo(left,y1+4);
+      ctx.bezierCurveTo(left+bend,crown-i*height*.015,right-bend,crown+i*height*.013,right,y2+4);
+      ctx.strokeStyle=i===0?'#fff1c8':color;
+      ctx.lineWidth=i===0?2:3+i*2.7;
+      ctx.globalAlpha=loop.strength*approach*(i===0?.81:.26-i*.038);
+      ctx.stroke();
+    }
   }
   ctx.restore();
 }

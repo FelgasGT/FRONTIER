@@ -6,6 +6,7 @@ const FlightAudio = (() => {
   const Audio = globalThis.AudioContext || globalThis.webkitAudioContext;
   let enabled = true, cabinEnabled = false;
   let context, output, noiseBuffer, pulsarSource, cabin, cabinTrack;
+  let blackHoleTrack, blackHolePlayback, skimTrack, skimPlayback;
   let nextTuningCue = 0;
   try {
     enabled = localStorage.getItem(preference) !== 'false';
@@ -44,7 +45,6 @@ const FlightAudio = (() => {
 
     const playback = {bus,sources:[]};
     cabin = playback;
-    scheduleHullSound();
     loadCabinTrack().then(buffer => {
       if (cabin !== playback) return;
       const source = context.createBufferSource();
@@ -118,8 +118,7 @@ const FlightAudio = (() => {
 
   function stopCabin() {
     if (!cabin) return;
-    const {bus,sources,hullTimer} = cabin;
-    clearTimeout(hullTimer);
+    const {bus,sources} = cabin;
     cabin = null;
     const time = context.currentTime;
     if (typeof bus.gain.cancelAndHoldAtTime === 'function') bus.gain.cancelAndHoldAtTime(time);
@@ -131,27 +130,6 @@ const FlightAudio = (() => {
     }
     if (sources.length) sources[0].addEventListener('ended',()=>bus.disconnect(),{once:true});
     else bus.disconnect();
-  }
-
-  function scheduleHullSound() {
-    cabin.hullTimer = setTimeout(() => {
-      if (!cabin || document.hidden) return;
-      if (context.state === 'running') playHullSound(cabin.bus);
-      scheduleHullSound();
-    }, (120 + Math.random()*180)*1000);
-  }
-
-  function playHullSound(bus) {
-    const time = context.currentTime;
-    const knock = Math.random() < .36;
-    const pitch = .80 + Math.random()*.42;
-    const ring = knock ? .31 : .78;
-    for (const [frequency,level] of [[162,.028],[377,.015],[613,.008]]) {
-      const source = context.createOscillator();
-      source.frequency.setValueAtTime(frequency*pitch,time);
-      source.frequency.exponentialRampToValueAtTime(frequency*pitch*(knock?.96:.81),time+ring);
-      envelope(source,time,ring,level,knock?.008:.12,bus);
-    }
   }
 
   function toggleCabin() {
@@ -202,10 +180,40 @@ const FlightAudio = (() => {
     source.addEventListener('ended', () => filter.disconnect(), { once: true });
   }
 
+  function mirrorWhisper(start){
+    const length=context.sampleRate;
+    const buffer=context.createBuffer(1,length,context.sampleRate);
+    const samples=buffer.getChannelData(0);
+    for(let i=0;i<length;i++)samples[i]=Math.random()*2-1;
+    for(const [offset,duration,low,high,volume,position] of [
+      [.10,.69,1300,740,.18,-.56],[.58,.81,820,1560,.14,.40],
+      [1.27,.62,1910,840,.14,-.27],[1.75,1.12,1000,460,.12,.08]
+    ]){
+      const on=start+offset;
+      const source=context.createBufferSource();
+      source.buffer=buffer;source.loop=true;
+      const formant=context.createBiquadFilter();
+      formant.type='bandpass';formant.Q.value=1.35;
+      formant.frequency.setValueAtTime(low,on);
+      formant.frequency.exponentialRampToValueAtTime(high,on+duration);
+      const pan=context.createStereoPanner?.();
+      if(pan){
+        pan.pan.setValueAtTime(position,on);
+        pan.pan.linearRampToValueAtTime(position*.20,on+duration);
+        formant.connect(pan).connect(output);
+      }else formant.connect(output);
+      envelope(source,on,duration,volume,.17,formant);
+      source.addEventListener('ended',()=>{formant.disconnect();pan?.disconnect();},{once:true});
+    }
+  }
+
   function play(cue, coherence = 0) {
     if (!enabled || context?.state !== 'running') return;
     const time = context.currentTime;
     switch (cue) {
+      case 'mirror-whisper':
+        mirrorWhisper(time);
+        break;
       case 'jump-charge': {
         const duration = coherence;
         tone(time, duration, 45, 220, .36, 'triangle', duration * .7);
@@ -214,6 +222,7 @@ const FlightAudio = (() => {
       }
       case 'jump-burst':
         rumble(time, .74, 1100, .52);
+        tone(time, .32, 63, 31, .23, 'sine', .014);
         tone(time, .48, 170, 36, .51, 'triangle', .025);
         tone(time + .13, .52, 94, 37, .31, 'sine', .032);
         break;
@@ -221,6 +230,20 @@ const FlightAudio = (() => {
         if (time < nextTuningCue) return;
         nextTuningCue = time + .1;
         tone(time, .09, 160 + coherence * 5, 120 + coherence * 5, .067);
+        break;
+      case 'distant-cloud-thunder':
+        rumble(time,.88,255,.075);
+        break;
+      case 'cloud-thunder':
+        rumble(time,1.12,630,.42);
+        rumble(time,.20,2480,.17);
+        tone(time+.035,.84,62,25,.19,'triangle',.015);
+        break;
+      case 'survey-honk':
+        tone(time,2.85,72,36,.37,'sine',.16);
+        tone(time+.045,2.45,118,54,.24,'triangle',.20);
+        tone(time+.32,2.12,53,30,.17,'sine',.25);
+        rumble(time,2.32,115,.13);
         break;
       case 'lock':
         tone(time, .15, 450, 480, .16, 'triangle');
@@ -235,6 +258,14 @@ const FlightAudio = (() => {
         rumble(time, .26, 370, .22);
         tone(time + .065, .24, 275, 123, .16, 'triangle');
         break;
+      case 'nav-monitor-up':
+      case 'nav-monitor-down': {
+        const rising=cue==='nav-monitor-up';
+        tone(time,.37,rising?110:170,rising?172:95,.048,'triangle',.04);
+        rumble(time,.24,310,.052);
+        tone(time+.31,.075,124,80,.035,'triangle');
+        break;
+      }
       case 'service':
         tone(time, .24, 145, 210, .16, 'triangle');
         tone(time + .09, .24, 315, 350, .10);
@@ -245,6 +276,85 @@ const FlightAudio = (() => {
     }
   }
 
+  function stopSkim() {
+    const playback=skimPlayback;
+    skimPlayback=null;
+    if(!playback?.source)return;
+    const {source,gain}=playback;
+    const now=context.currentTime;
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setTargetAtTime(0,now,.14);
+    source.stop(now+.58);
+  }
+
+  function listenSkim() {
+    if(!enabled||document.hidden||skimPlayback)return;
+    unlock();
+    if(!context||!output)return;
+    const playback={source:null};
+    skimPlayback=playback;
+    skimTrack??=fetch('./skim-wind-loop-v2.wav').then(response=>{
+      if(!response.ok)throw Error('Skimming audio unavailable');
+      return response.arrayBuffer();
+    }).then(data=>context.decodeAudioData(data)).catch(error=>{
+      skimTrack=null;
+      throw error;
+    });
+    skimTrack.then(buffer=>{
+      if(skimPlayback!==playback||!enabled)return;
+      const source=context.createBufferSource(),gain=context.createGain();
+      const now=context.currentTime;
+      gain.gain.setValueAtTime(0,now);
+      gain.gain.linearRampToValueAtTime(.72,now+.68);
+      source.buffer=buffer;
+      source.loop=true;
+      source.connect(gain).connect(output);
+      source.onended=()=>{source.disconnect();gain.disconnect();};
+      playback.source=source;
+      playback.gain=gain;
+      source.start();
+    }).catch(()=>{
+      if(skimPlayback===playback)skimPlayback=null;
+    });
+  }
+
+  function stopBlackHole() {
+    const source=blackHolePlayback?.source;
+    blackHolePlayback=null;
+    if(source){source.stop();source.disconnect();}
+  }
+
+  function listenBlackHole() {
+    if(!enabled)return false;
+    unlock();
+    if(!context||!output)return false;
+    stopBlackHole();
+    const playback={source:null};
+    blackHolePlayback=playback;
+    blackHoleTrack??=fetch('./black-hole.wav').then(response=>{
+      if(!response.ok)throw Error('Black hole audio unavailable');
+      return response.arrayBuffer();
+    }).then(data=>context.decodeAudioData(data)).catch(error=>{
+      blackHoleTrack=null;
+      throw error;
+    });
+    blackHoleTrack.then(buffer=>{
+      if(blackHolePlayback!==playback||!enabled)return;
+      const source=context.createBufferSource();
+      const gain=context.createGain();
+      gain.gain.value=.45;
+      source.buffer=buffer;
+      source.loop=true;
+      source.connect(gain).connect(output);
+      source.onended=()=>gain.disconnect();
+      source.start();
+      playback.source=source;
+    }).catch(()=>{
+      if(blackHolePlayback===playback)blackHolePlayback=null;
+    });
+    return true;
+  }
+
   function stopPulsar() {
     if (!pulsarSource) return;
     const source = pulsarSource;
@@ -253,7 +363,7 @@ const FlightAudio = (() => {
     source.disconnect();
   }
 
-  function listenPulsar(periodMs, elapsed) {
+  function listenPulsar(periodMs, elapsed, volume = 1) {
     if (!enabled || !Number.isFinite(periodMs) || periodMs <= 0) return false;
     unlock();
     if (!context || !output) return false;
@@ -273,7 +383,7 @@ const FlightAudio = (() => {
       const body = Math.sin(2*Math.PI*62*t)*.69*Math.exp(-progress*3.2);
       const ring = Math.sin(2*Math.PI*157*t)*.26*Math.exp(-progress*5.2);
       const bite = (Math.random()*2-1)*.23*Math.exp(-t/(strike*1.1));
-      data[frame] = (body+ring+bite)*attack*tail*.42;
+      data[frame] = (body+ring+bite)*attack*tail*.42*volume;
     }
     const source = context.createBufferSource();
     source.buffer = buffer;
@@ -286,5 +396,5 @@ const FlightAudio = (() => {
     return true;
   }
 
-  return { unlock, toggle, play, listenPulsar, stopPulsar, toggleCabin, get cabinEnabled() { return cabinEnabled; }, get enabled() { return enabled; }, supported: Boolean(Audio) };
+  return { unlock, toggle, play, listenSkim, stopSkim, listenPulsar, stopPulsar, listenBlackHole, stopBlackHole, toggleCabin, get cabinEnabled() { return cabinEnabled; }, get enabled() { return enabled; }, supported: Boolean(Audio) };
 })();

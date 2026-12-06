@@ -68,7 +68,7 @@ Baseline runs collect up to 40 fuel in 3 minutes from gas giants, 24 in 2 minute
 | Desert world | Alloy, crystal |
 | Debris field | Alloy, crystal, exotics |
 
-Exact deposits depend on the seeded planets and system yield. **Recover salvage** collects the entire system’s available deposits in one action. The new breakdown preserves original system totals and previous salvage claims.
+Exact deposits depend on the seeded planets and system yield. Deposits are survey data. To recover materials, investigate individual signals or complete events.
 
 ### Patrols and weapon fitting
 

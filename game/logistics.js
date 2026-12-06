@@ -13,6 +13,21 @@
       lab: { name: 'Research lab', cost: [70,42,8], max: 2, power: 2, info: 'Refines exotic samples and prepares late-game projects.' },
       beacon: { name: 'Trade beacon', cost: [45,24,0], max: 3, power: 1, info: 'Contacts merchant relays. Upgrades extend trading range.' },
     };
+    // Homebase plot: buildings occupy rectangular footprints on a tile grid.
+    const plot = { cols: 12, rows: 9 };
+    // Clan bases carry a larger plot on the base record; personal bases use the standard one.
+    const plotOf = state => state.home?.plot || plot;
+    const footprints = { dock:[3,3], garage:[3,2], factory:[3,2], depot:[2,2], shipyard:[3,3], power:[2,2],
+      scanner:[2,2], trade:[2,2], refinery:[2,2], lab:[2,2], beacon:[2,2] };
+    const defaultLayout = { dock:[1,3], garage:[1,1], depot:[4,4], factory:[6,4], refinery:[6,2], power:[8,2],
+      shipyard:[6,6], trade:[1,6], lab:[9,4], scanner:[9,6], beacon:[4,1] };
+    // Linked neighbours (touching footprints) speed up a building's production line.
+    const synergies = { factory:['depot','refinery','power'], refinery:['factory','power'], lab:['scanner','power'],
+      scanner:['lab','power'], shipyard:['factory','garage'], trade:['dock'], dock:['depot','garage','trade'],
+      depot:['factory','dock'], garage:['dock','shipyard'], power:['factory','refinery','lab','scanner'], beacon:['dock','trade'] };
+    const linkBonus = .12, maxLinks = 3;
+    const colonyKit = [30,16,0];
+    const rockCandidates = [[0,0],[11,0],[0,8],[11,8],[10,1],[0,5],[11,6],[4,7],[3,8],[10,8],[11,3],[5,0]];
     const hulls = [
       { name:'Pathfinder',role:'Scout',cells:8,hull:40,slots:1,efficiency:1,time:360000,cost:[55,26,0],parts:1 },
       { name:'Courier',role:'Fast courier',cells:8,hull:34,slots:1,efficiency:1.35,time:600000,cost:[90,50,8],parts:2,range:4 },
@@ -60,6 +75,9 @@
     }
     const dockError = state => !state.home ? 'Found a homebase on a surveyed, landable planet.' :
       !docked(state) ? 'Land at your homebase first.' : '';
+    // Colony management works over the relay from anywhere; refuel, refit, repair, cargo and boarding need the ship landed.
+    const remoteError = state => !state.home ? 'Found a homebase on a surveyed, landable planet.' : '';
+    const remote = new Set(['base-build','base-place','base-produce','base-hull','base-store']);
     const fittingError = state => dockError(state) || (level(state,'factory') ? '' : 'Build the homebase factory first.');
     const spaces = (state, ship=state) => F.modules.stats(ship).slots;
     const used = (state, hold = state.cargo) =>
@@ -106,7 +124,7 @@
     function buildingQuote(state,id) {
       const building = buildings[id];
       if (!building) return 'Unknown building.';
-      const error = dockError(state);
+      const error = remoteError(state);
       if (error) return error;
       if(state.home.jobs.construction)return 'Construction queue is busy.';
       if (level(state,id) >= building.max) return 'Already at maximum level.';
@@ -121,26 +139,69 @@
       const baseline={dock:2,garage:3,factory:2,depot:2,shipyard:6,power:3,scanner:7,trade:4,refinery:3,lab:5,beacon:3};
       return (baseline[id]+level(state,id)*3)*60000;
     }
-    function floorSlots(state) {
-      const slots=Array(12).fill(null);
-      const built=Object.keys(buildings).filter(id=>level(state,id));
-      const saved=state.home?.floor||{};
-      for(const id of built) {
-        const cell=saved[id];
-        if(Number.isInteger(cell)&&cell>=0&&cell<slots.length&&!slots[cell])slots[cell]=id;
+    function rocks(state) {
+      if(!state.home)return [];
+      const key=state.seed+'/'+state.home.system+'/'+state.home.planet+'/plot-rocks';
+      return rockCandidates.filter((_,i)=>F.random(key+'/'+i)<.45);
+    }
+    const rect = (id,[x,y]) => ({ id, x, y, w:footprints[id][0], h:footprints[id][1] });
+    const overlaps = (a,b) => a.x<b.x+b.w && b.x<a.x+a.w && a.y<b.y+b.h && b.y<a.y+a.h;
+    const touching = (a,b) => ((a.x+a.w===b.x||b.x+b.w===a.x) && a.y<b.y+b.h && b.y<a.y+a.h) ||
+      ((a.y+a.h===b.y||b.y+b.h===a.y) && a.x<b.x+b.w && b.x<a.x+a.w);
+    function fits(state,area,others) {
+      const size=plotOf(state);
+      if(!Number.isInteger(area.x)||!Number.isInteger(area.y)||area.x<0||area.y<0||area.x+area.w>size.cols||area.y+area.h>size.rows)return false;
+      if(rocks(state).some(([x,y])=>overlaps(area,{x,y,w:1,h:1})))return false;
+      return !others.some(other=>other.id!==area.id&&overlaps(area,other));
+    }
+    // Resolved placements for built facilities plus any construction site.
+    function layout(state) {
+      const home=state.home;
+      if(!home)return [];
+      const job=home.jobs?.construction;
+      const ids=Object.keys(buildings).filter(id=>level(state,id)||(job&&job.id===id));
+      const saved=home.layout||{};
+      const placed=[];
+      const firstFit=id=>{
+        const size=plotOf(state);
+        for(let y=0;y<size.rows;y++)for(let x=0;x<size.cols;x++){
+          const area=rect(id,[x,y]);
+          if(fits(state,area,placed))return area;
+        }
+        return null;
+      };
+      // Construction sites keep their chosen position first.
+      const ordered=job&&!level(state,job.id)?[job.id,...ids.filter(id=>id!==job.id)]:ids;
+      for(const id of ordered){
+        const choices=[job&&job.id===id&&!level(state,id)?job.at:null,saved[id],defaultLayout[id]].filter(Array.isArray);
+        const area=choices.map(at=>rect(id,at)).find(area=>fits(state,area,placed))||firstFit(id);
+        if(area)placed.push({...area,site:!level(state,id)});
       }
-      const job=state.home?.jobs.construction;
-      if(job&&!built.includes(job.id)&&Number.isInteger(job.cell)&&!slots[job.cell])slots[job.cell]='construction';
-      for(const id of built)if(!slots.includes(id))slots[slots.indexOf(null)]=id;
-      return slots;
+      return placed;
     }
-    function saveFloor(state,slots) {
-      state.home.floor=Object.fromEntries(slots.flatMap((id,cell)=>id&&id!=='construction'?[[id,cell]]:[]));
+    function saveLayout(state,placed=layout(state)) {
+      state.home.layout=Object.fromEntries(placed.filter(area=>!area.site).map(area=>[area.id,[area.x,area.y]]));
     }
-    const jobDuration = (state, lane, time) => Math.ceil(time / (1 + Math.max(0,level(state,lane)-1) * .22));
+    function canPlace(state,id,x,y) {
+      if(!footprints[id])return 'Unknown building.';
+      const area=rect(id,[x,y]);
+      const size=plotOf(state);
+      if(area.x<0||area.y<0||area.x+area.w>size.cols||area.y+area.h>size.rows||!Number.isInteger(x)||!Number.isInteger(y))return 'Keep the footprint inside the plot.';
+      if(rocks(state).some(([rx,ry])=>overlaps(area,{x:rx,y:ry,w:1,h:1})))return 'Bedrock outcrop in the way.';
+      if(layout(state).some(other=>other.id!==id&&overlaps(area,other)))return 'Another facility occupies that ground.';
+      return '';
+    }
+    function links(state,id) {
+      const placed=layout(state).filter(area=>!area.site);
+      const self=placed.find(area=>area.id===id);
+      if(!self)return [];
+      return (synergies[id]||[]).filter(other=>{const area=placed.find(item=>item.id===other);return area&&touching(self,area);});
+    }
+    const linkFactor = (state,id) => 1-linkBonus*Math.min(maxLinks,links(state,id).length);
+    const jobDuration = (state, lane, time) => Math.ceil(time / (1 + Math.max(0,level(state,lane)-1) * .22) * linkFactor(state,lane));
     function productionQuote(state,id) {
       const recipe = recipes[id];
-      const error = dockError(state);
+      const error = remoteError(state);
       if (!recipe) return 'Unknown production recipe.';
       if (error) return error;
       if (!level(state,recipe.lane)) return 'Build the ' + buildings[recipe.lane].name.toLowerCase() + ' first.';
@@ -151,7 +212,7 @@
     }
     function hullQuote(state,index) {
       const hull = hulls[index];
-      const error = dockError(state);
+      const error = remoteError(state);
       if (!hull) return 'Select a hull.';
       if (error) return error;
       if (!level(state,'garage') || !level(state,'shipyard')) return 'Build a garage and shipyard.';
@@ -180,7 +241,7 @@
       if(!ship||ship.id===state.activeShip)return 'Choose an inactive ship.';
       const assigned=state.home.routes.find(other=>other.ships.includes(ship.id));
       if(assigned&&assigned.id!==route.id)return 'Recall that ship from its current route first.';
-      if(ship.cargo&&hasCargo(state,ship.cargo))return 'Board and unload that ship before assigning it to trade.';
+      if(ship.cargo&&(hasCargo(state,ship.cargo)||Object.keys(ship.cargo.goods??{}).length))return 'Board and unload that ship before assigning it to trade.';
       if(ship.passengerGroups?.length)return 'Drop off the passengers before assigning this ship.';
       const fit=F.modules.calculateShipStats(ship);
       if(fit.range<route.leg)return 'Fit a drive that covers the longest route leg.';
@@ -204,14 +265,15 @@
       const total = route.ships.reduce((sum,id) => {
         const ship = state.home.ships.find(ship => ship.id === id);
         if (routeEligibility(state,route,ship)) return sum;
-        const layout = hulls[ship.hull];
+        const layout = F.modules.hullSpec(ship);
         const fit=F.modules.stats(ship);
         if(fit.slots<=fit.ammo)return sum;
         return sum + (0.19 + (fit.slots-fit.ammo) * .07) * layout.efficiency * (1 + fit.drive * .21) *
           (1 + fit.tank * .07 + state.home.buildings.dock * .03) / (1 + route.ly / 38);
       },0);
       const alloy = route.mix === 'alloy' ? .82 : route.mix === 'crystal' ? .24 : route.world === 'Ice world' || route.world === 'Ocean world' ? .42 : .62;
-      return [total * alloy,total * (1-alloy)];
+      const linked = links(state,'trade').includes('dock') ? 1.1 : 1;
+      return [total * alloy * linked,total * (1-alloy) * linked];
     }
     function advance(state, now) {
       if (!state.home) return false;
@@ -234,13 +296,9 @@
       for (const [lane,job] of Object.entries(home.jobs)) {
         if (job.endsAt > now) continue;
         if (job.recipe==='building') {
-          const slots=floorSlots(state);
-          if(!slots.includes(job.id)){
-            const cell=slots.indexOf('construction');
-            slots[cell>=0?cell:slots.indexOf(null)]=job.id;
-          }
+          const placed=layout(state);
           home.buildings[job.id]=job.level;
-          saveFloor(state,slots);
+          saveLayout(state,placed.map(area=>area.id===job.id?{...area,site:false}:area));
           state.log=[{text:'Completed '+buildings[job.id].name+' level '+job.level+'.',kind:'flight'},...state.log].slice(0,60);
         } else if (job.recipe === 'hull') {
           const hull = hulls[job.index];
@@ -295,7 +353,9 @@
           owner: 'local', groupId: null,
           ships: [{ id: state.activeShip, name: 'Pathfinder', hull: state.hull, drive: state.drive, weapon: state.weapon,
             tank: state.tank, cargoTier: state.cargoTier, fuel: state.fuel }] };
-        return done('Founded homebase on ' + planet.name + '.');
+        saveLayout(state);
+        state.resources = state.resources.map((amount,i) => amount + colonyKit[i]);
+        return done('Founded homebase on ' + planet.name + '. The colony kit adds ' + colonyKit[0] + ' alloy and ' + colonyKit[1] + ' crystal.');
       }
       if (type === 'base-drop') {
         const drop = state.cargoDrops[state.location];
@@ -371,9 +431,9 @@
         if(!route.paused&&route.ships.length)home.openedTrade=true;
         return done('Updated trade route to ' + route.planet + '.');
       }
-      const error = dockError(state);
+      const error = remote.has(type) ? '' : dockError(state);
       if (error) return fail(error);
-      if (state.scoop) return fail('Finish or cancel fuel collection first.');
+      if (state.scoop && !remote.has(type)) return fail('Finish or cancel fuel collection first.');
       switch(type) {
         case 'base-repair': {
           const max=F.modules.stats(state).hull;
@@ -389,7 +449,7 @@
           state.resources = state.resources.map((amount,i) => amount + state.cargo.materials[i]);
           for (const id of Object.keys(items).filter(id=>id!=='parcel')) home.stock[id] = (home.stock[id] || 0) + (state.cargo.items[id] || 0);
           const parcel=state.cargo.items.parcel;
-          state.cargo = { materials: [0,0,0], items: parcel?{parcel}:{} };
+          state.cargo = { materials: [0,0,0], items: parcel?{parcel}:{}, ...(state.cargo.goods?{goods:state.cargo.goods}:{}) };
           return done('Unloaded ship cargo into homebase storage.');
         case 'base-load':
           if (!Object.hasOwn(items,target) || !availableItem(state,target)) return fail('That item is unavailable.');
@@ -411,24 +471,30 @@
         case 'base-build': {
           const problem = buildingQuote(state,target);
           if (problem) return fail(problem);
-          const slots=floorSlots(state);
-          const current=slots.indexOf(target);
-          const cell=current>=0?current:Number.isInteger(command.cell)?command.cell:slots.indexOf(null);
-          if(cell<0||cell>=slots.length||(slots[cell]&&slots[cell]!==target))return fail('Choose an open construction bay.');
-          saveFloor(state,slots);
-          pay(state,buildCost(state,target));
           const tier=level(state,target)+1;
-          home.jobs.construction={recipe:'building',id:target,level:tier,cell,endsAt:now+constructionTime(state,target)};
+          let at=null;
+          if (tier===1) {
+            at=Number.isInteger(command.x)&&Number.isInteger(command.y)?[command.x,command.y]:null;
+            if(!at){
+              const auto=layout({...state,home:{...home,jobs:{...home.jobs,construction:{id:target,at:defaultLayout[target]}}}}).find(area=>area.id===target);
+              if(!auto)return fail('No open ground is large enough.');
+              at=[auto.x,auto.y];
+            }
+            const blocked=canPlace(state,target,at[0],at[1]);
+            if(blocked)return fail(blocked);
+          }
+          saveLayout(state);
+          pay(state,buildCost(state,target));
+          home.jobs.construction={recipe:'building',id:target,level:tier,...(at?{at}:{}),endsAt:now+constructionTime(state,target)};
           return done('Started construction on '+buildings[target].name+' level '+tier+'.');
         }
         case 'base-place': {
-          const slots=floorSlots(state);
-          const current=slots.indexOf(target);
-          const cell=command.cell;
-          if(current<0||home.jobs.construction?.id===target)return fail('Choose a completed facility.');
-          if(!Number.isInteger(cell)||cell<0||cell>=slots.length||slots[cell])return fail('Choose an empty bay.');
-          slots[current]=null;slots[cell]=target;saveFloor(state,slots);
-          return done('Moved '+buildings[target].name+' to bay '+(cell+1)+'.');
+          if(!level(state,target)||home.jobs.construction?.id===target)return fail('Choose a completed facility.');
+          const blocked=canPlace(state,target,command.x,command.y);
+          if(blocked)return fail(blocked);
+          const placed=layout(state).map(area=>area.id===target?{...area,x:command.x,y:command.y}:area);
+          saveLayout(state,placed);
+          return done('Moved '+buildings[target].name+'.');
         }
         case 'base-produce': {
           const problem = productionQuote(state,target);
@@ -452,23 +518,46 @@
           if (!ship || ship.id===state.activeShip || home.routes.some(route=>route.ships.includes(target))) return fail('Choose an available garage ship.');
           const old=home.ships.find(item=>item.id===state.activeShip);
           Object.assign(old,{ hull:state.hull,drive:state.drive,tank:state.tank,weapon:state.weapon,cargoTier:state.cargoTier,
-            fuel:state.fuel,cargo:state.cargo,layout:state.layout,hullHP:state.hullHP,passengerGroups:state.passengerGroups });
+            fuel:state.fuel,cargo:state.cargo,layout:state.layout,assembly:state.assembly,hullHP:state.hullHP,passengerGroups:state.passengerGroups });
           for (const key of ['hull','drive','tank','weapon','cargoTier','fuel']) state[key]=ship[key];
           state.activeShip=ship.id;
           state.cargo=ship.cargo || { materials:[0,0,0],items:{} };
           state.layout=ship.layout||null;
+          if(ship.assembly)state.assembly=ship.assembly;else delete state.assembly;
           state.passengerGroups=ship.passengerGroups||[];
           F.modules.sync(state);
           state.hullHP=ship.hullHP??F.modules.stats(state).hull;
           delete ship.cargo;
           return done('Boarded ' + ship.name + '.');
         }
+        case 'base-refit': {
+          if(!level(state,'shipyard'))return fail('Build a Shipyard to refit hull sections.');
+          const quote=F.modules.refitQuote(state,command.assembly);
+          if(quote.error)return fail(quote.error);
+          const before=F.modules.stats(state).hull;
+          pay(state,quote.cost);
+          home.shipParts??={};
+          for(const key of quote.fromStock)home.shipParts[key]--;
+          for(const key of quote.removed)home.shipParts[key]=(home.shipParts[key]||0)+1;
+          for(const key of Object.keys(home.shipParts))if(!home.shipParts[key])delete home.shipParts[key];
+          state.assembly={...quote.assembly,...(state.assembly?.paint?{paint:state.assembly.paint}:{})};
+          const after=F.modules.stats(state).hull;
+          state.hullHP=Math.max(1,Math.min(after,state.hullHP+Math.max(0,after-before)));
+          return done('Refitted the hull'+(quote.removed.length?'. Removed sections are stored at the shipyard':'')+'.');
+        }
+        case 'base-paint': {
+          const quote=F.modules.paintQuote(state,command.paint);
+          if(quote.error)return fail(quote.error);
+          state.assembly={...F.modules.assemblyOf(state),paint:quote.paint};
+          return done('Repainted the ship.');
+        }
         default: return fail('Unknown homebase command.');
       }
     }
-    return { buildings,hulls,recipes,items,itemSpace,init,advance,handle,docked,dockError,fittingError,
+    return { buildings,hulls,recipes,items,itemSpace,init,advance,handle,docked,dockError,remoteError,remote,fittingError,
       spaces,used,occupied,hasCargo,holdLimits,cargoError,addCargo,level,grid,buildCost,buildingQuote,constructionTime,jobDuration,productionQuote,hullQuote,fleet,routeEligibility,rates,
-      beaconOffers,beaconRange,barterQuote,floorSlots,factorySlots,factoryUsed,availableItem,spendItem };
+      beaconOffers,beaconRange,barterQuote,factorySlots,factoryUsed,availableItem,spendItem,
+      plot,plotOf,footprints,synergies,linkBonus,maxLinks,colonyKit,rocks,layout,canPlace,links,linkFactor };
   }
   if (typeof module === 'object') module.exports = attach;
   else root.Frontier.logistics = attach(root.Frontier);

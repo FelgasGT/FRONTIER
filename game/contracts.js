@@ -2,7 +2,8 @@
   function attach(F){
     const offers=[
       {id:'survey',title:'Chart three systems',detail:'Survey three new field systems after accepting.',goal:3,reward:[16,12,2]},
-      {id:'salvage',title:'Salvage requisition',detail:'Recover 45 material units using Recover salvage.',goal:45,reward:[15,9,2]},
+      {id:'iron-survey',title:'Iron world survey',detail:'Survey two new systems containing Iron Worlds after accepting.',goal:2,reward:[28,5,0]},
+      {id:'salvage',title:'Salvage requisition',detail:'Recover 45 material units from Alloy-bearing signal investigations.',goal:45,reward:[15,9,2]},
       {id:'rescue',title:'Search and rescue',detail:'Find survivors at the named system and drop them off at their requested stop.',goal:1,reward:[14,10,3]},
       {id:'delivery',title:'Sealed delivery',detail:'Carry a sealed parcel in one item slot to the named system.',goal:1,reward:[17,12,1]},
     ];
@@ -10,7 +11,8 @@
       if(!state.home)return null;
       const {galaxy,sector,cell}=F.address(state.home.system);
       const stars=F.catalog(state.seed,galaxy,sector,cell);
-      if(id==='rescue')return [stars[1],stars[4]].find(star=>!state.investigated?.includes(star.id+'/rescue'));
+      if(id==='rescue')return stars.find(star=>[1,4].includes(F.address(star.id).index)&&
+        !state.investigated?.includes(star.id+'/rescue')&&F.generateSystem(state.seed,star).signals.some(signal=>signal.kind==='rescue'));
       const home=stars.find(star=>star.id===state.home.system);
       const targets=stars.filter(star=>star.id!==home.id&&F.distance(home,star)<=F.range(state));
       const preferred=targets.filter(star=>!star.depot);

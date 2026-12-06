@@ -1,0 +1,62 @@
+(function(factory){
+  if(typeof module==='object')module.exports=factory;
+  else globalThis.FrontierRings=factory(Frontier);
+})(function(F){
+const ringScanMaterials={
+  Icy:['Water ice','Ammonia ice','Methane ice'],
+  Rocky:['Olivine','Pyroxene','Plagioclase'],
+  Metallic:['Iron–nickel alloy','Cobalt-bearing metal','Platinum-group metals'],
+  Dusty:['Silicate grains','Carbonaceous grains','Iron sulfide'],
+};
+function ringScanBands(id,material) {
+  const materials=Object.values(ringScanMaterials).flat();
+  return ringScanMaterials[material].map(mineral=>{
+    const roll=tag=>F.random(id+'/ring-spectrum/'+mineral+'/'+tag);
+    return {material,mineral,center:6+8*materials.indexOf(mineral),
+      concentration:roll('present')<.42?0:.10+.90*roll('density')**2};
+  });
+}
+
+function ringComposition(kind,key,type) {
+  if(!kind)return [];
+  const name=key.split('/').at(-1);
+  const materials=Object.keys(ringScanMaterials);
+  const roll=tag=>F.random(type+'/'+name+'/rings/'+tag);
+  const first=(type==='Ice world'||type==='Ice giant')&&roll('ice')<.7
+    ? 'Icy' : materials[Math.floor(roll('primary')*materials.length)];
+  const count=kind==='broad'?(roll('layers')<.29?3:2):roll('layers')<.28?2:1;
+  const order=[first];
+  const remaining=materials.filter(material=>material!==first);
+  while(order.length<count){
+    const index=Math.floor(roll('layer/'+order.length)*remaining.length);
+    order.push(remaining.splice(index,1)[0]);
+  }
+  return order;
+}
+
+function visiblePlanetRings(kind,key,type) {
+  return kind||(F.giantBody(type)&&F.random(key.split('/').at(-1)+'/dust-ring')<.035?'faint':null);
+}
+
+function ringBandLayout(kind,key,type) {
+  if(kind==='debris')return [
+    {radius:1.75,width:.22,material:'Dusty',opacity:1},
+    {radius:2.06,width:.13,material:'Dusty',opacity:.68},
+  ];
+  const name=key.split('/').at(-1);
+  const roll=tag=>F.random(type+'/'+name+'/ring-layout/'+tag);
+  const giant=F.giantBody(type);
+  const oversized=giant&&roll('extended')<.025;
+  const inner=1.19+roll('inner')*.26;
+  const span=oversized?2.45+roll('span')*1.5:kind==='broad'?.62+roll('span')*.61:.24+roll('span')*.29;
+  const materials=ringComposition(kind,key,type);
+  const slot=span/materials.length;
+  return materials.map((material,index)=>({
+    material,radius:inner+slot*(index+.5),
+    width:slot*(.62+roll('width/'+index)*.30),
+    opacity:(kind==='broad'?1.1:.7)*(oversized?.69:1),
+  }));
+}
+
+return {ringScanBands,ringComposition,visiblePlanetRings,ringBandLayout};
+});

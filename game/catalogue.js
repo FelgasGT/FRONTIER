@@ -1,0 +1,430 @@
+'use strict';
+
+const catalogueStarReference={
+  'Yellow dwarf':[[800000,2100000],[.7,1.6],[5300,7400],'A hydrogen-burning star in the Sun’s general temperature range.'],
+  'Red dwarf':[[140000,900000],[.08,.65],[2450,5100],'A cool, low-mass hydrogen-burning star.'],
+  'Blue giant':[[3500000,28000000],[2,50],[7500,50000],'A hot, luminous blue or blue-white star.'],
+  'Orange giant':[[5500000,70000000],[.8,8],[3900,5000],'An evolved star with an expanded, cooler outer envelope.'],
+  'Brown dwarf':[[90000,230000],[.012,.08],[250,2300],'A substellar object with too little mass for sustained hydrogen fusion.'],
+  'White dwarf':[[5000,20000],[.17,1.4],[3000,35000],'A dense, cooling stellar remnant roughly the size of Earth.'],
+  Protostar:[[1200000,8500000],[.08,8],[2900,5300],'A young star still assembling from surrounding material.'],
+  'Red supergiant':[[300000000,3500000000],[8,60],[3350,4150],'An evolved massive star with a vast cool envelope.'],
+  'Blue supergiant':[[12000000,250000000],[10,100],[11500,42000],'A massive, luminous star with a hot extended photosphere.'],
+  'Wolf–Rayet':[[1000000,20000000],[8,70],[55000,200000],'A hot evolved star exposed by powerful stellar winds.'],
+  'Neutron star':[[20,30],[1.1,2.4],[170000,1100000],'The compact remnant of a massive star’s collapsed core.'],
+  Pulsar:[[20,30],[1.1,2.4],[250000,1600000],'A rotating neutron star whose beam can sweep past an observer.'],
+  Magnetar:[[20,30],[1.1,2.4],[2000000,6500000],'A neutron star with an exceptionally strong magnetic field.'],
+  'Black hole':[[18,600],[3,100],null,'A collapsed object bounded by an event horizon, with no visible accretion disk.'],
+  'Accreting black hole':[[18,600],[3,100],null,'A stellar black hole surrounded by infalling material.'],
+  'Supermassive black hole':[[590000,240000000000],[100000,40000000000],null,'A black hole with enough mass to dominate a galactic nucleus.'],
+  Quasar:[[5900000,240000000000],[1000000,40000000000],null,'A bright active galactic nucleus powered by an accreting black hole.'],
+  'Binary black hole':[null,[6,200],null,'Two black holes orbiting a common center of mass.'],
+  'Thorne–Żytkow object':[[300000000,1200000000],[8,35],[3150,4200],'A hypothetical giant star containing a neutron star.'],
+  'Rogue system':[null,null,null,'A starless system centered on a free-floating body.'],
+};
+const catalogueBodyReference={
+  Rocky:[5500,15500,1,'A solid world dominated by rock.'],
+  'Gas giant':[46000,155000,.24,'A large world with a deep gaseous envelope.'],
+  'Barren / Airless':[750,8800,.69,'A cratered world with little or no atmosphere.'],
+  'Ice world':[1300,9500,.55,'A cold body with a frozen surface.'],
+  Desert:[4200,14000,.86,'A solid world with a dry, dust-dominated surface.'],
+  'Ocean world':[8000,18000,.85,'A world dominated by a global ocean.'],
+  'Toxic / Greenhouse':[5000,16800,.94,'A world with dense clouds or a chemically hostile atmosphere.'],
+  'Volcanic / Magma':[2700,14500,1.04,'A world with active melting or large-scale volcanic resurfacing.'],
+  'Anomalous / Ruin':[3600,14600,.81,'An in-game world with unusual geometric structures or a missing section.'],
+  'Ice giant':[36000,58000,.26,'A giant with more heavy volatiles than a typical gas giant.'],
+  'Iron world':[3300,12900,1.42,'A rocky planet with a high fraction of metallic material.'],
+  'Ammonia ocean world':[7200,17200,.76,'A speculative cold world with ammonia-rich oceans.'],
+  'Ammonia terrestrial world':[2600,12300,.69,'A speculative world with exposed continents and ammonia-rich seas.'],
+  'Earthlike world':[8700,15600,.96,'A rocky world with oceans, exposed continents, and weather.'],
+  'Asteroid / Proto-belt':[null,null,null,'An extended arc of natural rocky fragments.'],
+  'Debris field':[null,null,null,'An extended group of fragments that can include artificial wreckage.'],
+  'Rocky moon':[8,5900,.64,'A small natural satellite composed mainly of rock.'],
+  'Ice moon':[8,5900,.37,'A natural satellite rich in frozen material.'],
+};
+
+function catalogueReadings(star,body,kind){
+  if(kind==='star'){
+    const id=body.key?orbitalObjectId(star,body):star.id;
+    return [body.diameterKm,body.mass,F.stellarTemperatureValue({id,type:body.type,coolRemnant:body.coolRemnant})];
+  }
+  return [body.diameterKm,body.massEarth,null];
+}
+
+function catalogueEntries(){
+  const collections=new Map();
+  const add=(kind,type,star,object,readings=[])=>{
+    const key=kind+'/'+type;
+    const first=catalogueFirstDiscoveries.has(star.id);
+    let entry=collections.get(key);
+    const example={star,object,first};
+    if(!entry)collections.set(key,entry={kind,type,count:0,example,first:new Map(),ranges:[]});
+    entry.count++;
+    if(first){
+      entry.first.set(star.id,star);
+      if(!entry.example.first)entry.example=example;
+    }
+    readings.forEach((value,i)=>{
+      if(!Number.isFinite(value)||value<=0)return;
+      const range=entry.ranges[i]??[value,value];
+      entry.ranges[i]=[Math.min(value,range[0]),Math.max(value,range[1])];
+    });
+  };
+  const surveyed=F.surveys(state);
+  const known=new Set(surveyed);
+  const investigated=new Set(state.investigated??[]);
+  for(const id of surveyed){
+    const record=F.recordAt(state.seed,id);
+    if(!record)continue;
+    const star=worldStore.surveyed(state.seed,record);
+    if(['Binary black hole','Rogue system'].includes(star.type))add('star',star.type,star,star,[null,star.mass]);
+    else for(const body of orbitalObjects(star).stars)add('star',body.type,star,body,catalogueReadings(star,body,'star'));
+    const comet=FrontierComet(F,state.seed,star);
+    if(comet)add('body',comet.type,star,comet,[comet.diameterKm]);
+    for(const body of star.planets){
+      add('body',body.type,star,body,catalogueReadings(star,body,'body'));
+      if(body.life)add('life',body.life,star,body);
+      for(const moon of body.moons??[])add('moon',moon.type,star,moon,catalogueReadings(star,moon,'body'));
+    }
+    for(const signal of star.signals)if(investigated.has(signal.id))add('signal',signal.name,star,signal);
+  }
+  for(const [id,type] of Object.entries(state.deepScans??{})){
+    const star=F.recordAt(state.seed,id);
+    if(star&&!known.has(id))add('star',type,star,{type,name:systemName(star)+' A',remote:true});
+  }
+  for(const id of new Set([...state.visited,...surveyed])){
+    const star=F.recordAt(state.seed,id);
+    if(!star)continue;
+    const {galaxy,sector}=F.address(id);
+    const nebula=F.localNebula(state.seed,galaxy,sector,star);
+    if(nebula)add('nebula',nebula.type,star,nebula);
+  }
+  return [...collections.values()].sort((a,b)=>a.type.localeCompare(b.type));
+}
+
+function catalogueReference(entry){
+  if(entry.kind==='star'){
+    const [diameter,mass,temperature,description]=catalogueStarReference[entry.type]??[];
+    return {ranges:[diameter,mass,temperature],description,
+      ingame:F.fuelCollectionMethod(entry.type)??'Identified through stellar surveys.'};
+  }
+  if(entry.type.endsWith(' comet'))return {ranges:[[1,28]],
+    description:entry.type==='Active comet'?'A small icy body releasing gas and dust near its star.':'An icy nucleus in the outer system.',
+    ingame:'Tune the prospecting scanner to identify volatiles and collect a sample locally.'};
+  if(['body','moon'].includes(entry.kind)){
+    const [min,max,density,description]=catalogueBodyReference[entry.type]??[];
+    const deposits=F.planetTypes[entry.type]?.map((weight,i)=>weight?F.resources[i]:null).filter(Boolean);
+    return {ranges:min?[[min,max],[(min/12742)**3*density*.74,(max/12742)**3*density*1.26]]:[],description,
+      ingame:F.fuelCollectionMethod(entry.type)??(deposits?.length?'Survey deposits may include '+deposits.join(', ')+'.':'Recorded during an orbital survey.')};
+  }
+  if(entry.kind==='nebula')return {ranges:[],description:entry.example.object.detail,ingame:'Dust can interfere with spectrum tuning.'};
+  if(entry.kind==='life')return {ranges:[],description:'A category of biological activity.',ingame:F.lifeTypes[entry.type].description+'.'};
+  return {ranges:[],description:'An expedition contact or anomaly.',ingame:entry.example.object.action+'.'};
+}
+
+function catalogueValue(value){
+  return value<.001?value.toExponential(2):Number(value.toPrecision(4)).toLocaleString('en-US');
+}
+function catalogueRange(values,unit){
+  if(!values)return '—';
+  return catalogueValue(values[0])+(values[0]===values[1]?'':'–'+catalogueValue(values[1]))+' '+unit;
+}
+
+const cataloguePreviews=new WeakMap();
+const cataloguePreviewSizes=new WeakMap();
+const catalogueImageObserver=new ResizeObserver(entries=>{
+  for(const {target} of entries){
+    const entry=cataloguePreviews.get(target);
+    if(entry&&target.isConnected)cataloguePreview(target,entry);
+  }
+});
+
+function cataloguePreview(element,entry){
+  if(!element.clientWidth||!element.clientHeight)return;
+  const size=element.clientWidth+'/'+element.clientHeight+'/'+devicePixelRatio;
+  if(cataloguePreviewSizes.get(element)===size)return;
+  cataloguePreviewSizes.set(element,size);
+  const art=canvas(element);
+  if(!art)return;
+  const {ctx,width,height}=art,{star,object}=entry.example;
+  const x=width/2,y=height/2,r=Math.min(width,height)*.29;
+  backdrop(ctx,width,height,40,star.id+'/'+entry.type);
+  if(object.key==='comet'){
+    paintComet(ctx,x*.78,y,r*.54,object,star.id,-.28,0);
+  }else if(entry.kind==='nebula'){
+    paintNebulaCloud(ctx,object,x,y,r*1.55);
+  }else if(entry.kind==='signal'){
+    backdrop(ctx,width,height,45,object.id);
+    paintContact(ctx,width,height,object,false);
+  }else{
+    const type=object.type==='Ice moon'?'Ice world':object.type==='Rocky moon'?'Rocky':object.type;
+    const compact=compactMotionType(type);
+    const key=object.key?orbitalObjectId(star,object):entry.kind==='star'?star.id:object.name;
+    if(compact)paintCompactMotion(ctx,x,y,type,key,0,r*1.7,blackHoleActive(star));
+    else if(type==='Rogue system'){
+      ctx.font='20px system-ui';ctx.textAlign='center';ctx.fillStyle='#b9c9de';ctx.fillText('◇',x,y);
+    }else{
+      if(entry.kind==='star')paintStellarCorona(ctx,x,y,r,type);
+      paintBody(ctx,x,y,r,type,key,object.rings);
+      const surface=entry.kind==='star'?stellarSurface(key,type):null;
+      if(surface)paintStellarSurface(ctx,x,y,r,surface);
+    }
+  }
+}
+
+function renderCatalogue(){
+  catalogueImageObserver.disconnect();
+  const root=$('catalogue');
+  root.innerHTML='<header class="catalogue-heading"><h2>Expedition Catalogue</h2><p class="subtle">Surveyed objects, classified primaries, and first arrivals. Reference ranges are approximate; observed ranges come from your surveys.</p>'+
+    '<p class="subtle"><a href="https://science.nasa.gov/universe/stars/types/" target="_blank" rel="noopener">NASA stellar types</a> · '+
+    '<a href="https://science.nasa.gov/exoplanets/planet-types/" target="_blank" rel="noopener">NASA planet types</a></p></header>';
+  catalogueDebugResize.disconnect();
+  debugCatalogue(root);
+  const entries=catalogueEntries();
+  if(catalogueExploration){
+    const summary=document.createElement('p');
+    summary.className='catalogue-summary';
+    summary.textContent=catalogueExploration.foundCount+' types recorded · '+catalogueExploration.totalPoints+
+      ' exploration points · '+catalogueFirstDiscoveries.size+' first arrivals';
+    root.querySelector('header').append(summary);
+  }
+  if(!entries.length){
+    const empty=document.createElement('p');empty.className='subtle';empty.textContent='Survey a system to start your catalogue.';root.append(empty);return;
+  }
+  for(const [kind,title] of [['star','Stars and compact objects'],['body','Planets and orbital bodies'],['moon','Moons'],['nebula','Nebulae'],['life','Life'],['signal','Investigated signals']]){
+    const sectionEntries=entries.filter(entry=>entry.kind===kind);
+    if(!sectionEntries.length)continue;
+    const section=document.createElement('section');
+    section.className='catalogue-group';
+    section.innerHTML='<h3>'+title+'</h3><div class="catalogue-grid"></div>';
+    const grid=section.lastElementChild;
+    root.append(section);
+    for(const entry of sectionEntries){
+      const reference=catalogueReference(entry),card=document.createElement('article');
+      card.className='panel catalogue-card';
+      card.innerHTML='<canvas aria-hidden="true"></canvas><div class="catalogue-card-copy"><h4></h4><p class="catalogue-example"></p><p class="catalogue-credit"></p>'+
+        '<p class="catalogue-description"></p><p class="catalogue-ingame"></p><dl></dl></div>';
+      card.querySelector('h4').textContent=stellarDisplayType(entry.type);
+      const {example}=entry;
+      card.querySelector('.catalogue-example').textContent=(example.object.name??entry.type)+' · '+systemName(example.star)+(example.object.remote?' · Deep Scan':'');
+      const credit=card.querySelector('.catalogue-credit');
+      if(entry.first.size){
+        const names=[...entry.first.values()].map(systemName);
+        if(names.length===1)credit.textContent='First arrival · '+names[0];
+        else{
+          const details=document.createElement('details'), summary=document.createElement('summary');
+          summary.textContent='First arrival in '+names.length+' systems';
+          details.append(summary);
+          const list=document.createElement('ul');
+          for(const name of names){
+            const item=document.createElement('li');
+            item.textContent=name;
+            list.append(item);
+          }
+          details.append(list);
+          credit.replaceWith(details);
+          details.className='catalogue-credit';
+        }
+      }else credit.hidden=true;
+      card.querySelector('.catalogue-description').textContent=reference.description??'';
+      card.querySelector('.catalogue-ingame').textContent='FRONTIER · '+reference.ingame;
+      const readings=[['Diameter','km'],['Mass',kind==='star'?'M☉':'M⊕'],['Temperature','K']];
+      readings.forEach(([label,unit],i)=>{
+        if(!reference.ranges[i]&&!entry.ranges[i])return;
+        const row=document.createElement('div'),labelNode=document.createElement('dt'),data=document.createElement('dd');
+        labelNode.textContent=label;
+        data.textContent='Reference '+catalogueRange(reference.ranges[i],unit)+' · Found '+catalogueRange(entry.ranges[i],unit);
+        row.append(labelNode,data);
+        card.querySelector('dl').append(row);
+      });
+      grid.append(card);
+      const preview=card.querySelector('canvas');
+      cataloguePreviews.set(preview,entry);
+      catalogueImageObserver.observe(preview);
+    }
+  }
+}
+
+function debugCatalogue(root){
+  if(!F.debugMode(state))return;
+  const panel=document.createElement('details');
+  panel.className='panel debug-catalogue';
+  panel.innerHTML='<summary>Debug Catalogue</summary><div class="debug-catalogue-layout"><form>'+
+    '<label>Object group<select name="group"><option value="star">Star or compact object</option><option value="body">Planet or orbital body</option><option value="moon">Moon</option></select></label>'+
+    '<label>Object type<select name="type"></select></label><div class="debug-catalogue-properties"></div>'+
+    '<label>Generation seed<input name="seed" type="number" min="0" max="999999999" value="1" required></label>'+
+    '<button type="submit">Generate</button> <button type="button" class="debug-reroll">Random seed</button>'+
+    '</form><div class="debug-catalogue-viewport"><canvas aria-label="Generated object preview" role="img"></canvas><p role="status"></p></div></div>';
+  root.append(panel);
+  const form=panel.querySelector('form'), field=name=>form.elements.namedItem(name);
+  const surface=panel.querySelector('canvas'),status=panel.querySelector('[role=status]');
+  const choices=panel.querySelector('.debug-catalogue-properties');
+  const starTypes=[...Object.keys(catalogueStarReference).filter(type=>type!=='Rogue system'),'Close binary','Jetting protostar','Binary neutron stars','Light-Eater','Mirror-Flare Pulsar'];
+  const bodyTypes=Object.keys(catalogueBodyReference);
+  const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
+  let sample,frame;
+  const options=(select,values)=>select.replaceChildren(...values.map(value=>
+    new Option(value==='Black hole'?'Inactive black hole':value,value)));
+  const property=(name,label,values)=>{
+    const row=document.createElement('label'),select=document.createElement('select');
+    select.name=name;
+    options(select,['Random',...values]);
+    row.append(label,select);
+    choices.append(row);
+  };
+  function configureTypes(){
+    options(field('type'),field('group').value==='star'?starTypes:bodyTypes.filter(type=>type.endsWith(' moon')===(field('group').value==='moon')));
+    configureProperties();
+  }
+  function configureProperties(){
+    const type=field('type').value;
+    choices.replaceChildren();
+    if(field('group').value==='body'&&!['Debris field','Asteroid / Proto-belt'].includes(type)){
+      property('rings','Ring width',['No rings','Narrow','Broad']);
+      property('material','Innermost ring material',Object.keys(ringMaterials));
+    }
+    if(['Gas giant','Brown dwarf'].includes(type))property('eye','Storm eye',['Present','Absent']);
+    if(type==='Gas giant')property('gas','Palette',['Warm tan','Reddish brown','Blue grey','Pale yellow','Pink','Purple','Green','Pink and blue','Green and purple','Light blue','Red and green','Deep blue','Bright green','Deep purple']);
+    if(type==='Ice giant')property('ice','Palette',['Pale cyan','Deep blue','Turquoise']);
+    if(type==='Ocean world')property('ocean','Ocean color',oceanPalettes.map(palette=>palette.name));
+    if(isOceanArt(type))property('clouds','Cloud cover',['Clear','Scattered','Nearly overcast']);
+    if(type.startsWith('Ammonia'))property('ammonia','Surface tone',['Standard','Brown']);
+    if(type==='Anomalous / Ruin')property('ruin','Landform',['hexagon','circle','missing chunk']);
+    if(compactMotionType(type)==='disk'&&type!=='Black hole')property('diskColor','Accretion disk color',Object.keys(accretionDiskPalettes));
+    if(type==='Close binary'){
+      const componentTypes=starTypes.filter(type=>Object.hasOwn(flareActivity,type));
+      property('primaryType','Primary star',componentTypes);
+      property('secondaryType','Companion star',componentTypes);
+      field('primaryType').value='Blue supergiant';
+      field('secondaryType').value='Blue supergiant';
+      field('primaryType').onchange=generate;
+      field('secondaryType').onchange=generate;
+    }
+    if(compactMotionType(type)==='polar')property('polarVariant','Jet color',polarPaletteNames);
+    if(type==='Magnetar')property('polarVariant','Jet color',magnetarPaletteNames);
+    if(type==='Binary neutron stars'){
+      property('primaryColor','Primary jet color',polarPaletteNames);
+      property('secondaryColor','Companion jet color',polarPaletteNames);
+      for(const [key,label,value] of [['primaryType','Primary star','Neutron star'],['secondaryType','Companion star','Pulsar']]){
+        property(key,label,['Neutron star','Pulsar']);
+        field(key).value=value;
+        field(key).onchange=generate;
+      }
+    }
+    if(field('group').value==='star'&&!compactMotionType(type)&&
+        !['Close binary','Thorne–Żytkow object','Brown dwarf','Jetting protostar','Binary neutron stars','Light-Eater','Mirror-Flare Pulsar'].includes(type)){
+      property('disk','Stellar disk',['No disk','Dusty debris disk','Asteroid belt']);
+    }
+    if(sheddingOdds[type])property('shedding','Outer layers',['Shedding','Stable']);
+    const rings=field('rings'),material=field('material');
+    if(rings)rings.onchange=()=>{material.disabled=rings.value==='No rings';};
+    generate();
+  }
+  function generate(){
+    if(!form.reportValidity())return;
+    const type=field('type').value,group=field('group').value,seed=Number(field('seed').value);
+    const selected=name=>field(name)?.disabled||field(name)?.value==='Random'?null:field(name)?.value;
+    const choice=Object.fromEntries(['rings','material','eye','gas','ice','ocean','clouds','ammonia','ruin','diskColor','disk'].map(name=>[name,selected(name)]));
+    const gasIndex=choice.gas?[...field('gas').options].findIndex(option=>option.value===choice.gas)-1:null;
+    for(let i=0;i<4096;i++){
+      const id='debug-catalogue/'+(gasIndex===null?'':'gas-'+gasIndex+'/')+seed+'/'+i;
+      const name=id+'/body';
+      const ringRoll=F.random(name+'/ring');
+      const rings=choice.rings==='No rings'?null:choice.rings==='Broad'?'broad':choice.rings==='Narrow'?'faint':
+        choice.material?'broad':ringRoll<(F.ringOdds[type]??0)?(ringRoll<.18?'broad':'faint'):null;
+      if(choice.rings==='No rings'&&visiblePlanetRings(null,name,type))continue;
+      if(choice.material&&ringComposition(rings,name,type)[0]!==choice.material)continue;
+      if(choice.eye&&(F.random((group==='star'?id:name)+'/cloud/eye')<(type==='Brown dwarf'?.29:.38))!==(choice.eye==='Present'))continue;
+      if(choice.ice&&Math.floor(F.random(name+'/cloud/palette')*3)!==['Pale cyan','Deep blue','Turquoise'].indexOf(choice.ice))continue;
+      if(choice.ocean&&oceanPalette(name).name!==choice.ocean)continue;
+      const coverage=choice.clouds?oceanCloudCoverage(name):0;
+      if(choice.clouds&&(coverage===0?'Clear':coverage>=.9?'Nearly overcast':'Scattered')!==choice.clouds)continue;
+      if(choice.ammonia&&rollAmmoniaTone(name)!==(choice.ammonia==='Brown'))continue;
+      if(choice.ruin&&anomalyLandform(name)!==choice.ruin)continue;
+      const disk=choice.disk==='Dusty debris disk'||(!choice.disk&&field('disk')&&F.random(id+'/disk')<.12)?'debris':null;
+      const star={id,type:type==='Close binary'?'Blue supergiant':type,planets:[],companions:[],disk};
+      if(choice.disk==='Asteroid belt')Object.assign(star,{disk:'asteroid-belt',diskRadiusAu:30});
+      const envelope=selected('shedding');
+      if(envelope)star.shedding=envelope==='Shedding';
+      if(type==='Close binary'){
+        const componentTypes=starTypes.filter(type=>Object.hasOwn(flareActivity,type));
+        const componentType=slot=>selected(slot)??componentTypes[
+          Math.floor(F.random(id+'/binary-type/'+slot)*componentTypes.length)];
+        const primaryType=componentType('primaryType');
+        const secondaryType=componentType('secondaryType');
+        const diameterFor=(type,slot)=>{
+          const [min,max]=catalogueStarReference[type][0];
+          return min+(max-min)*(.25+.35*F.random(id+'/binary/'+slot));
+        };
+        const diameterKm=diameterFor(primaryType,'primary');
+        const companionDiameter=diameterFor(secondaryType,'companion');
+        Object.assign(star,{type:primaryType,systemKind:'close_binary',diameterKm,
+          binarySeparationAu:(diameterKm+companionDiameter)*.5/149597870.7,
+          companions:[{type:secondaryType,diameterKm:companionDiameter}]});
+      }
+      if(type==='Supermassive black hole')star.companions.push({type:'Blue giant'});
+      if(type==='Jetting protostar')Object.assign(star,{type:'Protostar',jetProtostar:true,disk:'protoplanetary',diskRadiusAu:250});
+      if(compactMotionType(type)==='polar'||type==='Magnetar')star.polarVariant=selected('polarVariant');
+      if(type==='Binary neutron stars'){
+        const component=slot=>selected(slot)??(F.random(id+'/neutron-pair/'+slot)<.5?'Neutron star':'Pulsar');
+        Object.assign(star,{type:component('primaryType'),systemKind:'double_neutron_star',polarVariant:selected('primaryColor'),
+          companions:[{type:component('secondaryType'),polarVariant:selected('secondaryColor')}]});
+      }
+      const object=group==='star'?{...star,key:'primary'}:{name,type,rings};
+      sample={star,object,palette:accretionDiskPalettes[choice.diskColor]};
+      const materials=group==='body'?ringComposition(visiblePlanetRings(rings,name,type),name,type):[];
+      status.textContent=[stellarDisplayType(type),...(['Close binary','Binary neutron stars'].includes(type)?[star.type+' + '+star.companions[0].type]:[]),'Seed '+seed,...materials].join(' · ');
+      render();
+      return;
+    }
+    sample=null;
+    status.textContent='That combination is rare. Try another seed or loosen one property.';
+    render();
+  }
+  function render(){
+    cancelAnimationFrame(frame);
+    if(!panel.open||!panel.isConnected)return;
+    const art=canvas(surface);
+    if(!art||!sample)return;
+    const animate=({ctx,width,height},draw)=>{
+      const background=document.createElement('canvas');
+      background.width=surface.width;
+      background.height=surface.height;
+      background.getContext('2d').drawImage(surface,0,0);
+      let last=-Infinity;
+      const tick=time=>{
+        if(!panel.open||!panel.isConnected)return;
+        if(time-last>=32){
+          ctx.drawImage(background,0,0,width,height);
+          draw(time/1000);
+          last=time;
+        }
+        if(!motion.matches)frame=requestAnimationFrame(tick);
+      };
+      tick(performance.now());
+    };
+    backdrop(art.ctx,art.width,art.height,125,sample.star.id);
+    if(sample.object.type==='Mirror-Flare Pulsar'){
+      const draw=time=>FrontierOddities.mirror(art.ctx,art.width,art.height,time);
+      if(motion.matches)draw(0);
+      else animate(art,draw);
+    }else paintFocusedOrbitalObject(art,sample.star,sample.object,animate,sample.palette);
+  }
+  form.onsubmit=event=>{event.preventDefault();generate();};
+  field('group').onchange=configureTypes;
+  field('type').onchange=configureProperties;
+  panel.querySelector('.debug-reroll').onclick=()=>{
+    field('seed').value=Math.floor(Math.random()*1e9);
+    generate();
+  };
+  panel.ontoggle=()=>{
+    if(panel.open){if(sample)render();else configureTypes();}
+    else cancelAnimationFrame(frame);
+  };
+  catalogueDebugResize.observe(surface);
+  surface.addEventListener('debug-preview-resize',render);
+}
+
+const catalogueDebugResize=new ResizeObserver(entries=>{
+  for(const {target} of entries)target.dispatchEvent(new Event('debug-preview-resize'));
+});
