@@ -1,0 +1,55 @@
+'use strict';
+
+const {createHash}=require('node:crypto');
+const {readFileSync}=require('node:fs');
+const {Pool}=require('pg');
+const files=['engine.js','logistics.js','modules.js','contracts.js','planner.js'];
+const hash=dir=>createHash('sha256').update(files.map(file=>readFileSync(dir+'/'+file,'utf8')).join('\n')).digest('hex');
+const game='/app/game',previous='/previous';
+const [mode,oldHash]=process.argv.slice(2);
+const nextHash=hash(game);
+const stable=value=>JSON.stringify(value,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)
+  ? Object.fromEntries(Object.keys(v).sort().map(key=>[key,v[key]])):v);
+function configure(F,world){
+  const preserved={
+    preserveCatalogSystems:'catalog_preserved',preserveHumanSignals:'human_signal_preserved',
+    preserveBodyCatalog:'body_catalog_preserved',preserveAmmoniaCatalog:'ammonia_catalog_preserved',
+    preserveEarthlikeCatalog:'earthlike_catalog_preserved',
+  };
+  for(const [method,column] of Object.entries(preserved))F[method]?.(world[column]??[]);
+}
+async function run(){
+  if(!['migrate','rollback'].includes(mode)||!(/^[a-f0-9]{64}$/).test(oldHash??''))throw Error('Invalid migration arguments');
+  const pool=new Pool({connectionString:process.env.DATABASE_URL,statement_timeout:120000});
+  const c=await pool.connect();
+  try{
+    await c.query('BEGIN');
+    await c.query('SELECT pg_advisory_xact_lock(7659001)');
+    const {rows:[world]}=await c.query("SELECT * FROM worlds WHERE id='frontier-main' FOR UPDATE");
+    const from=mode==='rollback'?nextHash:oldHash,to=mode==='rollback'?oldHash:nextHash;
+    if(!world||world.engine_hash!==from)throw Error('Stored engine hash does not match the previous deployment');
+    if(mode==='migrate'){
+      if(hash(previous)!==oldHash)throw Error('Previous engine could not be verified');
+      const old=require(previous+'/engine.js'),next=require(game+'/engine.js');
+      if(next.catalogVersion!==world.generator_version||old.catalogVersion!==world.generator_version)
+        throw Error('A catalogue version change requires a reviewed world migration');
+      configure(old,world);configure(next,world);
+      const {rows}=await c.query('SELECT system_id FROM systems WHERE world_id=$1',[world.id]);
+      for(const {system_id:id} of rows){
+        const before=old.recordAt(world.seed,id),after=next.recordAt(world.seed,id);
+        if(Boolean(before)!==Boolean(after)||(before&&stable(old.generateSystem(world.seed,before))!==stable(next.generateSystem(world.seed,after))))
+          throw Error('Generated data changed at '+id+'; a reviewed world migration is required');
+      }
+      console.log('Verified '+rows.length+' generated system records');
+    }
+    await c.query(`CREATE TABLE IF NOT EXISTS world_engine_migrations(
+      id bigserial PRIMARY KEY,world_id text REFERENCES worlds(id),previous_hash text NOT NULL,
+      next_hash text NOT NULL,kind text NOT NULL,created_at timestamptz NOT NULL DEFAULT now())`);
+    await c.query('INSERT INTO world_engine_migrations(world_id,previous_hash,next_hash,kind) VALUES($1,$2,$3,$4)',
+      [world.id,from,to,'git-deploy-'+mode]);
+    await c.query('UPDATE worlds SET engine_hash=$2 WHERE id=$1',[world.id,to]);
+    await c.query('COMMIT');
+  }catch(error){await c.query('ROLLBACK');throw error;}
+  finally{c.release();await pool.end();}
+}
+run().catch(error=>{console.error(error.message);process.exitCode=1;});
