@@ -7,7 +7,7 @@ const FlightAudio = (() => {
   let enabled = true, cabinEnabled = false;
   let context, output, noiseBuffer, pulsarSource, cabin, cabinTrack;
   let blackHoleTrack, blackHolePlayback, skimTrack, skimPlayback;
-  let nextTuningCue = 0;
+  let nextTuningCue = 0, surveyHonkBus;
   try {
     enabled = localStorage.getItem(preference) !== 'false';
     cabinEnabled = localStorage.getItem(cabinPreference) === 'true';
@@ -155,12 +155,12 @@ const FlightAudio = (() => {
     source.stop(start + duration);
   }
 
-  function tone(start, duration, from, to, level, wave = 'sine', attack = .018) {
+  function tone(start, duration, from, to, level, wave = 'sine', attack = .018, destination=output) {
     const source = context.createOscillator();
     source.type = wave;
     source.frequency.setValueAtTime(from, start);
     source.frequency.exponentialRampToValueAtTime(to, start + duration);
-    envelope(source, start, duration, level, attack);
+    envelope(source, start, duration, level, attack, destination);
   }
 
   function rumble(start, duration, cutoff, level) {
@@ -207,6 +207,38 @@ const FlightAudio = (() => {
     }
   }
 
+  function surveyHonk(time){
+    if(!surveyHonkBus){
+      surveyHonkBus=context.createGain();
+      const dry=context.createGain(),wet=context.createGain(),reverb=context.createConvolver();
+      const length=Math.round(context.sampleRate*4.8);
+      const impulse=context.createBuffer(2,length,context.sampleRate);
+      for(let channel=0;channel<impulse.numberOfChannels;channel++){
+        const samples=impulse.getChannelData(channel);
+        const first=Math.round(context.sampleRate*(.056+.017*channel));
+        let low=0;
+        for(let i=first;i<length;i++){
+          low=.88*low+.12*(Math.random()*2-1);
+          const elapsed=(i-first)/context.sampleRate;
+          samples[i]=low*Math.min(1,elapsed/.12)*Math.exp(-elapsed*.97);
+        }
+        for(const [delay,gain] of [[.095,.34],[.17,.25],[.26,.19],[.41,.10]]){
+          samples[Math.round(context.sampleRate*(delay+.01*channel))]+=gain;
+        }
+      }
+      reverb.buffer=impulse;
+      dry.gain.value=.78;
+      wet.gain.value=.88;
+      surveyHonkBus.connect(dry).connect(output);
+      surveyHonkBus.connect(reverb).connect(wet).connect(output);
+    }
+    tone(time,2.7,51,25,.53,'sine',.17,surveyHonkBus);
+    tone(time+.045,2.42,94,37,.34,'triangle',.20,surveyHonkBus);
+    tone(time+.10,2.15,128,49,.16,'triangle',.26,surveyHonkBus);
+    tone(time+.36,2.6,46,24,.24,'sine',.30,surveyHonkBus);
+    rumble(time,.92,133,.18);
+  }
+
   function play(cue, coherence = 0) {
     if (!enabled || context?.state !== 'running') return;
     const time = context.currentTime;
@@ -240,10 +272,7 @@ const FlightAudio = (() => {
         tone(time+.035,.84,62,25,.19,'triangle',.015);
         break;
       case 'survey-honk':
-        tone(time,2.85,72,36,.37,'sine',.16);
-        tone(time+.045,2.45,118,54,.24,'triangle',.20);
-        tone(time+.32,2.12,53,30,.17,'sine',.25);
-        rumble(time,2.32,115,.13);
+        surveyHonk(time);
         break;
       case 'lock':
         tone(time, .15, 450, 480, .16, 'triangle');
@@ -318,10 +347,31 @@ const FlightAudio = (() => {
     });
   }
 
+  function makeBlackHoleLoop(recording) {
+    // The supplied recording fades almost to silence after 30 seconds.
+    const end=Math.min(recording.length,Math.round(recording.sampleRate*30.18));
+    const overlap=Math.min(Math.round(recording.sampleRate*1.6),Math.floor(end/3));
+    const length=end-overlap;
+    const loop=context.createBuffer(recording.numberOfChannels,length,recording.sampleRate);
+    for(let channel=0;channel<recording.numberOfChannels;channel++){
+      const input=recording.getChannelData(channel),output=loop.getChannelData(channel);
+      output.set(input.subarray(overlap,length));
+      for(let i=0;i<overlap;i++){
+        const angle=i/(overlap-1)*Math.PI/2;
+        output[length-overlap+i]=input[length+i]*Math.cos(angle)+input[i]*Math.sin(angle);
+      }
+    }
+    return loop;
+  }
+
   function stopBlackHole() {
-    const source=blackHolePlayback?.source;
+    const playback=blackHolePlayback;
     blackHolePlayback=null;
-    if(source){source.stop();source.disconnect();}
+    if(!playback?.source)return;
+    const now=context.currentTime;
+    playback.gain.gain.cancelScheduledValues(now);
+    playback.gain.gain.setTargetAtTime(0,now,.035);
+    playback.source.stop(now+.18);
   }
 
   function listenBlackHole() {
@@ -334,21 +384,23 @@ const FlightAudio = (() => {
     blackHoleTrack??=fetch('./black-hole.wav').then(response=>{
       if(!response.ok)throw Error('Black hole audio unavailable');
       return response.arrayBuffer();
-    }).then(data=>context.decodeAudioData(data)).catch(error=>{
+    }).then(data=>context.decodeAudioData(data)).then(makeBlackHoleLoop).catch(error=>{
       blackHoleTrack=null;
       throw error;
     });
     blackHoleTrack.then(buffer=>{
       if(blackHolePlayback!==playback||!enabled)return;
-      const source=context.createBufferSource();
-      const gain=context.createGain();
-      gain.gain.value=.45;
+      const source=context.createBufferSource(),gain=context.createGain();
+      const now=context.currentTime;
+      gain.gain.setValueAtTime(0,now);
+      gain.gain.linearRampToValueAtTime(.35,now+.20);
       source.buffer=buffer;
       source.loop=true;
       source.connect(gain).connect(output);
-      source.onended=()=>gain.disconnect();
-      source.start();
+      source.onended=()=>{source.disconnect();gain.disconnect();};
       playback.source=source;
+      playback.gain=gain;
+      source.start(now,1.2);
     }).catch(()=>{
       if(blackHolePlayback===playback)blackHolePlayback=null;
     });

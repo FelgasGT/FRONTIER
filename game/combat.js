@@ -378,7 +378,7 @@ const CockpitCombat = (() => {
       model = ShipMesh.build(assembly, { weapons: hardpoints.map(h => h.type) });
     }
     return {
-      sections, model, paint, agility, evadeMul: 1,
+      sections, model, paint, agility, evadeMul: 1, damageMul: globalThis.FrontierCareer?.has(state, 'weapons-tuning') ? 1.1 : 1,
       hullMax, hull: clamp(hull, 1, hullMax), shieldMax, shield: shieldMax, recharge,
       weapons: hardpoints.map(h => ({ ...h, spec: WEAPONS[h.type] || WEAPONS.Energy, heat: 0, overheated: false, charge: 0, cooldown: 0, flash: 0 })),
     };
@@ -651,7 +651,7 @@ const CockpitCombat = (() => {
   function strike(origin, dirWorld, spec, amount, type) {
     if (g.ended) return 'miss';
     const e = g.enemy, hit = cast(origin, dirWorld);
-    const scale = amount * typeMultiplier(type) * (spec.kind === 'missile' ? 1 : POWER[g.power].damage);
+    const scale = amount * typeMultiplier(type) * (spec.kind === 'missile' ? 1 : POWER[g.power].damage) * (g.player.damageMul || 1);
     if (hit.shield && shieldStrengthAt(hit.shield.dir) > BREACH) {
       damageShield(hit.shield.dir, scale * spec.shield);
       spark(localToWorld(hit.shield.point), [120, 220, 255], spec.kind === 'beam' ? 1 : 5);

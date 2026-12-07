@@ -15,6 +15,12 @@ let cockpitStarIndex=0;
 let scoopCamera=false;
 let scoopDescent=null;
 let scoopExit=null;
+let stoppingScoop=null;
+let startingScoop=null;
+let harvestClock=null;
+function harvestNow(){
+  return harvestClock?harvestClock.server+performance.now()-harvestClock.local:Date.now();
+}
 const scoopScene=id=>scoopCamera&&(state.scoop?.location===id?state.scoop:scoopExit?.job.location===id?scoopExit.job:null);
 let orbitalZoom={id:null,scale:1,x:0,y:0};
 const orbitalCameraFor=id=>orbitalZoom.id===id?orbitalZoom:{scale:1,x:0,y:0};
@@ -30,6 +36,7 @@ let itinerary=null, itineraryStorageKey='', itinerarySteps=null;
 const mass = star => star.mass >= 1e9 ? (star.mass / 1e9).toFixed(1) + 'B' : star.mass >= 1e6 ? (star.mass / 1e6).toFixed(1) + 'M' : star.mass.toFixed(2);
 const materials = amounts => amounts.map((amount, i) => amount ? amount + ' ' + F.resources[i].toLowerCase() : '').filter(Boolean).join(' · ');
 const surveyedAt = id => F.surveys(state).includes(id);
+const classifiedAt = id => Object.hasOwn(state.deepScans??{},id);
 const anchorageCoreId='0:0:520:0';
 const isAnchorageCorePair=star=>star.id===anchorageCoreId&&star.companions?.[0]?.type==='Neutron star';
 let systemNames = new Map();
@@ -120,6 +127,139 @@ function renderSystemSites(star) {
     '</p></div>'+(star.id===state.location&&!state.battle?button('Contact','port-contact',String(index)):'')+'</div>').join('')+'</section>';
 }
 
+function formatMorrows(amount){
+  return Number(amount||0).toLocaleString()+' Mr';
+}
+function freightReportMarkup(){
+  const reports=state.freightReports??[];
+  if(!reports.length)return '';
+  return '<details class="economy-freight"><summary>Recent freight settlements</summary><ul>'+reports.map(report=>
+    '<li><strong>'+portEscape(report.destination)+'</strong> · '+report.sold+' × '+portEscape(report.commodity)+
+    ' · Net '+formatMorrows(report.net)+'<small>Revenue '+formatMorrows(report.revenue)+
+    ' · Cargo '+formatMorrows(report.cargoCost)+' · Fuel value '+formatMorrows(report.fuelValue)+
+    (report.remainder?' · '+report.remainder+' returned aboard':'')+'</small></li>').join('')+'</ul></details>';
+}
+
+let economyOverview=null,economyMarket=null,economySystem='',economyTab='markets',economyFilter='';
+let economyRequest=0,economyLoading=false,economyStatus='';
+let economySaving=false;
+async function loadEconomy(system=economySystem){
+  const request=++economyRequest;
+  economySystem=system;
+  economyLoading=true;
+  renderEconomy(true);
+  try{
+    const [overview,detail]=await Promise.all([FrontierOnline.economy(),system&&F.surveys(state).includes(system)?FrontierOnline.economy(system):null]);
+    if(request!==economyRequest)return;
+    economyOverview=overview;
+    economyMarket=detail?.markets[0]??null;
+  }catch(error){
+    if(request===economyRequest)economyStatus=error.message;
+  }finally{
+    if(request===economyRequest){
+      economyLoading=false;
+      if(view==='economy')renderEconomy(true);
+    }
+  }
+}
+
+function economyPriceTable(items,editable=false){
+  return '<div class="port-market-scroll"><table><thead><tr><th scope="col">Commodity</th><th scope="col">Base (Mr)</th>'+
+    (editable?'<th scope="col">Default (Mr)</th><th scope="col">Edit price</th>':
+      '<th scope="col">Buy (Mr)</th><th scope="col">Sell (Mr)</th><th scope="col">Stock</th><th scope="col">Demand</th><th scope="col">Can buy</th>')+
+    '</tr></thead><tbody>'+items.map(item=>'<tr><th scope="row">'+portEscape(item.name)+'</th><td>'+item.base+'</td>'+
+      (editable?'<td>'+item.original+'</td><td><form data-economy-price="'+item.id+'" data-expected="'+item.base+'">'+
+        '<input type="number" aria-label="'+portEscape(item.name)+' base price" min="1" max="10000" step="1" required value="'+item.base+'">'+
+        '<button type="submit"'+(economySaving?' disabled':'')+'>Save</button></form></td>':
+        '<td>'+item.buy+'</td><td>'+item.sell+'</td><td>'+item.stock+'</td><td>'+item.demandUnits+'</td><td>'+
+        Math.min(item.demandUnits,item.affordableUnits)+'</td>')+'</tr>').join('')+'</tbody></table></div>';
+}
+function renderEconomy(force=false){
+  if(view!=='economy')return;
+  const panel=$('economy');
+  if(!force&&panel.contains(document.activeElement)&&document.activeElement.matches('input,select'))return;
+  const debug=F.debugMode(state);
+  if(!debug)economyTab='markets';
+  const surveyed=new Map((economyOverview?.markets??[]).map(entry=>[entry.id,entry]));
+  for(const id of F.surveys(state))if(!surveyed.has(id))surveyed.set(id,{id,name:systemName(F.recordAt(state.seed,id)),unknown:true});
+  for(const id of Object.keys(state.deepScans??{}))
+    if(!surveyed.has(id))surveyed.set(id,{id,name:systemName(F.recordAt(state.seed,id)),classified:true});
+  const systems=[...surveyed.values()].sort((a,b)=>Number(Boolean(b.market))-Number(Boolean(a.market))||a.name.localeCompare(b.name));
+  const owner=market=>F.factionNames[market.owner]??market.owner??'Independent';
+  const selectedMarket=economyMarket?.id===economySystem?economyMarket:null;
+  const summary=selectedMarket?'<div class="economy-market-title"><h3>'+portEscape(selectedMarket.name)+'</h3>'+
+    '<button type="button" data-economy-chart="'+portEscape(selectedMarket.id)+'">Show on chart</button></div>'+
+    (selectedMarket.market?'<p>'+portEscape(selectedMarket.port)+' · '+portEscape(selectedMarket.focus)+' · '+
+      portEscape(owner(selectedMarket))+' · Population '+selectedMarket.population.toLocaleString()+'</p>'+
+      '<p>Purchasing budget '+formatMorrows(selectedMarket.balance)+' / '+formatMorrows(selectedMarket.limit)+
+      ' · Standing '+selectedMarket.standing+'</p>'+economyPriceTable(selectedMarket.items??[]):
+      '<p>No public market at this system.</p>'):'';
+  const book=economyOverview?.prices??FrontierPorts.priceBook(state.marketPrices);
+  panel.innerHTML='<header class="economy-header"><div><h2>Economy</h2><p>Morrows <strong>'+formatMorrows(FrontierPorts.wallet(state))+
+    '</strong></p></div><button type="button" data-economy-refresh'+(economyLoading?' disabled':'')+'>Refresh markets</button></header>'+
+    (debug?'<nav class="economy-tabs" aria-label="Economy views"><button type="button" data-economy-tab="markets" aria-pressed="'+(economyTab==='markets')+
+      '">Known systems</button><button type="button" data-economy-tab="prices" aria-pressed="'+(economyTab==='prices')+'">Base prices</button></nav>':'')+
+    '<p class="scan-status" role="status">'+portEscape(economyStatus)+'</p>'+
+    (economyTab==='prices'?'<section class="panel economy-detail"><h3>Shared base prices</h3>'+
+      '<p>Changes apply to every Beta market. Local prices still reflect supply, demand, and standing.</p>'+economyPriceTable(book,true)+'</section>':
+      '<div class="economy-layout"><section class="panel economy-systems"><h3>Known systems <small>'+systems.length+'</small></h3>'+
+      '<label>Find system <input id="economy-filter" type="search" value="'+portEscape(economyFilter)+'"></label>'+
+      '<div class="economy-system-list">'+(systems.map(system=>
+        '<button type="button" data-economy-system="'+portEscape(system.id)+'" data-system-name="'+portEscape(system.name.toLowerCase())+
+        '" aria-pressed="'+(economySystem===system.id)+'"><strong>'+portEscape(system.name)+'</strong><span>'+
+        (system.market?portEscape(system.focus+' · '+owner(system)):system.classified?'Spectral Survey only':system.unknown?'Awaiting market report':'No public market')+
+        '</span>'+(system.market?'<small>'+portEscape(system.exports.length?'Sells '+system.exports.join(', '):'')+
+          (system.imports.length?'<br>'+portEscape('Buys '+system.imports.join(', ')):'')+'</small>':'')+'</button>').join('')||'<p>Survey a system to see it here.</p>')+'</div></section>'+
+      '<section class="panel economy-detail">'+(summary||(economySystem
+        ?'<p>'+(economyLoading?'Loading market…':'Survey this system before requesting its market data.')+'</p>'
+        :'<p>Select a known system to see its local market.</p>'))+'</section></div>'+freightReportMarkup());
+  const filter=$('economy-filter');
+  const applyFilter=()=>{
+    economyFilter=filter.value;
+    for(const entry of panel.querySelectorAll('[data-system-name]'))
+      entry.hidden=!entry.dataset.systemName.includes(economyFilter.trim().toLowerCase());
+  };
+  if(filter){filter.oninput=applyFilter;applyFilter();}
+}
+
+$('economy').addEventListener('click',event=>{
+  const control=event.target.closest('button');
+  if(!control)return;
+  if(control.hasAttribute('data-economy-refresh')){economyStatus='';loadEconomy();return;}
+  if(control.dataset.economyTab){economyTab=control.dataset.economyTab;economyStatus='';renderEconomy(true);return;}
+  if(control.dataset.economyChart){
+    selected=control.dataset.economyChart;
+    view='chart';orbitalFocus=null;setMobilePane('orbit');render();return;
+  }
+  if(control.dataset.economySystem){
+    economyStatus='';
+    const id=control.dataset.economySystem;
+    if(F.surveys(state).includes(id))loadEconomy(id);
+    else{economySystem=id;economyMarket=null;renderEconomy(true);}
+  }
+});
+$('economy').addEventListener('submit',async event=>{
+  const form=event.target.closest('[data-economy-price]');
+  if(!form)return;
+  event.preventDefault();
+  if(economySaving||!form.reportValidity())return;
+  const command={type:'economy-base-price',goods:form.dataset.economyPrice,
+    price:form.querySelector('input').valueAsNumber,expected:Number(form.dataset.expected)};
+  economySaving=true;
+  event.submitter.disabled=true;
+  try{
+    const deadline=performance.now()+8000;
+    while((refreshing||commandBusy)&&performance.now()<deadline)await new Promise(resolve=>setTimeout(resolve,50));
+    if(refreshing||commandBusy){economyStatus='Still waiting for the server. Try saving again.';return;}
+    await change(command);
+    economyStatus=$('feedback').textContent;
+    await loadEconomy(F.surveys(state).includes(economySystem)?economySystem:'');
+  }finally{
+    economySaving=false;
+    renderEconomy(true);
+  }
+});
+
 let portContactId=null,portTab='missions';
 function portContactSystem(){
   const record=F.originFor(state);
@@ -144,37 +284,42 @@ function displayPortContact(){
     const offers=FrontierPorts.offers(state,star,site,Date.now());
     const groups=(state.passengerGroups??[]).filter(g=>g.contract==='port');
     panel=offers.map(offer=>'<div class="port-list"><span><strong>'+offer.label+'</strong><br>'+
-      portEscape(offer.destination)+' · '+offer.people+' passengers · '+offer.reward+' cr</span>'+
+      portEscape(offer.destination)+' · '+offer.people+' passengers · '+offer.reward+' Mr</span>'+
       '<button data-port-command="port-passenger-accept" data-offer="'+portEscape(offer.id)+'">Accept</button></div>').join('')||
       '<p>No passenger contracts available.</p>';
     panel+=groups.map(g=>'<p>'+g.label+' · '+portEscape(g.destination)+' '+
-      (g.layover&&!g.stopLogged?'<button data-port-course="'+portEscape(g.layover)+'">Optional stop · '+portEscape(g.layoverName)+' · +'+g.bonus+' cr</button> ':'')+
+      (g.layover&&!g.stopLogged?'<button data-port-course="'+portEscape(g.layover)+'">Optional stop · '+portEscape(g.layoverName)+' · +'+g.bonus+' Mr</button> ':'')+
       (g.layover===star.id&&!g.stopLogged?'<button data-port-command="port-passenger-stop" data-offer="'+portEscape(g.id)+'">Log sightseeing stop</button> ':'')+
       '<button data-port-course="'+portEscape(g.target)+'">Set destination</button></p>').join('');
     if(groups.some(g=>g.target===star.id)&&site.services.includes('passenger_dropoff'))
       panel+='<button data-port-command="port-passenger-complete">Disembark passengers</button>';
+    if(site.services.includes('market')){
+      const sale=FrontierPorts.surveySale(state);
+      if(sale.offers.length)panel+='<div class="port-list"><span>Survey archive · '+sale.offers.length+' systems</span>'+
+        '<button data-port-command="port-survey-sale"'+(docked?'':' disabled title="Dock first"')+'>Sell data · '+formatMorrows(sale.total)+'</button></div>';
+    }
   }
   if(portTab==='bounties'){
     const target=F.recordAt(state.seed,state.portBounty);
-    panel=target?'<p>Patrol bounty · '+portEscape(target.name)+' <button data-port-course="'+portEscape(target.id)+'">Set destination</button></p>':'<p>Local patrol bounty · 95 cr</p>';
+    panel=target?'<p>Patrol bounty · '+portEscape(target.name)+' <button data-port-course="'+portEscape(target.id)+'">Set destination</button></p>':'<p>Local patrol bounty · 95 Mr</p>';
     panel+='<button data-port-command="port-bounty">'+(target?'Claim bounty':'Accept bounty')+'</button>';
   }
   if(portTab==='trading'){
     const goods=FrontierPorts.market(state,star,site,state.portMarket,Date.now());
-    panel='<p>'+FrontierPorts.wallet(state)+' cr · Freight '+FrontierPorts.freightUsed(state)+' / '+FrontierPorts.freightLimit(state)+
+    panel='<p>'+formatMorrows(FrontierPorts.wallet(state))+' · Freight '+FrontierPorts.freightUsed(state)+' / '+FrontierPorts.freightLimit(state)+
       '</p><label>Quantity <input id="port-quantity" type="number" min="1" max="100" step="1" value="1"></label><p id="port-quote" role="status">Focus a price to preview the total and freight space.</p>'+
       '<div class="port-market-scroll"><table><thead><tr><th>Commodity</th><th>Stock</th><th>Demand</th><th>Aboard</th><th>Volume</th><th>Buy</th><th>Sell</th></tr></thead><tbody>'+
       goods.map(g=>'<tr><th scope="row">'+g.name+(g.rare?' ✧':'')+'</th><td>'+g.stock+'</td><td>'+g.demandUnits+'</td><td>'+g.held+
-        '</td><td>'+g.volume+'</td><td><button aria-label="Buy '+g.name+' for '+g.buy+' credits" data-port-command="port-trade" data-side="buy" data-goods="'+g.id+'"'+
-        (g.stock?'':' disabled')+'>'+g.buy+'</button></td><td><button aria-label="Sell '+g.name+' for '+g.sell+' credits" data-port-command="port-trade" data-side="sell" data-goods="'+g.id+'"'+
-        (g.held&&g.demandUnits?'':' disabled')+'>'+g.sell+'</button></td></tr>').join('')+'</tbody></table></div>';
+        '</td><td>'+g.volume+'</td><td><button aria-label="Buy '+g.name+' for '+g.buy+' Morrows" data-port-command="port-trade" data-side="buy" data-goods="'+g.id+'"'+
+        (g.stock?'':' disabled')+'>'+g.buy+'</button></td><td><button aria-label="Sell '+g.name+' for '+g.sell+' Morrows" data-port-command="port-trade" data-side="sell" data-goods="'+g.id+'"'+
+        (g.held&&g.demandUnits&&g.affordableUnits?'':' disabled')+'>'+g.sell+'</button></td></tr>').join('')+'</tbody></table></div>';
   }
   if(portTab==='freight'){
     const ships=(state.home?.ships??[]).filter(ship=>ship.id!==state.activeShip);
     const destinations=F.surveys(state).map(id=>F.recordAt(state.seed,id)).filter(record=>record&&record.id!==star.id);
     panel=(state.freightRuns??[]).map(run=>'<p>In transit · '+run.quantity+' × '+FrontierPorts.goods.find(g=>g.id===run.goods)?.name+
       ' · '+portEscape(passengerStop(state,run.destination))+' · '+new Date(run.arrives).toLocaleTimeString()+'</p>').join('');
-    panel+='<p>Dispatch a garage ship from a market in your homebase system. The ship keeps anything it cannot sell.</p>';
+    panel+='<p>Dispatch a garage ship from a market in your homebase system. The ship keeps anything it cannot sell.</p>'+freightReportMarkup();
     if(state.home?.system===star.id&&ships.length&&destinations.length){
       const option=(value,label)=>'<option value="'+portEscape(value)+'">'+portEscape(label)+'</option>';
       panel+='<div class="port-freight-form"><label>Ship <select id="freight-ship">'+ships.map(s=>option(s.id,s.name)).join('')+'</select></label>'+
@@ -192,9 +337,10 @@ function displayPortContact(){
       (docked?'Depart':site.category==='space_station'?'Request docking':'Request landing')+'</button>';
     for(const service of ['refuel','repair']){
       if(!site.services.includes(service))continue;
-      const quote=F.portService(state,site,service);
+      const quote=FrontierPorts.serviceQuote(state,site,service);
       panel+=' <button data-port-command="port-maintenance" data-service="'+service+'"'+
-        (!docked||quote.error?' disabled':'')+'>'+(service==='refuel'?'Refuel':'Repair hull')+' · '+quote.cost+' alloy</button>';
+        (!docked||quote.error?' disabled title="'+portEscape(quote.error||'Dock first.')+'"':'')+'>'+
+        (service==='refuel'?'Refuel':'Repair hull')+' · '+formatMorrows(quote.cost)+'</button>';
     }
   }
   content.innerHTML=nav+'<section>'+panel+'</section>';
@@ -211,7 +357,9 @@ function displayPortContact(){
       const free=FrontierPorts.freightLimit(state)-FrontierPorts.freightUsed(state);
       const remaining=free+(buying?-1:1)*item.volume*amount;
       quote.textContent=(buying?'Buy ':'Sell ')+amount+' × '+item.name+' · '+
-        (amount*(buying?item.buy:item.sell))+' cr · '+remaining+' freight space remaining';
+        formatMorrows(amount*(buying?item.buy:item.sell))+' · '+
+        (Number(item.id)<3?'Construction material':remaining+' freight space remaining')+
+        (!buying?' · Port will buy up to '+Math.min(item.affordableUnits,item.demandUnits):'');
     };
     const marketTable=content.querySelector('table');
     const show=event=>{
@@ -291,6 +439,9 @@ function renderPassengerHud() {
 let catalogueFirstDiscoveries=new Set();
 let catalogueExploration=null;
 function acceptServer(data) {
+  if(Number.isFinite(data.serverNow)){
+    harvestClock={server:data.serverNow,local:performance.now()};
+  }
   catalogueFirstDiscoveries=new Set(data.firstDiscoveries??[]);
   catalogueExploration=data.exploration??null;
   if(data.pilot){
@@ -329,7 +480,9 @@ async function refreshServer() {
     const changed=JSON.stringify(displayed)!==JSON.stringify(data.state) ||
       JSON.stringify([...systemNames.values()])!==JSON.stringify(data.systemNames||[]);
     const collection=state.scoop;
+    const beforeArrival={location:state.location,interstice:state.interstice,sighting:state.mirrorSighting};
     acceptServer(data);
+    syncMirrorArrival(beforeArrival);
     if(collection&&!state.scoop){
       finishScoopCamera(collection);
       if(data.message)$('feedback').textContent=data.message;
@@ -398,7 +551,7 @@ document.addEventListener('pointerdown', FlightAudio.unlock, { passive: true });
 document.addEventListener('keydown', FlightAudio.unlock);
 
 const jumpDistanceFactor=ly=>Math.log1p(Math.max(0,Math.min(100,ly))/13)/Math.log1p(100/13);
-const jumpPreviewScale=ly=>.20-.1625*jumpDistanceFactor(ly);
+const jumpPreviewScale=(ly,classified=false)=>(.20-.1625*jumpDistanceFactor(ly))*(classified?.5:1);
 
 function jumpTiming(ly, drive) {
   const driveSpeed = [1, 1.28, 1.62, 2.05][drive] ?? 1;
@@ -412,10 +565,9 @@ function jumpTiming(ly, drive) {
 }
 
 function finishScoopCamera(collection){
-  const method=collection&&F.fuelCollectionMethod(collection.type);
-  if(scoopCamera&&collection&&['Gas skimming','Corona tapping','Core siphoning'].includes(method)&&
+  if(scoopCamera&&collection&&
       view==='chart'&&selected===collection.location&&!stellarMotionPreference.matches){
-    const exit={job:collection,startedAt:Date.now()};
+    const exit={job:collection,startedAt:performance.now()};
     scoopExit=exit;
     setTimeout(()=>{
       if(scoopExit!==exit)return;
@@ -430,7 +582,51 @@ function finishScoopCamera(collection){
     scoopDescent=null;
   }
 }
-async function change(command,retryBookmark=true) {
+async function stopCollection(){
+  const job=state.scoop;
+  if(!serverReady||!job||stoppingScoop)return;
+  stoppingScoop=job.startedAt;
+  const syncButtons=()=>{
+    for(const control of document.querySelectorAll('[data-action="scoop-cancel"]')){
+      control.disabled=stoppingScoop!==null;
+      if(control.disabled)control.textContent='Stopping…';
+    }
+  };
+  syncButtons();
+  try{
+    await change({type:'scoop-cancel'},true,job.startedAt);
+  }finally{
+    stoppingScoop=null;
+    if(state.scoop?.startedAt===job.startedAt)render();
+  }
+}
+
+async function startCollection(source,control){
+  if(startingScoop||!serverReady)return;
+  startingScoop={source,location:state.location};
+  control.disabled=true;
+  control.textContent='Starting…';
+  try{
+    await change({type:'scoop-start',target:source});
+  }finally{
+    startingScoop=null;
+    if(!state.scoop&&view==='chart')renderChart();
+  }
+}
+
+async function change(command,retryConflict=true,stopJob=null) {
+  const startJob=command.type==='scoop-start'?startingScoop:null;
+  if(startJob||stopJob!==null){
+    const sameJob=()=>startJob?state.location===startJob.location&&!state.scoop:state.scoop?.startedAt===stopJob;
+    const deadline=performance.now()+8000;
+    while((commandBusy||refreshing)&&sameJob()&&performance.now()<deadline)
+      await new Promise(resolve=>setTimeout(resolve,50));
+    if(!sameJob())return false;
+    if(commandBusy||refreshing){
+      $('feedback').textContent='Still waiting for the server. Try the collection action again.';
+      return false;
+    }
+  }
   if(!serverReady||commandBusy||refreshing)return false;
   command=clanCommandFor(command);
   const isJump = ['jump','route','debug-teleport','exit-interstice'].includes(command.type);
@@ -454,7 +650,7 @@ async function change(command,retryBookmark=true) {
       selected=target.id;
       orbitalFocus=null;
       const departureTime=timing.approach;
-      flight={from,to,system,surveyed,ly:quote.ly,startScale:orbitalScaleFor(target.id),distantScale:jumpPreviewScale(quote.ly),arrivalDuration:timing.arrival,
+      flight={from,to,system,surveyed,ly:quote.ly,startScale:orbitalScaleFor(target.id),distantScale:jumpPreviewScale(quote.ly,!surveyed&&classifiedAt(target.id)),arrivalDuration:timing.arrival,
         travelZoom:Math.max(chartZoomFloor(),mapZoom*(.72-.14*jumpDistanceFactor(quote.ly))),approachFrom:mapCenter||from,phase:'approach',start:performance.now(),duration:departureTime,
         center:mapCenter||from,zoom:mapZoom,progress:0};
       $('chart').classList.add('jump-orbital-preview');
@@ -480,8 +676,8 @@ async function change(command,retryBookmark=true) {
     commandBusy=false;
     const failedRevision=serverRevision;
     await refreshServer();
-    if(e.status===409&&retryBookmark&&command.type==='bookmark-name'&&serverRevision!==failedRevision)
-      return change(command,false);
+    if(e.status===409&&retryConflict&&(['bookmark-name','economy-base-price'].includes(command.type)||startJob||stopJob!==null)&&serverRevision!==failedRevision)
+      return change(command,false,stopJob);
     return false;
   }
   commandBusy=false;
@@ -511,7 +707,7 @@ async function change(command,retryBookmark=true) {
   }
   FlightAudio.play(isJump?'jump-burst':command.type==='scan'?'survey-honk':commandSounds[command.type]);
   const collection=state.scoop;
-  const previousSighting=state.mirrorSighting?.seenAt;
+  const beforeArrival={location:state.location,interstice:state.interstice,sighting:state.mirrorSighting};
   acceptServer(result);
   if(command.type==='scoop-start'){
     scoopCamera=true;
@@ -526,21 +722,14 @@ async function change(command,retryBookmark=true) {
   if (command.type !== 'scoop-finish' && !command.type.startsWith('bookmark-')) puzzle = null;
   if(isJump){
     mirrorArrival=null;
-    const destination=F.originFor(state);
-    if(!state.interstice&&destination&&(result.encounter==='mirror-flare'||
-        (state.mirrorSighting?.system===destination.id&&state.mirrorSighting.seenAt!==previousSighting)||
-        (['jump','debug-teleport'].includes(command.type)&&destination.id==='0:0:215978:10'))){
-      mirrorArrival={id:destination.id,until:null};
-      if(flight)flight.mirror=true;
-      if(!cockpitMapMedia.matches)setMobilePane('orbit');
-    }
+    syncMirrorArrival(beforeArrival,result.encounter);
   }
   if (isJump) selected = flight?.system.id ?? ((mirrorArrival||command.type==='debug-teleport'||command.type==='exit-interstice') ? state.location : lockedPassengerTarget() || state.location);
   if (command.type === 'base-found'){discoveryCredits.delete(state.location);view='homebase';}
   if (command.type === 'clan-base-found'){discoveryCredits.delete(state.location);view='homebase';baseView='clan';}
   saveFlight();
   render();
-  if (command.type === 'engage' && state.battle) openCockpitCombat();
+  if ((command.type === 'engage' || command.type === 'clan-base-sortie') && state.battle) openCockpitCombat();
   return true;
 }
 function openCockpitCombat(){
@@ -657,6 +846,21 @@ function setChartZoom(zoom){
   mapZoom=Math.max(chartZoomFloor(),Math.min(2.5,zoom));
   renderMap();
 }
+function syncMirrorArrival(before,encounter){
+  if(state.interstice)return;
+  const sighting=state.mirrorSighting;
+  const arrived=state.location!==before.location||Boolean(before.interstice);
+  const reported=sighting?.system===state.location&&sighting.seenAt!==before.sighting?.seenAt;
+  if(encounter!=='mirror-flare'&&!reported&&!(arrived&&state.location==='0:0:215978:10'))return;
+  mirrorArrival={id:state.location,startedAt:null};
+  orbitalPhoto=null;
+  orbitalFocus=null;
+  orbitalSignal=null;
+  if(flight)flight.mirror=true;
+  else selected=state.location;
+  if(view==='chart')setMobilePane('orbit');
+}
+
 function finishJumpCamera(){
   if(!flight)return;
   if (flight.phase==='transit'||flight.phase==='arrival'){
@@ -1127,6 +1331,177 @@ const cockpitMapMedia=matchMedia('(min-width:960px)');
 let cockpitNavOpen=false,cockpitNavPinned=false,cockpitNavTimer;
 const boundCockpitNavs=new WeakSet();
 
+// ---------- Claude UI cockpit (optional style; the classic cockpit stays the default) ----------
+const cockpitStyleKey='frontier.cockpit-style';
+let cockpitStyle=localStorage.getItem(cockpitStyleKey)==='claude'?'claude':'classic';
+let claudeNotifyOpen=false,claudeOpenUnread=0;
+const claudeCockpit=()=>cockpitStyle==='claude';
+function applyCockpitStyle(){
+  document.documentElement.dataset.cockpit=cockpitStyle;
+  const toggle=$('cockpit-style-toggle');
+  if(toggle){
+    toggle.textContent=claudeCockpit()?'Claude UI':'Classic cockpit';
+    toggle.setAttribute('aria-pressed',String(claudeCockpit()));
+  }
+}
+applyCockpitStyle();
+function claudeStripReadings(){
+  const capacity=F.capacity(state),fuel=shownFuel();
+  const hull=F.modules.stats(state).hull,hp=Math.max(0,Math.round(state.hullHP??hull));
+  const limits=logistics.holdLimits(state),cargo=state.cargo?.materials||[0,0,0];
+  const held=cargo.reduce((a,b)=>a+b,0),room=limits.reduce((a,b)=>a+b,0)||1;
+  const heat=Math.round(F.thermalReading(state,harvestNow()).heat);
+  return {fuel:[fuel/capacity,fuel+'/'+capacity],hull:[hp/hull,hp+'/'+hull],heat:[heat/100,heat+'%'],hold:[held/room,held+'/'+room]};
+}
+function claudeStripsMarkup(){
+  const r=claudeStripReadings();
+  return '<div class="claude-strips" role="group" aria-label="Ship systems">'+[['fuel','Fuel'],['hull','Hull'],['heat','Heat'],['hold','Hold']].map(([key,label])=>
+    '<div class="claude-strip claude-strip-'+key+'" data-strip="'+key+'"><span>'+label+'</span>'+
+    '<b role="meter" aria-label="'+label+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.round(100*Math.min(1,r[key][0]))+'">'+
+    '<i style="width:'+Math.min(100,100*r[key][0])+'%"></i></b><output>'+r[key][1]+'</output>'+
+    (key==='fuel'&&F.debugMode(state)&&!flight&&!state.scoop&&!state.interstice&&!state.battle
+      ?'<button type="button" class="claude-strip-edit" data-action="debug-open-fuel" aria-label="Set fuel in Debug Mode" title="Debug: set fuel"></button>':'')+'</div>').join('')+'</div>';
+}
+function updateClaudeStrips(){
+  if(!claudeCockpit())return;
+  const r=claudeStripReadings();
+  for(const strip of document.querySelectorAll('.claude-strip')){
+    const [value,text]=r[strip.dataset.strip];
+    strip.querySelector('i').style.width=Math.min(100,100*value)+'%';
+    strip.querySelector('b').setAttribute('aria-valuenow',Math.round(100*Math.min(1,value)));
+    strip.querySelector('output').textContent=text;
+  }
+}
+// Flight buttons forward to the controls the chart already renders, so game rules stay in one place.
+const claudeProxies={
+  // Scan opens the local tuning console or the remote Spectral Survey, then hands focus to its tuner.
+  scan:{label:'Scan',find:()=>document.querySelector('#chart :is(.orbital-tuning .scan-console,[data-action="puzzle-open"][data-value="deep"]:not(:disabled),.orbital-spectral .spectral-instrument)'),go:el=>{
+    if(el.matches('button'))el.click();
+    requestAnimationFrame(()=>{
+      const tuner=document.querySelector('#chart :is(#spectrum-drag,#spectral-frequency)');
+      const panel=tuner?.closest('.scan-console');
+      if(!tuner||!panel)return;
+      panel.scrollIntoView({block:'nearest'});
+      tuner.focus({preventScroll:true});
+      panel.classList.remove('claude-scan-start');
+      void panel.offsetWidth;
+      panel.classList.add('claude-scan-start');
+    });
+  }},
+  scoop:{label:'Scoop',find:()=>document.querySelector('#chart [data-action="scoop-start"]:not(:disabled)')},
+  plan:{label:'Plan',find:()=>document.querySelector('#chart [data-action="plan-mode"][data-value="target"]:not(:disabled)')},
+  land:{label:'Land',find:()=>document.querySelector('#chart :is([data-action="base-dock"],[data-action="clan-base-land"]):not(:disabled)')},
+  ports:{label:'Ports',find:()=>document.querySelector('#chart [data-action="port-contact"]:not(:disabled)'),go:el=>{el.scrollIntoView({block:'center',behavior:'smooth'});el.focus({preventScroll:true});}},
+  home:{label:'Home',find:()=>document.querySelector('#chart [data-action="plan-mode"][data-value="home"]:not(:disabled)')},
+};
+function claudeButtonsMarkup(){
+  return '<div class="claude-buttons" role="group" aria-label="Flight controls">'+Object.entries(claudeProxies).map(([key,{label}])=>
+    '<button type="button" class="claude-key" data-claude-proxy="'+key+'"><i aria-hidden="true"></i>'+label+'</button>').join('')+'</div>';
+}
+function syncClaudeCockpit(){
+  if(!claudeCockpit())return;
+  for(const key of document.querySelectorAll('[data-claude-proxy]')){
+    const ready=Boolean(claudeProxies[key.dataset.claudeProxy].find());
+    key.classList.toggle('ready',ready);
+    key.setAttribute('aria-disabled',String(!ready));
+  }
+}
+let claudeSyncFrame=0;
+new MutationObserver(()=>{
+  if(!claudeCockpit()||claudeSyncFrame)return;
+  claudeSyncFrame=requestAnimationFrame(()=>{claudeSyncFrame=0;syncClaudeCockpit();});
+}).observe(document.getElementById('chart')||document.body,{childList:true,subtree:true});
+// Notifications come from the flight log; "seen" is the newest entry the pilot has opened the panel on.
+const claudeSeenKey='frontier.notify-seen';
+const claudeNotifyKinds={career:['#c89bff','Level up'],discovery:['#7ee0a6','Discovery'],combat:['#ff7a5c','Combat'],flight:['#5fd6ff','Flight'],warning:['#ffb347','Alert'],error:['#ff7a5c','Alert']};
+function claudeUnread(){
+  const log=state.log||[],seen=localStorage.getItem(claudeSeenKey);
+  const index=seen==null?-1:log.findIndex(entry=>entry.text===seen);
+  return index<0?Math.min(log.length,9):index;
+}
+// Alerts sit above the log: clan raids from the synced state, friend requests and clan invites from the social service.
+const claudeAlertSeenKey='frontier.notify-alerts-seen';
+let claudeSocial=null,claudeSocialAt=0,claudeSocialBusy=false;
+function refreshClaudeSocial(){
+  if(!claudeCockpit()||claudeSocialBusy||Date.now()-claudeSocialAt<60000||!globalThis.FrontierOnline?.social)return;
+  claudeSocialBusy=true;
+  FrontierOnline.social().then(data=>{
+    const changed=JSON.stringify(data)!==JSON.stringify(claudeSocial);
+    claudeSocial=data;
+    if(changed&&!claudeNotifyOpen)for(const wrap of document.querySelectorAll('.claude-notify-wrap'))wrap.outerHTML=claudeNotifyMarkup();
+  }).catch(()=>{}).finally(()=>{claudeSocialBusy=false;claudeSocialAt=Date.now();});
+}
+setInterval(refreshClaudeSocial,15000);
+function claudeAlerts(){
+  const alerts=[],base=state.clan?.base,now=Date.now();
+  if(base?.raid){
+    const minutes=Math.max(0,Math.round((base.raid.arrivesAt-now)/60000));
+    const eta=minutes>=90?Math.round(minutes/60)+' h':minutes+' min';
+    alerts.push({id:base.raid.id,kind:'raid',view:'homebase',text:'Raid warning: Iron Reavers (strength '+base.raid.strength+') reach the '+state.clan.name+' clan base in '+eta+'.'});
+  }
+  const last=base?.raidLog?.[0];
+  if(last&&now-last.at<86400000)alerts.push({id:last.id+'/result',kind:last.held?'raid-held':'raid',view:'homebase',
+    text:'Raid '+(last.held?'repelled':'broke through')+' at the clan base: defense '+last.defense+' against strength '+last.strength+'.'});
+  for(const friend of claudeSocial?.friends||[])if(!friend.accepted&&!friend.outgoing)
+    alerts.push({id:'friend/'+friend.pilot,kind:'friend',view:'social',text:friend.pilot+' sent you a friend request.'});
+  for(const invite of claudeSocial?.invites||[])
+    alerts.push({id:'invite/'+invite.id,kind:'friend',view:'social',text:invite.leader+' invited you to join the clan '+invite.name+'.'});
+  return alerts;
+}
+function claudeAlertSeen(){try{return new Set(JSON.parse(localStorage.getItem(claudeAlertSeenKey)||'[]'));}catch{return new Set();}}
+const claudeAlertKinds={raid:['#ff5a4a','Raid warning'],'raid-held':['#7ee0a6','Raid'],friend:['#c89bff','Social']};
+function claudeNotifyMarkup(){
+  const log=(state.log||[]).slice(0,8),alerts=claudeAlerts(),seen=claudeAlertSeen();
+  const freshAlerts=alerts.filter(alert=>!seen.has(alert.id)).length;
+  const unread=claudeNotifyOpen?claudeOpenUnread:claudeUnread()+freshAlerts;
+  const raid=alerts.find(alert=>alert.kind==='raid'&&alert.id.indexOf('/result')<0);
+  const latest=raid||alerts.find(alert=>!seen.has(alert.id))||log[0];
+  const strip='<button type="button" class="claude-notify'+(raid?' claude-raid':'')+'" data-claude-notify aria-expanded="'+claudeNotifyOpen+'" aria-controls="claude-notify-panel" aria-label="Notifications, '+unread+' unread">'+
+    '<svg class="claude-bell" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5c-2.5 0-4.3 2-4.3 4.6v3.2L2.3 11.8h11.4l-1.4-2.5V6.1C12.3 3.5 10.5 1.5 8 1.5ZM6.3 13.2a1.8 1.8 0 0 0 3.4 0Z" fill="currentColor"/></svg>'+(unread&&!claudeNotifyOpen?'<span class="claude-badge">'+(unread>8?'9+':unread)+'</span>':'')+
+    '<span class="claude-latest">'+(latest?portEscape(latest.view?latest.text:displayFlightMessage(latest.text)):'No notifications')+'</span><span class="claude-caret" aria-hidden="true">'+(claudeNotifyOpen?'▴':'▾')+'</span></button>';
+  if(!claudeNotifyOpen)return '<div class="claude-notify-wrap">'+strip+'</div>';
+  const alertItems=alerts.map(alert=>{
+    const [color,kind]=claudeAlertKinds[alert.kind];
+    return '<li class="claude-alert'+(claudeOpenAlerts.has(alert.id)?' unread':'')+'"><i style="background:'+color+'"></i><div><strong>'+kind+'</strong><p>'+portEscape(alert.text)+'</p>'+
+      '<button type="button" class="claude-alert-open" data-view="'+alert.view+'">'+(alert.view==='social'?'Open social →':'Open clan base →')+'</button></div></li>';
+  }).join('');
+  const logUnread=Math.max(0,unread-claudeOpenAlerts.size);
+  const items=alertItems+log.map((entry,i)=>{
+    const [color,kind]=claudeNotifyKinds[entry.kind]||['#9fb1c6','Log'];
+    return '<li class="'+(i<logUnread?'unread':'')+'"><i style="background:'+color+'"></i><div><strong>'+kind+'</strong><p>'+portEscape(displayFlightMessage(entry.text))+'</p></div></li>';
+  }).join('');
+  return '<div class="claude-notify-wrap">'+strip+'<section class="claude-notify-panel" id="claude-notify-panel" aria-label="Notifications">'+
+    '<header><strong>Notifications</strong>'+(unread?'<span>'+unread+' new</span>':'')+'</header>'+
+    (items?'<ol>'+items+'</ol>':'<p class="claude-empty">Nothing new. Events from your flights, base and clan show up here.</p>')+
+    '<button type="button" class="claude-log-link" data-view="journal">Open flight log →</button></section></div>';
+}
+let claudeOpenAlerts=new Set();
+function setClaudeNotify(open){
+  if(open&&!claudeNotifyOpen){
+    const alerts=claudeAlerts(),seen=claudeAlertSeen();
+    claudeOpenAlerts=new Set(alerts.filter(alert=>!seen.has(alert.id)).map(alert=>alert.id));
+    claudeOpenUnread=claudeUnread()+claudeOpenAlerts.size;
+    localStorage.setItem(claudeAlertSeenKey,JSON.stringify([...new Set([...seen,...alerts.map(alert=>alert.id)])].slice(-60)));
+  }
+  claudeNotifyOpen=open;
+  if(open&&state.log?.[0])localStorage.setItem(claudeSeenKey,state.log[0].text);
+  for(const wrap of document.querySelectorAll('.claude-notify-wrap'))wrap.outerHTML=claudeNotifyMarkup();
+}
+document.addEventListener('pointerdown',event=>{
+  if(claudeNotifyOpen&&!event.target.closest('.claude-notify-wrap'))setClaudeNotify(false);
+});
+document.addEventListener('keydown',event=>{
+  if(event.key!=='Escape'||!claudeNotifyOpen)return;
+  setClaudeNotify(false);
+  document.querySelector('[data-claude-notify]')?.focus({preventScroll:true});
+});
+function claudeCockpitMarkup(){
+  if(!claudeCockpit())return '';
+  setTimeout(refreshClaudeSocial);
+  return '<div class="claude-frame" aria-hidden="true"><i class="claude-rail"></i><i class="claude-corner claude-corner-left"></i><i class="claude-corner claude-corner-right"></i>'+
+    '<i class="claude-dash"></i><i class="claude-console"></i></div>'+claudeNotifyMarkup()+claudeStripsMarkup()+claudeButtonsMarkup();
+}
+
 function bindCockpitNav(nav){
   const hotspot=nav.querySelector('.cockpit-nav-hotspot');
   const slot=nav.querySelector('.cockpit-nav-slot');
@@ -1144,7 +1519,7 @@ function bindCockpitNav(nav){
     slot.inert=!value;
     updateLock();
   };
-  setOpen(cockpitNavOpen,false);
+  setOpen(claudeCockpit()||cockpitNavOpen,false);
   if(boundCockpitNavs.has(nav))return;
   boundCockpitNavs.add(nav);
   const enter=event=>{
@@ -1154,6 +1529,7 @@ function bindCockpitNav(nav){
   };
   const leave=()=>{
     clearTimeout(cockpitNavTimer);
+    if(claudeCockpit())return;
     if(!cockpitNavPinned)cockpitNavTimer=setTimeout(()=>{
       if(nav.isConnected&&!(nav.contains(document.activeElement)&&document.activeElement.matches(':focus-visible')))setOpen(false);
     },520);
@@ -1386,7 +1762,7 @@ function stellarTemperature(star,body){
 }
 
 function displayFlightMessage(message){
-  return typeof message==='string'?message.replace(/ · Black hole\.$/,' · Inactive black hole.'):message;
+  return typeof message==='string'?message.replace(/ · Black hole\.$/,' · Inactive black hole.').replace(/(?<=\d )cr\b/g,'Mr'):message;
 }
 
 function withRareStellarDisk(star) {
@@ -1403,15 +1779,17 @@ function withRareStellarDisk(star) {
 
 function cockpitConsole(name,content,controls={}) {
   const attributes=' id="orbit-cockpit"';
-  const system=name.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+  const system=portEscape(name);
   const status=controls.status?'<small class="cockpit-system-status">'+controls.status+'</small>':'';
   const region=controls.region?'<small class="cockpit-system-region">'+controls.region+'</small>':'';
   const frameClass=controls.fitted?'orbit-cockpit cockpit-nav-frame':'orbit-cockpit';
-  const console='<div class="'+frameClass+'"'+attributes+'>'+cockpitStatusMarkup()+cockpitFuelMarkup(controls.fuelCost)+'<div class="cockpit-console-base">'+
+  const console='<div class="'+frameClass+'"'+attributes+'>'+claudeCockpitMarkup()+cockpitStatusMarkup()+cockpitFuelMarkup(controls.fuelCost)+'<div class="cockpit-console-base">'+
     '<div class="cockpit-frame-art" aria-hidden="true"><i></i><i></i><i></i></div>'+
     '<aside class="cockpit-screen cockpit-readout" aria-label="Cockpit readout">'+content+'</aside>'+
-    '<div class="cockpit-system-label">'+status+'<span class="cockpit-system-name">'+system+'</span>'+region+
-    (controls.jump||'')+(controls.bookmark||'')+'</div>'+
+    '<div class="cockpit-system-label">'+status+
+    '<span class="cockpit-name-row"><button type="button" class="cockpit-system-name" data-copy-system title="Copy system name" aria-label="Copy system name '+system+'">'+
+    '<span>'+system+'</span></button>'+(controls.bookmark||'')+'</span>'+region+nextSystemMarkup()+
+    (controls.jump||'')+'</div>'+
     (controls.nav?'<div class="cockpit-nav-unit"><div class="cockpit-nav-track"><div class="cockpit-nav-carriage">'+
       '<div class="cockpit-nav-art" aria-hidden="true"></div>'+
       '<div id="cockpit-nav-display" class="cockpit-nav-slot" aria-label="Cockpit navigation" inert></div>'+
@@ -1422,7 +1800,7 @@ function cockpitConsole(name,content,controls={}) {
 }
 
 function cockpitStatusMarkup(){
-  const {heat,locked}=F.thermalReading(state);
+  const {heat,locked}=F.thermalReading(state,harvestNow());
   return '<div class="cockpit-status'+(locked?' thermal-lock':'')+'">'+
     '<div class="cockpit-meter-heading"><span>Heat</span><output data-heat-value>'+Math.round(heat)+'%</output></div>'+
     '<div class="cockpit-meter-track" role="meter" aria-label="Ship heat" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.round(heat)+'"><div class="cockpit-meter-fill" style="width:'+heat+'%"></div></div>'+
@@ -1430,7 +1808,7 @@ function cockpitStatusMarkup(){
     '<div class="cockpit-meter-track" aria-hidden="true"></div>'+
     '<small data-thermal-lock'+(locked?'':' hidden')+'>Locked until 25%</small></div>';
 }
-function updateCockpitHeat(now=Date.now()){
+function updateCockpitHeat(now=harvestNow()){
   const reading=F.thermalReading(state,now);
   const panel=document.querySelector('.cockpit-status');
   if(panel){
@@ -1440,6 +1818,7 @@ function updateCockpitHeat(now=Date.now()){
     panel.querySelector('.cockpit-meter-fill').style.width=reading.heat+'%';
     panel.querySelector('[data-thermal-lock]').hidden=!reading.locked;
   }
+  updateClaudeStrips();
   return reading;
 }
 function coreTuningMarkup(job){
@@ -1455,17 +1834,17 @@ function wireCoreTuning(){
   const job=state.scoop;
   let timer=null;
   const send=()=>{
-    if(!input.isConnected||state.scoop?.startedAt!==job.startedAt)return;
+    if(!input.isConnected||stoppingScoop!==null||state.scoop?.startedAt!==job.startedAt)return;
     if(commandBusy||refreshing){timer=setTimeout(send,120);return;}
     const frequency=Number(input.value);
     if(frequency!==state.scoop.thermal.frequency)change({type:'scoop-tune',frequency});
   };
   input.oninput=()=>{
-    updateCoreTuning(Date.now());
+    updateCoreTuning(harvestNow());
     clearTimeout(timer);
     timer=setTimeout(send,75);
   };
-  updateCoreTuning(Date.now());
+  updateCoreTuning(harvestNow());
 }
 function updateCoreTuning(now){
   const input=$('core-frequency'),job=state.scoop;
@@ -1492,6 +1871,7 @@ function cockpitFuelMarkup(cost){
 }
 function updateCockpitFuel(now){
   const fuel=shownFuel(now),capacity=F.capacity(state);
+  updateClaudeStrips();
   for(const meter of document.querySelectorAll('.cockpit-fuel')){
     meter.querySelector('.cockpit-fuel-value').textContent=fuel+' / '+capacity;
     const track=meter.querySelector('.cockpit-meter-track');
@@ -1505,7 +1885,7 @@ function updateCockpitFuel(now){
   }
 }
 
-function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,planetAlerts,signalLayer,remoteSurvey) {
+function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,planetAlerts,signalLayer,remoteSurvey,planetOps=new Map()) {
   if(surveyed)star=withRareStellarDisk(star);
   if(orbitalPhoto?.id===star.id)return '<dialog class="system-art orbital-photo" aria-label="Orbital photograph. Press Escape or double-tap the scene to exit.">'+
     '<canvas id="system-art" role="img" aria-label="Orbital photograph" tabindex="0"></canvas></dialog>';
@@ -1514,7 +1894,7 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,planetAlerts,si
   const {sector}=F.address(star.id);
   const position=morrowPosition(star);
   const region=position?F.regionName(position):F.sectors[sector];
-  const classified=Object.hasOwn(state.deepScans??{},star.id);
+  const classified=classifiedAt(star.id);
   const known=surveyed||classified;
   const status=star.id===state.location?'CURRENT SYSTEM':
     (surveyed?'SCANNED':classified?'SURVEYED':'UNSURVEYED')+distance;
@@ -1528,7 +1908,7 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,planetAlerts,si
   const collection=scoopScene(star.id);
   const collectionView=cockpit=>'<div class="system-art scoop-camera"><canvas id="system-art" role="img" aria-label="Fuel collection flight"></canvas>'+cockpit+
     '<div class="orbital-picture-controls scoop-flight-controls"><button type="button" data-scoop-camera="off">Back to Orbit</button>'+
-    (scoopExit?'':button(F.giantBody(collection.type)?'Stop skimming':'Stop collection','scoop-cancel','','','class="scoop-stop"'))+'</div>'+coreTuningMarkup(collection)+'</div>';
+    (scoopExit?'':stopCollectionButton(F.giantBody(collection.type)?'Stop skimming':'Stop collection','class="scoop-stop"'))+'</div>'+coreTuningMarkup(collection)+'</div>';
   const cockpitControls={...cockpitContext,bookmark,jump:quote&&known?button('JUMP','jump',star.id,state.battle?'Finish the engagement first.':quote.error,
     'class="cockpit-jump" aria-label="Jump to selected system"'):''};
   const systemReadout=(nav=false)=>cockpitConsole(systemName(star),orbitalStats([
@@ -1551,7 +1931,7 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,planetAlerts,si
     ? new Map(F.fuelSources(star,state).map(source=>[source.id,source])):new Map();
   const sourcesFor=body=>body.key==='primary'
     ? [fuelSources.get('primary'),fuelSources.get('compact-core')].filter(Boolean)
-    : body.key.startsWith('body-')&&fuelSources.has(body.name)?[fuelSources.get(body.name)]:[];
+    : [fuelSources.get(body.key.startsWith('body-')?body.name:body.key)].filter(Boolean);
   const object=orbitalFocus?.id===star.id?[...stars,...bodies,...rings].find(body=>body.key===orbitalFocus.key):null;
   if(collection&&(!object||object.material))return collectionView(systemReadout(!object));
   if(object?.material){
@@ -1601,7 +1981,7 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,planetAlerts,si
       (isStar&&object.key==='primary'&&ring.parentKey==='disk'));
     const ringControls=visibleRings.length?'<div class="ring-band-controls" aria-label="Inspect rings">'+
       visibleRings.map(ring=>'<button type="button" class="ring-callout" data-orbital="'+ring.key+'">'+(ring.planet?'Scan rings':ring.name)+'</button>').join('')+'</div>':'';
-    const fuelActions=sourcesFor(object).map(objectFuelAction).join('');
+    const fuelActions=sourcesFor(binaryHole?stars[0]:isStar?readoutStar:object).map(objectFuelAction).join('');
     const fuelCallouts=fuelActions?'<div class="orbital-fuel-callouts">'+fuelActions+'</div>':'';
     const detail='<div class="orbital-object-detail orbital-body-details'+(cometDetails?' comet-readout':'')+'">'+
       '<h3 tabindex="-1">'+(corePair?'Heart of Morrow':shared?(binaryHole?'Binary black hole':'Close binary'):object.name)+'</h3>'+
@@ -1615,10 +1995,16 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,planetAlerts,si
       '<button type="button" class="orbital-designation moon-designation" data-orbital="'+
       object.key.replace('body-','moon-')+'-'+index+'" title="'+moon.name+'" aria-label="'+moon.name+'" hidden>'+
       String.fromCharCode(97+index)+'</button>').join('');
+    // Claude UI keeps the orbit controls and planet operations on the middle screen.
+    const screenControls=claudeCockpit()
+      ? '<div class="cockpit-screen-actions"><button type="button" data-orbital="overview">◎ Orbital plane</button>'+
+        (parent?'<button type="button" data-orbital="'+parent+'">Back to planet</button>':'')+'</div>'+
+        (planetOps.get(object.name)?'<div class="cockpit-planet-ops">'+planetOps.get(object.name)+'</div>':'')
+      : '';
     const readout=flight?'':cockpitConsole(systemName(star),(starSelector||'<h3 tabindex="-1">'+object.name+'</h3>')+'<small>'+
       stellarDisplayType(oceanDisplayType(readoutStar.type,readoutStar.name))+'</small>'+
       (planetaryDetails?orbitalBodyMeasurements(object,ringDetails):measurements)+
-      (diskDetails?'<small>'+diskDetails+'</small>':''),cockpitControls);
+      (diskDetails?'<small>'+diskDetails+'</small>':'')+screenControls,cockpitControls);
     if(collection)return collectionView(readout);
     return '<section class="orbital-focus">'+canvas.replace('</canvas>','</canvas>'+overlay+detail+moons+ringControls+fuelCallouts+homeMarker+readout)+'</section>';
   }
@@ -1893,7 +2279,7 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
     const gaps=star.planets.map((planet,index)=>diskRadius*cradleOrbit(planet,star,index));
     const radius=diskRadius*.09;
     if(star.disk==='asteroid-belt')paintCircumstellarBelt(ctx,x,y,diskRadius,diskAngle,star.id);
-    else paintProtoplanetaryDisk(ctx,x,y,diskRadius,diskAngle,gaps,radius,star.jetProtostar,star.jetProtostar?'back':'all');
+    else if(!star.jetProtostar)paintProtoplanetaryDisk(ctx,x,y,diskRadius,diskAngle,gaps,radius);
     const surface=stellarSurface(star.id,star.type);
     paintStellarCorona(ctx,x,y,radius,star.type);
     if(surface)paintStellarStreamers(ctx,x,y,radius,F.classes[star.type],surface);
@@ -1904,7 +2290,7 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
     paintStellarDetail(ctx,x,y,radius,star.type,star.id,true);
     const jets=star.jetProtostar?time=>{
       paintProtostarJets(ctx,x,y,radius,diskAngle,time);
-      paintProtoplanetaryDisk(ctx,x,y,diskRadius,diskAngle,gaps,radius,true,'front');
+      paintProtoplanetaryDisk(ctx,x,y,diskRadius,diskAngle,gaps,radius,true);
     }:null;
     animateFocusedStellarActivity(art,x,y,radius,star.id,star,surface,animate,jets);
     return;
@@ -2019,7 +2405,7 @@ function paintFocusedMoons(art,star,planet,x,y,r,outer){
 }
 
 function selectOrbitalObject(star,key) {
-  cockpitStarIndex=0;
+  cockpitStarIndex=key.startsWith('companion-')?Number(key.slice('companion-'.length))+1:0;
   if(key!=='overview')FlightAudio.unlock();
   if(key==='companion-0'&&(star.type==='Binary black hole'||star.systemKind==='close_binary'||isAnchorageCorePair(star)))key='primary';
   const returnKey=key==='ring-disk'&&orbitalFocus?.id===star.id&&orbitalFocus.key==='primary'?'primary':null;
@@ -2094,81 +2480,104 @@ function systemArt(star, surveyed) {
     ctx.fillStyle='#020307';ctx.fillRect(0,0,width,height);
     return;
   }
-  if(mirrorArrival?.id===star.id&&!approach&&(mirrorArrival.until===null||Date.now()<mirrorArrival.until)){
+  if(mirrorArrival?.id===star.id&&!approach){
     const effect=mirrorArrival;
-    const duration=5400;
+    const clueAt=2450,fadeAt=clueAt+6400,fadeDuration=720;
     const canAnimate=!stellarMotionPreference.matches;
-    if(effect.until===null){
-      effect.until=Date.now()+duration;
+    const transitionTime=canAnimate?fadeDuration:0;
+    if(effect.startedAt===null){
+      effect.startedAt=performance.now();
       FlightAudio.play('mirror-whisper');
       setTimeout(()=>{
         if(mirrorArrival!==effect)return;
-        mirrorArrival=null;
+        effect.returnStartedAt=performance.now();
+        if(!transitionTime)mirrorArrival=null;
         if(view==='chart'&&selected===effect.id)renderChart();
-      },duration+10);
+        if(transitionTime)setTimeout(()=>{
+          if(mirrorArrival===effect)mirrorArrival=null;
+        },transitionTime);
+      },fadeAt+transitionTime);
     }
     const scene=ctx.canvas.parentElement;
-    scene.classList.add('mirror-arrival');
-    if(!scene.querySelector('.mirror-contact')){
-      const whisper=document.createElement('div');
-      whisper.className='mirror-contact';
-      whisper.setAttribute('role','status');
-      const pilot=$('pilot-account')?.textContent.trim();
-      const hint=document.createElement('p'),addressed=document.createElement('p');
-      hint.className='mirror-contact-clue';hint.textContent=FrontierOddities.mirrorClue;
-      addressed.className='mirror-contact-address';addressed.textContent=pilot?'“Only you can hear me, '+pilot+'.”':'“Only you can hear me.”';
-      whisper.append(hint,addressed);
-      scene.append(whisper);
+    const returning=effect.returnStartedAt!=null;
+    const elapsed=()=>performance.now()-effect.startedAt;
+    let veil=scene.querySelector('.mirror-veil');
+    if(canAnimate&&!veil){
+      veil=document.createElement('div');
+      veil.className='mirror-veil';
+      veil.setAttribute('aria-hidden','true');
+      scene.classList.add('mirror-transition');
+      scene.append(veil);
+      const fade=veil.animate(returning?[{opacity:1},{opacity:0}]:[{opacity:0},{opacity:1}],
+        {duration:fadeDuration,delay:returning?0:fadeAt,easing:'ease-in-out',fill:'both'});
+      fade.currentTime=returning?performance.now()-effect.returnStartedAt:elapsed();
+      if(returning)fade.onfinish=()=>{
+        veil.remove();
+        scene.classList.remove('mirror-transition');
+      };
     }
-    ctx.fillStyle='#020307';ctx.fillRect(0,0,width,height);
-    const draw=()=>{
-      const elapsed=duration-effect.until+Date.now();
-      if(canAnimate&&elapsed>=duration-320){
-        scene.classList.add('mirror-blackout');
-        return;
+    if(!returning){
+      scene.classList.add('mirror-arrival');
+      let whisper=scene.querySelector('.mirror-contact');
+      if(!whisper){
+        whisper=document.createElement('p');
+        whisper.className='mirror-contact';
+        whisper.setAttribute('role','status');
+        scene.append(whisper);
       }
-      FrontierOddities.mirror(ctx,width,height,canAnimate?elapsed/1000:0,false,canAnimate);
-    };
-    if(canAnimate)animateOrbitalLayer(art,draw);
-    else draw();
-    return;
+      const pilot=$('pilot-account')?.textContent.trim();
+      const addressed=pilot?'“Only you can hear me, '+pilot+'.”':'“Only you can hear me.”';
+      const syncDialogue=()=>{
+        if(!scene.isConnected||mirrorArrival!==effect)return;
+        const text=elapsed()>=clueAt?FrontierOddities.mirrorClue:addressed;
+        if(whisper.textContent!==text)whisper.textContent=text;
+      };
+      syncDialogue();
+      const delay=clueAt-elapsed();
+      if(delay>0)setTimeout(syncDialogue,Math.ceil(delay));
+      ctx.fillStyle='#020307';ctx.fillRect(0,0,width,height);
+      const draw=()=>FrontierOddities.mirror(ctx,width,height,canAnimate?elapsed()/1000:0,false,canAnimate);
+      if(canAnimate)animateOrbitalLayer(art,draw);
+      else draw();
+      return;
+    }
   }
   const collection=scoopScene(star.id);
   if(collection&&!orbitalPhoto){
     const gas=F.giantBody(collection.type);
     const method=F.fuelCollectionMethod(collection.type);
-    if(gas||method==='Corona tapping'||method==='Core siphoning'){
-      const scene=gas?prepareGasSkim(collection):prepareCoronaPass(collection,method==='Core siphoning');
-      const latest={};
-      const cues={near:'cloud-thunder',distant:'distant-cloud-thunder'};
-      const draw=()=>{
-        const now=Date.now();
-        const elapsed=Math.max(0,(now-collection.startedAt)/1000);
-        const descent=scoopDescent?.jobStartedAt===collection.startedAt
-          ? Math.max(0,(performance.now()-scoopDescent.localStart)/1000) : elapsed;
-        const exitProgress=scoopExit?(now-scoopExit.startedAt)/1950:null;
-        const still=stellarMotionPreference.matches;
-        if(!gas){
-          paintCoronaPass(art,scene,elapsed,exitProgress,still,descent);
-          if(scene.core&&!scoopExit)updateCoreTuning(now);
-          return;
-        }
-        const weather=paintGasSkim(art,scene,elapsed,exitProgress,still,descent);
-        if(!weather)return;
-        for(const [kind,event] of Object.entries(weather)){
-          if(!cues[kind]||!event||latest[kind]===event.id)continue;
-          latest[kind]=event.id;
-          FlightAudio.play(cues[kind],event.id%5);
-        }
-      };
-      if(stellarMotionPreference.matches)draw();
-      else animateOrbitalLayer(art,draw);
-    }else {
-      const scene=paintScoopCameraBackdrop(art,collection);
-      const draw=time=>paintScoopCameraFlight(art,scene,time);
-      if(stellarMotionPreference.matches)draw(0);
-      else animateOrbitalLayer(art,draw);
-    }
+    const singularity=method==='Singularity tapping';
+    const scene=gas?prepareGasSkim(collection):singularity?prepareSingularityPass(collection,star):
+      prepareCoronaPass(collection,method==='Core siphoning');
+    if(singularity&&!scene.hasJet)scene.lens=prepareHarvestLens(art);
+    const latest={};
+    const cues={near:'cloud-thunder',distant:'distant-cloud-thunder'};
+    const draw=()=>{
+      const now=harvestNow();
+      const elapsed=Math.max(0,(now-collection.startedAt)/1000);
+      const descent=scoopDescent?.jobStartedAt===collection.startedAt
+        ? Math.max(0,(performance.now()-scoopDescent.localStart)/1000) : elapsed;
+      const exitProgress=scoopExit?(performance.now()-scoopExit.startedAt)/1950:null;
+      const still=stellarMotionPreference.matches;
+      if(singularity){
+        paintSingularityPass(art,scene,elapsed,exitProgress,still,descent);
+        return;
+      }
+      if(!gas){
+        paintCoronaPass(art,scene,elapsed,exitProgress,still,descent);
+        if(scene.core&&!scoopExit)updateCoreTuning(now);
+        return;
+      }
+      const weather=paintGasSkim(art,scene,elapsed,exitProgress,still,descent);
+      if(!weather)return;
+      for(const [kind,event] of Object.entries(weather)){
+        if(!cues[kind]||!event||latest[kind]===event.id)continue;
+        latest[kind]=event.id;
+        FlightAudio.play(cues[kind],event.id%5);
+      }
+    };
+    if(stellarMotionPreference.matches)draw();
+    else animateOrbitalLayer(art,draw);
     return;
   }
   if(surveyed)star=withRareStellarDisk(star);
@@ -2199,10 +2608,10 @@ function systemArt(star, surveyed) {
   const camera=surveyed&&!approach?orbitalCameraFor(star.id):{scale:1,x:0,y:0};
   const x=width/2+camera.x*width,y=height*.44+camera.y*height;
   const local = star.id===state.location;
-  const classified=Boolean(state.deepScans?.[star.id]);
+  const classified=classifiedAt(star.id);
   const size = approach
     ? orbitalJumpScale(approach)
-    : surveyed||local||photo?1:jumpPreviewScale(F.distance(F.worldPoint(F.originFor(state)),F.worldPoint(star)));
+    : surveyed||local||photo?1:jumpPreviewScale(F.navigationDistance(F.originFor(state),star),classified);
   if (!surveyed && !approach && !local && !classified) {
     ctx.strokeStyle = '#a6b7ed88';
     ctx.setLineDash([3, 6]);
@@ -2238,6 +2647,7 @@ function systemArt(star, surveyed) {
   const diskSpan=compactMotionSpan(star.type,compactMode,compactArtRadius(star.type,width,height),star.id);
   const horizonFraction=star.type==='Binary black hole'?.117:blackHoleActive(star)?.22:.16;
   const horizonRadius=diskSpan*horizonFraction*compactFraming/framing;
+  const horizonDiameter=star.diameterKm??star.primaryMass*5.906;
   const bodies = star.planets.map((planet, i) => {
     const orbit = diskRadius ? diskRadius*cradleOrbit(planet,star,i) : orbitStart + i * orbitStep;
     return {planet,index:i,orbit,px:Math.cos(planet.phase)*orbit,py:Math.sin(planet.phase)*orbit*.31};
@@ -2263,7 +2673,7 @@ function systemArt(star, surveyed) {
       const normalRadius=F.giantBody(planet.type)?5:3.4;
       const diameter=planet.diameterKm??12742;
       const radius=compactMode==='disk'
-        ? Math.min(normalRadius,horizonRadius*.52*Math.min(1,(diameter/12742)**.24))
+        ? Math.min(normalRadius,Math.max(.85/framing,horizonRadius*Math.min(.52,(diameter/horizonDiameter)**.42)))
         : solarDiameters>=20
           ? Math.min(normalRadius,starRadius*(diameter/star.diameterKm)**.38)
           : normalRadius;
@@ -2274,7 +2684,7 @@ function systemArt(star, surveyed) {
         const angle=planet.phase+i*(Math.PI*2/moons.length);
         const separation=radius+4+Math.floor(i/6)*3;
         const mx=px+Math.cos(angle)*separation,my=py+Math.sin(angle)*separation;
-        disc(ctx,mx,my,Math.min(.58,Math.max(.27,radius*.095)),moon.type==='Ice moon'?'#a7c3db8c':'#af9e9180');
+        disc(ctx,mx,my,Math.min(radius*.25,.58,Math.max(.27,radius*.095)),moon.type==='Ice moon'?'#a7c3db8c':'#af9e9180');
         mark('moon-'+index+'-'+i,mx,my,1);
       });
     }
@@ -2349,7 +2759,7 @@ function systemArt(star, surveyed) {
   const diskOrbits=diskRadius?bodies.map(body=>body.orbit*orbitalScale):[];
   if(diskRadius){
     if(star.disk==='asteroid-belt')paintCircumstellarBelt(ctx,x,y,diskRadius*orbitalScale,planeAngle,star.id);
-    else paintProtoplanetaryDisk(ctx,x,y,diskRadius*orbitalScale,planeAngle,diskOrbits,starRadius*orbitalScale,star.jetProtostar,star.jetProtostar?'back':'all');
+    else if(!star.jetProtostar)paintProtoplanetaryDisk(ctx,x,y,diskRadius*orbitalScale,planeAngle,diskOrbits,starRadius*orbitalScale);
     mark('disk',x+diskRadius*orbitalScale*.81,y+diskRadius*orbitalScale*.81*Math.tan(planeAngle),12);
   }
   paintOrbitalLayer(false);
@@ -2468,7 +2878,7 @@ function systemArt(star, surveyed) {
     const paintProtostarForeground=time=>{
       if(!star.jetProtostar)return;
       paintProtostarJets(ctx,x,y,radius,planeAngle,time??0);
-      if(diskRadius)paintProtoplanetaryDisk(ctx,x,y,diskRadius*orbitalScale,planeAngle,diskOrbits,radius,true,'front');
+      if(diskRadius)paintProtoplanetaryDisk(ctx,x,y,diskRadius*orbitalScale,planeAngle,diskOrbits,radius,true);
     };
     if(size!==1)paintProtostarForeground(0);
     const flares = diskRadius?[]:solarFlares(state.seed,star);
@@ -2508,10 +2918,12 @@ const spectrumBars = (scan,shift) => scan.bands.map((_,index)=>{
 }).join('');
 
 function spectrumPassCount(star,mode) {
-  if(mode!=='scan')return 2;
+  // Steady hands (Exploration 5): one fewer tuning pass.
+  const steady=globalThis.FrontierCareer?.has(state,'steady-hands')?1:0;
+  if(mode!=='scan')return Math.max(1,2-steady);
   const system=worldStore.surveyed(state.seed,star);
   const bodies=system.planets.length+system.companions.length;
-  return bodies>=12?4:bodies>=6?3:2;
+  return Math.max(1,(bodies>=12?4:bodies>=6?3:2)-steady);
 }
 
 function spectrumPanel(star, mode) {
@@ -2599,19 +3011,17 @@ function wireSpectrum(star) {
   };
 }
 
-const remoteTemperatureScale=['Y','T','L','M','K','G','F','A','B','O'];
+const remoteTemperatureScale={Y:375,T:900,L:1800,M:3100,K:4475,G:5650,F:6750,A:8750,B:20250,O:40500};
 const temperatureScalePosition=index=>5+index*10;
 
 function remoteStellarSignal(star) {
   const temperature=F.stellarTemperatureValue(star);
   const roll=tag=>F.random(state.seed+'/'+star.id+'/remote-spectrum/'+tag);
   const spectral=F.stellarClass(star).match(/^([OBAFGKMLTY]) class/)?.[1];
-  let index=remoteTemperatureScale.indexOf(spectral);
-  if(index<0&&temperature!=null){
-    const differences=remoteTemperatureScale.map(type=>{
-      const [low,high]=spectralTemperatures[type];
-      return Math.abs(Math.log(temperature/((low+high)/2)));
-    });
+  let index=Object.keys(remoteTemperatureScale).indexOf(spectral);
+  if(index<0&&Number.isFinite(temperature)){
+    const differences=Object.values(remoteTemperatureScale).map(reference=>
+      Math.abs(Math.log(temperature/reference)));
     index=differences.indexOf(Math.min(...differences));
   }
   const peak=index<0?12+roll('unknown')*76:temperatureScalePosition(index)+(roll('drift')-.5)*5;
@@ -2630,7 +3040,7 @@ function remoteSignalWave(peak,roll) {
 const massScalePosition=solarMass=>Math.max(3,Math.min(97,100*(Math.log10(Math.max(.01,solarMass))+2)/11));
 
 function deepPanel() {
-  const scale=remoteTemperatureScale.map(type=>'<span title="'+type+' class">'+type+'</span>').join('');
+  const scale=Object.keys(remoteTemperatureScale).map(type=>'<span title="'+type+' class">'+type+'</span>').join('');
   return '<div class="scan-console spectral-instrument spectrum-drag"><div class="spectral-heading"><h3>Spectral Survey</h3>'+
     '<output id="spectral-strength" class="spectral-strength">0% coherent</output>'+
     button('×','puzzle-close','','','class="spectral-text-control" aria-label="Close spectral survey"')+'</div>'+
@@ -2729,27 +3139,31 @@ function wireRemoteSurvey(star) {
 function scoopClock() {
   const job = state.scoop;
   if (!job) return '';
-  const seconds = Math.max(0, Math.ceil((job.endsAt - Date.now()) / 1000));
+  const seconds = Math.max(0, Math.ceil((job.endsAt - harvestNow()) / 1000));
   return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+}
+function stopCollectionButton(label,attributes){
+  return button(stoppingScoop===null?label:'Stopping…','scoop-cancel','',stoppingScoop===null?'':'Stopping collection.',attributes);
 }
 function scoopPanel() {
   const job = state.scoop;
-  const time = Date.now();
+  const time = harvestNow();
   const method = F.fuelCollectionMethod(job.type);
   return '<div class="scoop-panel"><div class="scan-head"><h3>' + fuelSymbol + ' ' + method + ' active</h3>' +
     '<strong data-scoop-clock>' + scoopClock() + '</strong></div><p class="detail-note">' + job.name +
     ' · Filling tank</p><progress data-scoop-progress aria-label="Fuel collection progress" max="' +
     (job.endsAt - job.startedAt) + '" value="' + Math.max(0, time - job.startedAt) + '"></progress><div class="actions">' +
     (scoopCamera?'':'<button type="button" data-scoop-camera="on">Watch collection</button>'+
-      button('Stop fuel collection','scoop-cancel',''))+'</div></div>';
+      stopCollectionButton('Stop fuel collection'))+'</div></div>';
 }
 function objectFuelAction(source) {
-  const seconds=Math.ceil(source.duration*(F.capacity(state)-state.fuel)/source.fuel/1000);
+  const seconds=Math.ceil(F.fuelCollectionDuration(source,F.capacity(state)-state.fuel)/1000);
   const duration=Math.floor(seconds/60)+'m '+String(seconds%60).padStart(2,'0')+'s';
-  const unavailable=state.scoop?'Fuel collection is already running.':
+  const pending=startingScoop?.source===source.id;
+  const unavailable=startingScoop?'Starting fuel collection…':state.scoop?'Fuel collection is already running.':
     state.fuel>=F.capacity(state)?'Fuel tank is full.':'';
-  const title=unavailable||duration+' to fill tank'+(source.stress?' · Harvest stress can damage the hull.':'');
-  return button(fuelSymbol+' '+F.fuelCollectionMethod(source.type),'scoop-start',source.id,unavailable,
+  const title=unavailable||source.fuelPerMinute+' fuel/min · '+duration+' to fill tank'+(source.stress?' · Harvest stress can damage the hull.':'');
+  return button(pending?'Starting…':fuelSymbol+' '+F.fuelCollectionMethod(source.type),'scoop-start',source.id,unavailable,
     'class="orbital-fuel-button" title="'+title+'"');
 }
 function contactPanel(signal, patrol = false) {
@@ -2847,6 +3261,26 @@ function orbitalBodyMeasurements(body,bands) {
   ]);
 }
 
+function saveItinerary(next){
+  itinerary=next;
+  if(!itineraryStorageKey)return;
+  try{
+    if(itinerary)localStorage.setItem(itineraryStorageKey,JSON.stringify(itinerary));
+    else localStorage.removeItem(itineraryStorageKey);
+  }catch{}
+}
+// The first jump of the active plan, shown under the region in the cockpit label.
+// renderItinerary runs before the cockpit is drawn, so itinerarySteps holds the current plan.
+function nextSystemMarkup(){
+  if(!itinerary)return '';
+  const next=itinerarySteps?.find(step=>step.kind==='jump');
+  const label=next
+    ? '<button type="button" data-action="select" data-value="'+next.id+'" title="Select '+portEscape(next.name)+'">NEXT: <b>'+portEscape(next.name)+'</b></button>'
+    : '<span class="cockpit-next-note">'+(!itinerarySteps?'PLAN: NO KNOWN ROUTE':itinerarySteps.length
+      ?'NEXT: '+(itinerarySteps[0].kind==='scoop'?'COLLECT FUEL':'REFUEL'):'PLAN: ARRIVED')+'</span>';
+  return '<span class="cockpit-next-system">'+label+
+    '<button type="button" class="cockpit-next-clear" data-action="clear-path" data-value="" aria-label="Clear planned path" title="Clear planned path">×</button></span>';
+}
 function renderItinerary(star){
   const panel=$('itinerary');
   $('nav-chart-plans').innerHTML=button('Plan to','plan-mode','target','','class="nav-plan-target" aria-label="Plan to selected system"')+
@@ -2876,10 +3310,12 @@ function closeOrbitalPhoto(){
 
 function showDiscoveryCredit(id) {
   if(!serverReady||(!$('system-discovery')&&!$('system-owners')))return;
-  const display=({firstFoundBy,owners=[],ownedBy=null})=>{
+  const display=({firstFoundBy,firstFoundLegend=false,owners=[],ownedBy=null})=>{
     const credit=$('system-discovery');
     if(credit&&credit.dataset.system===id){
-      credit.textContent=firstFoundBy?'First found by: '+firstFoundBy:'';
+      credit.textContent=firstFoundBy?'First found by: '+firstFoundBy+(firstFoundLegend?' ★':''):'';
+      credit.classList.toggle('legend-credit',!!firstFoundLegend);
+      credit.title=firstFoundLegend?'Frontier Legend':'';
       credit.hidden=!firstFoundBy;
     }
     const owner=$('system-owners');
@@ -3045,7 +3481,7 @@ function wireOrbitalZoom(canvas,star,photo=null) {
 function orbitalPanFrom(star) {
   const prior=$('system-art');
   const id=prior?.dataset.system;
-  if(!id||id===star.id||flight||orbitalPhoto||stellarMotionPreference.matches)return null;
+  if(!id||id===star.id||flight||orbitalPhoto||mirrorArrival?.id===star.id||stellarMotionPreference.matches)return null;
   const from=F.recordAt(state.seed,id);
   if(!from)return null;
   const a=F.worldPoint(from),b=F.worldPoint(star);
@@ -3201,6 +3637,15 @@ function renderInterstice(){
   };
   paintIntersticeArt();
 }
+function unresolvedSignals(star){
+  const investigated=new Set(state.investigated??[]);
+  return star.signals.filter(signal=>!investigated.has(signal.id));
+}
+
+function visibleOrbitalSignals(star,pending=unresolvedSignals(star)){
+  return state.faintScans?.includes(star.id)?pending:pending.filter(signal=>!F.faintSignal(signal));
+}
+
 function renderChart() {
   if(state.interstice&&!flight){renderInterstice();return;}
   const here=F.originFor(state);
@@ -3255,19 +3700,19 @@ function renderChart() {
         button('Open ship fitting', 'fitting', ''):'');
     note = 'Home dock · refuel, unload, and refit.';
   }
+  if(atTarget&&!state.battle&&state.cargoDrops[star.id])
+    action=(action||'')+button('Recover left-behind cargo','base-drop','',logistics.cargoError(state,state.cargoDrops[star.id]));
   if (atTarget&&surveyed&&!star.depot&&!state.battle) {
-
-    if (state.cargoDrops[star.id]) action=(action||'')+button('Recover left-behind cargo','base-drop','',logistics.cargoError(state,state.cargoDrops[star.id]));
     if (state.cargo.items.tools&&!state.toolSites?.includes(star.id)) action=(action||'')+button('Use tool kit','base-tool','');
   }
   if(atTarget&&!state.battle&&state.contract?.id==='delivery'&&state.contract.target===star.id&&state.cargo.items.parcel){
-    action=(action||'')+button('Deliver sealed parcel','contract-deliver','');
+    action=(action||'')+button('Deliver sealed parcel','contract-deliver','',F.contracts.deliveryQuote(state));
   }
-  const faintFound = (state.faintScans || []).includes(star.id);
-  const hiddenSignal = signal => !faintFound && F.faintSignal(signal) && !(state.investigated || []).includes(signal.id);
   const showContacts = surveyed&&atTarget&&!flight;
-  const revealed = showContacts ? star.signals.filter(signal => !hiddenSignal(signal)) : [];
-  const hasFaint = showContacts && star.signals.some(hiddenSignal);
+  const pendingSignals=showContacts?unresolvedSignals(star):[];
+  const revealed=visibleOrbitalSignals(star,pendingSignals);
+  const hasFaint=pendingSignals.length>revealed.length;
+  if(orbitalSignal&&!revealed.some(signal=>signal.id===orbitalSignal.id))orbitalSignal=null;
   const surveyConsole=!state.battle&&!flight&&atTarget&&!surveyed?spectrumPanel(star,'scan'):'';
   const remoteSurvey=!atTarget&&!surveyed&&!identified&&!state.battle
     ? puzzle?.mode==='deep'?deepPanel():button('Spectral Survey','puzzle-open','deep',F.deepQuote(state,star.id),'class="spectral-text-control spectral-entry"')
@@ -3278,7 +3723,7 @@ function renderChart() {
       if(entry.action&&!entry.action.includes(' disabled'))planetAlerts.add(entry.planet.name);
     }
     for(const signal of revealed){
-      if(state.rescueOffers?.[signal.id]||(!(state.investigated??[]).includes(signal.id)&&!signalActionError(signal))){
+      if(state.rescueOffers?.[signal.id]||!signalActionError(signal)){
         planetAlerts.add(signal.site);
       }
     }
@@ -3296,18 +3741,20 @@ function renderChart() {
   const signalCard=activeSignalIndex<0?'':(()=>{
       const index=activeSignalIndex;
       const signal=revealed[index];
-      const done = (state.investigated || []).includes(signal.id);
       const remote = signal.life === 'Territorial';
       const offer = atTarget && !state.battle ? state.rescueOffers?.[signal.id] : null;
       const active = !offer && puzzle?.mode === 'contact' && puzzle.id === signal.id;
       const scene = F.signalBackdrop(state.seed, star, signal);
-      const setting = scene.setting === 'surface' ? scene.body.type + ' surface' :
-        'Space near ' + scene.body.name + (scene.cloud ? ' · ' + scene.cloud.name : '');
+      const location=scene.setting==='surface'?scene.body.type+' surface':
+        'Space near '+scene.body.name+(scene.cloud?' · '+scene.cloud.name:'');
+      const setting=signal.life==='Microbial'
+        ? (F.giantBody(scene.body.type)?'Atmospheric sample':'Microscopic sample')+' · '+scene.body.name
+        : location;
       return '<article class="contact-card"><figure><canvas id="signal-art-' + index + '" role="img" aria-label="' + signal.name + ' · ' +
         setting + '"></canvas><figcaption>' + setting + '</figcaption></figure><div class="signal-row"><div><strong>' +
         signal.name + '</strong><p>' + signal.site + ' · ' + puzzleLabels[F.signalMode(signal)] +
         (remote ? ' · Aggressive · Probe costs 1 crystal' : '') + '</p><p>' + materials(signal.reward) + '</p></div>' +
-        (done ? '<span class="signal-done">Logged</span>' : atTarget && !state.battle && !active && !offer ? button(signal.action, 'signal-open', signal.id,
+        (!state.battle && !active && !offer ? button(signal.action, 'signal-open', signal.id,
           signalActionError(signal)) : '') + '</div>' +
         (offer ? rescueDecision(offer) : active ? contactPanel(signal) : '') + '</article>';
   })();
@@ -3343,7 +3790,8 @@ function renderChart() {
     (bookmarked?'Manage bookmarks':'Add bookmark')+'"');
   restoreChartPanel();
   $('inspect').innerHTML = '<div class="system-inspection">'+
-    orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,planetAlerts,signalLayer,remoteSurvey) +
+    orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,planetAlerts,signalLayer,remoteSurvey,
+      new Map(planetActions.map(({planet,action})=>[planet.name,action]))) +
     '<section class="system-operations" aria-label="System operations">' +
     homeSystemNameButton(star.id) +
     (dropping && atTarget && !state.battle ? '<div class="actions">' + button('Drop off survivors · full bounty', 'passenger-drop', 'full') + '</div>' : '') +
@@ -3405,7 +3853,11 @@ function renderChart() {
     renderChart();
     document.querySelector('.cockpit-star-selector')?.focus({preventScroll:true});
   };
-  syncOrbitalAudio(star,orbitalPhoto?null:objects?.stars.find(object=>object.key===orbitalFocus.key));
+  const tapping=scoopScene(star.id);
+  const soundSource=tapping&&compactMotionType(tapping.type)==='disk'
+    ? {type:tapping.type,key:tapping.sourceId??'primary'}
+    : objects?.stars.find(object=>object.key===orbitalFocus?.key);
+  syncOrbitalAudio(star,orbitalPhoto?null:soundSource);
   systemArt(star, surveyed);
   syncSkimAudio();
   const orbitalCanvas=$('system-art');
@@ -3503,7 +3955,7 @@ function renderShip() {
       slot==='passenger'?['2×1','1 power','+50 seats']:
       slot==='shield'?['1×1',item.draw+' power',item.shield+' shield','+'+item.recharge+' on guard']:
       slot==='survey'?['1×1',item.draw+' power','+'+(tier+1)*6+' ly Spectral Survey','Less nebula interference']:
-      [item.footprint.join('×'),item.draw+' power',...Object.entries(item.harvestRates).map(([kind,rate])=>F.harvestProfiles[kind].name+' '+rate+'×')];
+      [item.footprint.join('×'),item.draw+' power',...Object.entries(item.harvestRates).map(([kind,rate])=>F.harvestProfiles[kind].name+' '+(F.harvestProfiles[kind].fuelPerMinute*rate)+' fuel/min baseline')];
     return '<div class="module"><div><h3>'+item.name+'</h3><p>'+fields.join(' · ')+'</p>'+
       (debug?'':stored?'<p>'+stored+' in home storage</p>':item.cost.some(Boolean)?'<p>'+materials(item.cost)+'</p>':'')+reasonText(quote.error)+'</div>'+
       button(slot==='weapon'?'Mount':'Install',type,target,quote.error,'data-tier="'+tier+'"')+'</div>';
@@ -3934,7 +4386,8 @@ function renderAtlas(){
   $('atlas').innerHTML='<div class="panel flight-atlas"><div class="panel-heading"><div><h2>Morrow galaxy</h2><p>'+location+
     '</p></div></div><div class="atlas-map-stage"><canvas id="galaxy-art" tabindex="0" role="img" aria-label="Morrow galaxy map. Scroll or pinch to zoom, drag to pan. Zoom in to select visited stars. Keyboard: arrows to pan, plus and minus to zoom, Home to reset."></canvas>'+
     '<div id="atlas-system-pins" role="group" aria-label="Visited systems"></div></div>'+
-    '<div id="atlas-system-details" class="atlas-system-details" role="status" hidden><strong></strong><span></span></div>'+
+    '<div id="atlas-system-details" class="atlas-system-details" hidden><div role="status"><strong></strong><span></span></div>'+
+    '<div class="actions">'+button('Plan to','atlas-plan','','','class="primary"')+button('Show on chart','atlas-chart','')+'</div></div>'+
     '<div class="atlas-regions"><div><strong>252,000 × 210,000 LY</strong><small>Coordinates measured from the galactic center</small></div>'+
     '<div><strong>Main Bubble</strong><small>1,000 LY across · Vane-Krupp Logistics</small></div>'+
     '<div><strong>Five spiral arms</strong><small>Sparse gaps and an especially empty Outer Void</small></div>'+
@@ -4033,10 +4486,10 @@ function renderLibrary() {
       ['Spectral Survey', 'Match spectral lines to classify a primary object up to ' + F.deepScanner.range + ' ly away.'],
     ]);
   const fuel = entries('Fuel collection', 'Survey the system before collecting fuel. Fitted modules determine available methods and speed.', [
-      ['Gas skimming', 'Collect hydrogen from a gas giant’s upper atmosphere.', 'Field Skimmer · 3 minutes at baseline'],
-      ['Corona tapping', 'Collect fuel from an O, B, A, F, G, K or M class primary.', 'Corona Siphon · 2 minutes at baseline'],
-      ['Core siphoning', 'Collect fuel from a white dwarf.', 'Abyssal Tap · 7-second pass'],
-      ['Singularity tapping', 'Collect fuel from a black hole, magnetar or neutron star.', 'Abyssal Tap · 4 minutes at baseline'],
+      ['Gas skimming', 'Collect hydrogen from gas and ice giants.', '15 / 30 / 45 fuel/min with Field Skimmer / Corona Siphon / Abyssal Tap'],
+      ['Corona tapping', 'Collect fuel from eligible stars. Rates vary by stellar type.', '25–50 fuel/min with Corona Siphon · 50–100 with Abyssal Tap'],
+      ['Core siphoning', 'Collect fuel from a stellar remnant while keeping the core frequency in sync.', '120 fuel/min with Abyssal Tap'],
+      ['Singularity tapping', 'Collect fuel from a black hole, magnetar or neutron star. Rates vary by source.', '90–150 fuel/min with Abyssal Tap'],
     ]);
   const exotics = entries('Exotics', 'Rare material brought back from biosignatures, anomalies, and deeper salvage.', [
       ['Ship upgrades', 'Used in advanced drives, larger fuel cells, cargo racks, and advanced hulls.'],
@@ -4107,41 +4560,90 @@ function renderMissions() {
     '</p><div class="actions">'+button('Locate anomalous world','locate-exploration-goal',knownRuin.system)+
     (knownRuin.logged?'':button('Archive reading','ruin-investigate','',state.location!==knownRuin.system?'Return to the survey system first.':''))+
     '</div></article>':'';
-  const anomalous='<section class="mission-group" aria-labelledby="anomalous-missions"><h2 id="anomalous-missions">Anomalous</h2>'+
-    (mirrorGoal||eaterGoal||ruinsGoal?'<div class="mission-grid">'+mirrorGoal+eaterGoal+ruinsGoal+'</div>':'<p class="subtle">No anomaly investigations logged.</p>')+
-    '</section>';
-  const coreGoal='<section class="panel mission-header"><div class="eyebrow">Exploration goal</div>'+
-    '<h2>Heart of Morrow</h2><p>Reach Anchorage 520 at the center of the Morrow galaxy and complete its system survey.</p>'+
+  const coreGoal='<article class="panel mission-card'+(coreSurveyed?' mission-claimed':'')+'"><div class="eyebrow">Exploration goal</div><h3>Heart of Morrow</h3>'+
+    '<p class="subtle">Reach Anchorage 520 at the center of the Morrow galaxy and complete its system survey.</p>'+
     '<p class="mission-status">'+(coreSurveyed?'Complete · Anchorage 520 surveyed':'Survey pending · Anchorage 520')+'</p>'+
-    '<div class="actions">'+button('Locate Anchorage 520','locate-exploration-goal',anchorageCoreId)+'</div></section>';
+    '<div class="actions">'+button('Locate Anchorage 520','locate-exploration-goal',anchorageCoreId)+'</div></article>';
   const contract=state.contract;
   const offers=contract?F.contracts.offers.filter(offer=>offer.id===contract.id):F.contracts.offers;
-  const board='<h2 class="contracts-heading">Local contracts</h2><p class="subtle">Pick up one contract at homebase. Return to collect the payout.</p><div class="mission-grid">'+
-    offers.map(offer=>{
+  const board='<div class="mission-grid">'+offers.map(offer=>{
       const target=contract?.name||(['delivery','rescue'].includes(offer.id)?F.contracts.localTarget(state,offer.id)?.name:'');
-      return '<article class="panel mission-card"><h3>'+offer.title+'</h3><p class="subtle">'+offer.detail+(target?' · '+target:'')+
-        '</p><p class="detail-note">Reward · '+materials(offer.reward)+'</p><div class="actions">'+(contract?
-          '<strong>'+Math.min(contract.progress,offer.goal)+'/'+offer.goal+'</strong>'+
-          button('Collect payout','contract-claim','',contract.progress<offer.goal?'Contract unfinished.':logistics.dockError(state))+
+      const ready=contract&&contract.progress>=offer.goal;
+      const localTurnIn=['delivery','rescue'].includes(offer.id)&&!ready;
+      return '<article class="panel mission-card'+(ready?' mission-ready':'')+'"><h3>'+offer.title+'</h3><p class="subtle">'+offer.detail+(target?' · '+target:'')+
+        '</p>'+(contract?'<div class="mission-progress"><progress max="'+offer.goal+'" value="'+Math.min(contract.progress,offer.goal)+'"></progress><span>'+
+          Math.min(contract.progress,offer.goal)+'/'+offer.goal+'</span></div>':'')+
+        '<p class="detail-note">Reward · '+materials(offer.reward)+(localTurnIn?' · Ship inventory at turn-in':' · Homebase')+'</p><div class="actions">'+(contract?
+          (localTurnIn?'':button('Collect payout','contract-claim','',F.contracts.claimQuote(state),ready?'class="primary"':''))+
           button('Abandon contract','contract-abandon',''):
           button('Accept contract','contract-accept',offer.id,F.contracts.quote(state,offer.id)))+'</div></article>';
     }).join('')+'</div>';
-  $('missions').innerHTML='<div class="panel mission-header"><div class="eyebrow">Campaign</div><h2>Reach Vesper</h2>'+
-    '<p>Establish a staffed supply line and survey your first system in Vesper.</p><p class="mission-status">'+
-    (complete?'Campaign goal complete':(claimed.includes('trade')||F.missions.find(m=>m.id==='trade').progress(state)?'Supply line established':'Supply line pending')+
-      ' · '+(claimed.includes('vesper')||F.missions.find(m=>m.id==='vesper').progress(state)>=2?'Vesper surveyed':'Vesper survey pending'))+
-    '</p></div><div class="mission-grid">'+F.missions.map(mission=>{
-      const redeemed=claimed.includes(mission.id);
-      const progress=redeemed?mission.goal:Math.min(mission.goal,mission.progress(state));
-      const reason=!state.home?'Found a homebase to receive supplies.':state.battle?'Finish the engagement first.':
-        progress<mission.goal?'Complete the objective first.':'';
-      return '<article class="panel mission-card"><h3>'+mission.title+'</h3><p class="subtle">'+mission.detail+'</p>'+
-        '<div class="mission-progress"><progress max="'+mission.goal+'" value="'+progress+'" aria-label="'+mission.title+' progress"></progress>'+
-        '<span>'+progress+'/'+mission.goal+'</span></div><p class="detail-note">Reward · '+materials(mission.reward)+'</p><div class="actions">'+
-        (redeemed?'<span class="signal-done">Claimed</span>':button('Claim supplies','mission-claim',mission.id,reason))+'</div></article>';
-    }).join('')+'</div><section class="mission-group"><h2>Exploration</h2>'+coreGoal+'</section>'+anomalous+board+FrontierDossiers.render(state,F.surveys(state).map(id=>worldStore.surveyed(state.seed,F.recordAt(state.seed,id))));
-}
-function render() {
+  // Campaign missions, grouped by theme. Ready to claim first, claimed last.
+  const missionState=mission=>{
+    const redeemed=claimed.includes(mission.id);
+    const progress=redeemed?mission.goal:Math.min(mission.goal,mission.progress(state));
+    const reason=!state.home?'Found a homebase to receive supplies.':state.battle?'Finish the engagement first.':progress<mission.goal?'Complete the objective first.':'';
+    return {mission,redeemed,progress,reason,ready:!redeemed&&progress>=mission.goal};
+  };
+  const card=({mission,redeemed,progress,reason,ready})=>'<article class="panel mission-card'+(redeemed?' mission-claimed':ready?' mission-ready':'')+'">'+
+    (ready?'<span class="mission-flag">Ready to claim</span>':'')+'<h3>'+mission.title+'</h3><p class="subtle">'+mission.detail+'</p>'+
+    '<div class="mission-progress"><progress max="'+mission.goal+'" value="'+progress+'" aria-label="'+mission.title+' progress"></progress>'+
+    '<span>'+progress+'/'+mission.goal+'</span></div><p class="detail-note">Reward · '+materials(mission.reward)+'</p><div class="actions">'+
+    (redeemed?'<span class="signal-done">Claimed</span>':button('Claim supplies','mission-claim',mission.id,reason,ready?'class="primary"':''))+'</div></article>';
+  const order=entry=>entry.ready?0:entry.redeemed?2:1;
+  const themes=[['Homebase',['home','haul','factory','trade']],['Exploration',['survey','vesper']],['Combat · optional',['shield']]];
+  const all=F.missions.map(missionState), byId=Object.fromEntries(all.map(entry=>[entry.mission.id,entry]));
+  const campaign=all.filter(entry=>entry.mission.id!=='tutorial'), doneCount=campaign.filter(entry=>entry.redeemed).length;
+  const campaignBody=themes.map(([name,ids])=>{
+    const entries=ids.map(id=>byId[id]).filter(Boolean).sort((a,b)=>order(a)-order(b));
+    return '<div class="mission-theme"><h3 class="mission-theme-title">'+name+' <span>'+entries.filter(e=>e.redeemed).length+'/'+entries.length+'</span></h3>'+
+      '<div class="mission-grid">'+entries.map(card).join('')+'</div></div>';
+  }).join('');
+  // Flight school checklist.
+  const school=byId.tutorial, steps=F.tutorial.map(step=>({...step,ok:step.done(state)})), current=steps.find(step=>!step.ok);
+  const checklist='<ol class="tutorial-steps">'+steps.map((step,i)=>'<li class="'+(step.ok?'done':step===current?'current':'')+'"'+(step===current?' aria-current="step"':'')+'>'+
+    '<span class="tutorial-mark" aria-hidden="true">'+(step.ok?'✓':i+1)+'</span><div><strong>'+step.title+'</strong>'+
+    (step===current?'<p>'+step.hint+'</p><div class="actions">'+button(step.view==='homebase'?'Open homebase':'Open star chart','mission-go',step.view,'','class="primary"')+'</div>':'')+
+    '</div></li>').join('')+'</ol>';
+  const schoolPanel='<section class="panel tutorial-panel" id="mission-sec-school"><div class="eyebrow">Flight school · '+school.progress+'/'+school.mission.goal+'</div>'+
+    '<h2>Learn the ropes</h2><p class="subtle">A short guided run through the basics. Steps tick off as you play, in any order.</p>'+checklist+
+    '<div class="tutorial-reward"><span class="detail-note">Graduation reward · '+materials(school.mission.reward)+' to homebase</span>'+
+    button('Claim reward','mission-claim','tutorial',school.reason,school.ready?'class="primary"':'')+'</div></section>';
+  const anomalies=mirrorGoal||eaterGoal||ruinsGoal;
+  const ready=all.filter(entry=>entry.ready).length+(contract&&contract.progress>=(F.contracts.offers.find(o=>o.id===contract.id)?.goal??Infinity)?1:0);
+  const career=globalThis.FrontierCareer?.summary(state);
+  const careerPanel=career?'<section class="panel career-panel" id="mission-sec-career"><div class="career-head"><div><div class="eyebrow">Pilot career · rank '+career.rank+'</div>'+
+    '<h2>'+portEscape(career.title)+'</h2><p class="subtle">Every path levels on its own. Each new level sends alloy, crystal and, from level 4, exotics to homebase stores.</p></div></div>'+
+    '<div class="career-paths">'+career.paths.map(path=>'<article class="career-path" style="--path:'+path.color+'">'+
+      '<header><span class="career-icon" aria-hidden="true">'+path.icon+'</span><div><strong>'+path.name+'</strong><small>'+path.title+'</small></div>'+
+      '<b class="career-level" aria-label="Level '+path.level+'">'+path.level+'</b></header>'+
+      '<div class="career-bar"><progress max="1" value="'+path.progress.toFixed(3)+'" aria-label="'+path.name+' progress to the next level"></progress></div>'+
+      '<p class="career-xp">'+(path.next===null?path.xp.toLocaleString('en-US')+' XP · max level':
+        (path.xp-path.floor).toLocaleString('en-US')+' / '+(path.next-path.floor).toLocaleString('en-US')+' XP to level '+(path.level+1))+'</p>'+
+      '<p class="career-info">'+path.info+'</p>'+
+      (path.next===null?'':'<p class="career-reward">Next reward · '+materials(FrontierCareer.reward(path.level+1))+'</p>')+
+      '<ul class="perk-list">'+(path.perks||[]).map(perk=>'<li class="perk'+(perk.unlocked&&perk.live?' on':'')+(perk.live?'':' soon')+'"><b>'+perk.name+'</b><small>Level '+perk.level+' · '+perk.info+
+        '</small></li>').join('')+'</ul></article>').join('')+'</div></section>':'';
+  const sections=[
+    ...(career?[['career','Career','rank '+career.rank]]:[]),
+    ...(school.redeemed?[]:[['school','Flight school',school.progress+'/'+school.mission.goal]]),
+    ['campaign','Campaign',doneCount+'/'+campaign.length],['contracts','Contracts',contract?'1 active':offers.length+' open'],
+    ['exploration','Exploration',anomalies?'goals + anomalies':'goals'],['story','Story','']];
+  const nav='<nav class="mission-nav" aria-label="Mission sections">'+(ready?'<span class="mission-ready-count">'+ready+' ready to claim</span>':'')+
+    sections.map(([id,label,count])=>'<button type="button" data-action="mission-jump" data-value="mission-sec-'+id+'">'+label+(count?' <span>'+count+'</span>':'')+'</button>').join('')+'</nav>';
+  const group=(id,eyebrow,title,intro,body)=>'<section class="mission-group" id="mission-sec-'+id+'"><div class="mission-group-head"><div class="eyebrow">'+eyebrow+'</div><h2>'+title+'</h2>'+
+    (intro?'<p class="subtle">'+intro+'</p>':'')+'</div>'+body+'</section>';
+  const status=complete?'Campaign goal complete':(claimed.includes('trade')||byId.trade.progress?'Supply line established':'Supply line pending')+
+    ' · '+(claimed.includes('vesper')||byId.vesper.progress>=2?'Vesper surveyed':'Vesper survey pending');
+  $('missions').innerHTML=nav+careerPanel+(school.redeemed?'':schoolPanel)+
+    group('campaign','Campaign · '+doneCount+'/'+campaign.length+' claimed','Reach Vesper','Establish a staffed supply line and survey your first system in Vesper. Rewards are delivered to homebase.',
+      '<p class="mission-status">'+status+'</p><div class="mission-total"><progress max="'+campaign.length+'" value="'+doneCount+'" aria-label="Campaign progress"></progress></div>'+campaignBody)+
+    group('contracts','Local work','Contracts','Pick up contracts at homebase. Claim general rewards here or collect delivery and rescue rewards at the turn-in.',board)+
+    group('exploration','Far reaches','Exploration','Long-range goals and anomalies you have logged.',
+      '<div class="mission-grid">'+coreGoal+mirrorGoal+eaterGoal+ruinsGoal+'</div>'+(anomalies?'':'<p class="subtle">No anomaly investigations logged yet. Strange readings will appear here.</p>'))+
+    '<section class="mission-group" id="mission-sec-story">'+FrontierDossiers.render(state,F.surveys(state).map(id=>worldStore.surveyed(state.seed,F.recordAt(state.seed,id))))+'</section>'+
+    (school.redeemed?'<p class="subtle mission-footnote">Flight school complete.</p>':'');
+}function render() {
   if(state.interstice)view='chart';
   if (!serverReady) return;
   if (view !== 'chart'){stopOrbitalAudio();FlightAudio.stopSkim();}
@@ -4149,17 +4651,19 @@ function render() {
   const holdLimits = logistics.holdLimits(state);
   $('telemetry').innerHTML = F.resources.map((name,i)=>telemetryReadout(['alloy','crystal','exotics'][i],name,state.cargo.materials[i]+'/'+holdLimits[i])).join('')+
     telemetryReadout('slots','Item slots',logistics.occupied(state)+'/'+logistics.spaces(state))+
+    '<button type="button" class="economy-wallet" data-view="economy" title="Morrows">'+formatMorrows(FrontierPorts.wallet(state))+'</button>'+
     '<span id="telemetry-passengers"></span>'+
     (state.scoop ? '<span class="scoop-hud">' + fuelSymbol + ' <strong data-scoop-clock>' + scoopClock() + '</strong></span>' : '');
   renderPassengerHud();
   for (const tab of document.querySelectorAll('[data-view]')) tab.setAttribute('aria-pressed', String(tab.dataset.view === view));
-  for (const id of ['chart', 'atlas', 'ship', 'homebase','missions','journal', 'library','catalogue','arena','social']) $(id).hidden = id !== view;
+  for (const id of ['chart', 'atlas', 'ship', 'homebase','missions','journal','economy','library','catalogue','arena','social']) $(id).hidden = id !== view;
   if (view === 'chart') renderChart();
   if (view === 'ship') renderShip();
   if (view === 'homebase') renderHomebase();
   if (view === 'missions') renderMissions();
   if (view === 'atlas') renderAtlas();
   if (view === 'library') renderLibrary();
+  if (view === 'economy') renderEconomy();
   if (view === 'catalogue') renderCatalogue();
   if (view === 'arena') CombatArena.render($('arena'),state);
   if (view === 'social') FrontierSocial.mount($('social'));
@@ -4181,6 +4685,8 @@ async function puzzleAction(action, value) {
   }
   if (action === 'puzzle-open' || action === 'signal-open') {
     puzzle = action === 'puzzle-open' ? { mode: value } : { mode: 'contact', id: value };
+    // Patrol tracker (Combat 15): the first bearing starts locked.
+    if (value === 'patrol' && globalThis.FrontierCareer?.has(state, 'patrol-tracker')) puzzle.locks = [F.signalPuzzle(state.seed, F.patrolSignal(F.originFor(state))).bearings[0]];
   } else if (action === 'probe-ping') {
     puzzle.pings = Number(value);
   } else if (action === 'echo-aim') {
@@ -4304,16 +4810,60 @@ $('debug-fuel-form').onsubmit=async event=>{
     $('debug-fuel-error').hidden=false;
   }
 };
+async function copySystemName(control){
+  const name=control.textContent.trim();
+  let copied=false;
+  try{
+    await navigator.clipboard.writeText(name);
+    copied=true;
+  }catch{
+    // Private LAN deployments can be served over plain HTTP.
+    const field=document.createElement('textarea');
+    field.value=name;
+    field.className='clipboard-helper';
+    field.readOnly=true;
+    document.body.append(field);
+    field.select();
+    try{copied=document.execCommand('copy');}
+    catch{}
+    finally{field.remove();control.focus({preventScroll:true});}
+  }
+  $('feedback').textContent=copied?'Copied '+name+'.':'Could not copy the system name.';
+  if(!copied)return;
+  control.classList.add('system-name-copied');
+  setTimeout(()=>control.classList.remove('system-name-copied'),1250);
+}
 document.addEventListener('click', async event => {
   const target = event.target.closest('button');
   if (!target) return;
+  if(target.hasAttribute('data-copy-system')){await copySystemName(target);return;}
   FlightAudio.unlock();
   if (target.id === 'sound-toggle') {
     FlightAudio.toggle();
     if (!FlightAudio.enabled) stopOrbitalAudio();
     syncSkimAudio();
     renderSoundControl();
-    if(view==='chart'&&orbitalFocus)renderChart();
+    if(view==='chart'&&(orbitalFocus||scoopScene(selected)))renderChart();
+    return;
+  }
+  if (target.id === 'cockpit-style-toggle') {
+    cockpitStyle = claudeCockpit() ? 'classic' : 'claude';
+    localStorage.setItem(cockpitStyleKey, cockpitStyle);
+    claudeNotifyOpen = false;
+    cockpitNavOpen = cockpitNavPinned = false;
+    applyCockpitStyle();
+    render();
+    return;
+  }
+  if (target.hasAttribute('data-claude-notify')) {
+    setClaudeNotify(!claudeNotifyOpen);
+    document.querySelector('[data-claude-notify]')?.focus({ preventScroll: true });
+    return;
+  }
+  if (target.dataset.claudeProxy) {
+    const proxy = claudeProxies[target.dataset.claudeProxy], control = proxy?.find();
+    if (!control) return;
+    if (proxy.go) proxy.go(control); else control.click();
     return;
   }
   if (target.id === 'cabin-toggle') {
@@ -4349,6 +4899,7 @@ document.addEventListener('click', async event => {
   }
   if (target.dataset.view) {
     view = target.dataset.view;
+    if(view==='economy')loadEconomy();
     $('mobile-menu').hidden=true;
     $('mobile-more').setAttribute('aria-expanded','false');
     render();
@@ -4375,6 +4926,16 @@ document.addEventListener('click', async event => {
     debugFuelDialog.showModal();
     input.focus();
     input.select();
+    return;
+  }
+  if(action==='mission-go'){
+    view=value;
+    render();
+    window.scrollTo(0,0);
+    return;
+  }
+  if(action==='mission-jump'){
+    document.getElementById(value)?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
     return;
   }
   if(action==='locate-exploration-goal'){
@@ -4423,7 +4984,7 @@ document.addEventListener('click', async event => {
     if(!canPreviewMirrorFlare(star)||flight)return;
     selected=star.id;
     orbitalFocus=null;
-    mirrorArrival={id:star.id,until:null};
+    mirrorArrival={id:star.id,startedAt:null};
     renderChart();
     return;
   }
@@ -4468,14 +5029,15 @@ document.addEventListener('click', async event => {
   } else if (action === 'base-tab') {
     baseView=value; renderHomebase();
     document.querySelector('[data-action=base-tab][data-value='+value+']')?.focus();
+  } else if(action==='atlas-plan'||action==='atlas-chart'){
+    if(!atlasSelectedSystem)return;
+    if(action==='atlas-plan')saveItinerary({mode:'target',target:atlasSelectedSystem});
+    else selected=atlasSelectedSystem;
+    view='chart';
+    render();
+    window.scrollTo(0,0);
   } else if(action==='plan-mode'||action==='clear-path'){
-    itinerary=action==='clear-path'?null:{mode:value,target:value==='target'?selected:null};
-    if(itineraryStorageKey){
-      try{
-        if(itinerary)localStorage.setItem(itineraryStorageKey,JSON.stringify(itinerary));
-        else localStorage.removeItem(itineraryStorageKey);
-      }catch{}
-    }
+    saveItinerary(action==='clear-path'?null:{mode:value,target:value==='target'?selected:null});
     renderChart();
     document.querySelector(action==='clear-path'?'[data-action=plan-mode]':'[data-action=clear-path]')?.focus();
   } else if (action?.startsWith('yard-')) {
@@ -4487,6 +5049,10 @@ document.addEventListener('click', async event => {
   } else if (action?.startsWith('hangar-')) {
     hangarAction(action, value);
     document.querySelector('#homebase [data-action='+action+'][data-value="'+value+'"]:not(:disabled)')?.focus({preventScroll:true});
+  } else if (action === 'scoop-start') {
+    await startCollection(value,target);
+  } else if (action === 'scoop-cancel') {
+    await stopCollection();
   } else if (action && !(await puzzleAction(action, value))) {
     change({ type: action, target: value, tier: Number(target.dataset.tier??value), direction: Number(value),
       cell:Number(target.dataset.cell??NaN) });
@@ -4507,8 +5073,7 @@ new ResizeObserver(() => {
     const surveyed = surveyedAt(selected);
     const system = surveyed ? worldStore.surveyed(state.seed,record) : record;
     systemArt(system, surveyed);
-    const signs = surveyed ? system.signals.filter(signal => !F.faintSignal(signal) ||
-      state.faintScans?.includes(system.id) || state.investigated?.includes(signal.id)) : [];
+    const signs=surveyed&&system.id===state.location&&!flight?visibleOrbitalSignals(system):[];
     renderSurveyArt(system, signs);
   } else if (view === 'ship') { if ($('ship-art')) shipArt(); shipBay.viewer?.draw(); }
   else if (view === 'homebase') baseArt();
@@ -4539,21 +5104,22 @@ function updateHomebase() {
 }
 setInterval(updateHomebase,1000);
 document.addEventListener('visibilitychange',updateHomebase);
-function shownFuel(now=Date.now()) {
+function shownFuel(now=harvestNow()) {
   const capacity=F.capacity(state);
   if(!state.scoop)return state.fuel;
-  return Math.min(capacity,Math.floor(F.scoopFuelAt(state,now)*10)/10);
+  const {ejectAt}=F.thermalReading(state,now);
+  return Math.min(capacity,Math.floor(F.scoopFuelAt(state,ejectAt??now)*10)/10);
 }
 
 function updateScoop() {
-  const now=Date.now();
+  const now=harvestNow();
   updateCoreTuning(now);
   if(!serverReady)return;
   const heat=updateCockpitHeat(now);
   if(!state.scoop)return;
-  if(heat.ejectAt!=null){refreshServer();return;}
   updateCockpitFuel(now);
-  if (now >= state.scoop.endsAt) {
+  if(heat.ejectAt!=null){refreshServer();return;}
+  if (stoppingScoop===null&&now >= state.scoop.endsAt) {
     change({ type: 'scoop-finish' });
     return;
   }

@@ -13,14 +13,14 @@
       const neighbors=new Map(stars.map(star=>[star.id,stars.flatMap(other=>{
         if(star.id===other.id)return [];
         const ly=F.navigationDistance(star,other);
-        return ly<=Math.min(profile.range,F.revealRange)?[{next:other,ly,fuel:debug?0:Math.ceil(ly*.56)+2}]:[];
+        return ly<=Math.min(profile.range,F.revealRange)?[{next:other,ly,fuel:debug?0:F.jumpFuel(state,ly)}]:[];
       })]));
       const sources=new Map(stars.map(star=>{
         if(!F.surveys(state).includes(star.id)){
           const source=F.primaryFuelSource(star,profile.scoop);
           return [star.id,source?{...source,scan:true}:null];
         }
-        const ranked=F.fuelSources(F.generateSystem(state.seed,star),state).sort((a,b)=>b.fuel-a.fuel);
+        const ranked=F.fuelSources(F.generateSystem(state.seed,star),state).sort((a,b)=>b.fuelPerMinute-a.fuelPerMinute);
         return [star.id,ranked[0]||null];
       }));
       function push(node,id,fuel,cost,step){
@@ -43,7 +43,7 @@
           const dock=current.depot||state.home?.system===node.id;
           const scoop=sources.get(node.id);
           if(dock)push(node,node.id,profile.fuel,.25,{kind:'refuel',name:current.name,dock:!current.depot});
-          else if(scoop)push(node,node.id,Math.min(profile.fuel,node.fuel+scoop.fuel),1.4,{
+          else if(scoop)push(node,node.id,profile.fuel,F.fuelCollectionDuration(scoop,profile.fuel-node.fuel)/60000,{
             kind:'scoop',name:current.name,source:scoop.name,scan:scoop.scan});
         }
       }

@@ -33,9 +33,42 @@
       if(contract?.id===id&&(!contract.target||contract.target===system))contract.progress+=amount;
     }
     function takeParcel(state,contract) {
-      const hold=contract.carrier===state.activeShip?state.cargo:state.home.ships.find(ship=>ship.id===contract.carrier)?.cargo;
+      const hold=!contract.carrier||contract.carrier===state.activeShip?state.cargo:
+        state.home?.ships?.find(ship=>ship.id===contract.carrier)?.cargo;
       if(hold?.items.parcel)delete hold.items.parcel;
     }
+    function finish(state,offer,now){
+      state.completedContracts=(state.completedContracts||0)+1;
+      state.contractCooldown??={};
+      state.contractCooldown[offer.id]=now+8*60000;
+      state.contract=null;
+    }
+    function claimQuote(state){
+      const current=state.contract,offer=offers.find(offer=>offer.id===current?.id);
+      if(!offer)return 'No active contract.';
+      if(current.progress<offer.goal)return 'Contract unfinished.';
+      if(!state.home)return 'Found a homebase to receive this reward.';
+      return '';
+    }
+    function deliveryQuote(state){
+      const current=state.contract;
+      if(current?.id!=='delivery'||current.progress>=1||current.target!==state.location||
+          !state.cargo.items.parcel||(current.carrier&&current.carrier!==state.activeShip))
+        return 'Take the parcel to the contract destination.';
+      return F.logistics.cargoError(state,payout(state,offers.find(offer=>offer.id==='delivery').reward));
+    }
+    function rescueReward(state,source,now){
+      const current=state.contract;
+      if(current?.id!=='rescue'||current.target!==source)return null;
+      const offer=offers.find(offer=>offer.id==='rescue');
+      if(current.progress>=offer.goal)return null;
+      record(state,'rescue',source,1);
+      if(current.progress<offer.goal)return null;
+      finish(state,offer,now);
+      return payout(state,offer.reward);
+    }
+    // Contract broker perk: payouts +20%.
+    const payout=(state,reward)=>F.career?.has(state,'contract-broker')?reward.map(n=>Math.ceil(n*1.2)):reward;
     function handle(state,command,now) {
       const fail=error=>({error}), done=message=>({message});
       if(command.type==='contract-accept'){
@@ -52,26 +85,28 @@
       const offer=offers.find(offer=>offer.id===current?.id);
       if(!offer)return fail('No active contract.');
       if(command.type==='contract-deliver'){
-        if(current.id!=='delivery'||current.target!==state.location||!state.cargo.items.parcel)return fail('Take the parcel to the contract destination.');
-        takeParcel(state,current);record(state,'delivery',state.location,1);
-        return done('Parcel delivered. Return home to collect the reward.');
+        const error=deliveryQuote(state);
+        if(error)return fail(error);
+        takeParcel(state,current);
+        F.logistics.addCargo(state,payout(state,offer.reward));
+        F.changeStanding(state,3,'independent',1);
+        finish(state,offer,now);
+        return done('Parcel delivered. Contract reward loaded into your hold.');
       }
       if(command.type==='contract-abandon'){
         takeParcel(state,current);state.contract=null;
         return done('Contract abandoned.');
       }
       if(command.type!=='contract-claim')return fail('Unknown contract action.');
-      if(!F.logistics.docked(state))return fail('Land at homebase to collect this reward.');
-      if(current.progress<offer.goal)return fail('Contract unfinished.');
-      state.resources=state.resources.map((amount,i)=>amount+offer.reward[i]);
-      state.completedContracts=(state.completedContracts||0)+1;
-      if (offer.id==='delivery') F.changeStanding(state,3,'independent',1);
-      state.contractCooldown??={};
-      state.contractCooldown[offer.id]=now+8*60000;
-      state.contract=null;
-      return done('Contract completed. Supplies deposited at homebase.');
+      const error=claimQuote(state);
+      if(error)return fail(error);
+      const reward=payout(state,offer.reward);
+      state.resources=state.resources.map((amount,i)=>amount+reward[i]);
+      if(offer.id==='delivery')F.changeStanding(state,3,'independent',1);
+      finish(state,offer,now);
+      return done('Contract completed. Supplies delivered to homebase.');
     }
-    return {offers,localTarget,quote,record,handle};
+    return {offers,localTarget,quote,claimQuote,deliveryQuote,record,rescueReward,handle};
   }
   if(typeof module==='object')module.exports=attach;
   else root.Frontier.contracts=attach(root.Frontier);

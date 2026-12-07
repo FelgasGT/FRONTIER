@@ -44,8 +44,18 @@ const FrontierSocial=(()=>{
         (clan.leader||clan.perms?.includes('invite')?action('Remove','clan-remove',member.pilot):'');
     }
     const details=member.manageable&&clan.leader?'<details class="clan-member-perms" data-pilot="'+escape(member.pilot)+'"><summary>Permissions'+(custom?' · '+custom+' custom':'')+'</summary>'+permissionButtons(member)+'</details>':'';
-    return '<li><span><strong>'+escape(member.pilot)+'</strong><small>'+roleName(member)+(custom?' · '+custom+' custom permission'+(custom===1?'':'s'):'')+'</small>'+details+
+    return '<li><span><strong>'+escape(member.pilot)+'</strong><small>'+roleName(member)+(member.rank?' · rank '+member.rank:'')+(custom?' · '+custom+' custom permission'+(custom===1?'':'s'):'')+'</small>'+details+
       '</span><span class="social-row-actions">'+controls+'</span></li>';
+  }
+  // Clan level and the perks it unlocks for every member.
+  function standingMarkup(standing){
+    if(!standing)return '';
+    const pct=Math.round(Math.max(0,Math.min(1,standing.progress))*100);
+    return '<div class="clan-standing"><div class="clan-standing-head"><b>Clan level '+standing.level+'</b><small>'+
+      (standing.next?standing.xp.toLocaleString()+' / '+standing.next.toLocaleString()+' XP':'Max level')+'</small></div>'+
+      '<div class="career-bar"><progress max="100" value="'+pct+'" aria-label="Progress to the next clan level"></progress></div>'+
+      '<p class="subtle">Clan XP is a fifth of every member\'s career XP, plus 150 per base building level and 300 per repelled raid.</p>'+
+      '<ul class="perk-list">'+standing.perks.map(perk=>'<li class="perk'+(perk.unlocked?' on':'')+'"><b>'+escape(perk.name)+'</b><small>Level '+perk.level+' · '+escape(perk.info)+'</small></li>').join('')+'</ul></div>';
   }
   function draw(root){
     const data=snapshot??{friends:[],clan:null,invites:[]};
@@ -66,7 +76,7 @@ const FrontierSocial=(()=>{
       form('friend-request','Pilot name','pilot','Send request')+list(friends,'No friends added yet.')+
       '<h4>Friend requests</h4>'+list(requests,'No pending requests.')+'</section>'+
       '<section class="panel"><h3>Clan</h3>'+
-      (clan?'<h4>'+escape(clan.name)+'</h4><p class="subtle">Your role: '+roleName(clan)+'</p>'+list(clan.members.map(member=>memberRow(clan,member)),'')+
+      (clan?'<h4>'+escape(clan.name)+'</h4><p class="subtle">Your role: '+roleName(clan)+'</p>'+standingMarkup(clan.standing)+list(clan.members.map(member=>memberRow(clan,member)),'')+
         (clan.perms?.includes('invite')||clan.leader?form('clan-invite','Pilot name','pilot','Invite'):'')+action('Leave clan','clan-leave'):
         form('clan-create','Clan name','name','Create clan')+'<h4>Clan invitations</h4>'+list(invites,'No clan invitations.'))+
       '</section></div>';

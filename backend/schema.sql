@@ -51,6 +51,12 @@ CREATE TABLE IF NOT EXISTS port_markets (
   inventory jsonb NOT NULL DEFAULT '{}'::jsonb,
   PRIMARY KEY(world_id,system_id)
 );
+CREATE TABLE IF NOT EXISTS economy_prices (
+  world_id text NOT NULL REFERENCES worlds(id),
+  item_id text NOT NULL,
+  base_price integer NOT NULL CHECK (base_price BETWEEN 1 AND 10000),
+  PRIMARY KEY(world_id,item_id)
+);
 CREATE INDEX IF NOT EXISTS bases_system_owners_idx ON bases(world_id,system_id);
 CREATE TABLE IF NOT EXISTS social_friendships (
   world_id text NOT NULL REFERENCES worlds(id),

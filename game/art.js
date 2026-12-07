@@ -282,15 +282,22 @@ function sketch(ctx, points, fill, stroke) {
   if (fill) { ctx.fillStyle = fill; ctx.fill(); }
   if (stroke) { ctx.strokeStyle = stroke; ctx.stroke(); }
 }
-function paintProtoplanetaryDisk(ctx,x,y,r,angle,orbits,starRadius,dense=false,half='all') {
+function paintProtoplanetaryDisk(ctx,x,y,r,angle,orbits,starRadius,dense=false) {
   const inner=(starRadius*(dense?.40:1)+r*(dense?.009:.012))/.31;
   ctx.save();
   ctx.translate(x,y);
   ctx.rotate(angle);
-  ctx.scale(1,.31);
-  if(half!=='all'){
-    ctx.beginPath();ctx.rect(-r,half==='front'?0:-r,r*2,r);ctx.clip();
+  if(dense){
+    // Draw the whole translucent disk once. The star occludes only the far-side half
+    // within its own silhouette, so no clipped edges meet in the surrounding disk.
+    ctx.beginPath();
+    ctx.rect(-r,-r,r*2,r*2);
+    ctx.moveTo(-starRadius,0);
+    ctx.arc(0,0,starRadius,Math.PI,2*Math.PI);
+    ctx.closePath();
+    ctx.clip('evenodd');
   }
+  ctx.scale(1,.31);
   const haze=ctx.createRadialGradient(0,0,0,0,0,r);
   haze.addColorStop(0,'#ffb97900');
   haze.addColorStop(inner/r,'#ffb97900');
@@ -1472,6 +1479,55 @@ function paintSurface(ctx, w, h, body, key) {
     ctx.lineTo(x + w * (.02 + i % 4 * .01), y + (body.type === 'Ice world' ? -4 : 1)); ctx.stroke();
   }
 }
+function paintMicrobialSample(ctx,id){
+  const radius=.91;
+  const roll=(index,key)=>F.random(id+'/microbial-sample/'+index+'/'+key);
+  ctx.save();
+  ctx.translate(0,-.12);
+  glow(ctx,0,0,1.08,'#48b3a03b');
+  disc(ctx,0,0,radius,'#091c24');
+  ctx.save();
+  ctx.clip();
+  const field=ctx.createRadialGradient(-.18,-.21,.04,0,0,radius);
+  field.addColorStop(0,'#366d6899');
+  field.addColorStop(.58,'#123b3f');
+  field.addColorStop(1,'#0b1722');
+  disc(ctx,0,0,radius,field);
+  for(let i=0;i<80;i++){
+    const angle=roll(i,'angle')*Math.PI*2;
+    const distance=Math.sqrt(roll(i,'distance'))*radius;
+    const x=Math.cos(angle)*distance,y=Math.sin(angle)*distance;
+    if(i%3===0){
+      const size=.02+roll(i,'cell-size')*.029;
+      const orientation=roll(i,'orientation')*Math.PI;
+      ctx.save();
+      ctx.translate(x,y);
+      ctx.rotate(orientation);
+      ctx.beginPath();
+      ctx.ellipse(0,0,size*2.35,size,0,0,Math.PI*2);
+      ctx.fillStyle=i%2?'#5cae988c':'#76cdc979';
+      ctx.fill();
+      ctx.strokeStyle='#cef7bcaa';
+      ctx.lineWidth=.009;
+      ctx.stroke();
+      disc(ctx,-size*.57,.001,size*.31,'#def7a080');
+      disc(ctx,size*.71,-size*.1,size*.39,'#c9efab94');
+      ctx.restore();
+    }else{
+      const size=.006+roll(i,'spore')*.014;
+      disc(ctx,x,y,size,i%5?'#b8e3b067':'#e0d38b9e');
+    }
+  }
+  ctx.restore();
+  ctx.strokeStyle='#9dc4bc79';
+  ctx.lineWidth=.018;
+  ctx.beginPath();ctx.arc(0,0,radius,0,Math.PI*2);ctx.stroke();
+  ctx.strokeStyle='#bdded6a0';
+  ctx.lineWidth=.017;
+  ctx.beginPath();ctx.moveTo(.44,.67);ctx.lineTo(.68,.67);ctx.stroke();
+  ctx.restore();
+}
+
 function paintContact(ctx, w, h, signal, surface) {
   const x = w * .43, y = h * (surface ? .68 : .52);
   const size = Math.min(w / 6, h / 2.9);
@@ -1535,6 +1591,8 @@ function paintContact(ctx, w, h, signal, surface) {
     sketch(ctx, [[-.34,-.07],[-.19,-.07],[-.19,.33],[-.34,.33]], '#baa37c');
     sketch(ctx, [[.22,-.07],[.37,-.07],[.37,.33],[.22,.33]], '#baa37c');
     disc(ctx, 0, .06, .063, '#ffc884');
+  } else if (signal.life==='Microbial' && signal.kind==='bio') {
+    paintMicrobialSample(ctx,signal.id);
   } else if (signal.kind === 'bio') {
     const color = signal.life === 'Territorial' ? '#ff987f' : '#89f5c3';
     glow(ctx, 0, -.13, 1.05, color + '73');
@@ -1846,12 +1904,7 @@ function bendBlackHoleLight(ctx,x,y,radius,type) {
 
 const stellarDisplayType=type=>type==='Black hole'?'Inactive black hole':type;
 
-function blackHoleActive(system) {
-  if(system.type==='Black hole')return false;
-  if(system.id==='0:0:520:0')return true;
-  return Boolean(['Quasar','Accreting black hole','Binary black hole'].includes(system.type) || system.companions?.length || system.planets?.some(body =>
-    body.type !== 'Asteroid / Proto-belt' && body.type !== 'Debris field'));
-}
+function blackHoleActive(system){return F.accretingBlackHole(system);}
 
 function contactBinaryOutline(left,right,r1,r2) {
   const shoulder=Math.min(r1,r2)*.46;
@@ -1993,7 +2046,7 @@ function paintPhotonRing(ctx,radius,active) {
   light.addColorStop(.55,active?'#ffc18a4d':'#92abde28');
   light.addColorStop(1,active?'#fa8d4a22':'#92abde12');
   ctx.strokeStyle=light;
-  ctx.lineWidth=Math.max(.55,Math.min(1.05,radius*.07));
+  ctx.lineWidth=Math.max(.55,Math.min(1.05,radius*.07))*(active?1:.5);
   ctx.beginPath();
   ctx.arc(0,0,radius,0,Math.PI*2);
   ctx.stroke();
@@ -2024,7 +2077,7 @@ function orbitalPlaneAngle(id) {
   return Math.abs(F.random(id+'/orbital-plane')*2-1)*25*Math.PI/180;
 }
 
-function paintAccretionDisk(ctx,span,time,phase,palette,paintShadows) {
+function paintAccretionDisk(ctx,span,time,phase,palette,paintShadows,frontOpacity=1) {
   const [halo,outerLeft,left,core,right,outerRight]=palette;
   glow(ctx,0,0,span,halo);
   const heat = ctx.createLinearGradient(-span,0,span,0);
@@ -2081,10 +2134,11 @@ function paintAccretionDisk(ctx,span,time,phase,palette,paintShadows) {
     disc(ctx,0,0,span*.22,'#020309');
     paintPhotonRing(ctx,span*.228,true);
   }
+  if(frontOpacity<=0)return;
   ctx.strokeStyle=heat;
   for (let strand=0; strand<29; strand++) {
     const t=strand/28, r=span*(.29+t*.71);
-    ctx.globalAlpha=.58+.27*Math.sin(strand*2.4-time*2+phase);
+    ctx.globalAlpha=(.58+.27*Math.sin(strand*2.4-time*2+phase))*frontOpacity;
     ctx.lineWidth=.9+t*.52;
     const depth=span*(paintShadows?.025+t*.060:.04+t*.105);
     ctx.beginPath(); ctx.ellipse(0,0,r,depth,0,0,Math.PI);ctx.stroke();
@@ -2169,7 +2223,7 @@ function compactMotionSpan(type,mode,maxRadius,id) {
   return Math.min(maxRadius,type==='Supermassive black hole'?178:mode==='disk'?110:mode==='polar'?130:75);
 }
 
-function paintCompactMotion(ctx, x, y, type, id, time, maxRadius, active = true, planeAngle = orbitalPlaneAngle(id), diskPalette, showCoreCompanion = false, polarVariant, coreBeam) {
+function paintCompactMotion(ctx, x, y, type, id, time, maxRadius, active = true, planeAngle = orbitalPlaneAngle(id), diskPalette, showCoreCompanion = false, polarVariant, coreBeam, diskFrontOpacity=1) {
   const mode = compactMotionType(type);
   const palette=mode==='polar'?polarPalette(id,polarVariant):
     type==='Magnetar'?magnetarPalette(id,polarVariant):null;
@@ -2201,8 +2255,8 @@ function paintCompactMotion(ctx, x, y, type, id, time, maxRadius, active = true,
           paintPhotonRing(ctx,radius*1.04,true);
           ctx.restore();
         }
-      });
-    } else if (active) paintAccretionDisk(ctx,span,time,phase,palette);
+      },diskFrontOpacity);
+    } else if (active) paintAccretionDisk(ctx,span,time,phase,palette,undefined,diskFrontOpacity);
     if(id==='0:0:520:0'&&showCoreCompanion)paintCoreInfall(ctx,span,time,phase,coreBeam);
     if(!active){
       disc(ctx,0,0,span*.16,'#020309');
@@ -2426,6 +2480,344 @@ function paintCircumstellarBelt(ctx,x,y,r,angle,id){
   }
   ctx.restore();
 }
+function prepareSingularityPass(job,system){
+  const sourceId=job.sourceId??(job.type===system.type?'primary':'compact-core');
+  const source=F.harvestStellarObject(system,sourceId)??{id:system.id+'/compact-core',type:job.type};
+  const {id,polarVariant:variant}=source;
+  const polar=compactMotionType(job.type)==='polar';
+  const magnetar=job.type==='Magnetar';
+  const blackHole=!polar&&!magnetar;
+  const hasJet=!blackHole||['Quasar','Binary black hole'].includes(job.type)||id==='0:0:520:0';
+  const color=polar?polarPalette(id,variant).jet:
+    magnetar?magnetarPalette(id,variant).jet:'#c7c0ff';
+  const dust=Array.from({length:144},(_,i)=>{
+    const roll=tag=>F.random(id+'/tapping/'+i+'/'+tag);
+    return {depth:roll('depth'),angle:roll('angle')*Math.PI*2,
+      radius:.14+roll('radius')*.86,speed:.58+roll('speed')*.6,light:.11+roll('light')*.54};
+  });
+  const active=blackHole&&blackHoleActive(source);
+  return {id,type:job.type,active,hasJet,color,dust,variant};
+}
+
+function paintJetInterior(ctx,width,height,color,dust,time,entry){
+  const reach=Math.hypot(width,height)*.72;
+  const x=width*(.50+Math.sin(time*.66)*.018);
+  const y=height*(.48+Math.cos(time*.54)*.024);
+  const spin=time*2.7;
+  const wall=(depth,lane,offset=1)=>{
+    const angle=lane+spin-depth*5.2;
+    const spread=reach*(.032+depth**1.45*1.35)*offset;
+    const radius=spread*(1+.11*Math.cos(lane*3-depth*5)+.07*Math.sin(lane*5+depth*7));
+    return [x+Math.cos(angle)*radius,y+Math.sin(angle)*radius*.84];
+  };
+  ctx.save();
+  ctx.globalAlpha=entry;
+  const wash=ctx.createRadialGradient(x,y,0,x,y,reach);
+  wash.addColorStop(0,'#04050cf4');
+  wash.addColorStop(.19,'#090a19dc');
+  wash.addColorStop(.57,color+'48');
+  wash.addColorStop(1,color+'70');
+  ctx.fillStyle=wash;
+  ctx.fillRect(0,0,width,height);
+
+  // The wall is projected from the jet axis. Ribs translate toward the cockpit
+  // while the asymmetric filaments rotate around the full circumference.
+  for(let i=0;i<18;i++){
+    const lane=i*Math.PI/9;
+    ctx.beginPath();
+    for(let n=0;n<=22;n++)ctx.lineTo(...wall(n/22,lane));
+    for(let n=22;n>=0;n--)ctx.lineTo(...wall(n/22,lane+.19));
+    ctx.closePath();
+    ctx.fillStyle=color;
+    ctx.globalAlpha=entry*(.075+.095*(.5+.5*Math.sin(i*2.3+time*1.5)));
+    ctx.fill();
+    ctx.globalAlpha=entry*(.21+.24*(.5+.5*Math.sin(i*2.3+time*1.5)));
+    ctx.strokeStyle=color;
+    ctx.lineWidth=.8+(i%3)*.65;
+    ctx.beginPath();
+    for(let n=1;n<=24;n++)ctx.lineTo(...wall(n/24,lane));
+    ctx.stroke();
+  }
+  ctx.strokeStyle=color;
+  for(let i=0;i<12;i++){
+    const depth=(i/12+time*.46)%1;
+    ctx.globalAlpha=entry*Math.sin(depth*Math.PI)*.21;
+    ctx.lineWidth=.6+depth*2.8;
+    ctx.beginPath();
+    for(let n=0;n<=54;n++)ctx.lineTo(...wall(depth,n*Math.PI/27));
+    ctx.closePath();
+    ctx.stroke();
+  }
+  ctx.lineCap='round';
+  for(const grain of dust){
+    const depth=(grain.depth+time*.36*grain.speed)%1;
+    const offset=.68+grain.radius*.4;
+    ctx.globalAlpha=entry*grain.light*Math.sin(Math.PI*depth)**.65;
+    ctx.lineWidth=.6+depth*2.4;
+    ctx.beginPath();
+    ctx.moveTo(...wall(depth,grain.angle,offset));
+    ctx.lineTo(...wall(depth+.014+.04*depth,grain.angle,offset));
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+let harvestLens;
+function prepareHarvestLens({ctx,width,height}){
+  if(harvestLens===undefined)harvestLens=createHarvestLens();
+  const lens=harvestLens??createSoftwareHarvestLens();
+  lens.capture(ctx.canvas,width,height);
+  return lens.draw;
+}
+
+function createHarvestLens(){
+  const target=document.createElement('canvas');
+  const gl=target.getContext('webgl',{alpha:false,antialias:false,preserveDrawingBuffer:true});
+  if(!gl)return null;
+  const shader=(type,source)=>{
+    const stage=gl.createShader(type);
+    gl.shaderSource(stage,source);
+    gl.compileShader(stage);
+    return stage;
+  };
+  const vertex=shader(gl.VERTEX_SHADER,`
+    attribute vec2 point;
+    varying vec2 uv;
+    void main(){uv=point*.5+.5;gl_Position=vec4(point,0.,1.);}
+  `);
+  const fragment=shader(gl.FRAGMENT_SHADER,`
+    precision mediump float;
+    uniform sampler2D sky;
+    uniform vec2 center;
+    uniform vec2 metric;
+    uniform float well;
+    uniform float proximity;
+    varying vec2 uv;
+    void main(){
+      vec2 ray=(uv-center)*metric;
+      float radius=max(length(ray),0.008);
+      float bend=proximity*well*well/(radius*radius+well*well*.12);
+      float drag=proximity*.58*exp(-radius/(well*2.7));
+      vec2 deflected=mat2(cos(drag),-sin(drag),sin(drag),cos(drag))*ray;
+      vec2 lookup=center+(deflected*(1.-bend*1.48))/metric;
+      vec2 folded=1.-abs(mod(lookup,2.)-1.);
+      gl_FragColor=texture2D(sky,folded);
+    }
+  `);
+  const program=gl.createProgram();
+  gl.attachShader(program,vertex);
+  gl.attachShader(program,fragment);
+  gl.linkProgram(program);
+  gl.deleteShader(vertex);
+  gl.deleteShader(fragment);
+  if(!gl.getProgramParameter(program,gl.LINK_STATUS))return null;
+  gl.useProgram(program);
+  const buffer=gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+  const point=gl.getAttribLocation(program,'point');
+  gl.enableVertexAttribArray(point);
+  gl.vertexAttribPointer(point,2,gl.FLOAT,false,0,0);
+  const texture=gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D,texture);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+  const uniform=Object.fromEntries(['center','metric','well','proximity'].map(name=>[name,gl.getUniformLocation(program,name)]));
+  return {
+    capture(canvas,width,height){
+      const resolution=Math.min(1,1400/Math.max(width,height));
+      target.width=Math.max(1,Math.round(width*resolution));
+      target.height=Math.max(1,Math.round(height*resolution));
+      gl.viewport(0,0,target.width,target.height);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,canvas);
+    },
+    draw(ctx,width,height,x,y,radius,approach){
+      if(gl.isContextLost())return false;
+      const scale=Math.min(width,height);
+      gl.uniform2f(uniform.center,x/width,1-y/height);
+      gl.uniform2f(uniform.metric,width/scale,height/scale);
+      gl.uniform1f(uniform.well,radius/scale);
+      gl.uniform1f(uniform.proximity,approach);
+      gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+      ctx.drawImage(target,0,0,width,height);
+      return true;
+    },
+  };
+}
+
+function createSoftwareHarvestLens(){
+  const target=document.createElement('canvas');
+  const paint=target.getContext('2d',{alpha:false,willReadFrequently:true});
+  let sky,frame;
+  const reflect=(value,size)=>{
+    const limit=size-1;
+    const wrapped=((value%(limit*2))+limit*2)%(limit*2);
+    return Math.round(limit-Math.abs(wrapped-limit));
+  };
+  return {
+    capture(canvas,width,height){
+      const resolution=Math.min(1,360/Math.max(width,height));
+      target.width=Math.max(2,Math.round(width*resolution));
+      target.height=Math.max(2,Math.round(height*resolution));
+      paint.drawImage(canvas,0,0,target.width,target.height);
+      sky=paint.getImageData(0,0,target.width,target.height).data;
+      frame=paint.createImageData(target.width,target.height);
+    },
+    draw(ctx,width,height,x,y,radius,approach){
+      const w=target.width,h=target.height;
+      const cx=x*w/width,cy=y*h/height,well=radius*w/width;
+      const wellSquared=well*well;
+      for(let row=0;row<h;row++)for(let col=0;col<w;col++){
+        const dx=col-cx,dy=row-cy,r2=dx*dx+dy*dy;
+        const bend=1-approach*wellSquared*1.48/(r2+wellSquared*.12);
+        const drag=approach*.58*Math.exp(-Math.sqrt(r2)/(well*2.7));
+        const sx=reflect(cx+(dx*Math.cos(drag)+dy*Math.sin(drag))*bend,w);
+        const sy=reflect(cy+(dy*Math.cos(drag)-dx*Math.sin(drag))*bend,h);
+        const from=(sy*w+sx)*4,to=(row*w+col)*4;
+        frame.data[to]=sky[from];
+        frame.data[to+1]=sky[from+1];
+        frame.data[to+2]=sky[from+2];
+        frame.data[to+3]=255;
+      }
+      paint.putImageData(frame,0,0);
+      ctx.drawImage(target,0,0,width,height);
+      return true;
+    },
+  };
+}
+
+function paintDiskInterior(ctx,width,height,x,y,angle,palette,dust,time,entry){
+  const reach=Math.hypot(width,height);
+  const [,edge,mid,hot,warm]=palette;
+  const color=hot.slice(0,7);
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.rotate(angle);
+  for(let i=0;i<9;i++){
+    const layer=i-4;
+    const shift=layer*height*.11+Math.sin(layer*2.1+time*(.8+i*.055))*height*.055;
+    const thickness=height*(.13+(i%3)*.035);
+    const haze=ctx.createLinearGradient(0,shift-thickness,0,shift+thickness);
+    haze.addColorStop(0,color+'00');
+    haze.addColorStop(.38,layer%2===0?warm:mid);
+    haze.addColorStop(.53,color+'64');
+    haze.addColorStop(1,color+'00');
+    ctx.fillStyle=haze;
+    ctx.globalAlpha=entry*(.20+Math.abs(layer)*.047);
+    ctx.beginPath();
+    ctx.moveTo(-reach,shift-thickness);
+    ctx.quadraticCurveTo(-reach*.09,shift-height*.17,reach,shift-thickness*.45);
+    ctx.lineTo(reach,shift+thickness*.80);
+    ctx.quadraticCurveTo(reach*.08,shift+height*.18,-reach,shift+thickness);
+    ctx.fill();
+  }
+
+  // Nearby plasma travels above and below the camera, with thinner lanes extending
+  // toward the center of the disk.
+  ctx.lineCap='round';
+  for(let i=0;i<dust.length*2;i++){
+    const grain=dust[i%dust.length];
+    const depth=(grain.depth+time*grain.speed*.34+(i>=dust.length?.47:0))%1;
+    const side=grain.angle<Math.PI?-1:1;
+    const lane=Math.sin(grain.angle*2.9)*height*.87;
+    const position=d=>[side*reach*(.01+d*d*.96),lane*d**1.25+Math.sin(d*3.8+grain.angle+time*.65)*height*.105*d];
+    const end=depth+.06+.17*depth;
+    ctx.globalAlpha=entry*grain.light*Math.sin(Math.PI*depth)*.91;
+    ctx.strokeStyle=grain.speed>.93?color:grain.speed>.71?warm:edge;
+    ctx.lineWidth=.6+depth*(i%9===0?11:4.7);
+    ctx.beginPath();
+    ctx.moveTo(...position(depth));
+    ctx.quadraticCurveTo(...position((depth+end)/2),...position(end));
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function paintSingularityPass({ctx,width,height},scene,elapsed,exitProgress,still,descent){
+  const {id,type,active,hasJet,color,dust,variant}=scene;
+  const size=Math.min(width,height);
+  const time=still?0:elapsed;
+  const entry=still?1:easeJump(Math.min(1,descent/3.15));
+  const exit=exitProgress==null?0:easeJump(Math.max(0,Math.min(1,exitProgress)));
+  const approach=entry*(1-exit);
+  const angle=orbitalPlaneAngle(id);
+  const drawCompact=(x,y,span,palette,diskFrontOpacity)=>{
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.scale(span/100,span/100);
+    paintCompactMotion(ctx,0,0,type,id,time,100,active,angle,palette,false,variant,undefined,diskFrontOpacity);
+    ctx.restore();
+  };
+  if(hasJet){
+    const inside=easeJump(Math.max(0,(approach-.48)/.52));
+    if(inside<1){
+      let pole=-Math.PI/2+angle;
+      if(compactMotionType(type)==='polar'){
+        const roll=tag=>F.random(id+'/polar/'+tag);
+        const phase=F.random(id+'/compact-motion')*Math.PI*2;
+        const spin=phase+time*Math.PI*2000/polarSpinPeriod(type,id);
+        pole=polarBeamProjection(.9+roll('inclination')*.47,.10+roll('obliquity')*(type==='Pulsar'?.52:.39),
+          (roll('orientation')-.5)*1.20,spin).angle;
+      }
+      const span=size*(.15+.81*approach);
+      const axis=span*.94*approach;
+      const entryX=type==='Binary black hole'?Math.cos(angle)*span*.24*approach:0;
+      const entryY=type==='Binary black hole'?Math.sin(angle)*span*.24*approach:0;
+      drawCompact(width*.5-Math.cos(pole)*axis-entryX,height*.48-Math.sin(pole)*axis-entryY,span);
+    }
+    if(inside>0)paintJetInterior(ctx,width,height,color,dust,time,inside);
+    return;
+  }
+
+  const gx=width*(.50+(active?.19:.13)*approach)+Math.sin(time*.54)*size*.061*approach;
+  const gy=height*(.47-(active?.13:.028)*approach)+Math.cos(time*.69)*size*.041*approach;
+  const span=size*(.21+(active?2.36:2.94)*approach);
+  const well=span*(active?.22:.16);
+  if(approach>.002&&!scene.lens?.(ctx,width,height,gx,gy,well,approach)){
+    bendBlackHoleLight(ctx,gx,gy,well*(.9+.9*approach),type);
+  }
+  const vanishingX=width*.22,vanishingY=height*.36;
+  const screenReach=Math.hypot(width,height);
+  const project=(angle,distance)=>{
+    const x=vanishingX+Math.cos(angle)*distance;
+    const y=vanishingY+Math.sin(angle)*distance;
+    const dx=x-gx,dy=y-gy;
+    const r=Math.hypot(dx,dy);
+    const stretch=1+approach*.92*well**2/(well**2+r*r);
+    const twist=approach*.44*Math.exp(-r/(well*1.45));
+    return [gx+(dx*Math.cos(twist)-dy*Math.sin(twist))*stretch,gy+(dx*Math.sin(twist)+dy*Math.cos(twist))*stretch];
+  };
+  ctx.save();
+  const shadow=ctx.createRadialGradient(gx,gy,well*.55,gx,gy,well*2.7);
+  shadow.addColorStop(0,'#010208e8');
+  shadow.addColorStop(.65,'#03040b75');
+  shadow.addColorStop(1,'#03040b00');
+  ctx.globalAlpha=approach;
+  ctx.fillStyle=shadow;
+  ctx.fillRect(0,0,width,height);
+  ctx.strokeStyle='#c8d8ff';
+  for(const streak of dust){
+    const depth=((streak.depth-time*.17*streak.speed)%1+1)%1;
+    const reach=screenReach*streak.radius;
+    const start=depth*reach,trail=(.055+.12*depth)*reach;
+    ctx.globalAlpha=approach*streak.light*Math.sin(Math.PI*depth)*.94;
+    ctx.lineWidth=.65+depth*1.65;
+    ctx.beginPath();
+    ctx.moveTo(...project(streak.angle,start));
+    for(let i=1;i<=8;i++)ctx.lineTo(...project(streak.angle,start+trail*i/8));
+    ctx.stroke();
+  }
+  ctx.restore();
+  const palette=active?accretionDiskPalette(type,id):undefined;
+  const inside=active?easeJump(Math.max(0,(approach-.52)/.48)):0;
+  const outsideRing=1-easeJump(Math.min(1,2*inside));
+  drawCompact(gx,gy,span,palette,outsideRing);
+  if(inside>0)paintDiskInterior(ctx,width,height,width*.25,height*.47+Math.sin(time*.72)*size*.087,
+    angle-.10+Math.sin(time*.45)*.23,palette,dust,time,inside);
+}
+
 function prepareCoronaPass(job,core=false){
   const color=F.classes[job.type]??'#ffd08d';
   const surface=document.createElement('canvas');
@@ -2435,15 +2827,17 @@ function prepareCoronaPass(job,core=false){
   ctx.arc(360,360,radius,0,Math.PI*2);
   ctx.clip();
   paintBody(ctx,360,360,radius,job.type,job.name,null,true);
-  const skin=stellarSurface(job.location+'/'+job.name,job.type);
+  const system=F.recordAt(state.seed,job.location);
+  const source=system&&F.harvestStellarObject(system,job.sourceId??'primary');
+  const id=source?.type===job.type?source.id:job.location+'/'+job.name;
+  const skin=stellarSurface(id,job.type);
   if(skin)paintStellarSurface(ctx,360,360,radius,skin);
   const filaments=Array.from({length:44},(_,index)=>{
     const roll=tag=>F.random(job.name+'/corona-pass/'+index+'/'+tag);
     return {phase:roll('phase'),latitude:roll('latitude'),length:.03+roll('length')*.19,
       drift:.031+roll('drift')*.047,opacity:.08+roll('brightness')*.22};
   });
-  const source=F.recordAt(state.seed,job.location);
-  const flares=solarFlares(state.seed,source?.type===job.type?source:{type:job.type,id:job.location+'/'+job.name});
+  const flares=solarFlares(state.seed,{type:job.type,id});
   const spikes=Array.from({length:12},(_,i)=>{
     const roll=tag=>F.random(job.location+'/corona-spike/'+i+'/'+tag);
     return {phase:roll('phase'),x:roll('x'),rise:.045+roll('rise')**1.5*.23,

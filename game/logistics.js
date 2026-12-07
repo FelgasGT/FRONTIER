@@ -12,19 +12,27 @@
       refinery: { name: 'Refinery', cost: [32,18,0], max: 3, power: 1, info: 'Processes crystal into usable alloy.' },
       lab: { name: 'Research lab', cost: [70,42,8], max: 2, power: 2, info: 'Refines exotic samples and prepares late-game projects.' },
       beacon: { name: 'Trade beacon', cost: [45,24,0], max: 3, power: 1, info: 'Contacts merchant relays. Upgrades extend trading range.' },
+      // Clan bases only: defenses against pirate raids.
+      turrets: { name: 'Defense grid', cost: [60,30,4], max: 3, power: 2, clan: true, info: 'Turret batteries that fight off pirate raids. Each level adds 10 defense.' },
+      shield: { name: 'Shield generator', cost: [80,50,8], max: 2, power: 3, clan: true, info: 'Adds 5 defense per level and keeps queued jobs running through a raid.' },
+      // Clan bases at the Planet layer: extraction sites that feed the treasury every hour.
+      rig: { name: 'Mining rig', cost: [70,30,0], max: 3, power: 2, clan: true, layer: 'planet', info: 'Strip-mines the surface for alloy, with some crystal.' },
+      drill: { name: 'Deep drill', cost: [90,50,6], max: 3, power: 3, clan: true, layer: 'planet', info: 'Bores into the crust for crystal and traces of exotics.' },
+      atmos: { name: 'Atmosphere processor', cost: [110,60,10], max: 2, power: 3, clan: true, layer: 'planet', info: 'Filters the atmosphere for crystal and exotic gases. Needed for terraforming.' },
     };
     // Homebase plot: buildings occupy rectangular footprints on a tile grid.
     const plot = { cols: 12, rows: 9 };
     // Clan bases carry a larger plot on the base record; personal bases use the standard one.
     const plotOf = state => state.home?.plot || plot;
     const footprints = { dock:[3,3], garage:[3,2], factory:[3,2], depot:[2,2], shipyard:[3,3], power:[2,2],
-      scanner:[2,2], trade:[2,2], refinery:[2,2], lab:[2,2], beacon:[2,2] };
+      scanner:[2,2], trade:[2,2], refinery:[2,2], lab:[2,2], beacon:[2,2], turrets:[2,2], shield:[2,2], rig:[2,2], drill:[2,2], atmos:[2,2] };
     const defaultLayout = { dock:[1,3], garage:[1,1], depot:[4,4], factory:[6,4], refinery:[6,2], power:[8,2],
-      shipyard:[6,6], trade:[1,6], lab:[9,4], scanner:[9,6], beacon:[4,1] };
+      shipyard:[6,6], trade:[1,6], lab:[9,4], scanner:[9,6], beacon:[4,1], turrets:[13,1], shield:[13,4], rig:[17,1], drill:[17,4], atmos:[17,7] };
     // Linked neighbours (touching footprints) speed up a building's production line.
     const synergies = { factory:['depot','refinery','power'], refinery:['factory','power'], lab:['scanner','power'],
       scanner:['lab','power'], shipyard:['factory','garage'], trade:['dock'], dock:['depot','garage','trade'],
-      depot:['factory','dock'], garage:['dock','shipyard'], power:['factory','refinery','lab','scanner'], beacon:['dock','trade'] };
+      depot:['factory','dock'], garage:['dock','shipyard'], power:['factory','refinery','lab','scanner'], beacon:['dock','trade'],
+      turrets:['power','shield'], shield:['power','turrets'], rig:['refinery','power','drill'], drill:['refinery','lab','rig'], atmos:['lab','power'] };
     const linkBonus = .12, maxLinks = 3;
     const colonyKit = [30,16,0];
     const rockCandidates = [[0,0],[11,0],[0,8],[11,8],[10,1],[0,5],[11,6],[4,7],[3,8],[10,8],[11,3],[5,0]];
@@ -44,9 +52,10 @@
       refine: { lane: 'refinery', name: 'Refine alloy', cost: [0,10,0], time: 150000, reward: [16,0,0] },
       research: { lane: 'lab', name: 'Refine exotic sample', cost: [8,7,0], time: 300000, reward: [0,0,3] },
       scan: { lane: 'scanner', name: 'Search for a rare signature', cost: [18,14,3], time: 720000 },
+      drone: { lane: 'factory', name: 'Patrol drone', cost: [10,6,0], time: 150000, item: 'drone', clan: true },
     };
-    const items = { tools: 'Tool kits', parts: 'Ship components', modules: 'Module chassis', tradeDepot: 'Packed trade depots',parcel:'Sealed parcels' };
-    const itemSpace = { tools: 1, parts: 1, modules: 1, tradeDepot: 4,parcel:1 };
+    const items = { tools: 'Tool kits', parts: 'Ship components', modules: 'Module chassis', tradeDepot: 'Packed trade depots',parcel:'Sealed parcels',drone:'Patrol drones' };
+    const itemSpace = { tools: 1, parts: 1, modules: 1, tradeDepot: 4,parcel:1,drone:1 };
     const beaconRanges = [0,18,45,85];
     const beaconCosts = [[45,24,0],[78,42,6],[122,70,14]];
     const beaconOffers = [
@@ -65,6 +74,9 @@
     const docked = state => !!state.home && state.location === state.home.system && state.home.docked;
     const level = (state, id) => state.home?.buildings[id] || 0;
     const factorySlots = 2;
+    // Pilot career perks; career.js registers itself as F.career.
+    const perk = (state, id) => !!F.career?.has(state, id);
+    const factoryCapacity = state => factorySlots + (perk(state,'double-shift') ? 1 : 0);
     const factoryUsed = state => Object.values(state.home?.factoryStock||{}).reduce((sum,n)=>sum+n,0);
     const availableItem = (state,id) => (state.home?.stock[id]||0)+(state.home?.factoryStock?.[id]||0);
     function spendItem(state,id,amount=1) {
@@ -104,13 +116,15 @@
       return state;
     }
     function grid(state) {
-      return { supply: 2 + level(state,'power') * 5,
+      // A clan base developed to the Planet layer adds a planetary grid of 10.
+      return { supply: 2 + level(state,'power') * 5 + (state.home?.layer === 'planet' ? 10 : 0),
         draw: Object.entries(buildings).reduce((sum,[id,building]) => sum + level(state,id) * building.power,0) };
     }
     function buildCost(state,id) {
       const n = level(state,id);
       if (id === 'beacon') return beaconCosts[n] || beaconCosts.at(-1);
-      return id === 'dock' ? [28,12,0] : buildings[id].cost.map(amount => Math.ceil(amount * (id === 'trade' ? 1 : 1 + n * .65)));
+      const cost = id === 'dock' ? [28,12,0] : buildings[id].cost.map(amount => Math.ceil(amount * (id === 'trade' ? 1 : 1 + n * .65)));
+      return perk(state,'scrap-saver') ? cost.map(amount => Math.ceil(amount * .9)) : cost;
     }
     const beaconRange = state => beaconRanges[level(state,'beacon')];
     function barterQuote(state,offer,now=Date.now()) {
@@ -126,6 +140,9 @@
       if (!building) return 'Unknown building.';
       const error = remoteError(state);
       if (error) return error;
+      if (building.clan && !state.home.clanId) return 'Clan bases only.';
+      if (building.layer === 'planet' && state.home.layer !== 'planet') return 'Expand the clan base to the Planet layer first.';
+      if (id === 'atmos' && state.home.world === 'Barren / Airless') return 'This world has no atmosphere to process.';
       if(state.home.jobs.construction)return 'Construction queue is busy.';
       if (level(state,id) >= building.max) return 'Already at maximum level.';
       if (['shipyard','scanner','lab','trade'].includes(id) && !level(state,'power')) return 'Build the power plant first.';
@@ -136,8 +153,8 @@
       return '';
     }
     function constructionTime(state,id) {
-      const baseline={dock:2,garage:3,factory:2,depot:2,shipyard:6,power:3,scanner:7,trade:4,refinery:3,lab:5,beacon:3};
-      return (baseline[id]+level(state,id)*3)*60000;
+      const baseline={dock:2,garage:3,factory:2,depot:2,shipyard:6,power:3,scanner:7,trade:4,refinery:3,lab:5,beacon:3,turrets:4,shield:5,rig:4,drill:6,atmos:7};
+      return Math.round((baseline[id]+level(state,id)*3)*60000*(perk(state,'site-foreman')?.9:1));
     }
     function rocks(state) {
       if(!state.home)return [];
@@ -204,9 +221,10 @@
       const error = remoteError(state);
       if (!recipe) return 'Unknown production recipe.';
       if (error) return error;
+      if (recipe.clan && !state.home.clanId) return 'Clan bases only.';
       if (!level(state,recipe.lane)) return 'Build the ' + buildings[recipe.lane].name.toLowerCase() + ' first.';
       if (state.home.jobs[recipe.lane]) return 'This production line is busy.';
-      if (recipe.item && factoryUsed(state)>=factorySlots) return 'Factory output is full. Use, load, or store a finished item first.';
+      if (recipe.item && factoryUsed(state)>=factoryCapacity(state)) return 'Factory output is full. Use, load, or store a finished item first.';
       if (!canPay(state.resources,recipe.cost)) return 'Gather the listed materials.';
       return '';
     }
@@ -273,7 +291,8 @@
       },0);
       const alloy = route.mix === 'alloy' ? .82 : route.mix === 'crystal' ? .24 : route.world === 'Ice world' || route.world === 'Ocean world' ? .42 : .62;
       const linked = links(state,'trade').includes('dock') ? 1.1 : 1;
-      return [total * alloy * linked,total * (1-alloy) * linked];
+      const tycoon = perk(state,'tycoon') ? 1.15 : 1;
+      return [total * alloy * linked * tycoon,total * (1-alloy) * linked * tycoon];
     }
     function advance(state, now) {
       if (!state.home) return false;
@@ -556,7 +575,7 @@
     }
     return { buildings,hulls,recipes,items,itemSpace,init,advance,handle,docked,dockError,remoteError,remote,fittingError,
       spaces,used,occupied,hasCargo,holdLimits,cargoError,addCargo,level,grid,buildCost,buildingQuote,constructionTime,jobDuration,productionQuote,hullQuote,fleet,routeEligibility,rates,
-      beaconOffers,beaconRange,barterQuote,factorySlots,factoryUsed,availableItem,spendItem,
+      beaconOffers,beaconRange,barterQuote,factorySlots,factoryCapacity,factoryUsed,availableItem,spendItem,
       plot,plotOf,footprints,synergies,linkBonus,maxLinks,colonyKit,rocks,layout,canPlace,links,linkFactor };
   }
   if (typeof module === 'object') module.exports = attach;

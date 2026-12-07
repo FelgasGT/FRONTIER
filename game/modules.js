@@ -11,7 +11,7 @@
         { name:'Field Skimmer',size:1,draw:0,cost:[10,5,0],harvestRates:{gas_giant_skim:1} },
         { name:'Corona Siphon',size:1,draw:1,cost:[26,14,3],harvestRates:{gas_giant_skim:2,main_sequence_siphon:1} },
         { name:'Abyssal Tap',size:2,draw:2,cost:[48,28,8],
-          harvestRates:{gas_giant_skim:3.5,main_sequence_siphon:2.5,dead_star_core_siphon:1,singularity_tap:1} },
+          harvestRates:{gas_giant_skim:3,main_sequence_siphon:2,dead_star_core_siphon:1,singularity_tap:1} },
       ],
       shield:[
         { name:'Shield Generator',size:1,draw:2,shield:12,recharge:3,cost:[24,14,2] },
@@ -251,12 +251,15 @@
       const array=grid.find(item=>item.kind==='survey');
       const activeTags=[...new Set([...(shape.tags||[]),...grid.flatMap(item=>spec(item).tags),...hardware.flatMap(item=>item.tags)])].sort();
       const weaponPower=hardware.reduce((sum,item)=>sum+item.power,0);
-      return { activeTags,capabilities:activeTags.filter(t=>tagLabels[t]).map(t=>tagLabels[t]),weaponPower,defenseScore:(shield?spec(shield).shield+(shape.shield||0):0)+weaponPower, drive, tank:Math.max(0,...power.map(item=>item.tier)), weapon:weapons.find(tier=>tier!==null)??null,
-        supply,draw,range:F.drives[drive].range+Math.max(0,power.length-1)*3+(shape.range||0),
+      // Pilot career perks apply to the flown ship (the state carries the career; garage ships do not).
+      const perk=id=>!!F.career?.has(subject,id);
+      const shieldValue=shield?Math.round((spec(shield).shield+(shape.shield||0))*(perk('shield-tuning')?1.1:1)):0;
+      return { activeTags,capabilities:activeTags.filter(t=>tagLabels[t]).map(t=>tagLabels[t]),weaponPower,defenseScore:shieldValue+weaponPower, drive, tank:Math.max(0,...power.map(item=>item.tier)), weapon:weapons.find(tier=>tier!==null)??null,
+        supply:supply+(perk('forge-master')?3:0),draw,range:Math.round((F.drives[drive].range+Math.max(0,power.length-1)*3+(shape.range||0))*(perk('range-extension')?1.1:1)),
         fuel:power.length?14+power.reduce((sum,item)=>sum+spec(item).capacity-14,0):0,
-        slots:hullSlots+cargo*4, limits:[100,100,20].map(value=>Math.round(value*(1+bonus))),
+        slots:hullSlots+cargo*4, limits:[100,100,20].map(value=>Math.round(value*(1+bonus)*(perk('deep-hold')?1.2:1))),
         ammo:hardware.reduce((sum,weapon)=>sum+weapon.ammo,0), scoop:grid.find(item=>item.kind==='scoop')?.tier??null,
-        shield:shield?spec(shield).shield+(shape.shield||0):0,recharge:shield?spec(shield).recharge:0,
+        shield:shieldValue,recharge:shield?spec(shield).recharge:0,
         survey:array?array.tier+1:0,
         cells:shape.cells,hull:shape.hull,mass:shape.mass,thrust:shape.thrust,agility:shape.agility,efficiency:shape.efficiency,people:6+passengerBays*50 };
     }
@@ -360,6 +363,8 @@
         }
       }
       if(debugWeapons.some(Boolean))candidate.debugWeapons=debugWeapons;
+      // Workshop perk: drives and weapons cost 15% less to fabricate.
+      if(F.career?.has(state,'workshop')&&(type==='module-mount'||target?.startsWith?.('drive/')))cost=cost.map(n=>Math.ceil(n*.85));
       const error=validation(state,candidate);
       if(error)return {error};
       if(debug)return {candidate,cost:[0,0,0],returned,name};

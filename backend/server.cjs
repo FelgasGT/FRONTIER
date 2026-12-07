@@ -25,7 +25,7 @@ function validateSave(s){validateTree(s);if(!s||s.version!==1||s.seed!==SEED||!A
 function cookie(req){const m=(req.headers.cookie||'').match(/(?:^|;\s*)frontier_session=([a-f0-9]{64})(?:;|$)/);return m?.[1];}
 async function auth(req){const token=cookie(req);if(!token)throw error(401,'Sign in to your pilot');const r=await pool.query('SELECT u.id,u.username FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()',[hash(token)]);if(!r.rowCount)throw error(401,'Session expired. Sign in again');return r.rows[0];}
 async function lockPlayer(c,user){await c.query('SELECT id FROM worlds WHERE id=$1 FOR UPDATE',[WORLD]);const r=await c.query('SELECT * FROM players WHERE user_id=$1 AND world_id=$2 FOR UPDATE',[user.id,WORLD]);if(!r.rowCount)throw error(404,'Pilot not found');return r.rows[0];}
-async function hydrate(c,p){const s=structuredClone(p.state);for(const id of Object.keys(s.deepScans??{})){if(s.deepScans[id]==='Black dwarf')s.deepScans[id]='White dwarf';}if(p.active_base_id){const b=(await c.query('SELECT * FROM bases WHERE id=$1 FOR UPDATE',[p.active_base_id])).rows[0];if(!b||b.owner_player_id!==p.id)throw error(403,'Base access denied');s.home={...b.data,docked:!!s.homeDocked};}const salvage=await c.query('SELECT system_id,mined_at FROM world_salvage WHERE world_id=$1',[WORLD]);s.sharedSalvage=Object.fromEntries(salvage.rows.map(x=>[x.system_id,Number(x.mined_at)]));const market=await c.query('SELECT offer_id,ready_at FROM world_market WHERE world_id=$1',[WORLD]);s.sharedMarket=Object.fromEntries(market.rows.map(x=>[x.offer_id,Number(x.ready_at)]));return s;}
+async function hydrate(c,p){const s=structuredClone(p.state);for(const id of Object.keys(s.deepScans??{})){if(s.deepScans[id]==='Black dwarf')s.deepScans[id]='White dwarf';}if(p.active_base_id){const b=(await c.query('SELECT * FROM bases WHERE id=$1 FOR UPDATE',[p.active_base_id])).rows[0];if(!b||b.owner_player_id!==p.id)throw error(403,'Base access denied');s.home={...b.data,docked:!!s.homeDocked};}const salvage=await c.query('SELECT system_id,mined_at FROM world_salvage WHERE world_id=$1',[WORLD]);s.sharedSalvage=Object.fromEntries(salvage.rows.map(x=>[x.system_id,Number(x.mined_at)]));const market=await c.query('SELECT offer_id,ready_at FROM world_market WHERE world_id=$1',[WORLD]);s.sharedMarket=Object.fromEntries(market.rows.map(x=>[x.offer_id,Number(x.ready_at)]));Ports.mergeTradeMaterials(s.cargo);for(const ship of s.home?.ships??[])Ports.mergeTradeMaterials(ship.cargo);return s;}
 function balances(s){return structuredClone({resources:s.resources,credits:Ports.wallet(s),cargo:s.cargo||null,baseStock:s.home?.stock||null,factoryStock:s.home?.factoryStock||null});}
 async function system(c,p,id,arrival=false){
  const old=await c.query('SELECT data FROM systems WHERE world_id=$1 AND system_id=$2',[WORLD,id]);
@@ -96,12 +96,13 @@ function combatResolve(state,command){
  next.battle=null;
  let message;
  if(outcome==='victory'){
-  const overflow=F.logistics.cargoError(next,enemy.reward);
-  if(overflow)next.cargoDrops[next.location]=enemy.reward;
-  else F.logistics.addCargo(next,enemy.reward);
+  const spoils=Career.has(state,'warlord')?enemy.reward.map(n=>Math.ceil(n*1.5)):enemy.reward;
+  const overflow=F.logistics.cargoError(next,spoils);
+  if(overflow)next.cargoDrops[next.location]=spoils;
+  else F.logistics.addCargo(next,spoils);
   if(!next.victories.includes(next.location))next.victories.push(next.location);
   message=overflow?'Patrol defeated. Its cargo remains here until you have space.':
-   'Patrol defeated. Loaded '+enemy.reward.map((amount,i)=>amount?amount+' '+F.resources[i].toLowerCase():'').filter(Boolean).join(', ')+'.';
+   'Patrol defeated. Loaded '+spoils.map((amount,i)=>amount?amount+' '+F.resources[i].toLowerCase():'').filter(Boolean).join(', ')+'.';
  }else if(outcome==='defeat')message='Emergency disengagement with 1 hull. Land at homebase for repairs.';
  else message='Disengaged. The patrol remains in the system.';
  next.log=[{text:message,kind:'combat'},...(next.log||[])].slice(0,60);
@@ -132,6 +133,7 @@ function nameBookmark(state,command){
 }
 async function persist(c,p,s,action,before){const stored=structuredClone(s);if(s.home){const data=structuredClone(s.home);stored.homeDocked=!!data.docked;delete data.docked;data.owner=p.id;data.groupId=null;const planet=String(data.planetId??data.planet??'home');if(p.active_base_id){await c.query('UPDATE bases SET data=$1,revision=revision+1 WHERE id=$2 AND owner_player_id=$3',[data,p.active_base_id,p.id]);}else{p.active_base_id=uuid();try{await c.query('INSERT INTO bases(id,world_id,owner_player_id,system_id,planet_key,data) VALUES($1,$2,$3,$4,$5,$6)',[p.active_base_id,WORLD,p.id,data.system,planet,data]);}catch(e){if(e.code==='23505')throw error(409,'Another base already occupies this planet');throw e;}}}delete stored.home;delete stored.sharedSalvage;delete stored.sharedMarket;delete stored.clan;p.revision++;p.state=stored;await c.query('UPDATE players SET state=$1,revision=$2,active_base_id=$3,updated_at=now() WHERE id=$4',[stored,p.revision,p.active_base_id,p.id]);const after=balances(s);if(JSON.stringify(before)!==JSON.stringify(after))await c.query('INSERT INTO economy_ledger(world_id,player_id,action,balances_before,balances_after) VALUES($1,$2,$3,$4,$5)',[WORLD,p.id,action,before,after]);}
 const Ports=require('./game/ports.js')(F);
+const Career=require('./game/career.js')(F);
 const Rings=require('./game/rings.js')(F);
 function ringExtraction(state,star,command,now){
  if(state.scoop||state.battle||state.interstice||state.portDock||state.home?.docked||!F.surveys(state).includes(star.id))
@@ -149,7 +151,8 @@ function ringExtraction(state,star,command,now){
  const key=id+'/'+item.id;
  if((state.ringExtraction?.[key]??0)>now)return {error:'This pocket is depleted. Look for another seam.'};
  const free=Math.max(0,Ports.freightLimit(state)-Ports.freightUsed(state));
- const count=Math.min(Math.floor(free/item.volume),Math.max(1,Math.floor(hit.concentration*6)));
+ const yieldUnits=Math.max(1,Math.floor(hit.concentration*6));
+ const count=Math.min(Math.floor(free/item.volume),(Career.has(state,'rich-veins')?Math.ceil(yieldUnits*1.15):yieldUnits)+(Career.has(state,'clean-cuts')?1:0));
  if(!count)return {error:'Your freight hold is full.'};
  const next=structuredClone(state);
  F.logistics.init(next);
@@ -184,14 +187,52 @@ async function portLedger(c,location){
 async function writePortLedger(c,location,inventory){
  await c.query('INSERT INTO port_markets(world_id,system_id,inventory) VALUES($1,$2,$3) ON CONFLICT(world_id,system_id) DO UPDATE SET inventory=excluded.inventory',[WORLD,location,inventory]);
 }
+async function marketPrices(c){
+ const {rows}=await c.query('SELECT item_id,base_price FROM economy_prices WHERE world_id=$1',[WORLD]);
+ return Object.fromEntries(rows.map(row=>[row.item_id,row.base_price]));
+}
+async function setMarketPrice(c,state,command){
+ if(!F.debugMode(state))return {error:'Enable Debug Mode to edit base prices.'};
+ const item=Ports.goods.find(g=>g.id===command.goods);
+ if(!item||!Number.isSafeInteger(command.price)||command.price<1||command.price>10000)
+  return {error:'Enter a whole base price between 1 and 10,000 Mr.'};
+ const prices=await marketPrices(c);
+ if((prices[item.id]??item.base)!==command.expected)return {error:'The shared base price changed. Refresh the economy and try again.'};
+ if(command.price===item.base)await c.query('DELETE FROM economy_prices WHERE world_id=$1 AND item_id=$2',[WORLD,item.id]);
+ else await c.query('INSERT INTO economy_prices(world_id,item_id,base_price) VALUES($1,$2,$3) ON CONFLICT(world_id,item_id) DO UPDATE SET base_price=excluded.base_price',[WORLD,item.id,command.price]);
+ return {state,message:item.name+' base price updated to '+command.price+' Mr.'};
+}
+async function economyOverview(c,state,target){
+ const known=F.surveys(state);
+ if(target&&!known.includes(target))throw error(404,'Survey this system before requesting its market data.');
+ const ids=target?[target]:known;
+ const {rows}=await c.query(`SELECT s.data,s.custom_name,m.inventory FROM systems s
+  LEFT JOIN port_markets m ON m.world_id=s.world_id AND m.system_id=s.system_id
+  WHERE s.world_id=$1 AND s.system_id=ANY($2::text[])`,[WORLD,ids]);
+ const prices=await marketPrices(c);
+ const now=Date.now();
+ const markets=rows.map(({data:star,custom_name,inventory})=>{
+  const site=Ports.sites(state.seed,star)[0];
+  const name=custom_name??star.name;
+  if(!site)return {id:star.id,name,market:false};
+  const ledger=Ports.produce(state,star,site,inventory??{},now);
+  const items=Ports.market(state,star,site,ledger,now,prices);
+  const profile=Ports.profile(star,site);
+  return {id:star.id,name,market:true,...profile,port:site.name,standing:Ports.standing(state,site),...Ports.marketBudget(star,site,ledger,now),
+   imports:items.filter(g=>g.demand&&g.demandUnits>0).slice(0,4).map(g=>g.name),
+   exports:items.filter(g=>g.supply&&g.stock>0).slice(0,4).map(g=>g.name),...(target?{items}:{})};
+ });
+ return {markets,prices:Ports.priceBook(prices),debug:F.debugMode(state)};
+}
 const freightReserve=4;
-async function dispatchFreight(c,state,origin,command,ledger,now){
+async function dispatchFreight(c,state,origin,command,ledger,now,prices){
  const issue=message=>({error:message});
  if(!state.home||state.home.system!==origin.id||state.home.docked||state.battle||state.scoop)
   return issue('Hail a port in your homebase system to dispatch a garage ship.');
  const site=Ports.sites(state.seed,origin).find(item=>item.id===command.site);
  if(!site||Ports.standing(state,site)<=-25)return issue('This origin port is unavailable.');
  const ship=state.home.ships.find(item=>item.id===command.ship);
+ if(!ship||ship.id===state.activeShip||state.home.routes?.some(route=>route.ships?.includes(ship.id)))return issue('Choose an idle garage ship.');
  if(state.freightRuns?.some(run=>run.ship===command.ship))return issue('That ship already has a freight run.');
  const destination=F.recordAt(state.seed,command.destination);
  if(!destination||destination.id===origin.id||!F.surveys(state).includes(destination.id))
@@ -204,44 +245,54 @@ async function dispatchFreight(c,state,origin,command,ledger,now){
  const eligibility=F.logistics.routeEligibility(state,{leg:ly},ship);
  if(eligibility)return issue(eligibility);
  const fuel=Math.ceil(ly*.56)+2;
- const input=Ports.market(state,origin,site,ledger,now).find(item=>item.id===command.goods);
+ const input=Ports.market(state,origin,site,ledger,now,prices).find(item=>item.id===command.goods);
  const limits=[command.quantity,command.buyLimit,command.sellLimit];
  if(!input||limits.some(n=>!Number.isSafeInteger(n)||n<1||n>10000)||command.quantity>100)
   return issue('Enter a commodity, quantity and valid price limits.');
  const qty=command.quantity, cost=qty*input.buy;
  if(input.buy>command.buyLimit||qty>input.stock||cost>Ports.wallet(state)||
-   qty*input.volume>Ports.freightLimit(ship)||!Number.isFinite(ship.fuel)||ship.fuel<2*fuel+freightReserve)
-  return issue('Check price limit, origin stock, credits, fitted freight space and round-trip fuel reserve.');
+   Ports.freightUsed(ship)+qty*input.volume>Ports.freightLimit({...ship,career:state.career})||!Number.isFinite(ship.fuel)||ship.fuel<2*fuel+freightReserve)
+  return issue('Check price limit, origin stock, Morrows, fitted freight space and round-trip fuel reserve.');
+ if(Number(input.id)<3&&(ship.cargo?.materials?.[Number(input.id)]??0)+qty>F.modules.stats(ship).limits[Number(input.id)])
+  return issue('That ship cannot carry this many construction materials.');
  const next=structuredClone(state);
  next.credits=Ports.wallet(state)-cost;
  next.home.ships.find(item=>item.id===ship.id).fuel-=2*fuel;
  next.freightRuns=[...(next.freightRuns??[]),{ship:ship.id,goods:input.id,quantity:qty,origin:origin.id,destination:destination.id,
-  sellLimit:command.sellLimit,cost,arrives:now+Math.max(30000,Math.round(ly*6500))}];
- await writePortLedger(c,origin.id,{...ledger,[input.id]:{stock:input.stock-qty,at:now}});
+  sellLimit:command.sellLimit,cost,fuelValue:Ports.fuelCharge(2*fuel),arrives:now+Math.round(Math.max(30000,Math.round(ly*6500))*(Career.has(state,'express-freight')?.75:1))}];
+ await writePortLedger(c,origin.id,Ports.changeBudget(origin,site,{...ledger,[input.id]:{stock:input.stock-qty,at:now}},now,cost));
  return {state:next,message:'Freight dispatched to '+destination.name+'.'};
 }
 async function settleFreight(c,p,state,now){
  const due=(state.freightRuns??[]).filter(run=>run.arrives<=now).sort((a,b)=>a.arrives-b.arrives);
+ if(!due.length)return false;
+ const prices=await marketPrices(c);
  for(const run of due){
   const destination=await system(c,p,run.destination);
   const site=Ports.sites(state.seed,destination)[0];
-  const ledger=await portLedger(c,run.destination);
-  const row=site&&Ports.market(state,destination,site,ledger,now).find(item=>item.id===run.goods);
+  const input=await portLedger(c,run.destination);
+  const ledger=site?Ports.produce(state,destination,site,input,now):input;
+  const row=site&&Ports.market(state,destination,site,ledger,now,prices).find(item=>item.id===run.goods);
   const ship=state.home?.ships.find(item=>item.id===run.ship);
   if(!ship)continue;
-  const sold=row&&row.sell>=run.sellLimit&&Ports.standing(state,site)>-25?Math.min(row.demandUnits,run.quantity):0;
+  const sold=row&&row.sell>=run.sellLimit&&Ports.standing(state,site)>-25
+   ?Math.min(row.demandUnits,row.affordableUnits,run.quantity):0;
+  const revenue=sold*(row?.sell??0);
   if(sold){
-   await writePortLedger(c,destination.id,{...ledger,[run.goods]:{stock:row.stock+sold,at:now}});
-   state.credits=Ports.wallet(state)+sold*row.sell;
+   await writePortLedger(c,destination.id,Ports.changeBudget(destination,site,{...ledger,[run.goods]:{stock:row.stock+sold,at:now}},now,-revenue));
+   state.credits=Ports.wallet(state)+revenue;
+   Career.grant(state,'trade',Math.floor(revenue/10)+10);
   }
   const remainder=run.quantity-sold;
   if(remainder){
    ship.cargo??={items:{},materials:[0,0,0]};
-   ship.cargo.goods??={};
-   ship.cargo.goods[run.goods]=(ship.cargo.goods[run.goods]??0)+remainder;
+   Ports.changeGoods(ship.cargo,run.goods,remainder);
   }
   const name=Ports.goods.find(item=>item.id===run.goods).name;
-  const report=ship.name+' returned from '+destination.name+' · sold '+sold+' × '+name+' for '+(sold* (row?.sell??0))+' cr'+
+  const fuelValue=run.fuelValue??0;
+  const net=revenue-run.cost-fuelValue;
+  state.freightReports=[{destination:destination.name,commodity:name,sold,remainder,revenue,cargoCost:run.cost,fuelValue,net},...(state.freightReports??[])].slice(0,12);
+  const report=ship.name+' returned from '+destination.name+' · sold '+sold+' × '+name+' for '+revenue+' Mr · net '+net+' Mr'+
    (remainder?' · '+remainder+' unsold units aboard.':'.');
   state.log=[{text:report,kind:'trade'},...state.log].slice(0,60);
  }
@@ -254,8 +305,9 @@ async function portCommand(c,p,state,command){
  const input=await portLedger(c,state.location);
  const local=Ports.sites(state.seed,here).find(site=>site.id===command.site);
  const ledger=local?Ports.produce(state,here,local,input,now):input;
- if(command.type==='port-freight-dispatch')return dispatchFreight(c,state,here,command,ledger,now);
- const result=Ports.act(state,here,command,ledger,now);
+ const prices=await marketPrices(c);
+ if(command.type==='port-freight-dispatch')return dispatchFreight(c,state,here,command,ledger,now,prices);
+ const result=Ports.act(state,here,command,ledger,now,prices);
  if(!result.error&&command.type==='port-trade')await c.query(
    'INSERT INTO port_markets(world_id,system_id,inventory) VALUES($1,$2,$3) ON CONFLICT(world_id,system_id) DO UPDATE SET inventory=excluded.inventory',
    [WORLD,state.location,result.ledger]);
@@ -271,9 +323,31 @@ async function clanMembership(c,user,lock=false){
 }
 async function clanBaseRow(c,clanId){
  const r=await c.query('SELECT id,data FROM bases WHERE world_id=$1 AND clan_id=$2 FOR UPDATE',[WORLD,clanId]);
- return r.rows[0]?{...r.rows[0].data,id:r.rows[0].id}:null;
+ if(!r.rows[0])return null;
+ const base={...r.rows[0].data,id:r.rows[0].id};
+ base.clanLevel=(await clanStanding(c,clanId,base)).level;
+ return base;
 }
-const storedBase=base=>{const data=structuredClone(base);delete data.id;delete data.docked;return data;};
+// Clan level comes from the members' careers and the base itself; clan perks read base.clanLevel.
+async function clanStanding(c,clanId,base){
+ const r=await c.query(`SELECT p.state->'career'->'xp' AS xp FROM social_clan_members m JOIN players p ON p.user_id=m.user_id AND p.world_id=m.world_id
+   WHERE m.world_id=$1 AND m.clan_id=$2`,[WORLD,clanId]);
+ return Career.clanSummary(r.rows.map(row=>row.xp),base);
+}
+const storedBase=base=>{const data=structuredClone(base);delete data.id;delete data.docked;delete data.pendingLedger;return data;};
+// Raid outcomes are written to the clan ledger without a pilot.
+async function flushClanLedger(c,clanId,base){
+ for(const entry of base?.pendingLedger||[])await c.query('INSERT INTO clan_ledger(world_id,clan_id,user_id,action,delta) VALUES($1,$2,NULL,$3,$4)',[WORLD,clanId,entry.action,entry.delta]);
+ if(base)delete base.pendingLedger;
+}
+async function clanRaidKill(c,user,raidId,veteran=false){
+ const found=await clanMembership(c,user,true);
+ if(!found)return false;
+ const base=await clanBaseRow(c,found.clan.id);
+ if(!base||!Clan.raidKill(base,raidId,veteran))return false;
+ await c.query('UPDATE bases SET data=$1,revision=revision+1 WHERE id=$2',[storedBase(base),base.id]);
+ return true;
+}
 async function systemOwner(c,id){
  const r=await c.query(`SELECT s.owner_player_id,s.owner_clan_id,u.username AS pilot,sc.name AS clan FROM systems s
    LEFT JOIN players p ON p.id=s.owner_player_id LEFT JOIN users u ON u.id=p.user_id
@@ -314,6 +388,7 @@ async function clanCommand(c,p,s,user,command){
  }
  const result=Clan.act({state:s,base,member,clan,command,ctx,now});
  if(result.error)return result;
+ if(result.base)await flushClanLedger(c,clan.id,result.base);
  if(command.type==='clan-base-found'){
   try{await c.query('INSERT INTO bases(id,world_id,owner_player_id,clan_id,system_id,planet_key,data) VALUES($1,$2,$3,$4,$5,$6,$7)',
    [result.base.id,WORLD,p.id,clan.id,result.base.system,result.base.planet,storedBase(result.base)]);}
@@ -329,7 +404,7 @@ async function clanView(c,s,user){
  if(!found)return null;
  const {clan,member}=found;
  const base=await clanBaseRow(c,clan.id);
- if(base&&Clan.advance(s,base,Date.now()))await c.query('UPDATE bases SET data=$1,revision=revision+1 WHERE id=$2',[storedBase(base),base.id]);
+ if(base&&Clan.advance(s,base,Date.now())){await flushClanLedger(c,clan.id,base);await c.query('UPDATE bases SET data=$1,revision=revision+1 WHERE id=$2',[storedBase(base),base.id]);}
  const members=Number((await c.query('SELECT count(*) FROM social_clan_members WHERE world_id=$1 AND clan_id=$2',[WORLD,clan.id])).rows[0].count);
  const ledger=base?(await c.query(`SELECT u.username AS pilot,l.action,l.delta,l.created_at AS at FROM clan_ledger l LEFT JOIN users u ON u.id=l.user_id
    WHERE l.world_id=$1 AND l.clan_id=$2 ORDER BY l.id DESC LIMIT 15`,[WORLD,clan.id])).rows:[];
@@ -349,7 +424,7 @@ async function payload(c,p,s,user){
  const rawMarket=await portLedger(c,s.location);
  const record=F.recordAt(s.seed,s.location);
  const local=record&&F.surveys(s).includes(record.id)?Ports.sites(s.seed,F.generateSystem(s.seed,record))[0]:null;
- s={...s,portMarket:local?Ports.produce(s,record,local,rawMarket,Date.now()):rawMarket,clan:await clanView(c,s,user)};
+ s={...s,marketPrices:await marketPrices(c),portMarket:local?Ports.produce(s,record,local,rawMarket,Date.now()):rawMarket,clan:await clanView(c,s,user)};
  const records=await c.query('SELECT system_id,data FROM systems WHERE world_id=$1 AND system_id=ANY($2::text[])',[WORLD,F.surveys(s)]);
  const first=await c.query('SELECT system_id FROM systems WHERE world_id=$1 AND first_discovered_by=$2',[WORLD,p.id]);
  const names=await c.query('SELECT system_id AS id,custom_name AS name,COALESCE(named_by_base=$2,false) AS "namedByYou" FROM systems WHERE world_id=$1 AND custom_name IS NOT NULL ORDER BY system_id',[WORLD,p.active_base_id]);
@@ -359,7 +434,7 @@ async function payload(c,p,s,user){
   encounter:F.activityEncounter(SEED,data)??data.encounter,
   signals:F.filterHumanSignals(SEED,data,data.signals)
  }));
- return {state:s,fleet:F.logistics.fleet(s),revision:p.revision,pilot:user.username,canImport:!p.started&&!p.imported_at,world:{id:WORLD,seed:SEED,generatorVersion:GENERATOR,engineHash:ENGINE_HASH,preservedSystems,preservedHumanSignals,preservedBodySystems,preservedAmmoniaSystems,preservedEarthlikeSystems},systems,firstDiscoveries,systemNames:names.rows,exploration:explorationData(s,systems)};
+ return {state:s,serverNow:Date.now(),fleet:F.logistics.fleet(s),revision:p.revision,pilot:user.username,canImport:!p.started&&!p.imported_at,world:{id:WORLD,seed:SEED,generatorVersion:GENERATOR,engineHash:ENGINE_HASH,preservedSystems,preservedHumanSignals,preservedBodySystems,preservedAmmoniaSystems,preservedEarthlikeSystems},systems,firstDiscoveries,systemNames:names.rows,exploration:explorationData(s,systems)};
 }
 async function login(req,res,data,register){const name=String(data.username||'').trim().toLowerCase(),password=String(data.password||'');if(!/^[a-z0-9_.-]{3,32}$/.test(name)||password.length<8||password.length>128)throw error(400,'Use a 3–32 character pilot name and a password of at least 8 characters');const key=(req.headers['x-real-ip']||req.socket.remoteAddress)+':'+name;const now=Date.now();const a=authAttempts.get(key)||{count:0,time:now};if(now-a.time>900000){a.count=0;a.time=now;}if(++a.count>15)throw error(429,'Too many attempts. Try again later');if(authAttempts.size>2000)authAttempts.clear();authAttempts.set(key,a);let user;
  if(register){const salt=crypto.randomBytes(16).toString('hex'),derived=(await scrypt(password,salt,64)).toString('hex');user=await transaction(async c=>{const u={id:uuid(),username:name};try{await c.query('INSERT INTO users(id,username,password_hash) VALUES($1,$2,$3)',[u.id,name,salt+':'+derived]);}catch(e){if(e.code==='23505')throw error(409,'Pilot name already exists');throw e;}await c.query('INSERT INTO players(id,user_id,world_id,state) VALUES($1,$2,$3,$4)',[uuid(),u.id,WORLD,fresh()]);return u;});}
@@ -382,15 +457,20 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
   return send(res,200,await transaction(c=>Social.run(c,WORLD,user,action,error)));
  }
  if(path==='/api/auth/logout'&&req.method==='POST'){await pool.query('DELETE FROM sessions WHERE token_hash=$1',[hash(cookie(req))]);return send(res,200,{ok:true},{'Set-Cookie':'frontier_session=; HttpOnly; SameSite=Strict; Path=/api; Max-Age=0'});}
+ if(path==='/api/economy'&&req.method==='GET')return send(res,200,await transaction(async c=>{
+  const {rows:[pilot]}=await c.query('SELECT state FROM players WHERE user_id=$1 AND world_id=$2',[user.id,WORLD]);
+  if(!pilot)throw error(404,'Pilot not found');
+  return economyOverview(c,pilot.state,url.searchParams.get('system'));
+ }));
  if(path==='/api/catalogue'&&req.method==='GET')return send(res,200,{hulls:F.logistics.hulls,modules:F.modules.blueprints,gridColumns:4});
  if(path==='/api/system-discovery'&&req.method==='GET'){
   const id=url.searchParams.get('id');
   if(!F.recordAt(SEED,id))throw error(404,'System not found');
-  const result=await pool.query('SELECT u.username FROM systems s JOIN players p ON p.id=s.first_discovered_by JOIN users u ON u.id=p.user_id WHERE s.world_id=$1 AND s.system_id=$2',[WORLD,id]);
+  const result=await pool.query(`SELECT u.username,p.state->'career'->'xp'->>'exploration' AS xp FROM systems s JOIN players p ON p.id=s.first_discovered_by JOIN users u ON u.id=p.user_id WHERE s.world_id=$1 AND s.system_id=$2`,[WORLD,id]);
   const owners=await pool.query(`SELECT DISTINCT u.username FROM bases b JOIN players p ON p.id=b.owner_player_id
     JOIN users u ON u.id=p.user_id WHERE b.world_id=$1 AND b.system_id=$2 AND b.clan_id IS NULL ORDER BY u.username`,[WORLD,id]);
   const owner=await systemOwner(pool,id);
-  return send(res,200,{firstFoundBy:result.rows[0]?.username??null,owners:owners.rows.map(row=>row.username),
+  return send(res,200,{firstFoundBy:result.rows[0]?.username??null,firstFoundLegend:Career.levelOf(Number(result.rows[0]?.xp)||0)>=30,owners:owners.rows.map(row=>row.username),
    ownedBy:owner.clan?{clan:owner.clan}:owner.pilot?{pilot:owner.pilot}:null});
  }
  if(path==='/api/world'&&req.method==='GET'){const counts=await pool.query('SELECT (SELECT count(*) FROM systems WHERE world_id=$1) AS systems,(SELECT count(*) FROM players WHERE world_id=$1) AS pilots,(SELECT count(*) FROM bases WHERE world_id=$1) AS bases',[WORLD]);return send(res,200,{id:WORLD,seed:SEED,generatorVersion:GENERATOR,...counts.rows[0]});}
@@ -399,7 +479,21 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
  if(path==='/api/commands'&&req.method==='POST'){const data=await body(req);if(!/^[a-f0-9-]{36}$/.test(data.requestId||'')||!Number.isInteger(data.revision)||!data.command||typeof data.command.type!=='string')throw error(400,'Invalid command request');validateTree(data.command);return send(res,200,await transaction(async c=>{const p=await lockPlayer(c,user);const prior=await c.query('SELECT command,response FROM commands WHERE player_id=$1 AND request_id=$2',[p.id,data.requestId]);if(prior.rowCount){if(JSON.stringify(prior.rows[0].command)!==JSON.stringify(JSON.parse(JSON.stringify(data.command)))){ // JSONB key ordering is not significant
  const stable=v=>JSON.stringify(Object.fromEntries(Object.entries(v).sort()));if(stable(prior.rows[0].command)!==stable(data.command))throw error(409,'Request ID reused with another command');}
  return prior.rows[0].response;}
- if(p.revision!==data.revision)throw error(409,'Your game changed in another tab/device. Refreshing the server save; try the action again');const s=await hydrate(c,p),before=balances(s);let result;if((s.freightRuns??[]).some(run=>(data.command.type==='base-select'&&run.ship===data.command.target)||
+ if(p.revision!==data.revision)throw error(409,'Your game changed in another tab/device. Refreshing the server save; try the action again');const s=await hydrate(c,p),before=balances(s);let result;if(data.command.type==='economy-base-price'){
+  result=await setMarketPrice(c,s,data.command);
+ }else if(['base-hull','base-refit'].includes(data.command.type)){
+  const refit=data.command.type==='base-refit';
+  const fees=refit?{total:Ports.refitFee,license:0}:Ports.shipyardFees(s,data.command.tier);
+  if(Ports.wallet(s)<fees.total)result={error:'Shipyard fee requires '+fees.total+' Mr.'};
+  else{
+   result=F.act(s,data.command,Date.now());
+   if(!result.error){
+    result.state.credits=Ports.wallet(s)-fees.total;
+    if(fees.license)result.state.hullLicenses=[...(s.hullLicenses??[]),data.command.tier];
+    result.message+=' Shipyard fees '+fees.total+' Mr.';
+   }
+  }
+ }else if((s.freightRuns??[]).some(run=>(data.command.type==='base-select'&&run.ship===data.command.target)||
  (data.command.type==='base-route-ship'&&typeof data.command.target==='string'&&data.command.target.endsWith('/'+run.ship)))){result={error:'That ship is currently dispatched on a freight run.'};}else if(data.command.type==='ring-extract'){result=ringExtraction(s,await system(c,p,s.location),data.command,Date.now());}else if(data.command.type==='mirror-investigate'){result=investigateMirror(s);}else if(data.command.type==='ruin-investigate'){
  const star=await system(c,p,s.location);
  if(!s.ruinMission){
@@ -407,7 +501,7 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
   if(planet&&F.surveys(s).includes(star.id))s.ruinMission={system:star.id,planet:planet.name,logged:false};
  }
  result=surveyRuin(s,star);
- }else if(data.command.type.startsWith('port-')&&data.command.type!=='port-service'){result=await portCommand(c,p,s,data.command);}else if(data.command.type==='port-service'){result={error:'Contact the port and dock before requesting service.'};}else if(data.command.type==='name-home-system'){result=await nameHomeSystem(c,p,s,data.command);}else if(data.command.type==='bookmark-name'){result=nameBookmark(s,data.command);}else if(data.command.type==='sample-comet'){result=sampleComet(s,data.command);}else if(data.command.type==='combat-resolve'){result=combatResolve(s,data.command);}else if(data.command.type.startsWith('clan-')){result=await clanCommand(c,p,s,user,data.command);}else if(data.command.type==='base-found'&&!s.home&&await foundingCheck(c,p,s)){result={error:await foundingCheck(c,p,s)};}else if(data.command.type==='debug-set-fuel'){result=debugSetFuel(s,data.command);}else if(data.command.type==='debug-interstice'){result=debugInterstice(s);}else if(data.command.type==='exit-interstice'&&s.interstice?.debug===true&&(!data.command.target||data.command.target===s.location)){delete s.interstice;result={state:s,message:'Returned from In-Between.'};}else{try{result=F.act(s,data.command,Date.now(),rollInterstice(data.command));}catch{throw error(400,'Command is not valid for this game state');}}if(result.error)return {...await payload(c,p,s,user),error:result.error};const next=result.state;
+ }else if(data.command.type.startsWith('port-')&&data.command.type!=='port-service'){result=await portCommand(c,p,s,data.command);}else if(data.command.type==='port-service'){result={error:'Contact the port and dock before requesting service.'};}else if(data.command.type==='name-home-system'){result=await nameHomeSystem(c,p,s,data.command);}else if(data.command.type==='bookmark-name'){result=nameBookmark(s,data.command);}else if(data.command.type==='sample-comet'){result=sampleComet(s,data.command);}else if(data.command.type==='combat-resolve'){result=combatResolve(s,data.command);if(!result.error&&s.battle?.raid){result.state.victories=s.victories;if(data.command.outcome==='victory'&&await clanRaidKill(c,user,s.battle.raid,Career.has(s,'raid-veteran')))result.message='Raider down. The clan defense counts your kill. '+result.message;}}else if(data.command.type.startsWith('clan-')){result=await clanCommand(c,p,s,user,data.command);}else if(data.command.type==='base-found'&&!s.home&&await foundingCheck(c,p,s)){result={error:await foundingCheck(c,p,s)};}else if(data.command.type==='debug-set-fuel'){result=debugSetFuel(s,data.command);}else if(data.command.type==='debug-interstice'){result=debugInterstice(s);}else if(data.command.type==='exit-interstice'&&s.interstice?.debug===true&&(!data.command.target||data.command.target===s.location)){delete s.interstice;result={state:s,message:'Returned from In-Between.'};}else{try{result=F.act(s,data.command,Date.now(),rollInterstice(data.command));}catch{throw error(400,'Command is not valid for this game state');}}if(result.error)return {...await payload(c,p,s,user),error:result.error};const next=result.state;
  if(next.location!==s.location||next.interstice)delete next.portDock;
  if(next.interstice&&!s.interstice&&!next.interstice.debug){
   if(!next.lightEaterMission){
@@ -428,9 +522,9 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
  }
  if(next.clanDocked&&(next.location!==s.location||next.home?.docked||next.scoop||next.battle||next.interstice))delete next.clanDocked;
  if(data.command.type==='base-found'&&next.home&&!s.home&&!Clan.neutral(SEED,next.home.system))await c.query('UPDATE systems SET owner_player_id=$3,claimed_at=now() WHERE world_id=$1 AND system_id=$2 AND owner_player_id IS NULL AND owner_clan_id IS NULL',[WORLD,next.home.system,p.id]);
- if(next.location!==s.location&&['jump','debug-teleport','exit-interstice'].includes(data.command.type)&&!next.interstice){
+ if((next.location!==s.location||s.interstice)&&['jump','route','debug-teleport','exit-interstice'].includes(data.command.type)&&!next.interstice){
   const destination=F.recordAt(next.seed,next.location);
-  if(destination?.id===mirrorTestSystem||(['Neutron star','Pulsar'].includes(destination?.type)&&crypto.randomInt(1000)<(data.command.type==='debug-teleport'?35:3))){
+  if(destination?.id===mirrorTestSystem||(['Neutron star','Pulsar'].includes(destination?.type)&&crypto.randomInt(1000)<(data.command.type==='debug-teleport'?35:Career.has(s,'frontier-legend')?6:3))){
    const seenAt=Date.now();
    next.mirrorSighting={system:next.location,seenAt};
    result.encounter='mirror-flare';
@@ -438,7 +532,7 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
    next.log=[{kind:'discovery',text:'Mirror-Flare sighting at '+destination.name+'. Investigation logged.'},...next.log].slice(0,60);
    result.message='Mirror-Flare sighting · Investigation added to Missions.';
   }
- }if(data.command.type==='bookmark-remove')delete next.bookmarkNames?.[data.command.target];validateSave(next);if(data.command.type==='mine')await c.query('INSERT INTO world_salvage(world_id,system_id,mined_at,player_id) VALUES($1,$2,$3,$4) ON CONFLICT(world_id,system_id) DO UPDATE SET mined_at=excluded.mined_at,player_id=excluded.player_id',[WORLD,next.location,Date.now(),p.id]);if(data.command.type==='base-barter'){const ready=next.home?.beaconTrades?.[data.command.target];if(ready)await c.query('INSERT INTO world_market(world_id,offer_id,ready_at) VALUES($1,$2,$3) ON CONFLICT(world_id,offer_id) DO UPDATE SET ready_at=excluded.ready_at',[WORLD,data.command.target,ready]);}await system(c,p,next.location,s.location!==next.location);if(result.scanned)await system(c,p,result.scanned.id);await persist(c,p,next,data.command.type,before);p.started=true;await c.query('UPDATE players SET started=true WHERE id=$1',[p.id]);const response={...await payload(c,p,await hydrate(c,p),user),message:result.message,scanned:result.scanned,...(result.encounter?{encounter:result.encounter}:{})};await c.query('INSERT INTO commands(player_id,request_id,command,response) VALUES($1,$2,$3,$4)',[p.id,data.requestId,data.command,response]);return response;}));}
+ }if(data.command.type==='bookmark-remove')delete next.bookmarkNames?.[data.command.target];Career.award(s,next,data.command,Ports.wallet);validateSave(next);if(data.command.type==='mine')await c.query('INSERT INTO world_salvage(world_id,system_id,mined_at,player_id) VALUES($1,$2,$3,$4) ON CONFLICT(world_id,system_id) DO UPDATE SET mined_at=excluded.mined_at,player_id=excluded.player_id',[WORLD,next.location,Date.now(),p.id]);if(data.command.type==='base-barter'){const ready=next.home?.beaconTrades?.[data.command.target];if(ready)await c.query('INSERT INTO world_market(world_id,offer_id,ready_at) VALUES($1,$2,$3) ON CONFLICT(world_id,offer_id) DO UPDATE SET ready_at=excluded.ready_at',[WORLD,data.command.target,ready]);}await system(c,p,next.location,s.location!==next.location);if(result.scanned)await system(c,p,result.scanned.id);await persist(c,p,next,data.command.type,before);p.started=true;await c.query('UPDATE players SET started=true WHERE id=$1',[p.id]);const response={...await payload(c,p,await hydrate(c,p),user),message:result.message,scanned:result.scanned,...(result.encounter?{encounter:result.encounter}:{})};await c.query('INSERT INTO commands(player_id,request_id,command,response) VALUES($1,$2,$3,$4)',[p.id,data.requestId,data.command,response]);return response;}));}
  throw error(404,'Not found');
 }
 async function start(){await transaction(async c=>{await c.query('SELECT pg_advisory_xact_lock(7659001)');await c.query(fs.readFileSync(__dirname+'/schema.sql','utf8'));await c.query('INSERT INTO worlds(id,seed,generator_version) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[WORLD,SEED,GENERATOR]);await c.query('UPDATE worlds SET engine_hash=$1 WHERE id=$2 AND engine_hash IS NULL',[ENGINE_HASH,WORLD]);const w=(await c.query('SELECT * FROM worlds WHERE id=$1',[WORLD])).rows[0];if(w.seed!==SEED||w.generator_version!==GENERATOR||w.engine_hash!==ENGINE_HASH)throw new Error('World generator version mismatch; migration required');preservedSystems=w.catalog_preserved;F.preserveCatalogSystems(preservedSystems);preservedHumanSignals=w.human_signal_preserved;F.preserveHumanSignals(preservedHumanSignals);preservedBodySystems=w.body_catalog_preserved;F.preserveBodyCatalog(preservedBodySystems);preservedAmmoniaSystems=w.ammonia_catalog_preserved;F.preserveAmmoniaCatalog(preservedAmmoniaSystems);preservedEarthlikeSystems=w.earthlike_catalog_preserved;F.preserveEarthlikeCatalog(preservedEarthlikeSystems);});http.createServer((req,res)=>{route(req,res).catch(e=>{if(!e.status)console.error('Request failed:',e.code||e.name);if(!res.headersSent)send(res,e.status||500,{error:e.status?e.message:'Server could not save this action. Nothing was committed'});else res.end();});}).listen(3000,'0.0.0.0',()=>console.log('FRONTIER database API ready'));}

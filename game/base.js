@@ -11,10 +11,10 @@ const yard = {
 const equipmentPaint = {
   dock:'#e3b678',garage:'#c7b48c',factory:'#d39360',depot:'#a1ad93',shipyard:'#e5ba6f',
   power:'#d5a84a',scanner:'#9caed0',trade:'#ceaa77',refinery:'#b78364',lab:'#9bb4a4',beacon:'#ace0c9',
-  wormhole:'#b4a3ff',solar:'#ffc180',
+  wormhole:'#b4a3ff',solar:'#ffc180',turrets:'#c9786a',shield:'#8fb8e8',rig:'#d8a23a',drill:'#b08868',atmos:'#7fc4b0',
 };
 const facilityHeight = { dock:1.75, garage:1.25, factory:1.3, depot:1.35, shipyard:2.15, power:1.45, scanner:1.75, trade:.9,
-  refinery:1.65, lab:1.2, beacon:2.9 };
+  refinery:1.65, lab:1.2, beacon:2.9, turrets:1.1, shield:1.6, rig:1, drill:2.2, atmos:1.4 };
 const worldLooks = {
   Rocky: { ground:['#4f4840','#7a6f61','#a8977d'], sky:['#1a1d26','#4a4037'], rock:'#6e655a', kind:'rock' },
   'Ice world': { ground:['#6f8ea3','#a9c4ce','#e4f2f5'], sky:['#122033','#56738c'], rock:'#8fa9b8', kind:'ice' },
@@ -602,9 +602,52 @@ const designs = {
       ctx.beginPath(); ctx.ellipse(ex, ey, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
     }
   },
+  turrets(b) {
+    box(.15, .15, 0, 1.7, 1.7, .22, { tex: 'concrete', top: 'concrete', topShade: 'rgba(0,0,0,.25)' });
+    const raid = !!state.home?.raid;
+    [[.6, .6], [1.4, 1.4], [1.4, .6]].slice(0, Math.max(1, b.level)).forEach(([x, y], i) => {
+      cylinder(x, y, .22, .26, .3, '#7d848c', { rings: [.5] });
+      const a = raid ? yard.t * 2.4 + i : yard.t * .5 + i * 2, dx = Math.cos(a) * .42, dy = Math.sin(a) * .42;
+      box(x - .14, y - .14, .52, .28, .28, .16, { tint: equipmentPaint.turrets });
+      line3([[x, y, .62], [x + dx, y + dy, .7]], '#3a3e45', 2.2);
+      light(x + dx, y + dy, .7, raid ? '#ff6a3a' : '#ffcf6a', .1, raid ? blink(.4, i) : .3);
+    });
+  },
+  rig(b) {
+    box(.12, .12, 0, 1.76, 1.76, .12, { tex: 'concrete', top: 'concrete', topShade: 'rgba(60,40,20,.3)' });
+    box(.25, .25, .12, .8, .6, .45, { tint: equipmentPaint.rig, left: windowsDecor('rig', '#ffd89a', [.4]) });
+    box(1.1, .3, .12, .65, .25, .1, { tint: '#5d6168' });
+    cylinder(1.3, 1.3, .12, .2, .25, '#7a7f87');
+    const a = yard.t * 1.6;
+    line3([[1.3, 1.3, .37], [1.3 + Math.cos(a) * .4, 1.3 + Math.sin(a) * .4, .8]], '#d8a23a', 3);
+    if (!reducedMotion()) emit(1.3, 1.3, .35, 'smoke', .5 * b.level);
+    light(.65, .55, .62, '#ffcf6a', .12, blink(1.8));
+  },
+  drill(b) {
+    box(.15, .15, 0, 1.7, 1.7, .12, { tex: 'concrete', top: 'concrete' });
+    const top = 1.6 + .25 * b.level, c = [1, 1];
+    const at = (z, [sx, sy]) => { const s = lerp(.55, .12, z / top); return [c[0] + sx * s, c[1] + sy * s, z]; };
+    for (const leg of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) line3([at(.12, leg), at(top, leg)], '#9a8f80', 1.4);
+    cylinder(1, 1, .3 + .15 * Math.sin(yard.t * 3), .08, top - .3, '#c9c2b4');
+    box(.25, 1.35, .12, .45, .4, .3, { tint: equipmentPaint.drill });
+    light(1, 1, top + .05, '#ff4a3a', .14, blink(1.3));
+  },
+  atmos(b) {
+    box(.12, .12, 0, 1.76, 1.76, .25, { tint: '#b7c2c9', left: windowsDecor('atmos', '#bff3e0', [.4]) });
+    cylinder(.65, .65, .25, .3, .9, equipmentPaint.atmos, { rings: [.3, .7] });
+    cylinder(1.35, 1.35, .25, .3, .7 + .2 * b.level, equipmentPaint.atmos, { rings: [.4] });
+    if (!reducedMotion()) { emit(.65, .65, 1.2, 'steam', 1.5); emit(1.35, 1.35, 1 + .2 * b.level, 'steam', 1.2); }
+    light(1.35, .6, .5, '#7affd2', .14, blink(2.2));
+  },
+  shield(b) {
+    box(.25, .25, 0, 1.5, 1.5, .35, { tint: equipmentPaint.shield, left: windowsDecor('shield', '#bfe1ff', [.4]) });
+    cylinder(1, 1, .35, .18, .6, '#9aa3ad', { rings: [.3, .6] });
+    const pulse = .5 + .5 * Math.sin(yard.t * 2);
+    dome(1, 1, .95, .35 + .1 * b.level, '#8fb8e8', .35 + .2 * pulse, '#bfe6ff');
+    light(1, 1, 1.2, '#bfe6ff', .25, .4 + .4 * pulse);
+  },
 };
-function drawSite(area) {
-  const p = area.progress ?? 0, w = area.w, d = area.h, ctx = yard.ctx;
+function drawSite(area) {  const p = area.progress ?? 0, w = area.w, d = area.h, ctx = yard.ctx;
   box(.08, .08, 0, w - .16, d - .16, .05, { tex: 'concrete', top: 'concrete', topShade: 'rgba(60,40,20,.35)' });
   const height = .35 + p * .9;
   if (p > .15) box(.25, .25, .05, w - .5, d - .5, (height - .2) * p, { tint: '#8f8a82', dim: .3 });
@@ -1013,7 +1056,7 @@ function linksSummary(id) {
 }
 function itemRows(filter) {
   const output = state.home.factoryStock || {}, stock = state.home.stock;
-  return Object.entries(logistics.items).filter(([id]) => id !== 'parcel').filter(([id]) => filter(id, output[id] || 0, stock[id] || 0)).map(([id, name]) =>
+  return Object.entries(logistics.items).filter(([id]) => id !== 'parcel' && (id !== 'drone' || state.home.clanId)).filter(([id]) => filter(id, output[id] || 0, stock[id] || 0)).map(([id, name]) =>
     '<div class="base-row"><div><strong>' + name + '</strong><p>' + (output[id] || 0) + ' at factory · ' + (stock[id] || 0) + ' in depot · ' + logistics.itemSpace[id] +
     ' cargo ' + (logistics.itemSpace[id] === 1 ? 'slot' : 'slots') + '</p></div><div class="actions">' +
     button('Load aboard', 'base-load', id, logistics.dockError(state) || (!logistics.availableItem(state, id) ? 'None available.' :
@@ -1022,7 +1065,7 @@ function itemRows(filter) {
     '</div></div>').join('');
 }
 function recipeRows(lane) {
-  return Object.entries(logistics.recipes).filter(([, r]) => r.lane === lane).map(([id, spec]) => {
+  return Object.entries(logistics.recipes).filter(([, r]) => r.lane === lane && (!r.clan || state.home.clanId)).map(([id, spec]) => {
     const reason = logistics.productionQuote(state, id);
     return '<div class="base-row"><div><strong>' + spec.name + '</strong><p>' + (materials(spec.cost) || 'No materials') + ' · ' +
       durationText(logistics.jobDuration(state, spec.lane, spec.time)) + (spec.reward ? ' · yields ' + materials(spec.reward) : '') + '</p>' + reasonText(reason) + '</div>' +
@@ -1041,7 +1084,7 @@ function facilityPanel(id) {
     body = '<p>' + (logistics.docked(state) ? 'The ship is on the pad.' : yardOwner ? 'Land at the clan base to refuel for free, repair and unload into the treasury. Members with permission build and produce from anywhere.' : 'Land at the homebase to refuel, refit, repair and move cargo. Construction and production can be queued from anywhere.') + '</p>';
   } else if (id === 'factory') {
     body = '<h4>Production</h4>' + (progressBar('factory', jobLabel('factory')) || '<p class="subtle">Line idle.</p>') + recipeRows('factory') +
-      '<h4>Output · ' + logistics.factoryUsed(state) + '/' + logistics.factorySlots + ' slots</h4>' + (itemRows((item, out) => out > 0) || '<p class="subtle">No finished items waiting.</p>');
+      '<h4>Output · ' + logistics.factoryUsed(state) + '/' + (logistics.factoryCapacity?.(state) ?? logistics.factorySlots) + ' slots</h4>' + (itemRows((item, out) => out > 0) || '<p class="subtle">No finished items waiting.</p>');
   } else if (id === 'depot') {
     body = '<h4>Stored parts</h4>' + (itemRows((item, out, stock) => stock > 0) || '<p class="subtle">The depot is empty.</p>');
   } else if (['refinery', 'lab', 'scanner'].includes(id)) {
@@ -1069,7 +1112,7 @@ function facilityPanel(id) {
     (tier && !building ? '<div class="actions">' + button('Move facility', 'yard-move', id, logistics.remoteError(state)) + '</div>' : '');
 }
 function blueprintPanel() {
-  const options = Object.entries(logistics.buildings).filter(([id]) => !logistics.level(state, id) && state.home.jobs.construction?.id !== id);
+  const options = Object.entries(logistics.buildings).filter(([id, spec]) => (!spec.clan || state.home.clanId) && !logistics.level(state, id) && state.home.jobs.construction?.id !== id);
   return '<header class="yard-title"><div><h3>Blueprints</h3><p class="subtle">Choose a facility, then place it on open ground.</p></div></header>' +
     (options.length ? '<div class="yard-blueprints">' + options.map(([id, spec]) => {
       const reason = logistics.buildingQuote(state, id);
@@ -1131,7 +1174,11 @@ function renderYardPanels() {
   const head = $('yard-head'), panel = $('yard-inspector'), strip = $('yard-strip'), tools = $('yard-tools');
   if (!head || !panel) return false;
   head.innerHTML = yardOwner ? clanHead() : yardHead();
-  if (yardOwner) { const ledger = $('clan-ledger'); if (ledger) ledger.innerHTML = clanLedger(); }
+  if (yardOwner) {
+    const ledger = $('clan-ledger'); if (ledger) ledger.innerHTML = clanLedger();
+    const guard = $('clan-defense'); if (guard) guard.innerHTML = clanDefense();
+    const growth = $('clan-planet'); if (growth) growth.innerHTML = clanDevelopment();
+  }
   panel.innerHTML = yardPanel();
   strip.innerHTML = yardStrip();
   tools.innerHTML = yardTools();
@@ -1188,10 +1235,12 @@ function baseFleet() {
       (!active && !route ? button('Board ship', 'base-select', ship.id, logistics.dockError(state)) : '') + '</div></div>';
   }).join('');
   const contracts = logistics.hulls.map((hull, index) => {
-    const reason = logistics.hullQuote(state, index);
+    const fees=FrontierPorts.shipyardFees(state,index);
+    const reason=logistics.hullQuote(state,index)||(FrontierPorts.wallet(state)<fees.total?'Requires '+formatMorrows(fees.total)+' for shipyard fees.':'');
     return '<div class="base-row"><img class="fleet-thumb" alt="" width="160" height="90" src="' + ShipMesh.thumbnail(F.modules.presetAssembly(index), F.modules.defaultPaint, 160, 90) +
       '"><div><strong>' + hull.name + '</strong><p>' + hull.role + ' · ' + hull.cells + ' grid cells · ' + hull.hull +
       ' hull · ' + hull.slots + ' starting item slots</p><p>' + materials(hull.cost) + ' · ' + hull.parts + ' components · ' + durationText(logistics.jobDuration(state, 'shipyard', hull.time)) +
+      '</p><p>'+formatMorrows(fees.labor)+' labor'+(fees.license?' · '+formatMorrows(fees.license)+' blueprint license':'')+
       '</p>' + reasonText(reason) + '</div>' + button('Build hull', 'base-hull', index, reason) + '</div>';
   }).join('');
   return '<div class="base-split">' + card('Garage', ships.length + ' / ' + (logistics.level(state, 'garage') ? 8 : 1) + ' ships in roster', rows) +
@@ -1312,7 +1361,7 @@ function withYardState(fn) {
 const clanCan = key => !!(yardOwner || state).clan?.perms?.includes(key);
 // Colony buttons are shared; on the clan base they send the clan version of the command.
 function clanCommandFor(command) {
-  if (view === 'homebase' && baseView === 'clan' && /^base-(build|place|produce|store)$/.test(command.type)) return { ...command, type: 'clan-' + command.type };
+  if (view === 'homebase' && baseView === 'clan' && /^base-(build|place|produce|store|load)$/.test(command.type)) return { ...command, type: 'clan-' + command.type };
   return command;
 }
 function baseNav() {
@@ -1320,7 +1369,7 @@ function baseNav() {
   if (state.clan) tabs.clan = 'Clan base';
   return '<nav class="tabs base-tabs" aria-label="Homebase views">' + Object.entries(tabs).map(([id, name]) => button(name, 'base-tab', id, '', 'aria-pressed="' + (baseView === id) + '"')).join('') + '</nav>';
 }
-const ledgerVerbs = { charter: 'chartered the base with', unload: 'unloaded', donate: 'donated', load: 'took from stores', build: 'started construction for', place: 'moved a facility', produce: 'queued production for', store: 'stored', refit: 'refitted for', paint: 'repainted' };
+const ledgerVerbs = { expand: 'funded the Planet layer expansion with', terraform: 'funded a terraforming stage with', 'raid-repelled': 'repelled a raid and recovered', 'raid-lost': 'lost a raid:', charter: 'chartered the base with', unload: 'unloaded', donate: 'donated', load: 'took from stores', build: 'started construction for', place: 'moved a facility', produce: 'queued production for', store: 'stored', refit: 'refitted for', paint: 'repainted' };
 function ledgerDelta(delta) {
   const parts = (delta?.resources || []).map((n, i) => n ? (n > 0 ? '+' : '') + n + ' ' + F.resources[i].toLowerCase() : '').filter(Boolean)
     .concat(Object.entries(delta?.items || {}).map(([id, n]) => (n > 0 ? '+' : '') + n + ' ' + (logistics.items[id] || id).toLowerCase()));
@@ -1329,7 +1378,7 @@ function ledgerDelta(delta) {
 function clanLedger() {
   const rows = (yardOwner || state).clan?.ledger || [];
   if (!rows.length) return '<p class="subtle">No contributions yet.</p>';
-  return '<ol class="clan-ledger">' + rows.map(row => '<li><span><b>' + (row.pilot || 'Former member') + '</b> ' + (ledgerVerbs[row.action] || row.action) + '</span><span class="clan-delta">' +
+  return '<ol class="clan-ledger">' + rows.map(row => '<li><span><b>' + (row.pilot || (row.action.startsWith('raid') ? 'Clan defense' : 'Former member')) + '</b> ' + (ledgerVerbs[row.action] || row.action) + '</span><span class="clan-delta">' +
     ledgerDelta(row.delta) + '</span><small>' + new Date(row.at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) + '</small></li>').join('') + '</ol>';
 }
 function clanHead() {
@@ -1356,8 +1405,58 @@ function clanHead() {
     (!local ? '<p class="subtle">Fly to ' + systemName(F.recordAt(real.seed, base.system)) + ' to land. Fuel is free for members.</p>' : '') + '</div>' +
     '<details class="clan-donate"><summary>Donate from your homebase stock</summary><div class="actions">' + donate + '</div></details>';
 }
-function renderClanBase() {
-  const clan = state.clan, base = clan.base, nav = state.home ? baseNav() : '';
+const raidTime = ms => { const m = Math.max(0, Math.ceil(ms / 60000)); return m >= 60 ? Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') + ' min' : m + ' min'; };
+function clanDevelopment() {
+  const real = yardOwner, base = real.clan.base, C = FrontierClan, layer = C.layerOf(base), now = Date.now(), job = base.project;
+  const spend = clanCan('spend') ? '' : 'Officers spend the treasury on development.';
+  const progress = job ? '<div class="yard-progress"><span>' + (job.kind === 'expand' ? 'Expanding to the Planet layer' : 'Terraforming stage ' + job.stage) + '</span><progress max="1" value="' +
+    Math.min(1, (now - job.startedAt) / (job.endsAt - job.startedAt)).toFixed(3) + '"></progress><strong>' + raidTime(job.endsAt - now) + '</strong></div>' : '';
+  let body;
+  if (layer === 'outpost') {
+    const plan = C.expansion.planet, reason = spend || C.expandQuote(base);
+    body = '<p>Expand across the whole planet. The plot grows to 24×18, a planetary grid adds 10 power, and three extraction sites open in the blueprints: the Mining rig, Deep drill and Atmosphere processor. They feed the treasury every hour.</p>' +
+      '<p class="detail-note">' + materials(plan.cost) + ' from the treasury · ' + plan.time / 3600000 + ' h · needs a Defense grid, because a bigger base draws bigger raids.</p>' +
+      '<div class="actions">' + button('Expand to Planet layer', 'clan-base-expand', 'planet', reason, 'class="primary"') + '</div>' + (job ? '' : reasonText(reason));
+  } else {
+    const rate = C.planetYield(real, base), T = C.terraforming, stage = base.terraform || 0, reason = spend || C.terraformQuote(base);
+    const perHour = rate.some(Boolean) ? rate.map((n, i) => n ? '+' + Math.round(n * 10) / 10 + ' ' + F.resources[i].toLowerCase() : '').filter(Boolean).join(' · ') + ' per hour' : 'No extraction sites yet. Build them from the blueprints.';
+    body = '<p class="trade-rate">' + perHour + '</p><p class="subtle">' + base.world + (base.originalWorld ? ' (formerly ' + base.originalWorld + ')' : '') +
+      ' · touching partners add 10% each' + (base.extracted ? ' · ' + materials(base.extracted) + ' extracted so far' : '') + '</p>' +
+      '<h4>Terraforming · stage ' + stage + ' of ' + T.stages + '</h4><p>' + (stage >= T.stages ? 'Complete. The world is now Earthlike and every site runs at +' + T.bonus * T.stages * 100 + '%.' :
+        'Each stage adds +' + T.bonus * 100 + '% to every extraction site. The last stage turns the world Earthlike.') + '</p>' +
+      (stage < T.stages ? '<p class="detail-note">Next stage · ' + materials(T.cost) + ' · ' + T.time / 3600000 + ' h</p><div class="actions">' +
+        button('Start stage ' + (stage + 1), 'clan-base-terraform', '', reason) + '</div>' + (job ? '' : reasonText(reason)) : '');
+  }
+  return '<h3>Development · ' + C.layers[layer].name + ' layer</h3>' + progress + body;
+}
+function clanDefense() {
+  const real = yardOwner, clan = real.clan, base = clan.base, d = FrontierClan.defense(base), raid = base.raid, now = Date.now();
+  const postures = Object.entries(FrontierClan.postures).map(([id, info]) => button(info.name, 'clan-base-posture', id,
+    clanCan('command') ? (d.posture === id ? 'Current posture.' : '') : 'Officers set the defense posture.', 'aria-pressed="' + (d.posture === id) + '"')).join('');
+  const sortieReason = !clanCan('defend') ? 'Your clan role cannot fly defense.' : real.location !== base.system ? 'Fly to the clan base system to defend it.' :
+    real.weapon === null ? 'Install a weapon first.' : real.battle || real.scoop ? 'Finish the current flight action first.' : '';
+  const stats = [['Defense grid', d.grid], ['Shields', d.shield], ['Drones', d.posture === 'intercept' ? d.droneValue + ' · ' + d.drones + ' launching' : FrontierClan.droneCount(base) + ' in store'],
+    ...(raid ? [['Sortie kills', d.killValue + ' · ' + d.kills + ' down']] : []), ...(d.veteranValue ? [['Raid veterans', d.veteranValue]] : []),
+    ...(d.gridBonus ? [['Reinforced grid', '+' + d.gridBonus]] : []), ['Total defense', '<b>' + d.total + '</b>']];
+  let status;
+  if (raid) {
+    const ready = d.total >= raid.strength;
+    status = '<div class="clan-raid ' + (ready ? 'held' : 'alert') + '" role="status"><b>Iron Reaver raid incoming</b><span>Arrives in <strong>' + raidTime(raid.arrivesAt - now) + '</strong> · strength ' + raid.strength + ' against defense ' + d.total + ' · ' + (ready ? 'defenses should hold' : 'defenses will not hold') + '</span></div>' +
+      '<div class="actions">' + button('Fly defense sortie', 'clan-base-sortie', '', sortieReason, 'class="primary"') + '</div>';
+  } else {
+    status = '<p class="subtle">No raid detected. The next raid window opens in about ' + Math.max(1, Math.round((base.nextRaidAt - now) / 3600000)) + ' h, and raids are announced ' +
+      FrontierClan.raidTiming.warning / 3600000 + ' hours before they arrive. Facilities are never destroyed; a raid that breaks through takes a share of stores and can delay jobs.</p>';
+  }
+  const recent = (base.raidLog || []).slice(0, 3).map(r => '<li><span><b>' + (r.held ? 'Repelled' : 'Broke through') + '</b> · strength ' + r.strength + ' against ' + r.defense +
+    (r.kills ? ' · ' + r.kills + ' shot down' : '') + (r.dronesLost ? ' · ' + r.dronesLost + ' drones lost' : '') +
+    (r.held ? ' · salvage recovered' : ' · lost ' + r.share + '% of stores' + (r.delay ? ' · jobs delayed ' + Math.round(r.delay) + ' min' : '')) + '</span><small>' +
+    new Date(r.at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) + '</small></li>').join('');
+  const test = clan.leader && F.debugMode(real) && !raid ? '<div class="actions">' + button('Test raid · arrives in 3 min', 'clan-base-raid-test', '') + '</div>' : '';
+  return '<h3>Defense</h3>' + status + '<dl class="clan-defense-stats">' + stats.map(([k, v]) => '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>').join('') + '</dl>' +
+    '<h4>Posture</h4><div class="actions clan-postures">' + postures + '</div><p class="subtle">' + FrontierClan.postures[d.posture].info + '</p>' +
+    (recent ? '<h4>Recent raids</h4><ol class="clan-raids">' + recent + '</ol>' : '') + test;
+}
+function renderClanBase() {  const clan = state.clan, base = clan.base, nav = state.home ? baseNav() : '';
   if (!base) {
     yard.canvas = null; yard.structureKey = 'clan/none';
     const charter = FrontierClan.charter;
@@ -1382,6 +1481,8 @@ function renderClanBase() {
     '<div class="yard-layout"><section class="panel yard-stage" aria-label="Clan base plot"><div class="yard-tools" id="yard-tools"></div>' +
     '<canvas id="yard-canvas" tabindex="0" aria-label="Clan base plot. Drag to pan, scroll to zoom, click a facility to inspect it. With keyboard focus, use the arrow keys and Enter."></canvas>' +
     '<div id="yard-strip" class="yard-strip"></div></section><aside class="panel yard-inspector" id="yard-inspector" tabindex="-1"></aside></div>' +
+    '<section class="panel clan-planet" id="clan-planet"></section>' +
+    '<section class="panel clan-defense" id="clan-defense" aria-live="polite"></section>' +
     '<section class="panel clan-ledger-panel"><h3>Treasury ledger</h3><p class="subtle">Every charter, donation, withdrawal and build is recorded with the pilot who made it.</p><div id="clan-ledger"></div></section>';
   bindYard($('yard-canvas'));
   renderYardPanels();

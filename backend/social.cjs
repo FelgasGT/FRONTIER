@@ -1,6 +1,7 @@
 'use strict';
 const {randomUUID}=require('node:crypto');
 const Clan=require('./game/clanbase.js')(require('./game/engine.js'));
+const Career=require('./game/career.js')(require('./game/engine.js'));
 
 async function membership(db,world,user){
   const found=await db.query(`SELECT c.id,c.name,c.owner_id,m.role,m.permissions FROM social_clan_members m JOIN social_clans c
@@ -13,16 +14,20 @@ async function status(db,world,user){
     WHERE f.world_id=$1 AND $2 IN (f.first_user,f.second_user) ORDER BY u.username`,[world,user.id]);
   const clan=await membership(db,world,user.id);
   if(clan){
-    const members=await db.query(`SELECT u.username AS pilot,u.id=$3 AS owner,m.role,m.permissions FROM social_clan_members m
-      JOIN users u ON u.id=m.user_id WHERE m.world_id=$1 AND m.clan_id=$2 ORDER BY owner DESC,u.username`,
+    const members=await db.query(`SELECT u.username AS pilot,u.id=$3 AS owner,m.role,m.permissions,p.state->'career'->'xp' AS xp FROM social_clan_members m
+      JOIN users u ON u.id=m.user_id LEFT JOIN players p ON p.user_id=m.user_id AND p.world_id=m.world_id
+      WHERE m.world_id=$1 AND m.clan_id=$2 ORDER BY owner DESC,u.username`,
       [world,clan.id,clan.owner_id]);
+    const base=(await db.query('SELECT data FROM bases WHERE world_id=$1 AND clan_id=$2',[world,clan.id])).rows[0]?.data??null;
+    clan.standing=Career.clanSummary(members.rows.map(row=>row.xp),base);
     clan.leader=clan.owner_id===user.id;
     const self={role:clan.role,permissions:clan.permissions,leader:clan.leader};
     clan.perms=Clan.effective(self);
     clan.role=Clan.roleOf(self);
     clan.members=members.rows.map(row=>{
       const target={role:row.role,permissions:row.permissions,leader:row.owner};
-      return {pilot:row.pilot,owner:row.owner,role:Clan.roleOf(target),overrides:row.permissions||{},perms:Clan.effective(target),manageable:Clan.canManage(self,target)};
+      const rank=Object.values(row.xp||{}).reduce((sum,xp)=>sum+Career.levelOf(Number(xp)||0),0);
+      return {pilot:row.pilot,owner:row.owner,role:Clan.roleOf(target),overrides:row.permissions||{},perms:Clan.effective(target),manageable:Clan.canManage(self,target),rank};
     });
     clan.permissionNames=Clan.permissions;
     delete clan.owner_id;delete clan.permissions;

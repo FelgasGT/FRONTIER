@@ -1,7 +1,7 @@
-const cacheName = 'frontier-shell-anomalous-missions-v1';
-const shell = ['./index.html', './style.css?v=134', './engine.js?v=69', './logistics.js?v=22', './modules.js?v=10',
-  './contracts.js?v=8','./planner.js?v=3','./world-store.js?v=2','./rings.js?v=1','./art.js?v=142',
-  './shipmesh.js?v=4', './hangar.js?v=2', './shipview.js?v=2', './clanbase.js?v=2', './base.js?v=21', './online.js?v=8', './dossiers.js?v=1', './audio.js?v=24', './comets.js?v=1', './catalogue.js?v=14', './combat.js?v=4', './arena.js?v=2', './ports.js?v=3', './oddities.js?v=9', './social.js?v=2', './app.js?v=246', './manifest.webmanifest',
+const cacheName = 'frontier-shell-pilot-perks-v2';
+const shell = ['./index.html', './style.css?v=152', './engine.js?v=78', './logistics.js?v=25', './modules.js?v=12',
+  './contracts.js?v=10','./planner.js?v=5','./world-store.js?v=2','./rings.js?v=1','./art.js?v=149',
+  './shipmesh.js?v=4', './hangar.js?v=3', './shipview.js?v=2', './clanbase.js?v=7', './base.js?v=27', './online.js?v=9', './dossiers.js?v=1', './audio.js?v=27', './comets.js?v=1', './catalogue.js?v=14', './combat.js?v=5', './arena.js?v=2', './ports.js?v=7', './oddities.js?v=9', './social.js?v=3', './career.js?v=3', './app.js?v=267', './manifest.webmanifest',
   './icon-192.png', './icon-512.png', './README.md', './skim-wind-loop-v2.wav', './cockpit-console-wide.webp', './cockpit-console-tall.webp', './cockpit-console-refinished.png', './cockpit-nav-monitor.png', './cockpit-console-dock.png', './cockpit-status-panel.png'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(shell)).then(() => self.skipWaiting()));

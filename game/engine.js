@@ -289,6 +289,7 @@
   const pulsarAnchorageId = '0:0:29316004:0';
   const smallBlackHoleId = '0:0:29988002:5';
   const galacticCoreId = '0:0:520:0';
+  const accretingAnchorageId = '0:0:1785058:0';
   const closeBinaryId = '0:0:29988002:6';
   const cinderAndPearlId = '0:0:29988002:7';
   const ordinalNames = ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII',
@@ -370,6 +371,9 @@
           return {...record,type:'Red supergiant',primaryMass:60,primaryRadiusSolar:2400,
             mass:60.47,companions:[companion]};
         }
+        if (id === accretingAnchorageId) {
+          return {...record,type:'Accreting black hole',primaryMass:16,mass:16,depot:false};
+        }
         if (id === pulsarAnchorageId) {
           return {...record,type:'Pulsar',primaryMass:1.6,mass:1.6};
         }
@@ -428,7 +432,7 @@
     return records.filter(star => {
       if (preservedSystems.has(star.id) || compactTestSystems[star.id] || star.id==='0:0:209978:3' ||
           star.id===pulsarAnchorageId || star.id===supergiantShowcaseId || star.id===smallBlackHoleId || star.id===closeBinaryId || star.id===galacticCoreId ||
-          (specialCharts[cell] && address(star.id).index===11)) return true;
+          star.id===accretingAnchorageId || (specialCharts[cell] && address(star.id).index===11)) return true;
       return random(seed+'/spiral-population-v2/'+star.id) < galacticStructure(worldPoint(star)).population;
     });
   }
@@ -556,7 +560,9 @@
     return visible;
   }
   function generateSystem(seed, record) {
-    const { id, name, type } = record;
+    const { id, name } = record;
+    // Keep the existing planets and survey contacts when replacing this primary.
+    const type=id===accretingAnchorageId?'Yellow dwarf':record.type;
     if(id===galacticCoreId||id===cinderAndPearlId)return {...withStellarDiameters(record),disk:null,planets:[],debris:[0,0,0],yield:[0,0,0],encounter:null,signals:[]};
     const {galaxy,sector,cell,index:i}=address(id);
     const roll = cell?tag=>random([seed,'frontier-detail-v1',id,tag].join('/')):systemRoll(seed, galaxy, sector, i);
@@ -603,7 +609,7 @@
         ...(youngDisk?{orbitAu:protoplanets[p][1]}:{}),
         rings: ringRoll < ringOdds[world] ? world === 'Gas giant' && ringRoll < .18 ? 'broad' : 'faint' : null };
     });
-    const disk = youngDisk||jetProtostar ? 'protoplanetary' : stellarDisk(seed, record);
+    const disk = youngDisk||jetProtostar ? 'protoplanetary' : stellarDisk(seed, type===record.type?record:{...record,type});
     const signals = [];
     const addSignal = (kind, site, suffix, life) => signals.push({
       id: id + '/' + suffix, kind, site, life,
@@ -937,6 +943,7 @@
       quickTarget:quickPort?.record.id || null, quickSite:quickPort?.site.name, quickFaction:quickPort?.site.ownerFaction};
   }
   function changeStanding(state, amount, faction, reputation) {
+    if (perk(state,'good-name')) { if (amount > 0) amount = Math.round(amount * 1.5); if (reputation > 0) reputation = Math.round(reputation * 1.5); }
     state.frontierStanding = Math.min(100,Math.max(0,(state.frontierStanding ?? 50)+amount));
     state.factionReputation ??= {};
     state.factionReputation[faction] = Math.min(100,Math.max(-100,(state.factionReputation[faction] || 0)+reputation));
@@ -958,10 +965,10 @@
     return { system:record.id, name:record.name, x:Math.round(point.x), y:Math.round(point.y) };
   }
   const harvestProfiles = Object.freeze({
-    gas_giant_skim: { name: 'Gas skimming', duration: 180000, fuel: 40 },
-    main_sequence_siphon: { name: 'Corona tapping', duration: 120000, fuel: 24 },
-    dead_star_core_siphon: { name: 'Core siphoning', duration: 7000, fuel: 48 },
-    singularity_tap: { name: 'Singularity tapping', duration: 240000, fuel: 60 }
+    gas_giant_skim: { name: 'Gas skimming', fuelPerMinute: 15 },
+    main_sequence_siphon: { name: 'Corona tapping', fuelPerMinute: 30 },
+    dead_star_core_siphon: { name: 'Core siphoning', fuelPerMinute: 120 },
+    singularity_tap: { name: 'Singularity tapping', fuelPerMinute: 90 }
   });
   const hotStarClasses = ['O','B','A'];
   const stellarClass = star => {
@@ -1012,13 +1019,13 @@
     const rate = api.modules.specs.scoop[tier]?.harvestRates[kind];
     if (!rate) return null;
     const profile = harvestProfiles[kind];
-    const stellarOutput = {
-      'Red supergiant': [1.35,48], 'Blue supergiant': [2,48], Protostar: [.8,32],
-      'Ice giant':[.8,32], Quasar: [1,120], 'Accreting black hole': [1,105], 'Supermassive black hole': [1,100],
-      'Binary black hole': [1,90], 'Thorne–Żytkow object': [1,64]
-    }[source.type] || [1,profile.fuel];
-    return { ...source, method: profile.name, duration: Math.round(profile.duration / (rate * stellarOutput[0])), fuel: stellarOutput[1], stress: harvestStress(source.type,tier) };
+    const sourceRate={
+      Protostar:25,'Red supergiant':40,'Blue supergiant':50,'Thorne–Żytkow object':45,
+      'Binary black hole':105,'Supermassive black hole':120,'Accreting black hole':135,Quasar:150,
+    }[source.type]??profile.fuelPerMinute;
+    return {...source,method:profile.name,fuelPerMinute:sourceRate*rate,stress:harvestStress(source.type,tier)};
   }
+  const fuelCollectionDuration=(source,fuel)=>Math.max(1,Math.ceil(fuel*60000/source.fuelPerMinute));
   function scoopFuelAt(state,now=Date.now()) {
     const job=state.scoop;
     if(!job||job.location!==state.location||!Number.isFinite(job.fuelAtStart))return state.fuel;
@@ -1050,8 +1057,9 @@
     }
     const until=Math.max(thermal.at,Math.min(now,job.endsAt));
     let heat=thermal.heat,ejectAt=null;
-    if(thermal.mode==='corona'){
-      heat=thermal.target+(heat-thermal.target)*Math.exp(-(until-thermal.at)/4700);
+    if(thermal.mode!=='core'){
+      const target=Math.max(heat,thermal.target);
+      heat=target+(heat-target)*Math.exp(-(until-thermal.at)/(thermal.mode==='accretion'?3600:4700)*(thermal.calm||1));
     }else{
       const warmup=thermal.warmup??9000;
       const warmUntil=job.startedAt+warmup;
@@ -1065,7 +1073,7 @@
       while(at<until&&ejectAt===null){
         const span=Math.min(200,until-at);
         const synced=Math.abs(thermal.frequency-coreFrequency(job,at+span/2))<=coreLockTolerance;
-        const rate=synced?-2.4:(thermal.warmup?6:3.3);
+        const rate=synced?-2.4:(thermal.warmup?6:3.3)*(thermal.calm||1);
         const next=Math.max(75,heat+rate*span/1000);
         if(next>=95){
           ejectAt=at+(95-heat)/rate*1000;
@@ -1094,14 +1102,35 @@
   function primaryFuelSource(system, tier) {
     return fuelSource({ id: 'primary', name: system.name + ' primary', type: system.type, rings: system.disk }, tier);
   }
+  function accretingBlackHole(system){
+    if(['Accreting black hole','Quasar','Binary black hole'].includes(system?.type))return true;
+    return system?.type==='Supermassive black hole'&&(system.id==='0:0:520:0'||
+      Boolean(system.companions?.length||system.planets?.some(body=>
+        !['Asteroid / Proto-belt','Debris field'].includes(body.type))));
+  }
+  function harvestStellarObject(system,sourceId){
+    if(sourceId==='primary')return system;
+    if(sourceId==='compact-core'&&system.type==='Thorne–Żytkow object')
+      return {id:system.id+'/compact-core',type:'Neutron star'};
+    const match=/^companion-(\d+)$/.exec(sourceId);
+    if(!match)return null;
+    const index=Number(match[1]),companion=system.companions?.[index];
+    return companion?{...companion,id:system.id+'/companion/'+index}:null;
+  }
   function fuelSources(system, state) {
     const tier = state ? api.modules.stats(state).scoop : 0;
     return [
       primaryFuelSource(system, tier),
+      ...(system.companions??[]).map((body,index)=>fuelSource({
+        id:'companion-'+index,
+        name:system.name+' '+String.fromCharCode(66+index),
+        type:body.type,
+        rings:body.disk,
+      },tier)),
       system.type === 'Thorne–Żytkow object' ? fuelSource({id:'compact-core',name:system.name+' compact core',type:'Neutron star'},tier) : null,
       ...system.planets.map(planet => giantBody(planet.type)
         ? fuelSource({ id: planet.name, name: planet.name, type: planet.type, rings: planet.rings }, tier) : null)
-    ].filter(Boolean);
+    ].filter(Boolean).map(source => state && perk(state,'quick-scoop') ? {...source, fuelPerMinute: Math.round(source.fuelPerMinute * 1.15 * 100) / 100} : source);
   }
   function signalBackdrop(seed, system, signal) {
     const planet = system.planets.find(body => body.name === signal.site);
@@ -1158,7 +1187,7 @@
     return { mode, strips, order: scramble([0, 1, 2], 'strip'), answer: '0,1,2' };
   }
   const deepScanner = { range: 26, testAccess: true, requiredTier: 2 };
-  const deepScanRange = state => deepScanner.range + api.modules.stats(state).survey * 6;
+  const deepScanRange = state => Math.round((deepScanner.range + api.modules.stats(state).survey * 6) * (perk(state,'long-eyes') ? 1.15 : 1));
   const patrolSignal = star => ({ id: star.id + '/patrol', kind: 'bio', life: 'Patrol' });
   function deepQuote(state, target) {
     const here = originFor(state);
@@ -1185,6 +1214,9 @@
     return { observed: lines(record.type), options: pick([record.type, ...alternatives], 'order').map(type => ({ type, lines: lines(type) })) };
   }
   const fuelFor = distance => Math.ceil(distance * 0.56) + 2;
+  // Pilot career perks (career.js registers itself as api.career at load time).
+  const perk = (state, id) => !!api.career?.has(state, id);
+  const jumpFuel = (state, ly) => perk(state,'efficient-burns') ? Math.ceil(fuelFor(ly) * .9) : fuelFor(ly);
   const debugMode = state => state.debugMode ?? (state.debugJumps === true);
   const debugFuel = debugMode;
   const debugJumps = debugMode;
@@ -1230,7 +1262,7 @@
     const targetAddress=address(next.id);
     if(!teleport&&(targetAddress.galaxy!==state.galaxy||targetAddress.sector!==state.sector))return {error:'Use a regional jump link.'};
     const ly = navigationDistance(current, next);
-    const fuel = debugJumps(state) || debugFuel(state) ? 0 : fuelFor(ly);
+    const fuel = debugJumps(state) || debugFuel(state) ? 0 : jumpFuel(state,ly);
     const error = state.scoop ? 'Finish or cancel fuel collection before departure.' :
       !debugJumps(state) && !surveys(state).includes(target) && !Object.hasOwn(state.deepScans??{},target) ? 'Spectral Survey required before jumping.' :
       !debugJumps(state) && ly > Math.min(range(state),revealRange) ? 'Target outside jump range.' :
@@ -1246,7 +1278,7 @@
     const addressOfTarget=address(target);
     if(!debugJumps(state)&&(addressOfTarget.galaxy!==state.galaxy||addressOfTarget.sector!==state.sector))
       return {error:'Choose a system in this chart.'};
-    const fuel=fuelFor(ly);
+    const fuel=jumpFuel(state,ly);
     const error=!debugJumps(state)&&!surveys(state).includes(target)&&!Object.hasOwn(state.deepScans??{},target)
       ? 'Spectral Survey required for a new exit vector.'
       : !debugJumps(state)&&ly>Math.min(range(state),revealRange) ? 'Outside jump range from In-Between.'
@@ -1261,7 +1293,7 @@
     const ly = [24, 43, 69, 82][((link % 4) + 4) % 4];
     const galaxy = Math.floor(index / sectors.length);
     const sector = index % sectors.length;
-    const fuel = debugFuel(state) ? 0 : fuelFor(ly);
+    const fuel = debugFuel(state) ? 0 : jumpFuel(state,ly);
     const error = (state.cell||0)!==0 ? 'Return to the original chart for regional links.' :
       index < 0 || galaxy >= galaxies.length ? 'No further chart in this direction.' :
       state.scoop ? 'Finish or cancel fuel collection before departure.' :
@@ -1278,7 +1310,7 @@
     if (dock) return dock;
     if (tier > 1 && !api.logistics.availableItem(state,'modules')) return 'Fabricate a module chassis first.';
     if (surveys(state).filter(id => !id.endsWith(':0')).length < drive.clearance) return 'Survey ' + drive.clearance + ' field systems.';
-    if (drive.cost.some((amount, i) => state.resources[i] < amount)) return 'Gather the listed materials.';
+    if (drive.cost.some((amount, i) => state.resources[i] < (perk(state,'workshop') ? Math.ceil(amount * .85) : amount))) return 'Gather the listed materials.';
     return '';
   }
   function act(state, command, now = Date.now(), intersticeRoll = false) {
@@ -1336,7 +1368,14 @@
       if (next.home) next.home.docked = false;
       const first = !next.visited.includes(target.id);
       if (first) next.visited.push(target.id);
+      if (perk(next,'field-patch')) next.hullHP = Math.min(api.modules.stats(next).hull, (next.hullHP ?? 0) + Math.ceil(api.modules.stats(next).hull * .05));
+      senseFaint(target);
       message = 'Arrived at ' + target.name + (surveys(next).includes(target.id) ? '.' : ' · scan pending.');
+    }
+    // Signal sense: faint interference shows from orbit in surveyed systems.
+    function senseFaint(target, system) {
+      if (!perk(next,'signal-sense') || !surveys(next).includes(target.id) || next.faintScans.includes(target.id)) return;
+      if ((system || generateSystem(next.seed, target)).signals.some(faintSignal)) next.faintScans.push(target.id);
     }
     function jumpTo(target,fuel,allowInterception){
       if(intersticeRoll==='forced'||(allowInterception&&intersticeRoll)){
@@ -1370,7 +1409,7 @@
         const quote = portService(next,site,service);
         if (quote.error) return fail(quote.error);
         next.cargo.materials[0] -= quote.cost;
-        if (service==='refuel') next.fuel = capacity(next);
+        if (service==='refuel') { next.fuel = capacity(next); next.fuelled = true; }
         else next.hullHP = api.modules.stats(next).hull;
         message = (service==='refuel'?'Refueled':'Repaired hull')+' at '+site.name+' for '+quote.cost+' alloy.';
         break;
@@ -1404,12 +1443,17 @@
         const people=groups.reduce((count,group)=>count+group.people,0);
         const reward = [0,0,0];
         const leads = [];
+        let contractPaid=false;
         for (const group of groups) {
           reward[0] += quick ? 2+group.people : 5+group.people*3;
           reward[1] += quick ? 1+group.people : 3+group.people*2;
           changeStanding(next,quick?2:5,quick?(group.quickFaction||'independent'):(group.faction||'independent'),quick?2:8);
           if (!quick) {
-            api.contracts.record(next,'rescue',group.source,1);
+            const bonus=api.contracts.rescueReward(next,group.source,now);
+            if(bonus){
+              bonus.forEach((amount,i)=>reward[i]+=amount);
+              contractPaid=true;
+            }
             const lead = rescueLead(next,group);
             if (lead && ![...(next.rescueIntel||[]),...leads].some(item=>item.system===lead.system)) leads.push(lead);
           }
@@ -1418,7 +1462,9 @@
         const left = awardRescueMaterials(next,here.id,reward);
         next.passengerGroups=next.passengerGroups.filter(group=>!groups.includes(group));
         message='Dropped off '+people+(people===1?' survivor':' survivors')+' at '+here.name+'. '+
-          (left?'Bounty held as recoverable cargo: ':'Bounty: ')+reward[0]+' alloy and '+reward[1]+' crystal.'+
+          (left?'Reward held here as recoverable cargo: ':'Loaded into your hold: ')+
+          reward.map((amount,i)=>amount?amount+' '+resources[i].toLowerCase():'').filter(Boolean).join(', ')+'.'+
+          (contractPaid?' Search and rescue contract reward included.':'')+
           (leads.length?' Received a special-chart lead.':'');
         kind='discovery';
         break;
@@ -1475,6 +1521,7 @@
         next.surveyed.push(here.id);
         api.contracts.record(next,'survey',here.id,1);
         if(scanned.planets.some(body=>body.type==='Iron world'))api.contracts.record(next,'iron-survey',here.id,1);
+        senseFaint(record, scanned);
         message = 'Survey complete at ' + here.name + ' · ' + here.type + '.';
         kind = rare.includes(here.type) || here.mass > 1e6 || scanned.signals.length ? 'discovery' : 'flight';
         break;
@@ -1519,17 +1566,18 @@
           kind = 'discovery';
           break;
         }
-        const cargoIssue=logistics.cargoError(next,signal.reward);
+        const reward=perk(next,'rich-veins')?signal.reward.map(n=>n>0?Math.ceil(n*1.15):n):signal.reward;
+        const cargoIssue=logistics.cargoError(next,reward);
         if(cargoIssue&&!group)return fail(cargoIssue);
         next.investigated.push(signal.id);
         if(!cargoIssue){
-          logistics.addCargo(next,signal.reward);
-          if(signal.reward[0]>0)api.contracts.record(next,'salvage',here.id,signal.reward.reduce((sum,n)=>sum+n,0));
+          logistics.addCargo(next,reward);
+          if(reward[0]>0)api.contracts.record(next,'salvage',here.id,reward.reduce((sum,n)=>sum+n,0));
         }
-        else next.cargoDrops[here.id]=(next.cargoDrops[here.id]||[0,0,0]).map((amount,i)=>amount+signal.reward[i]);
+        else next.cargoDrops[here.id]=(next.cargoDrops[here.id]||[0,0,0]).map((amount,i)=>amount+reward[i]);
         message = (group?'Rescued '+group.people+(group.people===1?' survivor':' survivors')+' · requested drop-off at '+group.name+'. ':
           signal.kind==='rescue'?'The capsule was empty. ':'')+ (cargoIssue?'Salvage remains at the site.':signal.name + ' at ' + signal.site + ' · recovered ' +
-          signal.reward.map((amount, i) => amount ? amount + ' ' + resources[i].toLowerCase() : '').filter(Boolean).join(', ') + '.');
+          reward.map((amount, i) => amount ? amount + ' ' + resources[i].toLowerCase() : '').filter(Boolean).join(', ') + '.');
         kind = signal.kind === 'wreck' || signal.kind === 'cache' ? 'salvage' : 'discovery';
         break;
       }
@@ -1537,6 +1585,7 @@
         if (next.scoop) return fail('Finish or cancel fuel collection first.');
         if (!logistics.docked(next) || state.fuel >= capacity(state)) return fail('Land at your homebase or request refueling from a docked port.');
         next.fuel = capacity(next);
+        next.fuelled = true;
         message = 'Refueled at ' + here.name + '.';
         break;
       case 'scoop-start': {
@@ -1548,20 +1597,25 @@
         const method=fuelCollectionMethod(source.type);
         const core=method==='Core siphoning';
         const corona=method==='Corona tapping';
+        const stellarSource=harvestStellarObject(here,source.id);
+        const accretion=accretingBlackHole(stellarSource);
         const reading=thermalReading(next,now);
-        if((core||corona)&&reading.locked)return fail('Heat lockout. Cool to 25% before another stellar pass.');
+        if((core||corona||accretion)&&reading.locked)return fail('Heat lockout. Cool to 25% before another stellar pass.');
         if(core&&reading.heat>75)return fail('Cool to 75% before approaching the core.');
         const fuel=capacity(next)-next.fuel;
-        const duration=core?source.duration:Math.max(1,Math.ceil(source.duration*fuel/source.fuel));
-        next.scoop = { location: here.id, name: source.name, type: source.type, rings: source.rings, fuel,
+        const duration=fuelCollectionDuration(source,fuel);
+        next.scoop = { location: here.id, sourceId: source.id, name: source.name, type: source.type, rings: source.rings, fuel,
           fuelAtStart:next.fuel,startedAt:now,endsAt:now+duration };
-        if(core||corona){
-          const kelvin=stellarTemperatureValue({id:here.id,type:source.type})??5000;
+        if(accretion){
+          next.scoop.thermal={mode:'accretion',heat:reading.heat,at:now,target:75};
+        }else if(core||corona){
+          const kelvin=stellarTemperatureValue(stellarSource)??5000;
           const relative=Math.max(0,Math.min(1,Math.log(kelvin/2450)/Math.log(50000/2450)));
           next.scoop.thermal={mode:core?'core':'corona',heat:reading.heat,startHeat:reading.heat,at:now,
             target:core?75:25+50*relative,frequency:50};
           if(core)next.scoop.thermal.warmup=2000;
         }
+        if(next.scoop.thermal&&perk(next,'heat-discipline'))next.scoop.thermal.calm=.8;
         message = fuelCollectionMethod(source.type) + ' started at ' + source.name + '.';
         break;
       }
@@ -1575,6 +1629,7 @@
       case 'scoop-finish': {
         if (!next.scoop || next.scoop.location !== here.id || now < next.scoop.endsAt) return fail('Fuel collection is still running.');
         const recovered=next.fuel-next.scoop.fuelAtStart;
+        if (recovered > 0) next.fuelled = true;
         message = fuelCollectionMethod(next.scoop.type) + ' recovered ' + recovered + ' fuel at ' + next.scoop.name + '.';
         const sourceType = next.scoop.type;
         const stress = harvestStress(sourceType, api.modules.stats(next).scoop);
@@ -1594,6 +1649,10 @@
               message += ' Recovered ' + exotics + ' exotics.';
             }
           }
+        }
+        if (next.scoop.thermal && recovered > 0 && perk(next,'mother-lode') && random(next.seed + '/mother-lode/' + next.scoop.startedAt) < .15 && !logistics.cargoError(next,[0,0,2])) {
+          next.cargo.materials[2] += 2;
+          message += ' Mother Lode: recovered 2 bonus exotics.';
         }
         rememberHarvestHeat(next,now);
         next.scoop = null;
@@ -1649,17 +1708,18 @@
         const incoming = guarding ? Math.ceil(strike / 4) : strike;
         const dealt = guarding ? 0 : volley.reduce((damage,weapon,i)=>{
           const multiplier=weapon.type===enemy.weak?1.65:weapon.type===enemy.resist?.7:1;
-          return damage+Math.round((weapon.power+(battle.focused&&i===0?6:0))*multiplier);
+          return damage+Math.round((weapon.power+(battle.focused&&i===0?6:0))*multiplier*(perk(next,'weapons-tuning')?1.1:1));
         },0);
         battle.hp -= dealt;
         if (battle.hp <= 0) {
-          const overflow = logistics.cargoError(next,enemy.reward);
-          if (overflow) next.cargoDrops[here.id] = enemy.reward;
-          else logistics.addCargo(next,enemy.reward);
+          const spoils = perk(next,'warlord') ? enemy.reward.map(n => Math.ceil(n * 1.5)) : enemy.reward;
+          const overflow = logistics.cargoError(next,spoils);
+          if (overflow) next.cargoDrops[here.id] = spoils;
+          else logistics.addCargo(next,spoils);
           next.victories.push(here.id);
           next.battle = null;
           message = overflow ? 'Patrol defeated. Its cargo remains here until you have space.' :
-            'Patrol defeated. Loaded ' + enemy.reward.map((amount, i) =>
+            'Patrol defeated. Loaded ' + spoils.map((amount, i) =>
               amount ? amount + ' ' + resources[i].toLowerCase() : '').filter(Boolean).join(', ') + '.';
         } else {
           const fit=api.modules.stats(next);
@@ -1695,7 +1755,26 @@
     next.log = [{ text: message, kind }, ...next.log].slice(0, 60);
     return { state: next, message, scanned };
   }
+  // Flight school: a short guided chain for new pilots. Each step is read from state, so returning pilots keep their progress.
+  const tutorial=[
+    {id:'scan',title:'Survey Haven',hint:'Open the scanner on the star chart and tune until coherence passes 80% to survey your current system.',view:'chart',
+      done:s=>surveys(s).length>0},
+    {id:'jump',title:'Make your first jump',hint:'Pick a nearby system on the star chart and jump. Every jump burns fuel, so keep an eye on the gauge.',view:'chart',
+      done:s=>s.visited.length>1},
+    {id:'signal',title:'Investigate a signal',hint:'Survey a field system, then open one of its signals and solve the reading. Signals pay out materials.',view:'chart',
+      done:s=>s.investigated.length>0},
+    {id:'fuel',title:'Top up the tank',hint:'Collect fuel by skimming a star or gas giant in a surveyed system, or refuel at a depot or port.',view:'chart',
+      done:s=>!!(s.fuelled||s.harvestSamples?.length)},
+    {id:'home',title:'Found a homebase',hint:'Choose a landable planet in a surveyed system and found your homebase there. It stores materials and builds upgrades.',view:'chart',
+      done:s=>!!s.home},
+    {id:'unload',title:'Unload your cargo',hint:'Land at homebase and unload the hold. Materials in the hold are only useful once they are home.',view:'homebase',
+      done:s=>(s.home?.delivered||0)>0},
+    {id:'build',title:'Start a construction',hint:'In the homebase colony view, place a Factory or Parts depot next to the dock to start building.',view:'homebase',
+      done:s=>!!s.home&&(Object.keys(s.home.buildings||{}).length>1||!!s.home.jobs?.construction)},
+  ];
   const missions=[
+    {id:'tutorial',title:'Flight school',detail:'Learn the basics: survey, jump, fuel, and set up a homebase.',goal:tutorial.length,reward:[20,12,2],
+      progress:s=>tutorial.filter(step=>step.done(s)).length},
     {id:'home',title:'Break ground',detail:'Found a homebase on a surveyed, landable world.',goal:1,reward:[10,5,0],progress:s=>Number(!!s.home)},
     {id:'survey',title:'Chart the frontier',detail:'Survey three field systems. Public depots do not count.',goal:3,reward:[12,6,1],
       progress:s=>surveys(s).filter(id=>!id.endsWith(':0')).length},
@@ -1713,13 +1792,13 @@
     const mission=missions.find(entry=>entry.id===id);
     return state.missionClaims?.includes(id)||mission.progress(state)>=mission.goal;
   });
-  const api = { drives, tanks, weapons, opponents, planetTypes, bodyTypes, bodyFamilies, bodyRegionWeights, bodyWeights, giantBody, landableBody, preserveBodyCatalog, preserveAmmoniaCatalog, preserveEarthlikeCatalog, lifeChance, lifeTypes, signalTypes, nebulaTypes, nebulaEdge, regionalStarTypes, regionalStarOdds, surveys,missions,campaignComplete,
-    spectrum, signalMode, signalPuzzle, faintSignal, patrolSignal, deepQuote, deepPuzzle, deepScanner, deepScanRange, catalog,stateCatalog,
+  const api = { drives, tanks, weapons, opponents, planetTypes, bodyTypes, bodyFamilies, bodyRegionWeights, bodyWeights, giantBody, landableBody, preserveBodyCatalog, preserveAmmoniaCatalog, preserveEarthlikeCatalog, lifeChance, lifeTypes, signalTypes, nebulaTypes, nebulaEdge, regionalStarTypes, regionalStarOdds, surveys,missions,tutorial,campaignComplete,
+    jumpFuel, spectrum, signalMode, signalPuzzle, faintSignal, patrolSignal, deepQuote, deepPuzzle, deepScanner, deepScanRange, catalog,stateCatalog,
     generateSystem,address,frontierSide,frontierHeight,originFor,recordAt,worldPoint,
     navigationDistance,exploredOrigins,visibleCatalog,revealRange,primaryGalaxy,isMorrow,regionName,galacticStructure,
     activityZone,activityEncounter,withStellarDiameters,withPlanetaryBodies,
     catalogCandidates,preserveCatalogSystems,catalogVersion,preserveHumanSignals,filterHumanSignals,
-    scoopFuelAt,advanceScoopFuel,advanceHarvest,thermalReading,coreFrequency,coreLockTolerance,stellarTemperatureValue,fuelSources, primaryFuelSource, fuelCollectionMethod, stellarClass, harvestProfiles, signalBackdrop, localNebula, nebulaPatch, stellarDisk, ringOdds, diskOdds, debugMode, debugFuel, debugJumps, debugDestination,
+    scoopFuelAt,advanceScoopFuel,advanceHarvest,thermalReading,coreFrequency,coreLockTolerance,stellarTemperatureValue,accretingBlackHole,harvestStellarObject,fuelSources, primaryFuelSource, fuelCollectionMethod, fuelCollectionDuration, stellarClass, harvestProfiles, signalBackdrop, localNebula, nebulaPatch, stellarDisk, ringOdds, diskOdds, debugMode, debugFuel, debugJumps, debugDestination,
     factions, density, capacity, range, galaxies, sectors, resources, classes, chart, create, currentChart,
     distance, jumpQuote, intersticeQuote, systemsNamed, bookmarks, route, buildQuote, act, random,peopleAboard,factionNames,siteDefinitions,sitesAt,publicStation,nearestRescuePort,quickRescueTarget,portService,changeStanding };
   if (typeof module === 'object') {
