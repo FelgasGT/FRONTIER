@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import zipfile
@@ -20,13 +21,13 @@ HASH = re.compile(r'[0-9a-f]{64}')
 HASH_CODE = (
     "const fs=require('fs');"
     "console.log(require('crypto').createHash('sha256').update("
-    + json.dumps(FILES) + ".map(x=>fs.readFileSync('/app/game/'+x,'utf8')).join('\n')).digest('hex'));"
+    + repr(FILES) + ".map(x=>fs.readFileSync('/app/game/'+x,'utf8')).join(String.fromCharCode(10))).digest('hex'));"
 )
 
 
 def run(*args, capture=False, env=None, timeout=600):
     result = subprocess.run([str(x) for x in args], check=True, env=env, timeout=timeout,
-                            stdout=subprocess.PIPE if capture else None)
+                            stdout=subprocess.PIPE if capture else sys.stdout, stderr=sys.stderr)
     return result.stdout if capture else None
 
 
@@ -205,10 +206,24 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('config', type=Path)
     parser.add_argument('--branch', choices=['beta', 'main'])
+    parser.add_argument('--log', action='store_true')
     args = parser.parse_args()
     settings = json.loads(args.config.read_bytes())
     root = args.config.resolve().parent
     os.environ['GIT_TERMINAL_PROMPT'] = '0'
+    os.environ['PATH'] = os.pathsep.join([*settings.get('toolPaths', []), os.environ['PATH']])
+    if args.log:
+        log = root / 'deploy.log'
+        if log.exists() and log.stat().st_size>3*1024*1024:
+            log.replace(root/'deploy.previous.log')
+        with log.open('a', encoding='utf-8', buffering=1) as stream:
+            with contextlib.redirect_stdout(stream), contextlib.redirect_stderr(stream):
+                poll(root, settings, args.branch)
+    else:
+        poll(root, settings, args.branch)
+
+
+def poll(root, settings, selected):
     with lock(root/'deploy.lock') as acquired:
         if not acquired or pause_requested():
             return
@@ -218,7 +233,7 @@ def main():
         refs = ('+refs/heads/beta:refs/heads/beta', '+refs/heads/main:refs/heads/main')
         run('git', '--git-dir', mirror, 'fetch', '--no-tags', settings['repository'], *refs, timeout=90)
         errors = []
-        for branch in [args.branch] if args.branch else ['beta', 'main']:
+        for branch in [selected] if selected else ['beta', 'main']:
             try:
                 commit = output('git', '--git-dir', mirror, 'rev-parse', 'refs/heads/'+branch)
                 if not SHA.fullmatch(commit):
