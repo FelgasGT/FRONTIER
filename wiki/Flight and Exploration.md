@@ -1,9 +1,12 @@
 # Flight and Exploration
 
-Use the **Star chart** to choose a destination. Run **Spectral Survey** to classify a remote system before a normal jump. Once there, **Spectrum tuning** reveals more of the system, including bodies and any signals you can investigate.
+1. Select a destination on the **Star chart**. Check the estimated jump fuel, your remaining fuel, and the jump and scan ranges.
+2. Run **Spectral Survey** on an unknown system before a normal jump. The temperature and mass stages classify the target so you can plan the approach.
+3. Jump to the system and use **Spectrum tuning** from orbit to reveal its bodies and local signals. Open a contact to investigate it.
+4. Save destinations in **Bookmarks**. Use **Plan to** or **Plan home** to keep a route on the chart, and **Clear path** to dismiss it.
 
-The **Orbital view** lets you inspect individual objects and, where available, survey contacts and prospect rings. Use the **Galaxy map** to see how explored territory sits within Morrow. Bookmarks keep destinations handy.
+Click a star or body in the orbital view to inspect its details. Planets with moons let you open those moons from the planet view. Open **Photo view** to see the current scene without the cockpit and overlays.
 
-The **Catalogue** records the types of objects you've discovered and highlights first arrivals credited to your pilot. The in-game **Library** covers objects, exploration, and factions.
+The **Galaxy map** shows explored parts of [[Morrow Galaxy]]. The **Catalogue** records discovered object types, observed ranges, and first arrivals credited to your pilot. Exploration points reflect the rarity of the discoveries you have recorded. Check the in-game **Library** for reference material and faction dossiers.
 
-[[Home]]
+See [[Fuel and Heat]] before planning a long leg and [[Rings and Prospecting]] if a survey reveals rings.

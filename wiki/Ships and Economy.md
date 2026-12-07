@@ -1,9 +1,17 @@
 # Ships and Economy
 
-Ship fitting changes what an expedition can do. Jump range, fuel capacity, cargo space, passenger capacity, and scoop capabilities matter when planning a route.
+Ship fitting changes jump range, fuel capacity, freight and passenger space, and what you can harvest. Check [[Fuel and Heat]] for scoop rates and [[Homebase and Fleet]] for fitting and construction.
 
-- **Refueling** includes gas giant skimming, corona tapping, core siphoning, and singularity tapping. The fitted scoop and target determine which actions are available.
-- **Economy** shows markets known to your pilot. Prices and availability vary with supply and demand. Trades use **Morrows**, abbreviated **Mr**.
-- **Homebase** provides a place to store resources and organize ships and production. Automated trade depends on the assigned ship's fitting and cargo capacity.
+## Markets
 
-[[Home]]
+Open **Economy** to compare known systems and markets. The report shows local prices, stock, demand, and how much the port can spend. Use **Morrows** (**Mr**) for trade and port services.
+
+Populated systems specialize in mining, logistics, farming, tourism, or research. A port representative can show the system's population, owner, standing, and available services. Independent systems track standing with that system, while faction-controlled ports use reputation with the owner. Orbital stations and surface settlements can offer different services. Dock or land before refueling or repairing.
+
+The market includes Alloy, Crystal, Exotics, ring minerals, industrial supplies, and food. High-value goods include fusion catalysts, Fold relics, quantum cores, stealth radiators, and precision jump assemblies. Their extra freight volume matters when comparing routes.
+
+## Logistics
+
+Use the ship's actual available freight capacity and the port's buy and sell prices to judge a run. At the destination, demand and the port's purchasing budget can both limit what you can sell. The freight report itemizes revenue, cargo cost, and fuel value.
+
+[[Missions and Passengers]] · [[Rings and Prospecting]] · [[Home]]

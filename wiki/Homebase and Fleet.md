@@ -1,0 +1,14 @@
+# Homebase and Fleet
+
+1. Survey a system, open a landable planet, and choose **Found homebase**.
+2. Use **Land at homebase** to unload and refit. The home marker on the planet is a shortcut into your base.
+3. Build a **Factory** for production and a **Parts depot** for finished goods. Use a **Power plant** to expand the building grid's power capacity.
+4. Build a **Garage** and **Shipyard** to construct and store more ships. Check the requirements on the hull before starting a build.
+
+Ship power and base power are separate. A second ship needs its own viable module fit. The Pathfinder is a general-purpose hull, the Courier favors range, the Bulk Hauler favors cargo, and the Vanguard favors combat.
+
+Trade infrastructure lets you put a fitted ship to work. A home trade route reserves a berth. Use the actual ship's range and cargo capacity when planning it. Check the job's route and status before refitting or reassigning a dispatched ship.
+
+Find friend requests and clan controls in **Social**. Personal homebase and clan-base views serve different crews and facilities.
+
+[[Ships and Economy]] · [[Home]]
