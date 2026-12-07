@@ -2923,14 +2923,9 @@ const spectrumLabels = { scan: 'Spectrum tuning', faint: 'Faint-signal tuning' }
 const puzzleLabels = { triangulate: 'Probe triangulation', echo: 'Echo tracking', reconstruct: 'Signal reconstruction' };
 const compass = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const spectrumMode = mode => mode === 'scan' ? 'survey' : 'faint';
-const spectrumSteps = 104;
-const spectrumBars = (scan,shift) => scan.bands.map((_,index)=>{
-  const amplitude=scan.bands[(index-shift/4+scan.bands.length)%scan.bands.length];
-  return '<i style="height:'+amplitude+'%"></i>';
-}).join('');
 
 function spectrumPassCount(star,mode) {
-  // Steady hands (Exploration 5): one fewer tuning pass.
+  // Tuning difficulty (1-4): busier systems drift faster and fill slower. Steady hands (Exploration 5) lowers it by one.
   const steady=globalThis.FrontierCareer?.has(state,'steady-hands')?1:0;
   if(mode!=='scan')return Math.max(1,2-steady);
   const system=worldStore.surveyed(state.seed,star);
@@ -2939,110 +2934,138 @@ function spectrumPassCount(star,mode) {
 }
 
 function spectrumPanel(star, mode) {
-  const scan=F.spectrum(state,star.id,spectrumMode(mode));
   const attempt=puzzle?.mode===mode?puzzle:null;
   const position=attempt?.position??50;
-  return '<div class="scan-console spectrum-drag" data-scan-mode="'+mode+'"><div class="scan-head"><h3>'+
-    spectrumLabels[mode]+'</h3><span data-scan-pass>'+(attempt?.pass??1)+'/'+spectrumPassCount(star,mode)+'</span><strong id="coherence">'+
-    scan.strength((position-(attempt?.shift??0)+spectrumSteps)%spectrumSteps)+
-    '% coherent</strong></div><div class="spectrum-bars" id="spectrum-drag" role="slider" tabindex="0" aria-label="Spectrum tuning line" aria-valuemin="0" aria-valuemax="103" aria-valuenow="'+position+
-    '"><div data-scan-bars aria-hidden="true">'+spectrumBars(scan,attempt?.shift??0)+'</div>'+
-    '<span id="frequency-marker" aria-hidden="true" style="left:'+position/(spectrumSteps-1)*100+'%"></span></div>'+
+  const progress=Math.round((attempt?.progress??0)*100);
+  return '<div class="scan-console spectrum-drag spectrum-track" data-scan-mode="'+mode+'"><div class="scan-head"><h3>'+
+    spectrumLabels[mode]+'</h3><strong id="coherence">'+progress+'% locked</strong></div>'+
+    '<canvas class="spectrum-scope" id="spectrum-scope" aria-hidden="true"></canvas>'+
+    '<input type="range" id="spectrum-drag" class="spectrum-slider" min="0" max="100" step="0.5" value="'+position+
+    '" aria-label="Follow the drifting frequency" aria-valuetext="'+progress+'% locked">'+
+    '<div class="spectrum-progress" aria-hidden="true"><i style="width:'+progress+'%"></i></div>'+
     '<p id="puzzle-status" class="scan-status" role="status"></p></div>';
 }
 
-function wireSpectrum(star) {
-  const track=$('spectrum-drag');
-  if(!track)return;
-  const panel=track.closest('[data-scan-mode]');
-  const mode=panel.dataset.scanMode;
-  const passes=spectrumPassCount(star,mode);
-  const scan=F.spectrum(state,star.id,spectrumMode(mode));
-  let timer=null, pointer=null, revealFrame=0;
-  const cancelHold=()=>{
-    clearTimeout(timer);
-    timer=null;
-    cancelAnimationFrame(revealFrame);
-    track.classList.remove('holding');
+// The signal drifts as two blended sine waves; pilots keep the slider on it to build the lock.
+function spectrumDrift(star,mode,difficulty) {
+  const roll=tag=>F.random(state.seed+'/'+star.id+'/spectrum-drift/'+mode+'/'+tag);
+  const speed=.75+difficulty*.14;
+  const w1=(.55+roll('w1')*.25)*speed, w2=(1.3+roll('w2')*.5)*speed;
+  const p1=roll('p1')*Math.PI*2, p2=roll('p2')*Math.PI*2;
+  const a1=20+difficulty*3, a2=7+difficulty*2;
+  return t=>{
+    const raw=50+a1*Math.sin(t*w1+p1)+a2*Math.sin(t*w2+p2);
+    return Math.max(4,Math.min(96,raw));
   };
-  const display=(attempt,coherence)=>{
-    track.setAttribute('aria-valuenow',attempt.position);
-    track.setAttribute('aria-valuetext',coherence+'% coherent');
-    $('frequency-marker').style.left=attempt.position/(spectrumSteps-1)*100+'%';
-    $('coherence').textContent=coherence+'% coherent';
+}
+
+function wireSpectrum(star) {
+  const slider=$('spectrum-drag');
+  const canvas=$('spectrum-scope');
+  if(!slider||!canvas||slider.dataset.wired)return;
+  slider.dataset.wired='1';
+  const panel=slider.closest('[data-scan-mode]');
+  const mode=panel.dataset.scanMode;
+  const difficulty=spectrumPassCount(star,mode);
+  const scan=F.spectrum(state,star.id,spectrumMode(mode));
+  const target=spectrumDrift(star,mode,difficulty);
+  // Steady hands and survey arrays widen the window; busy systems fill more slowly.
+  const tolerance=scan.width+4;
+  const fillSeconds=2.5+difficulty*1.5;
+  const drainSeconds=1.4;
+  const history=3; // seconds of upcoming signal shown above the "now" line
+  const bar=panel.querySelector('.spectrum-progress i');
+  const context=canvas.getContext('2d');
+  let last=null, frame=0, sound=0;
+  const ensure=()=>{
+    if(puzzle?.mode!==mode)puzzle={mode};
+    puzzle.system=star.id;
+    puzzle.position??=Number(slider.value);
+    puzzle.progress??=0;
+    return puzzle;
   };
   const revealBodies=(attempt,progress)=>{
-    if(mode!=='scan'||!track.isConnected||puzzle!==attempt||view!=='chart'||surveyedAt(star.id))return;
+    if(mode!=='scan'||!slider.isConnected||puzzle!==attempt||view!=='chart'||surveyedAt(star.id))return;
     // Keep the last bit of color for the server-confirmed survey.
-    const reveal=Math.min(.96,(attempt.pass-1+progress)/passes);
-    if(reveal<=(attempt.bodyReveal??0)+.012)return;
+    const reveal=Math.min(.96,progress);
+    if(Math.abs(reveal-(attempt.bodyReveal??0))<.012)return;
     attempt.bodyReveal=reveal;
     systemArt(star,false);
   };
-  const tune=position=>{
-    if(!track.isConnected||state.location!==star.id||view!=='chart'||commandBusy)return;
-    if(puzzle?.mode!==mode)puzzle={mode};
-    const attempt=puzzle;
-    attempt.system=star.id;
-    attempt.pass??=1;
-    attempt.shift??=0;
-    attempt.position=Math.max(0,Math.min(spectrumSteps-1,Math.round(position)));
-    const frequency=(attempt.position-attempt.shift+spectrumSteps)%spectrumSteps;
-    const coherence=scan.strength(frequency);
-    display(attempt,coherence);
-    FlightAudio.play('tune',coherence);
-    revealBodies(attempt,.24*coherence/100);
-    if(coherence<=85){cancelHold();return;}
-    if(timer!==null)return;
-    track.classList.add('holding');
-    if(mode==='scan'){
-      const started=performance.now();
-      const materialize=now=>{
-        if(!track.isConnected||puzzle!==attempt||view!=='chart')return;
-        const progress=Math.min(1,(now-started)/1000);
-        revealBodies(attempt,.24+.76*progress);
-        if(progress<1)revealFrame=requestAnimationFrame(materialize);
-      };
-      revealFrame=requestAnimationFrame(materialize);
+  const draw=(now,inside)=>{
+    const ratio=devicePixelRatio||1;
+    const w=Math.max(1,Math.round(canvas.clientWidth*ratio)), h=Math.max(1,Math.round(canvas.clientHeight*ratio));
+    if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+    const x=f=>f/100*w, rowY=s=>h-(s/history)*h;
+    context.clearRect(0,0,w,h);
+    context.strokeStyle='#6f89b326';
+    context.lineWidth=ratio;
+    for(let f=10;f<100;f+=10){context.beginPath();context.moveTo(x(f),0);context.lineTo(x(f),h);context.stroke();}
+    // Tolerance band and trace, from "now" (bottom) to the future (top).
+    const steps=48;
+    context.beginPath();
+    for(let i=0;i<=steps;i++){const s=i/steps*history;const f=target(now+s);context.lineTo(x(f-tolerance),rowY(s));}
+    for(let i=steps;i>=0;i--){const s=i/steps*history;const f=target(now+s);context.lineTo(x(f+tolerance),rowY(s));}
+    context.closePath();
+    context.fillStyle='#5fd6ff1f';
+    context.fill();
+    context.beginPath();
+    for(let i=0;i<=steps;i++){const s=i/steps*history;context.lineTo(x(target(now+s)),rowY(s));}
+    context.strokeStyle='#9cefe3';
+    context.lineWidth=1.6*ratio;
+    context.shadowColor='#5fd6ff';
+    context.shadowBlur=6*ratio;
+    context.stroke();
+    context.shadowBlur=0;
+    // Pilot's tuner at the "now" line.
+    const px=x(Number(slider.value));
+    context.strokeStyle=inside?'#7dffb0':'#ff9a6a';
+    context.lineWidth=2*ratio;
+    context.beginPath();context.moveTo(px,h);context.lineTo(px,h-h*.35);context.stroke();
+    context.fillStyle=context.strokeStyle;
+    context.beginPath();context.arc(px,h-2*ratio,3.2*ratio,0,Math.PI*2);context.fill();
+  };
+  const show=attempt=>{
+    const percent=Math.round((attempt?.progress??0)*100);
+    $('coherence').textContent=percent+'% locked';
+    slider.setAttribute('aria-valuetext',percent+'% locked');
+    bar.style.width=percent+'%';
+  };
+  const lockIn=async attempt=>{
+    attempt.locked=true;
+    FlightAudio.play('lock');
+    revealBodies(attempt,1);
+    await change({type:mode,frequency:scan.center});
+    if(puzzle===attempt&&slider.isConnected){attempt.locked=false;attempt.progress=0;show(attempt);}
+  };
+  const tick=stamp=>{
+    if(!slider.isConnected)return;
+    const now=stamp/1000;
+    const dt=last==null?0:Math.min(.1,now-last);
+    last=now;
+    const offset=Math.abs(Number(slider.value)-target(now));
+    const inside=offset<=tolerance;
+    const attempt=puzzle?.mode===mode&&puzzle.system===star.id?puzzle:null;
+    const active=attempt&&!attempt.locked&&state.location===star.id&&view==='chart'&&!commandBusy;
+    if(active){
+      const before=attempt.progress;
+      attempt.progress=inside?Math.min(1,before+dt/fillSeconds):Math.max(0,before-dt/drainSeconds);
+      if(attempt.progress!==before){show(attempt);revealBodies(attempt,attempt.progress);}
+      if(inside&&now-sound>.35){sound=now;FlightAudio.play('tune',Math.round(100-offset/tolerance*15));}
+      if(attempt.progress>=1){lockIn(attempt);}
     }
-    timer=setTimeout(async()=>{
-      cancelHold();
-      if(!track.isConnected||puzzle!==attempt||state.location!==star.id||view!=='chart')return;
-      revealBodies(attempt,1);
-      if(attempt.pass<passes){
-        attempt.pass++;
-        attempt.shift=(attempt.shift+4*(8+Math.floor(Math.random()*9)))%spectrumSteps;
-        panel.querySelector('[data-scan-pass]').textContent=attempt.pass+'/'+passes;
-        FlightAudio.play('lock');
-        track.querySelector('[data-scan-bars]').innerHTML=spectrumBars(scan,attempt.shift);
-        display(attempt,scan.strength((attempt.position-attempt.shift+spectrumSteps)%spectrumSteps));
-        return;
-      }
-      const lockedFrequency=(attempt.position-attempt.shift+spectrumSteps)%spectrumSteps;
-      await change({type:mode,frequency:lockedFrequency});
-    },1000);
+    draw(now,inside);
+    frame=requestAnimationFrame(tick);
   };
-  const move=event=>{
-    const rect=track.getBoundingClientRect();
-    tune((event.clientX-rect.left)/rect.width*(spectrumSteps-1));
-  };
-  track.onpointerdown=event=>{
-    if(pointer!==null||event.button!==0)return;
+  slider.oninput=()=>{
     FlightAudio.unlock();
-    pointer=event.pointerId;
-    track.setPointerCapture(pointer);
-    move(event);
+    if(state.location!==star.id||view!=='chart')return;
+    const attempt=ensure();
+    attempt.position=Number(slider.value);
   };
-  track.onpointermove=event=>{if(event.pointerId===pointer)move(event);};
-  track.onpointerup=track.onlostpointercapture=event=>{if(event.pointerId===pointer)pointer=null;};
-  track.onpointercancel=event=>{if(event.pointerId===pointer){pointer=null;cancelHold();}};
-  track.onkeydown=event=>{
-    const step={ArrowLeft:-1,ArrowDown:-1,ArrowRight:1,ArrowUp:1,PageDown:-8,PageUp:8}[event.key];
-    if(step==null&&event.key!=='Home'&&event.key!=='End')return;
-    event.preventDefault();
-    FlightAudio.unlock();
-    tune(event.key==='Home'?0:event.key==='End'?spectrumSteps-1:(puzzle?.position??50)+step);
-  };
+  slider.onpointerdown=()=>{FlightAudio.unlock();ensure();};
+  show(puzzle?.mode===mode?puzzle:null);
+  frame=requestAnimationFrame(tick);
 }
 
 const remoteTemperatureScale={Y:375,T:900,L:1800,M:3100,K:4475,G:5650,F:6750,A:8750,B:20250,O:40500};

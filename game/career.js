@@ -121,7 +121,7 @@
   // Passive bonuses unlocked by path level. `live:false` perks are announced but wait for an engine update.
   const perks={
     exploration:[
-      {level:5,id:'steady-hands',name:'Steady hands',info:'Spectral tuning needs one fewer pass.',live:true},
+      {level:5,id:'steady-hands',name:'Steady hands',info:'Spectrum tuning locks faster and the signal drifts less.',live:true},
       {level:10,id:'long-eyes',name:'Long eyes',info:'Deep Scan range +15%.',live:true},
       {level:15,id:'efficient-burns',name:'Efficient burns',info:'Jumps cost 10% less fuel.',live:true},
       {level:20,id:'signal-sense',name:'Signal sense',info:'Faint interference shows from orbit.',live:true},

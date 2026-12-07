@@ -254,6 +254,12 @@
 .spectrum-bars [data-scan-bars] i { background:#90aef57d; max-width:3px; margin-inline:auto; }
 .spectrum-bars.holding::after { content:''; position:absolute; bottom:-2px; left:0; height:2px; background:#9cefe3; animation:spectrum-hold 1s linear forwards; pointer-events:none; }
 @keyframes spectrum-hold { from { width:0; } to { width:100%; } }
+/* Spectrum tuning: follow the drifting frequency (waterfall scope, slider and lock bar). */
+.spectrum-track .scan-head strong { margin-left:auto; font-variant-numeric:tabular-nums; }
+.spectrum-track #spectrum-scope { display:block; position:static; width:100%; min-height:0; height:clamp(52px,9vh,84px); border:1px solid #61779540; border-radius:4px; background:linear-gradient(180deg,#0a1222b3,#0d1a2ee6); }
+.spectrum-track input.spectrum-slider { display:block; width:100%; margin:.2rem 0 0; min-height:24px; touch-action:none; accent-color:#9cefe3; cursor:ew-resize; }
+.spectrum-track .spectrum-progress { height:4px; margin-top:.15rem; border-radius:2px; background:#ffffff14; overflow:hidden; }
+.spectrum-track .spectrum-progress i { display:block; height:100%; background:linear-gradient(90deg,#5fd6ff,#7dffb0); transition:width .1s linear; }
 
 .orbital-system-heading .bookmark-control { min-width:28px; min-height:28px; }
 .orbital-system-heading .bookmark-control svg { width:14px; height:14px; }
