@@ -2440,18 +2440,18 @@ function orbitalJumpScale(approach) {
   return distant;
 }
 
-function orbitalFrameCanvas(star,approach) {
+function orbitalFrameCanvas(star,cachedScene) {
   const element=$('system-art');
   const paint=(ctx,width,height)=>{
     orbitalBackdrop(ctx,width,height,star);
   };
-  if(!approach){
+  if(!cachedScene){
     const art=canvas(element);
     if(art)paint(art.ctx,art.width,art.height);
     return art;
   }
   if(!element?.clientWidth)return null;
-  let frame=approach.orbitalFrame;
+  let frame=cachedScene.orbitalFrame;
   if(frame?.ctx.canvas!==element||frame.width!==element.clientWidth||frame.height!==element.clientHeight){
     frame=canvas(element);
     frame.background=document.createElement('canvas');
@@ -2460,7 +2460,7 @@ function orbitalFrameCanvas(star,approach) {
     const background=frame.background.getContext('2d');
     background.scale(element.width/frame.width,element.height/frame.height);
     paint(background,frame.width,frame.height);
-    approach.orbitalFrame=frame;
+    cachedScene.orbitalFrame=frame;
   }
   frame.ctx.drawImage(frame.background,0,0,frame.width,frame.height);
   return frame;
@@ -2473,7 +2473,8 @@ function systemArt(star, surveyed) {
   stellarCanvasObserver?.disconnect();
   stellarCanvasObserver = null;
   const approach = flight?.system.id===star.id ? flight : null;
-  const art=orbitalFrameCanvas(star,approach);
+  const tuning=!surveyed&&puzzle?.mode==='scan'&&puzzle.system===star.id?puzzle:null;
+  const art=orbitalFrameCanvas(star,approach??tuning);
   if(!art)return;
   const { ctx, width, height }=art;
   if((approach?.mirror||approach?.interstice)&&approach.phase==='arrival'){
@@ -2620,7 +2621,11 @@ function systemArt(star, surveyed) {
     ctx.font = '22px system-ui'; ctx.textAlign = 'center'; ctx.fillText('?', x, y + 8);
     return;
   }
-  if (!surveyed) star = withRareStellarDisk(approach?.system ?? worldStore.surveyed(state.seed,star));
+  if (!surveyed) {
+    const preview=approach?.system??tuning?.previewSystem??worldStore.surveyed(state.seed,star);
+    if(tuning)tuning.previewSystem=preview;
+    star=withRareStellarDisk(preview);
+  }
   const color = F.classes[star.type];
   const solarDiameters=(star.diameterKm??1391410)/1391410;
   const diskRadius=star.diskRadiusAu?156:0;
@@ -2637,6 +2642,7 @@ function systemArt(star, surveyed) {
   const visualSize=size*camera.scale;
   const orbitalScale = framing*visualSize;
   const planetClarity=approach?.phase==='transit'?.62+.38*easeJump(Math.max(0,(approach.progress-.68)/.32)):1;
+  const bodyReveal=!surveyed&&(local||approach)?tuning?.bodyReveal??0:1;
   const compactMode=compactMotionType(star.type);
   const supermassive=star.type==='Supermassive black hole';
   const compactFraming=(supermassive ? 1 : Math.min(1,framing/2.5))*(star.compactScale ?? 1);
@@ -2668,6 +2674,7 @@ function systemArt(star, surveyed) {
         ctx.beginPath(); ctx.ellipse(0,0,orbit,orbit*.31,0,0,Math.PI*2); ctx.stroke();
       }
     }
+    if(bodyReveal<1)ctx.filter='grayscale('+(1-bodyReveal)+') brightness('+(.115+.885*bodyReveal)+')';
     for (const {planet,index,px,py} of bodies) {
       if ((py>=0)!==foreground) continue;
       const normalRadius=F.giantBody(planet.type)?5:3.4;
@@ -2946,10 +2953,11 @@ function wireSpectrum(star) {
   const mode=panel.dataset.scanMode;
   const passes=spectrumPassCount(star,mode);
   const scan=F.spectrum(state,star.id,spectrumMode(mode));
-  let timer=null, pointer=null;
+  let timer=null, pointer=null, revealFrame=0;
   const cancelHold=()=>{
     clearTimeout(timer);
     timer=null;
+    cancelAnimationFrame(revealFrame);
     track.classList.remove('holding');
   };
   const display=(attempt,coherence)=>{
@@ -2958,10 +2966,19 @@ function wireSpectrum(star) {
     $('frequency-marker').style.left=attempt.position/(spectrumSteps-1)*100+'%';
     $('coherence').textContent=coherence+'% coherent';
   };
+  const revealBodies=(attempt,progress)=>{
+    if(mode!=='scan'||!track.isConnected||puzzle!==attempt||view!=='chart'||surveyedAt(star.id))return;
+    // Keep the last bit of color for the server-confirmed survey.
+    const reveal=Math.min(.96,(attempt.pass-1+progress)/passes);
+    if(reveal<=(attempt.bodyReveal??0)+.012)return;
+    attempt.bodyReveal=reveal;
+    systemArt(star,false);
+  };
   const tune=position=>{
     if(!track.isConnected||state.location!==star.id||view!=='chart'||commandBusy)return;
     if(puzzle?.mode!==mode)puzzle={mode};
     const attempt=puzzle;
+    attempt.system=star.id;
     attempt.pass??=1;
     attempt.shift??=0;
     attempt.position=Math.max(0,Math.min(spectrumSteps-1,Math.round(position)));
@@ -2969,12 +2986,24 @@ function wireSpectrum(star) {
     const coherence=scan.strength(frequency);
     display(attempt,coherence);
     FlightAudio.play('tune',coherence);
+    revealBodies(attempt,.24*coherence/100);
     if(coherence<=85){cancelHold();return;}
     if(timer!==null)return;
     track.classList.add('holding');
+    if(mode==='scan'){
+      const started=performance.now();
+      const materialize=now=>{
+        if(!track.isConnected||puzzle!==attempt||view!=='chart')return;
+        const progress=Math.min(1,(now-started)/1000);
+        revealBodies(attempt,.24+.76*progress);
+        if(progress<1)revealFrame=requestAnimationFrame(materialize);
+      };
+      revealFrame=requestAnimationFrame(materialize);
+    }
     timer=setTimeout(async()=>{
       cancelHold();
       if(!track.isConnected||puzzle!==attempt||state.location!==star.id||view!=='chart')return;
+      revealBodies(attempt,1);
       if(attempt.pass<passes){
         attempt.pass++;
         attempt.shift=(attempt.shift+4*(8+Math.floor(Math.random()*9)))%spectrumSteps;
