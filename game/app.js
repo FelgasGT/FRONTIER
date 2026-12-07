@@ -818,7 +818,8 @@ function orbitalBackdrop(ctx,width,height,star) {
   const distance=F.isMorrow(galaxy,sector)
     ? Math.min(1,Math.hypot(point.x/(dimensions.width/2),point.y/(dimensions.height/2)))
     : .65;
-  const density=34+1766*(1-distance)**2.4;
+  const coreDensity=1200*Math.max(0,1-distance/.35)**3;
+  const density=34+1766*(1-distance)**2.4+coreDensity;
   const area=Math.max(.65,Math.min(1.7,width*height/190000));
   backdrop(ctx,width,height,Math.round(density*area),star.id,.96*distance**1.25,.13*(1-distance)**5);
   for(const {cloud,dx,dy,proximity} of orbitalNebulae(state.seed,star)){
