@@ -12,6 +12,6 @@ Morrow is a procedural spiral galaxy spanning roughly 252,000 × 210,000 light-y
 
 The generator uses five spiral arms. Both the outward density drop and the difference between arms and gaps affect how many nearby jump targets you can find. Map overlays mark the alien activity zone, pirate activity near the Bubble, and the Hidden Mini-Bubble. The Rift Scar is a map landmark reserved for future gameplay.
 
-The orbital backdrop draws decorative stars. It uses distance from Morrow's center to thin out the field toward the rim, with a steep extra boost around the core. The center draws about 3,000 dots before adjusting for the window size. The system ID seeds their positions and brightness.
+The orbital backdrop draws decorative stars. It uses distance from Morrow's center to thin out the field toward the rim, with an extra boost that fades across the inner 35% of the radius. The center draws about 5,700 dots before adjusting for the window size. The system ID seeds their positions and brightness.
 
 [[Flight and Exploration]] · [[Home]]
