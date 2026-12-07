@@ -1,5 +1,5 @@
 const cacheName = 'frontier-shell-core-starfield-v3';
-const shell = ['./index.html', './style.css?v=154', './engine.js?v=78', './logistics.js?v=25', './modules.js?v=12',
+const shell = ['./index.html', './style.css?v=155', './engine.js?v=78', './logistics.js?v=25', './modules.js?v=12',
   './contracts.js?v=10','./planner.js?v=5','./world-store.js?v=2','./rings.js?v=1','./art.js?v=149',
   './shipmesh.js?v=4', './hangar.js?v=3', './shipview.js?v=2', './clanbase.js?v=7', './base.js?v=27', './online.js?v=9', './dossiers.js?v=1', './audio.js?v=27', './comets.js?v=1', './catalogue.js?v=14', './combat.js?v=5', './arena.js?v=2', './ports.js?v=7', './oddities.js?v=9', './social.js?v=3', './career.js?v=4', './app.js?v=272', './manifest.webmanifest',
   './icon-192.png', './icon-512.png', './README.md', './skim-wind-loop-v2.wav', './cockpit-console-wide.webp', './cockpit-console-tall.webp', './cockpit-console-refinished.png', './cockpit-nav-monitor.png', './cockpit-console-dock.png', './cockpit-status-panel.png'];
