@@ -8,7 +8,7 @@ pool.on('error',e=>console.error('Database connection interrupted:',e.code||e.na
 const scrypt=promisify(crypto.scrypt), uuid=()=>crypto.randomUUID(), hash=s=>crypto.createHash('sha256').update(s).digest('hex');
 const WORLD='frontier-main', SEED='frontier-morrow-v1', GENERATOR='frontier-catalog-20261201-v1';
 const ENGINE_HASH=hash(['engine.js','logistics.js','modules.js','contracts.js','planner.js'].map(n=>fs.readFileSync(__dirname+'/game/'+n,'utf8')).join('\n'));
-const origins=new Set((process.env.ALLOWED_ORIGINS||'http://localhost:8140,http://127.0.0.1:8140').split(','));
+const origins=new Set((process.env.ALLOWED_ORIGINS||'http://192.168.1.173:8140,http://127.0.0.1:8140').split(','));
 const authAttempts=new Map();
 function error(status,message){return Object.assign(new Error(message),{status});}
 function send(res,status,data,headers={}){res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers});res.end(JSON.stringify(data));}
