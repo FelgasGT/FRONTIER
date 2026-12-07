@@ -6,6 +6,10 @@ and checks the running web app, API health and `/release.json` before recording
 the release. Put changes on the branch that should receive them. A Git revert
 followed by a push is the normal way to roll back released code.
 
+On WinServer2, open **Check FRONTIER Deployments** on the desktop to check both
+branches immediately. If a check is already running, it continues. The task
+keeps its normal scheduled checks.
+
 The host installs `deploy/pull.py` and runs it against a local JSON settings
 file containing the repository URL and a `branches` map for `beta` and `main`.
 Each branch lists its `compose` path, an optional `ambient` audio file outside
