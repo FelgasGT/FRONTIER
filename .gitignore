@@ -9,3 +9,5 @@ node_modules/
 *.key
 *.pem
 /game/cabin-ambience.wav
+/wiki/.obsidian/
+/wiki/.trash/

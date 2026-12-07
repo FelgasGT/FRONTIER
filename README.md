@@ -2,6 +2,8 @@
 
 FRONTIER is a persistent industrial sci-fi exploration prototype. Chart Morrow, outfit Pathfinder, investigate signals, rescue stranded passengers, and build a homebase and trade fleet.
 
+See the [FRONTIER wiki](wiki/Home.md) for gameplay and deployment notes. Open the `wiki` folder as a vault in Obsidian.
+
 ## Run locally
 
 Install Docker with Docker Compose, then run this from the repository root.
@@ -25,7 +27,7 @@ If the web port is already in use, set `FRONTIER_PORT` to an available port befo
 
 Start your feature branch from `beta` and open your pull request against `beta`. If you are working from a fork, select `FelgasGT/FRONTIER` as the base repository and `beta` as the base branch. Describe what changed and how you tested it. File issues for bugs or design changes that need discussion before implementation.
 
-[FRONTIER Beta](https://frontier-beta.gruneteufel.com/) runs reviewed snapshots of `beta` and has its own pilot accounts and saves. The server owner deploys Beta updates after review. Live releases are promoted separately to `main` when the owner approves them.
+[FRONTIER Beta](https://frontier-beta.gruneteufel.com/) deploys pushed commits from `beta` automatically and has its own pilot accounts and saves. Live releases are promoted separately to `main` when the owner approves them.
 
 Changes to the client can be tested after reloading the browser. Rebuild the API when changing shared game rules or backend code. The server verifies the exact bytes of five shared rules files against the saved world's engine signature. Preserve line endings. Changes to those files require a reviewed migration for worlds you want to keep. Use a fresh, separate development database when experimenting with new rules.
 

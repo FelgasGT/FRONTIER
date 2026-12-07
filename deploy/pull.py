@@ -13,9 +13,11 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 import zipfile
 
 FILES = ['engine.js', 'logistics.js', 'modules.js', 'contracts.js', 'planner.js']
+NO_WINDOW = subprocess.CREATE_NO_WINDOW
 SHA = re.compile(r'[0-9a-f]{40}')
 HASH = re.compile(r'[0-9a-f]{64}')
 HASH_CODE = (
@@ -27,6 +29,7 @@ HASH_CODE = (
 
 def run(*args, capture=False, env=None, timeout=600):
     result = subprocess.run([str(x) for x in args], check=True, env=env, timeout=timeout,
+                            creationflags=NO_WINDOW,
                             stdout=subprocess.PIPE if capture else sys.stdout, stderr=sys.stderr)
     return result.stdout if capture else None
 
@@ -105,10 +108,11 @@ def backup(db, directory, branch, revision):
     with path.open('xb') as dump:
         subprocess.run(['docker', 'exec', db, 'sh', '-c',
                         'exec pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"'],
-                       check=True, stdout=dump, timeout=180)
+                       check=True, stdout=dump, timeout=180, creationflags=NO_WINDOW)
     with path.open('rb') as dump:
         subprocess.run(['docker', 'exec', '-i', db, 'pg_restore', '-l'],
-                       input=dump.read(), stdout=subprocess.DEVNULL, check=True, timeout=180)
+                       input=dump.read(), stdout=subprocess.DEVNULL, check=True,
+                       timeout=180, creationflags=NO_WINDOW)
     # Retain recent automatic checkpoints. Operator backups are stored separately.
     for old in sorted(directory.glob(f'{branch}-before-*.dump'), reverse=True)[10:]:
         old.unlink()
@@ -218,7 +222,11 @@ def main():
             log.replace(root/'deploy.previous.log')
         with log.open('a', encoding='utf-8', buffering=1) as stream:
             with contextlib.redirect_stdout(stream), contextlib.redirect_stderr(stream):
-                poll(root, settings, args.branch)
+                try:
+                    poll(root, settings, args.branch)
+                except Exception:
+                    traceback.print_exc()
+                    raise SystemExit(1)
     else:
         poll(root, settings, args.branch)
 
