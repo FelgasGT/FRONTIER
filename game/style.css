@@ -1570,7 +1570,14 @@ html[data-cockpit=claude] {
 .cockpit-next-note { border-color:#ffc35c55; background:#ffc35c14; color:#ffd9a0; }
 .cockpit-next-clear { min-height:0; width:16px; height:16px; padding:0; border:0; border-radius:4px; background:none; color:#8fa3b6; font-size:.8rem; line-height:1; flex:none; }
 .cockpit-next-clear:hover { color:#fff; background:#ffffff1a; }
-[data-cockpit=claude] .orbit-cockpit .cockpit-system-label:has(.cockpit-next-system) { height:auto !important; min-height:calc(var(--dash) - 20px); }
+/* With a planned route the label keeps the dash height (its frame must not rise above the dash): drop the region line and tighten spacing. */
+[data-cockpit=claude] .orbit-cockpit .cockpit-system-label:has(.cockpit-next-system) { padding-block:2px !important; gap:0; }
+[data-cockpit=claude] .orbit-cockpit .cockpit-system-label:has(.cockpit-next-system) .cockpit-system-region { display:none; }
+[data-cockpit=claude] .orbit-cockpit .cockpit-system-label:has(.cockpit-next-system) .cockpit-next-system { margin:0; }
+[data-cockpit=claude] .orbit-cockpit .cockpit-system-label:has(.cockpit-next-system) .cockpit-next-system > :is(button:first-child,.cockpit-next-note) { line-height:1.15; padding-block:0; }
+[data-cockpit=claude] .orbit-cockpit .cockpit-system-label:has(.cockpit-next-system) .bookmark-control { min-width:14px !important; min-height:14px !important; width:14px; height:14px; }
+[data-cockpit=claude] .orbit-cockpit .cockpit-system-label:has(.cockpit-next-system) .bookmark-control svg { width:14px; height:14px; }
+[data-cockpit=claude] .orbit-cockpit .cockpit-system-label:has(.cockpit-next-system) .cockpit-next-clear { width:14px; height:14px; }
 /* Claude UI: the path list, planet operations and the orbital-plane overlay button move onto the cockpit screens. */
 [data-cockpit=claude] #chart #itinerary,
 [data-cockpit=claude] #chart .planet-actions,
