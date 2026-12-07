@@ -762,7 +762,7 @@ function glow(ctx, x, y, radius, color) {
   gradient.addColorStop(1, 'transparent');
   disc(ctx, x, y, radius, gradient);
 }
-function backdrop(ctx, width, height, count, key, darkening = 0, coreGlow = 0) {
+function backdrop(ctx, width, height, count, key, darkening = 0, coreGlow = 0, coreStars = null) {
   const dust = ctx.createLinearGradient(0, 0, width, height);
   dust.addColorStop(0, '#08101d');
   dust.addColorStop(.52, '#17152c');
@@ -780,8 +780,10 @@ function backdrop(ctx, width, height, count, key, darkening = 0, coreGlow = 0) {
   }
   for (let i = 0; i < count; i += 1) {
     const roll = tag => F.random(key + '/' + i + '/' + tag);
-    ctx.globalAlpha = .10 + roll('a') * .55;
-    disc(ctx, roll('x') * width, roll('y') * height, .35 + roll('r') ** 4 * 1.1, i % 4 ? '#bccdff' : '#ffe0c0');
+    const emphasis = coreStars && i >= coreStars.start ? coreStars.emphasis : 0;
+    ctx.globalAlpha = .10 + roll('a') * .55 + emphasis * .17;
+    const radius = .35 + roll('r') ** 4 * 1.1 + emphasis * .27;
+    disc(ctx, roll('x') * width, roll('y') * height, radius, i % 4 ? '#bccdff' : '#ffe0c0');
   }
   ctx.globalAlpha = 1;
 }
@@ -818,10 +820,12 @@ function orbitalBackdrop(ctx,width,height,star) {
   const distance=F.isMorrow(galaxy,sector)
     ? Math.min(1,Math.hypot(point.x/(dimensions.width/2),point.y/(dimensions.height/2)))
     : .65;
-  const coreDensity=3900*Math.max(0,1-distance/.35)**2;
-  const density=34+1766*(1-distance)**2.4+coreDensity;
+  const coreFalloff=Math.max(0,1-distance/.35);
+  const baseDensity=34+1766*(1-distance)**2.4;
+  const density=baseDensity+3900*coreFalloff**2;
   const area=Math.max(.65,Math.min(1.7,width*height/190000));
-  backdrop(ctx,width,height,Math.round(density*area),star.id,.96*distance**1.25,.13*(1-distance)**5);
+  const coreStars=coreFalloff?{start:Math.round(baseDensity*area),emphasis:coreFalloff}:null;
+  backdrop(ctx,width,height,Math.round(density*area),star.id,.96*distance**1.25,.13*(1-distance)**5,coreStars);
   for(const {cloud,dx,dy,proximity} of orbitalNebulae(state.seed,star)){
     const offset=Math.max(cloud.radius,Math.hypot(dx,dy));
     paintNebulaCloud(ctx,cloud,width*(.5+.32*dx/offset),height*(.5+.30*dy/offset),
