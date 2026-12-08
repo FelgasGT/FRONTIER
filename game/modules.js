@@ -2,6 +2,8 @@
   function attach(F) {
     const categories = { cargo:'Cargo', drive:'Jump drive', power:'Power Cell', weapon:'Weaponry', scoop:'Scoop', shield:'Shield Generator', survey:'Survey Array', passenger:'Passenger Bay' };
     const cells = 12;
+    const equipmentKinds=['drive','power','scoop','shield','survey'];
+    const equipmentWidths=[[2,2,2,1,1],[2,3,2,2,1],[2,4,2,2,2]];
     const specs = {
       cargo:[
         {name:'Cargo rack',size:2,draw:0,itemSlots:4,materialBonus:.5,cost:[30,14,0]},
@@ -205,7 +207,7 @@
       const subject = { ...state, assembly:{ ...clean, paint:assemblyOf(state).paint } };
       const next = hullSpec(subject);
       const fit = layout(state);
-      if (fit.grid.some(item => covered(item).some(cell => cell >= next.cells))) return { error:'Remove modules from the last module row before dropping that segment.' };
+      if (fit.grid.some(item => item.at<cells&&covered(item).some(cell => cell >= next.cells))) return { error:'Remove modules from the last cargo row before dropping that segment.' };
       const stats = calculateShipStats(subject, fit);
       if (F.logistics.used(state) + stats.ammo > stats.slots) return { error:'Unload items before removing item space.' };
       if (state.cargo?.materials.some((amount,i) => amount > stats.limits[i])) return { error:'Unload materials before shrinking their holds.' };
@@ -238,9 +240,13 @@
     }
     const reinforcedShield=item=>item.kind==='shield'&&item.tier===1;
     const smallFrame=subject=>(subject.hull??0)<2;
+    function equipmentBays(subject) {
+      const size=F.logistics.hulls[subject.hull??0].sizeClass;
+      return equipmentKinds.map((kind,index)=>({kind,start:cells+index*4,width:equipmentWidths[size-1][index]}));
+    }
     function covered(item) {
       const width=item.debugCompact||item.legacyShieldFootprint||item.kind==='scoop'&&item.tier===2&&item.legacyFootprint===true?1:spec(item).size;
-      if (!Number.isInteger(item.at)||item.at<0||item.at>=cells||item.at%4+width>4) return [];
+      if (!Number.isInteger(item.at)||item.at<0||item.at>=cells+equipmentKinds.length*4||item.at%4+width>4) return [];
       return Array.from({length:width},(_,i)=>item.at+i);
     }
     function legacy(subject) {
@@ -282,15 +288,29 @@
         current={...current,grid:current.grid.map(item=>reinforcedShield(item)&&!item.fullShieldBay?
           {...item,legacyShieldFootprint:true}:item)};
       }
-      const tap = current.grid.find(item => item.kind==='scoop' && item.tier===2);
-      if (!tap || tap.debugCompact || tap.legacyFootprint === true) return current;
-      const limit=hullSpec(subject).cells;
-      const occupied = new Set(current.grid.filter(item=>item!==tap).flatMap(covered));
-      const fits = at => at >= 0 && at + 1 < limit && at % 4 < 3 && !occupied.has(at) && !occupied.has(at+1);
-      if (fits(tap.at)) return current;
-      const open = Array.from({length:limit},(_,at)=>at).find(fits);
-      const replacement = open === undefined ? {...tap,legacyFootprint:true} : {...tap,at:open};
-      return {...current,grid:current.grid.map(item=>item===tap?replacement:item)};
+      if(current.equipmentLayout)return current;
+      const bays=new Map(equipmentBays(subject).map(bay=>[bay.kind,bay]));
+      const next=new Map();
+      const grid=current.grid.map(item=>{
+        const bay=bays.get(item.kind);
+        if(!bay)return item;
+        const start=next.get(item.kind)??bay.start;
+        const fitted={...item,at:start};
+        if(start+spec(item).size<=bay.start+bay.width){
+          delete fitted.debugCompact;
+          delete fitted.legacyFootprint;
+          delete fitted.legacyShieldFootprint;
+          if(reinforcedShield(fitted))fitted.fullShieldBay=true;
+        }
+        const tiles=covered(fitted);
+        if(tiles.length&&tiles.at(-1)<bay.start+bay.width){
+          next.set(item.kind,start+tiles.length);
+          return fitted;
+        }
+        // Keep pre-existing equipment that exceeds the new capacity in its original cell until moved.
+        return {...item,legacySocket:true};
+      });
+      return {...current,grid,equipmentLayout:true};
     }
     function calculateShipStats(subject, proposed=layout(subject)) {
       const {grid,weapons}=proposed;
@@ -340,7 +360,8 @@
       if (grid.filter(x=>x.kind==='shield').length>1) return 'Only one shield generator can be installed.';
       if (grid.filter(x=>x.kind==='survey').length>1) return 'Only one survey array can be installed.';
       const tiles=grid.flatMap(covered);
-      if (grid.some(x=>!covered(x).length)||tiles.some(cell=>cell>=stats(state).cells)) return 'That module extends past the edge of the grid.';
+      const limit=hullSpec(state).cells;
+      if (grid.some(item=>!covered(item).length||item.at<cells&&covered(item).some(cell=>cell>=limit))) return 'That module extends past the edge of the grid.';
       if (new Set(tiles).size!==tiles.length) return 'Those grid cells are already occupied.';
       const next=stats(state,candidate);
       if (next.draw>next.supply) return 'Needs '+next.draw+' power. Installed cells provide '+next.supply+'.';
@@ -360,7 +381,7 @@
       if (unlocked || state.scoop) return {error:unlocked||'Finish fuel collection before refitting.'};
       const { type,target,tier }=command;
       const current=layout(state);
-      const candidate={grid:current.grid.map(item=>({...item})),weapons:[...current.weapons]};
+      const candidate={grid:current.grid.map(item=>({...item})),weapons:[...current.weapons],equipmentLayout:true};
       const debugWeapons=[...(current.debugWeapons??[false,false])];
       let cost=[0,0,0], part=null, stored=null, name, placed;
       const returned=[];
@@ -395,7 +416,7 @@
         const [from,to]=target.split('/').map(Number);
         const item=candidate.grid.find(item=>item.at===from);
         if(!item||from===to)return {error:'Choose a new cell for this module.'};
-        item.at=to;delete item.legacyFootprint;delete item.debugCompact;
+        item.at=to;delete item.legacyFootprint;delete item.debugCompact;delete item.legacySocket;
         placed=item;name='Moved '+spec(item).name;
       } else {
         const [kind,cell]=target.split('/');
@@ -429,21 +450,25 @@
       if(placed&&reinforcedShield(placed)){
         if(smallFrame(state)&&!placed.legacyShieldFootprint)return {error:'Small hulls take one-cell shields only.'};
         if(!smallFrame(state)){
-          if(!Number.isInteger(placed.at)||placed.at<0||placed.at%4===3||placed.at+1>=hullSpec(state).cells)
-            return {error:'The Reinforced Shield needs two adjacent cells in the same row.'};
           delete placed.legacyShieldFootprint;
           placed.fullShieldBay=true;
+        }
+      }
+      if(placed){
+        const bay=equipmentBays(state).find(entry=>entry.kind===placed.kind);
+        const tiles=covered(placed);
+        if(bay){
+          if(!tiles.length||tiles.some(at=>at<bay.start||at>=bay.start+bay.width))
+            return {error:'Use the '+categories[placed.kind].toLowerCase()+' bay. It fits '+bay.width+' cell'+(bay.width===1?'':'s')+'.'};
+        }else if(!tiles.length||tiles.some(at=>at>=hullSpec(state).cells)){
+          return {error:'That module needs its full footprint in the same cargo row.'};
         }
       }
       // Workshop perk: drives and weapons cost 15% less to fabricate.
       if(F.career?.has(state,'workshop')&&(type==='module-mount'||target?.startsWith?.('drive/')))cost=cost.map(n=>Math.ceil(n*.85));
       if(debug){
         if(placed){
-          const limit=hullSpec(state).cells;
-          if(!Number.isInteger(placed.at)||placed.at<0||placed.at>=limit)return {error:'Choose a cell within the hull.'};
-          const footprint=covered(placed);
-          if(!footprint.length||footprint.some(at=>at>=limit))return {error:'That module needs its full footprint in the same row.'};
-          const tiles=new Set(footprint);
+          const tiles=new Set(covered(placed));
           // Occupied cells are replaced, so every installed module stays selectable.
           candidate.grid=candidate.grid.filter(item=>{
             if(item===placed||!covered(item).some(at=>tiles.has(at)))return true;
@@ -479,7 +504,7 @@
       state.fuel=Math.min(state.fuel,current.fuel);
       return {message:result.name+'.'+(state.fuel<priorFuel?' Fuel adjusted to the new tank capacity.':'')};
     }
-    return {categories,cells,specs,blueprints,covered,layout,stats,calculateShipStats,shieldCovers,hasTag,sync,quote,apply,
+    return {categories,cells,specs,blueprints,covered,equipmentBays,layout,stats,calculateShipStats,shieldCovers,hasTag,sync,quote,apply,
       shipParts,frames,armorFacings,armorOf,paintPatterns,emblems,defaultPaint,presetAssembly,assemblyOf,assemblyParts,hullSpec,paintOf,paintUnlocked,assemblyError,refitQuote,paintQuote};
   }
   if (typeof module==='object') module.exports=attach;

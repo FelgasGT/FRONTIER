@@ -6,6 +6,8 @@ const moduleArtCells = {
   drive:[0,1,2,3], power:[4,5,6], cargo:[7], scoop:[8,9,10], passenger:[11], shield:[12,13], survey:[14,15],
 };
 const armorFacingLabel={front:'Front',left:'Left',right:'Right',rear:'Back'};
+const equipmentLabels={drive:'Jump drive',power:'Power',scoop:'Scoop',shield:'Shield',survey:'Survey'};
+const pathfinderHulls={ion:'fitting-pathfinder-relief.webp',racer:'fitting-pathfinder-racer.webp',heavy:'fitting-pathfinder-heavy.webp'};
 const deckEngines = ['ion','racer','heavy'];
 
 function fittingModuleArt(kind,tier) {
@@ -31,10 +33,9 @@ function shipDeckSwitch() {
       button(label,'ship-deck',mode,'','aria-pressed="'+(shipDeckMode()===mode)+'"')).join('')+'</div>';
 }
 
-function shipDeck(grid,rows,weapons,fit) {
+function shipDeck(grid,rows,weapons,fit,equipment) {
   const assembly=F.modules.assemblyOf(state);
   const scanner=fit.grid.find(item=>item.kind==='survey');
-  const shield=fit.grid.find(item=>item.kind==='shield');
   const engine=deckEngines.indexOf(assembly.engine);
   const interior=shipDeckMode()==='interior';
   const armor=F.modules.armorOf(assembly);
@@ -49,17 +50,16 @@ function shipDeck(grid,rows,weapons,fit) {
   const engineArt=fittingModuleArt('engine',engine);
   const engineSocket=side=>button(engineArt,'ship-part-select','engine','',
     'aria-pressed="'+(shipBay.part==='engine')+'" aria-label="'+side+' engine socket" title="'+F.modules.shipParts.engine[assembly.engine].name+'"');
-  return '<div class="ship-deck'+(engine>0?' ship-deck-custom-engines':'')+'"><img class="ship-deck-hull" src="fitting-pathfinder-relief.webp" alt="Pathfinder viewed from above" draggable="false">'+
+  const antennae=scanner?'<div class="ship-antenna-farms survey-'+scanner.tier+'" aria-hidden="true"><i></i><i></i></div>':'';
+  return '<div class="ship-deck"><img class="ship-deck-hull" src="'+pathfinderHulls[assembly.engine]+'" alt="Pathfinder viewed from above" draggable="false">'+
+    antennae+
     armorSlots+
-    (engine>0?'<div class="ship-exterior-engines engine-'+engine+'">'+engineArt+engineArt+'</div>':'')+
     (interior
-      ? '<div class="ship-deck-grid" aria-label="Core module grid" style="--deck-rows:'+rows+'">'+grid+'</div>'+
+      ? '<div class="ship-deck-equipment">'+equipment+'</div>'+
+        '<div class="ship-deck-grid" aria-label="Cargo and passenger grid" style="--deck-rows:'+rows+'"><span class="ship-deck-cargo-label">Cargo space</span>'+grid+'</div>'+
         '<div class="ship-deck-mounts" aria-label="Weapon hardpoints">'+weapons+'</div>'+
-        '<div class="ship-shield-socket">'+button(shield?fittingModuleArt('shield',shield.tier):'<span aria-hidden="true">◇</span>',
-          'ship-shield','','','title="Shield generator fitting" aria-label="Shield generator" aria-pressed="'+(slot==='shield'&&!shipBay.part)+'"')+'</div>'+
         '<div class="ship-engine-sockets" aria-label="Linked engine sockets">'+engineSocket('Port')+engineSocket('Starboard')+'</div>'
-      : (scanner?'<div class="ship-exterior-scanner scanner-'+scanner.tier+'">'+fittingModuleArt('survey',scanner.tier)+'</div>':'')+
-        '<div class="ship-exterior-weapons">'+fit.weapons.map(tier=>'<span class="ship-exterior-weapon">'+
+      : '<div class="ship-exterior-weapons">'+fit.weapons.map(tier=>'<span class="ship-exterior-weapon">'+
           (tier===null?'':fittingModuleArt('weapon',tier))+'</span>').join('')+'</div>')+'</div>';
 }
 
@@ -109,7 +109,7 @@ async function moveFittingModule(from,to) {
     fitCell=previous;
     return;
   }
-  document.querySelector('.ship-deck-grid [data-value="'+to+'"]')?.focus({preventScroll:true});
+  document.querySelector('#ship .fit-cell[data-value="'+to+'"]')?.focus({preventScroll:true});
 }
 
 function fittingTileCell(tile,x) {
@@ -121,7 +121,7 @@ function fittingTileCell(tile,x) {
 }
 
 function wireShipDeck() {
-  const grid=document.querySelector('.ship-deck-grid');
+  const grid=$('ship');
   if(!grid)return;
   let source=null;
   const cell=event=>event.target.closest('.fit-cell');
@@ -241,7 +241,7 @@ function shipBayPick(id) {
     fitCell = Number(index) * 4;
     const item = F.modules.layout(state).grid.find(m => F.modules.covered(m).includes(fitCell));
     if (item && moving === null) slot = item.kind;
-    else if (!item && slot === 'weapon') slot = 'cargo';
+    else if (!item && moving === null) slot = 'cargo';
     renderShip();
     document.querySelector('[data-action=fit-select][data-value="' + fitCell + '"]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
@@ -263,19 +263,6 @@ function shipBayAction(action,value) {
   }
   if(action==='ship-part-fit'&&shipBay.part){
     change({type:'base-refit',assembly:deckRefitCandidate(shipBay.part,value)});
-    return;
-  }
-  if(action==='ship-shield'){
-    const M=F.modules, fit=M.layout(state);
-    const mounted=fit.grid.find(item=>item.kind==='shield');
-    const used=new Set(fit.grid.flatMap(M.covered));
-    const open=Array.from({length:M.stats(state).cells},(_,index)=>index).find(index=>!used.has(index));
-    shipBay.part=null;
-    moving=null;
-    fitCell=mounted?.at??open??fitCell;
-    slot='shield';
-    renderShip();
-    document.querySelector('[data-action=ship-shield]')?.focus({preventScroll:true});
     return;
   }
   if (action === 'ship-explode') {

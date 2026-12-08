@@ -9,7 +9,9 @@ Ship power and base power are separate. A second ship needs its own viable modul
 
 On Beta, the Pathfinder has an overhead **Exterior** and a matching **Interior** fitting view. Select an installed block to inspect it. Drag a block to a compatible open position, or choose **Move module** and select a highlighted cell. The two weapon hardpoints flank the interior. Use **3D Assembly** to inspect the assembled hull and its exterior parts.
 
-Hull armor has four independent slots for the front, left, right, and back. Light plating contributes 5 hull at 4 t, Standard 8 hull at 6 t, and Heavy 16 hull at 10 t. The two aft sockets share an engine block. Armor and engine refits require a docked ship and a Shipyard. **Exterior** shows the mounted weapons, scanner, and engine equipment.
+Jump drives, power cells, scoops, shields, and survey arrays use individual equipment bays. Larger frames support more reactor cells and larger shield bays. The central cargo grid is for cargo and passenger modules. An older fit that has more equipment than its new bay can hold keeps its extra equipment installed until you refit it.
+
+Hull armor has four independent slots for the front, left, right, and back. Light plating contributes 5 hull at 4 t, Standard 8 hull at 6 t, and Heavy 16 hull at 10 t. The two aft sockets share an engine block. Armor and engine refits require a docked ship and a Shipyard. On the Pathfinder, a different engine block changes the complete overhead hull and a fitted survey array shows as side-mounted antenna farms.
 
 Trade infrastructure lets you put a fitted ship to work. A home trade route reserves a berth. Use the actual ship's range and cargo capacity when planning it. Check the job's route and status before refitting or reassigning a dispatched ship.
 
