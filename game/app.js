@@ -335,12 +335,13 @@ function displayPortContact(){
     panel='<p>'+(docked?'Docked at this port.':'Land or dock to use station services.')+'</p>'+
       '<button data-port-command="'+(docked?'port-undock':'port-dock')+'">'+
       (docked?'Depart':site.category==='space_station'?'Request docking':'Request landing')+'</button>';
-    for(const service of ['refuel','repair']){
-      if(!site.services.includes(service))continue;
+    for(const service of ['refuel','repair','rearm']){
+      if(!site.services.includes(service==='rearm'?'repair':service))continue;
+      if(service==='rearm'&&!Object.keys(F.modules.magazines(state)).length)continue;
       const quote=FrontierPorts.serviceQuote(state,site,service);
       panel+=' <button data-port-command="port-maintenance" data-service="'+service+'"'+
         (!docked||quote.error?' disabled title="'+portEscape(quote.error||'Dock first.')+'"':'')+'>'+
-        (service==='refuel'?'Refuel':'Repair hull')+' · '+formatMorrows(quote.cost)+'</button>';
+        (service==='refuel'?'Refuel':service==='rearm'?'Restock ammo':'Repair hull')+' · '+formatMorrows(quote.cost)+'</button>';
     }
   }
   content.innerHTML=nav+'<section>'+panel+'</section>';
@@ -744,7 +745,7 @@ function combatScene(){
 function openCockpitCombat(){
   if(!state.battle||ShipCombat.active)return;
   ShipCombat.open({state,enemy:state.battle.enemy,scene:combatScene(),onEnd:result=>{
-    change({type:'combat-resolve',outcome:result.outcome,hull:result.hull,absorbed:result.absorbed});
+    change({type:'combat-resolve',outcome:result.outcome,hull:result.hull,absorbed:result.absorbed,ammo:result.ammo});
   }});
 }
 
@@ -4070,10 +4071,13 @@ function renderShip() {
     ([...Object.entries(logistics.items).filter(([id])=>state.cargo.items[id]>0).map(([id,name])=>state.cargo.items[id]+' '+name.toLowerCase()),
       ...(stats.ammo?[stats.ammo+' ammunition slot'+(stats.ammo===1?'':'s')+' reserved']:[])].map(item=>'<span>'+item+'</span>').join('')||'No items aboard.')+'</div>';
   const repairCost=Math.ceil((stats.hull-state.hullHP)/4);
+  const rearmCost=logistics.rearmCost(state);
   const docked=logistics.docked(state);
   const padActions=(repairCost>0?button('Repair hull · '+repairCost+' alloy','base-repair','',
       logistics.dockError(state)||(state.resources[0]<repairCost?'Not enough homebase alloy.':'')):'')+
     (docked?button('Refuel','refuel','',state.fuel===F.capacity(state)?'Tank full.':''):'')+
+    (rearmCost>0?button('Restock ammo · '+rearmCost+' alloy','base-rearm','',
+      logistics.dockError(state)||(state.resources[0]<rearmCost?'Not enough homebase alloy.':'')):'')+
     (state.home?button(docked?'Refit in hangar':'Hangar (land to refit)','ship-hangar',''):'');
   const deckGrid=deckMode==='interior'?Array.from({length:stats.cells},(_,index)=>cell(index,true)).join(''):'';
   const viewMarkup=deckMode==='assembly'

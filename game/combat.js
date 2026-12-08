@@ -21,9 +21,9 @@ const ShipCombat = (() => {
   // Heavier plating takes less damage per hit and holds more.
   const PLATING = { light: { mult: 1, scale: 3.2 }, standard: { mult: .85, scale: 3.4 }, heavy: { mult: .68, scale: 3.6 } };
   const GUNS = {
-    Energy: { rate: 4.2, speed: 950, range: 900, spread: .025, damage: p => p * .3, heat: 7, color: '#78f4ff', width: 2.2, length: 16 },
+    Energy: { rate: 4.2, speed: 950, range: 900, spread: .025, damage: p => p * .3, charge: 3.2, color: '#78f4ff', width: 2.2, length: 16 },
     Kinetic: { rate: .95, speed: 1700, range: 1250, spread: .006, damage: p => p * 1.35, color: '#ffd38a', width: 2.8, length: 34 },
-    Disruption: { rate: 1.4, speed: 780, range: 760, spread: .13, pellets: 3, damage: p => p * .36, color: '#bb94ff', width: 3.4, length: 10 },
+    Disruption: { rate: 1.4, speed: 780, range: 760, spread: .13, pellets: 3, damage: p => p * .36, charge: 7, color: '#bb94ff', width: 3.4, length: 10 },
     Missile: { rate: .55, speed: 260, range: 1500, damage: p => p * 1.6, color: '#ffb36b', missile: true },
   };
 
@@ -165,24 +165,32 @@ const ShipCombat = (() => {
     const fit = F.modules.stats(state), assembly = F.modules.assemblyOf(state);
     const art = HULL_ART[assembly.engine] || HULL_ART.ion;
     const tiers = F.modules.layout(state).weapons;
-    const agility = clamp(fit.agility || .4, .15, 1.2);
     const hull = practice ? fit.hull : (state.battle?.hull ?? state.hullHP ?? fit.hull);
     const weapons = tiers.map((tier, slot) => {
       if (tier === null || tier === undefined) return null;
       const w = F.weapons[tier], gun = GUNS[w.type] || GUNS.Energy;
       return { slot, tier, name: w.name, type: w.type, gun, power: w.power * (F.career?.has(state, 'weapons-tuning') ? 1.1 : 1),
-        mount: MOUNTS[slot % MOUNTS.length], angle: 0, cooldown: rand(0, .2), heat: 0, overheated: false, flash: 0 };
+        mount: MOUNTS[slot % MOUNTS.length], angle: 0, cooldown: rand(0, .2), flash: 0 };
     }).filter(Boolean);
     return {
       side: 'player', name: logisticsName(state), L: 104, art, img: image(art.src),
       x: 0, y: 260, vx: 0, vy: 0, a: -Math.PI / 2, va: 0,
-      accel: 110 + 260 * agility, top: 170 + 210 * agility, turn: 1.1 + 2.2 * agility, turnAccel: 4 + 6 * agility,
+      ...drive(fit.mass || 40, fit.thrust || 10), mass: fit.mass || 40, thrust: fit.thrust || 10,
       hullMax: fit.hull, hull: clamp(hull, 1, fit.hull),
       armor: plating(F.modules.shipParts.armor, F.modules.armorOf(assembly)),
       shield: fit.shield ? { max: fit.shield * 4, hp: fit.shield * 4, regen: fit.recharge * 2.2, arc: fit.shieldArc || 360, up: false, dir: 0, overload: 0, flash: 0, lastHit: -9 } : null,
-      counters: fit.countermeasures || {}, weapons, missiles: 2 + (fit.missiles || 0), missileCooldown: 0,
+      counters: fit.countermeasures || {}, weapons, missileCooldown: 0,
+      // Kinetic slugs and missiles come from the ship's magazines; practice runs start full and save nothing.
+      ammo: practice ? F.modules.magazines(state) : F.modules.ammoOf(state), ammoMax: F.modules.magazines(state),
+      // Energy weapons and disruptors draw on the capacitor bank, which the power cells recharge.
+      cap: { max: Math.max(24, (fit.supply || 6) * 8), hp: Math.max(24, (fit.supply || 6) * 8), regen: 2 + (fit.supply || 6) * 1.3, flash: 0 },
       input: { thrust: 0, strafe: 0, turn: 0 },
     };
+  }
+  // Thrust over mass sets how hard a hull accelerates and turns; heavy, loaded ships drift and swing wide.
+  function drive(mass, thrust) {
+    const ratio = clamp(thrust / mass, .06, 1.2);
+    return { accel: 620 * ratio, top: 140 + 300 * ratio, turn: .7 + 2.6 * ratio, turnAccel: clamp((3 + 14 * ratio) * Math.sqrt(40 / mass), 1.2, 14) };
   }
   function logisticsName(state) {
     try {
@@ -196,16 +204,16 @@ const ShipCombat = (() => {
     const base = { side: 'enemy', kind, x: rand(-160, 160), y: -520, vx: 0, vy: 0, a: Math.PI / 2, va: 0, input: { thrust: 0, strafe: 0, turn: 0 },
       weak: stats.weak, resist: stats.resist, counters: {}, missileCooldown: 6, orbit: Math.random() < .5 ? 1 : -1, orbitTimer: rand(4, 7), brain: 'close', brainTimer: 0 };
     if (kind === 'Dummy') return { ...base, name: 'Target dummy', L: 112, W: 112, sprite: dummySprite(), x: 0, y: -90, a: Math.PI / 2,
-      accel: 0, top: 0, turn: .25, turnAccel: .5, hullMax: 260, hull: 260, weak: null, resist: null,
+      accel: 0, top: 0, turn: .25, turnAccel: .5, mass: 220, thrust: 0, hullMax: 260, hull: 260, weak: null, resist: null,
       armor: plating(parts, { front: 'heavy', right: 'standard', left: 'light', rear: 'light' }, 1.6),
       shield: { max: 70, hp: 70, regen: 9, arc: 360, up: true, dir: 0, overload: 0, flash: 0, lastHit: -9 }, guns: [] };
     if (kind === 'Alien') return { ...base, name: 'Thresher bioship', L: 134, W: 84, sprite: bioshipSprite(),
-      accel: 170, top: 210, turn: 1.7, turnAccel: 4, hullMax: stats.hp * 3.4, hull: stats.hp * 3.4, regrow: 2.2, range: 330,
+      ...drive(70, 19), mass: 70, thrust: 19, hullMax: stats.hp * 3.4, hull: stats.hp * 3.4, regrow: 2.2, range: 330,
       armor: plating(parts, { front: 'heavy', right: 'standard', left: 'standard', rear: 'light' }, 1.1), shield: null,
       guns: [{ type: 'Energy', rate: 1.2, speed: 620, damage: 3.2, spread: .09, arc: .7, color: '#b6ff7a', width: 4, length: 9, cooldown: 1 },
         { type: 'Disruption', rate: .2, speed: 520, damage: 2.2, pellets: 9, spread: .5, arc: .9, color: '#e78cff', width: 4, length: 8, cooldown: 4 }] };
     return { ...base, name: 'Iron Reaver raider', L: 104, W: 80, sprite: raiderSprite(),
-      accel: 190, top: 240, turn: 1.9, turnAccel: 5, hullMax: stats.hp * 3, hull: stats.hp * 3, range: 470,
+      ...drive(42, 15), mass: 42, thrust: 15, hullMax: stats.hp * 3, hull: stats.hp * 3, range: 470,
       armor: plating(parts, { front: 'heavy', right: 'standard', left: 'standard', rear: 'light' }),
       shield: { max: 46, hp: 46, regen: 5, arc: 360, up: true, dir: 0, overload: 0, flash: 0, lastHit: -9 },
       guns: [{ type: 'Kinetic', rate: 1.1, speed: 1000, damage: 2.6, spread: .09, arc: 1, color: '#ffcf7a', width: 2.4, length: 20, cooldown: 1.5 },
@@ -409,7 +417,8 @@ const ShipCombat = (() => {
   }
   function controlsHelp() {
     return '<dl class="sc-keys">' + [['W / S', 'Thrust / reverse'], ['A / D', 'Turn'], ['Q / E', 'Strafe'], ['Mouse', 'Aim turrets · hold to fire'],
-      ['Right click · F', 'Raise or lower shields'], ['Space', 'Launch missile'], ['V', 'Autofire on the target'], ['Wheel', 'Zoom']]
+      ['Right click · F', 'Raise or lower shields'], ...(g.player.weapons.some(w => w.type === 'Missile') ? [['Space', 'Launch missile']] : []),
+      ['V', 'Autofire on the target'], ['Wheel', 'Zoom']]
       .concat(g.practice ? [] : [['J', 'Spool jump drive to disengage']]).map(([k, v]) => '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>').join('') + '</dl>';
   }
 
@@ -437,6 +446,7 @@ const ShipCombat = (() => {
     if (p.hull > 0 && !g.ended) playerWeapons(p, e, dt);
     if (e.hull > 0 && !g.ended) enemyWeapons(e, p, dt);
     for (const c of [p, e]) shields(c, dt);
+    p.cap.hp = Math.min(p.cap.max, p.cap.hp + p.cap.regen * dt);
     if (e.regrow && e.hull > 0) for (const f of FACINGS) e.armor[f].hp = Math.min(e.armor[f].max, e.armor[f].hp + e.regrow * dt);
     moveShots(dt);
     moveMissiles(dt);
@@ -489,7 +499,8 @@ const ShipCombat = (() => {
     const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1;
     const reach = (Math.min(a.L, widthOf(a)) + Math.min(b.L, widthOf(b))) * .5;
     if (d >= reach) return;
-    const nx = dx / d, ny = dy / d, ma = a.accel ? 1 : 0, mb = b.accel ? 1 : 0, share = ma + mb || 1;
+    // The lighter hull gets shoved further.
+    const nx = dx / d, ny = dy / d, ma = a.accel ? 1 / a.mass : 0, mb = b.accel ? 1 / b.mass : 0, share = ma + mb || 1;
     a.x -= nx * (reach - d) * ma / share; a.y -= ny * (reach - d) * ma / share;
     b.x += nx * (reach - d) * mb / share; b.y += ny * (reach - d) * mb / share;
     const closing = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
@@ -536,20 +547,14 @@ const ShipCombat = (() => {
       const want = Math.atan2(aim.y - base.y, aim.x - base.x) - p.a;
       w.angle = toward(w.angle, wrap(want), 5 * dt);
       w.cooldown -= dt; w.flash = Math.max(0, w.flash - dt * 6);
-      if (gun.heat) { w.heat = Math.max(0, w.heat - 22 * dt); if (w.overheated && w.heat < 35) w.overheated = false; }
       const inRange = target && Math.hypot(target.x - base.x, target.y - base.y) < gun.range;
       const trigger = g.autofire ? inRange : g.pointer.down;
-      if (!trigger || w.cooldown > 0 || w.overheated || Math.abs(wrap(want - w.angle)) > .14) continue;
+      if (!trigger || w.cooldown > 0 || Math.abs(wrap(want - w.angle)) > .14) continue;
+      if (!feed(p, w)) continue;
       const dir = p.a + w.angle;
-      if (gun.missile) {
-        if (p.missiles <= 0) continue;
-        launch(p, target, base, dir, gun.damage(w.power));
-        w.cooldown = 1 / gun.rate;
-        continue;
-      }
       w.cooldown = 1 / gun.rate;
+      if (gun.missile) { launch(p, target, base, dir, gun.damage(w.power)); continue; }
       w.flash = 1;
-      if (gun.heat) { w.heat += gun.heat; if (w.heat >= 100) { w.overheated = true; say(w.name + ' overheated.'); } }
       const muzzle = { x: base.x + Math.cos(dir) * 13, y: base.y + Math.sin(dir) * 13 };
       for (let i = 0; i < (gun.pellets || 1); i++) {
         const a = dir + rand(-gun.spread, gun.spread);
@@ -561,14 +566,30 @@ const ShipCombat = (() => {
       else Sound.tone(1300, 700, .05, 'square', .025);
     }
   }
+  // Takes what one shot costs: a slug or missile from the magazine, or charge from the capacitor bank.
+  function feed(p, w) {
+    const gun = w.gun;
+    if (gun.charge) {
+      if (p.cap.hp < gun.charge) { w.starved = true; if (!p.cap.warned) { p.cap.warned = true; say('Capacitor bank drained.'); } return false; }
+      p.cap.hp -= gun.charge; w.starved = false; p.cap.warned = false;
+      return true;
+    }
+    if (w.type in p.ammoMax) {
+      if ((p.ammo[w.type] ?? 0) <= 0) { if (!w.dry) { w.dry = true; say(w.name + ' is out of ammunition.'); } return false; }
+      p.ammo[w.type]--;
+    }
+    return true;
+  }
+  // Space launches straight from a fitted missile rack.
   function fireMissile(from, target) {
-    if (from.missiles <= 0) { say('Missile racks empty.'); return; }
-    if (from.missileCooldown > g.t) return;
+    const rack = from.weapons.find(w => w.type === 'Missile');
+    if (!rack) return;
+    if (from.missileCooldown > g.t || !feed(from, rack)) return;
     from.missileCooldown = g.t + .5;
-    launch(from, target, world(from, from.L * .2, 0), from.a, 26);
+    rack.cooldown = Math.max(rack.cooldown, .5);
+    launch(from, target, artPoint(from, rack.mount[0], rack.mount[1]), from.a + rack.angle, rack.gun.damage(rack.power));
   }
   function launch(from, target, base, dir, damage) {
-    from.missiles--;
     g.missiles.push({ owner: from.side, x: base.x, y: base.y, vx: from.vx + Math.cos(dir) * 120, vy: from.vy + Math.sin(dir) * 120, a: dir,
       target: target && target.hull > 0 ? target : null, life: 7, damage, speed: 120 });
     Sound.noise(.35, 700, .12);
@@ -613,6 +634,7 @@ const ShipCombat = (() => {
     }
     if (e.missiles > 0 && g.t > e.missileCooldown && dist < 1200) {
       e.missileCooldown = g.t + rand(7, 11);
+      e.missiles--;
       launch(e, p, world(e, 0, 0), e.a, 14);
       say('Missile inbound.');
     }
@@ -766,7 +788,7 @@ const ShipCombat = (() => {
   }
   function finish() {
     if (!g) return;
-    const result = { outcome: g.ended || 'retreat', hull: Math.max(1, Math.ceil(g.player.hull)), absorbed: Math.round(g.absorbed) };
+    const result = { outcome: g.ended || 'retreat', hull: Math.max(1, Math.ceil(g.player.hull)), absorbed: Math.round(g.absorbed), ammo: { ...g.player.ammo } };
     const callback = g.practice ? null : g.options.onEnd;
     close();
     callback?.(result);
@@ -928,7 +950,7 @@ const ShipCombat = (() => {
   }
   function turret(ctx, c, weapon, w) {
     const base = artPoint(c, weapon.mount[0], weapon.mount[1]);
-    const size = w * .34;
+    const size = w * .44;
     ctx.save();
     ctx.translate(base.x - c.x, base.y - c.y);
     ctx.rotate(c.a + weapon.angle + Math.PI / 2);
@@ -944,7 +966,7 @@ const ShipCombat = (() => {
       disc(ctx, 0, -size * .62, size * .22, weapon.gun.color);
       ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
     }
-    if (weapon.overheated) { ctx.globalAlpha = .5 + .3 * Math.sin(g.t * 12); disc(ctx, 0, 0, size * .2, '#ff5a2a'); ctx.globalAlpha = 1; }
+    if (weapon.starved || weapon.dry) { ctx.globalAlpha = .5 + .3 * Math.sin(g.t * 12); disc(ctx, 0, 0, size * .2, '#ff5a2a'); ctx.globalAlpha = 1; }
     ctx.restore();
   }
   function drawMissile(ctx, m) {
@@ -982,7 +1004,7 @@ const ShipCombat = (() => {
     const p = g.player, e = g.enemy, small = w < 640;
     ctx.font = '600 12px system-ui,sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
     // Player panel
-    const pw = small ? 220 : 270, px = 14, py = h - (small ? 128 : 150);
+    const pw = small ? 230 : 280, px = 14, py = h - 104 - 18 * Math.max(1, p.weapons.length);
     ctx.fillStyle = '#0a1019d9'; ctx.fillRect(px - 8, py - 22, pw + 16, h - py + 14);
     ctx.fillStyle = '#ffd59a'; ctx.fillText(p.name, px, py - 6);
     plateDiagram(ctx, p, px + 34, py + 44, 64);
@@ -995,16 +1017,21 @@ const ShipCombat = (() => {
       ctx.fillText(s.overload > 0 ? 'Shield overloaded' : 'Shield ' + (s.up ? 'up' : 'down') + (s.arc < 360 ? ' · ' + s.arc + '° arc' : ''), bx, py + 32);
       bar(ctx, bx, py + 36, bw, 6, s.hp / s.max, s.up ? '#7fd2ff' : '#4a6a84');
     } else { ctx.fillStyle = '#7c8799'; ctx.fillText('No shield', bx, py + 32); }
-    let wy = py + 58;
+    const cap = p.cap;
+    ctx.fillStyle = cap.hp < cap.max * .15 ? '#ff8a6a' : '#c9d4e4';
+    ctx.fillText('Capacitor ' + Math.floor(cap.hp) + '/' + cap.max, bx, py + 56);
+    bar(ctx, bx, py + 60, bw, 6, cap.hp / cap.max, '#e8d36a');
+    let wy = py + 82;
     for (const weapon of p.weapons) {
-      ctx.fillStyle = weapon.overheated ? '#ff8a6a' : '#c9d4e4';
-      const label = weapon.name + (weapon.type === 'Missile' ? ' · ' + p.missiles : '');
-      ctx.fillText(label, bx, wy);
-      if (weapon.gun.heat) bar(ctx, bx + bw - 50, wy - 8, 50, 5, weapon.heat / 100, weapon.overheated ? '#ff5a2a' : '#e0a040');
-      else bar(ctx, bx + bw - 50, wy - 8, 50, 5, 1 - clamp(weapon.cooldown * weapon.gun.rate, 0, 1), '#9ad0a0');
+      const stocked = weapon.type in p.ammoMax;
+      const empty = stocked ? !p.ammo[weapon.type] : weapon.starved;
+      ctx.fillStyle = empty ? '#ff8a6a' : '#c9d4e4';
+      ctx.fillText(weapon.name + (stocked ? ' · ' + p.ammo[weapon.type] + '/' + p.ammoMax[weapon.type] : weapon.gun.charge ? ' · ' + weapon.gun.charge + ' charge' : ''), bx, wy);
+      bar(ctx, bx + bw - 40, wy - 8, 40, 5, 1 - clamp(weapon.cooldown * weapon.gun.rate, 0, 1), '#9ad0a0');
       wy += 18;
     }
-    ctx.fillStyle = '#c9d4e4'; ctx.fillText('Missiles ' + p.missiles + (g.autofire ? ' · autofire' : ''), bx, wy);
+    if (!p.weapons.length) { ctx.fillStyle = '#7c8799'; ctx.fillText('No weapons fitted', bx, wy); wy += 18; }
+    ctx.fillStyle = '#7c8799'; ctx.fillText(Math.round(p.mass) + ' t · thrust ' + p.thrust + (g.autofire ? ' · autofire' : ''), bx, wy);
     const speed = Math.round(Math.hypot(p.vx, p.vy));
     ctx.fillStyle = '#7c8799'; ctx.fillText(speed + ' m/s', px, h - 12);
     // Enemy panel
@@ -1054,7 +1081,8 @@ const ShipCombat = (() => {
     if (g.t < g.hintUntil && !g.ended) {
       ctx.globalAlpha = clamp(g.hintUntil - g.t, 0, 1) * .9;
       ctx.font = '12px system-ui,sans-serif'; ctx.fillStyle = '#c9d4e4';
-      ctx.fillText('W/S thrust · A/D turn · Q/E strafe · aim with the mouse, hold to fire · right click or F shields · Space missile · V autofire', w / 2, h - (small ? 150 : 20));
+      ctx.fillText('W/S thrust · A/D turn · Q/E strafe · aim with the mouse, hold to fire · right click or F shields' +
+        (p.weapons.some(x => x.type === 'Missile') ? ' · Space missile' : '') + ' · V autofire', w / 2, h - (small ? 150 : 20));
       ctx.globalAlpha = 1;
     }
   }
@@ -1076,9 +1104,13 @@ const ShipCombat = (() => {
       '<div><dt>Shield</dt><dd>' + (fit.shield ? fit.shield * 4 + (fit.shieldArc < 360 ? ' · ' + fit.shieldArc + '° arc' : ' · bubble') : 'None') + '</dd></div>' +
       FACINGS.map(f => '<div><dt>' + FACING_NAMES[f] + ' plating</dt><dd>' + (parts[armor[f]]?.name || armor[f]) + '</dd></div>').join('') +
       '<div><dt>Weapons</dt><dd>' + (weapons.join(', ') || 'None') + '</dd></div>' +
-      '<div><dt>Agility</dt><dd>' + (fit.agility ?? '–') + '</dd></div></dl></section>' +
+      Object.entries(F.modules.magazines(state)).map(([type, max]) => '<div><dt>' + (type === 'Missile' ? 'Missiles' : 'Rail slugs') + '</dt><dd>' +
+        F.modules.ammoOf(state)[type] + ' / ' + max + ' (full in practice)</dd></div>').join('') +
+      '<div><dt>Capacitor</dt><dd>' + Math.max(24, (fit.supply || 6) * 8) + ' · recharges ' + (2 + (fit.supply || 6) * 1.3).toFixed(1) + '/s</dd></div>' +
+      '<div><dt>Mass · thrust</dt><dd>' + Math.round(fit.mass) + ' t · ' + fit.thrust + ' (' + Math.round(drive(fit.mass || 40, fit.thrust || 10).accel) + ' m/s²)</dd></div></dl>' +
+      '<p class="subtle">Cargo adds mass: a full hold accelerates and turns slower.</p></section>' +
       '<section><h3>Controls</h3><dl class="sc-keys">' + [['W / S', 'Thrust / reverse'], ['A / D', 'Turn'], ['Q / E', 'Strafe'], ['Mouse', 'Aim turrets · hold to fire'],
-        ['Right click · F', 'Raise or lower shields'], ['Space', 'Launch missile'], ['V', 'Autofire on the target'], ['Wheel', 'Zoom'], ['J', 'Spool jump drive (real fights)']]
+        ['Right click · F', 'Raise or lower shields'], ['Space', 'Launch missile (missile rack)'], ['V', 'Autofire on the target'], ['Wheel', 'Zoom'], ['J', 'Spool jump drive (real fights)']]
         .map(([k, v]) => '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>').join('') + '</dl></section></div>';
     root.querySelectorAll('[data-sim]').forEach(button => button.onclick = () => {
       const kind = button.dataset.sim;

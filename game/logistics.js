@@ -96,6 +96,8 @@
       Object.keys(items).reduce((sum, id) => sum + (hold?.items?.[id] || 0) * itemSpace[id], 0);
     const hasCargo = (state, hold = state.cargo) => used(state, hold) > 0 || !!hold?.materials.some(Boolean);
     const occupied = state => used(state)+F.modules.stats(state).ammo;
+    // Homebase restock: one alloy per six kinetic slugs, two per missile.
+    const rearmCost = state => { const need=F.modules.rearmNeed(state); return Math.ceil((need.Kinetic??0)/6)+(need.Missile??0)*2; };
     const holdLimits = (state, ship=state) => F.modules.stats(ship).limits;
     function cargoError(state, amounts) {
       const current = state.cargo?.materials || [0,0,0];
@@ -464,6 +466,13 @@
           state.resources[0]-=cost;state.hullHP=max;
           return done('Repaired the hull for '+cost+' alloy.');
         }
+        case 'base-rearm': {
+          const cost=rearmCost(state);
+          if(cost<=0)return fail('Magazines are already full.');
+          if(state.resources[0]<cost)return fail('Restocking requires '+cost+' homebase alloy.');
+          state.resources[0]-=cost;state.ammo={...(state.ammo??{}),...F.modules.magazines(state)};
+          return done('Restocked ammunition for '+cost+' alloy.');
+        }
         case 'base-unload':
           if (!hasCargo(state)) return fail('Cargo hold is empty.');
           home.delivered=(home.delivered||0)+count(state.cargo.materials);
@@ -583,7 +592,7 @@
         default: return fail('Unknown homebase command.');
       }
     }
-    return { buildings,hulls,recipes,items,itemSpace,init,advance,handle,docked,dockError,remoteError,remote,fittingError,
+    return { buildings,hulls,recipes,items,itemSpace,rearmCost,init,advance,handle,docked,dockError,remoteError,remote,fittingError,
       spaces,used,occupied,hasCargo,holdLimits,cargoError,addCargo,level,grid,buildCost,buildingQuote,constructionTime,jobDuration,productionQuote,hullQuote,fleet,routeEligibility,rates,
       beaconOffers,beaconRange,barterQuote,factorySlots,factoryCapacity,factoryUsed,availableItem,spendItem,
       plot,plotOf,footprints,synergies,linkBonus,maxLinks,colonyKit,rocks,layout,canPlace,links,linkFactor };

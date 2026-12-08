@@ -93,6 +93,13 @@ function combatResolve(state,command){
  next.hullHP=outcome==='defeat'?1:Math.max(1,Math.min(state.battle.hull,reported));
  const absorbed=Number.isInteger(command.absorbed)?Math.max(0,Math.min(500,command.absorbed)):0;
  next.shieldAbsorbed=(next.shieldAbsorbed||0)+absorbed;
+ // Ammunition can only go down in a fight; restocking happens at homebase or a port.
+ const held=F.modules.ammoOf(state);
+ next.ammo={...(state.ammo??{})};
+ for(const [type,count] of Object.entries(held)){
+  const left=command.ammo?.[type];
+  next.ammo[type]=Number.isInteger(left)?Math.max(0,Math.min(count,left)):count;
+ }
  next.battle=null;
  let message;
  if(outcome==='victory'){

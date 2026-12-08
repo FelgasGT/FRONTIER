@@ -41,7 +41,7 @@
         {name:'Point-Defense Grid',size:1,draw:2,counters:'Missile',reduction:.5,cost:[42,20,4]},
       ],
       weapon:F.weapons.map((weapon,tier)=>({...weapon,cost:tier?weapon.cost:[8,4,0],draw:weapon.type==='Kinetic'?0:weapon.type==='Energy'?1:2,
-        ammo:weapon.type==='Missile'?2:weapon.type==='Kinetic'?1:0})),
+        ammo:weapon.type==='Missile'?2:weapon.type==='Kinetic'?1:0,magazine:weapon.type==='Missile'?6:weapon.type==='Kinetic'?24:0})),
     };
     const identifiers={drive:['survey-drive','veil-drive','halo-drive','slipstream-drive'],power:['scout-cell','reserve-cell','deep-storage'],cargo:['cargo-rack','compact-cargo-bay','freight-bay','bulk-cargo-hold'],passenger:['passenger-bay','compact-passenger-bay','passenger-cabin','passenger-deck'],scoop:['field_skimmer','corona_siphon','abyssal_tap'],shield:['shield-generator','reinforced-shield','directional-shield','reinforced-directional-shield'],survey:['survey-array','longwave-survey-array'],countermeasure:['chaff-dispenser','phase-jammer','point-defense-grid']};
     const categoryTags={drive:['jump_drive'],power:['power_supply','fuel_storage'],cargo:['cargo_storage'],passenger:['passenger_transport'],shield:['shield_generator'],survey:['survey_array','deep_scan']};
@@ -380,6 +380,26 @@
         agility:Math.round(shape.thrust/mass*100)/100,efficiency:shape.efficiency,people:6+passengerBays.reduce((sum,item)=>sum+item.seats,0) };
     }
     const stats=calculateShipStats;
+    // Kinetic slugs and missiles are carried between fights and restocked at homebase or a port. A type the ship has
+    // never tracked counts as full, so a newly fitted launcher arrives loaded.
+    function magazines(subject,proposed=layout(subject)){
+      const capacity={};
+      for(const tier of proposed.weapons){
+        const weapon=tier===null||tier===undefined?null:specs.weapon[tier];
+        if(weapon?.magazine)capacity[weapon.type]=(capacity[weapon.type]??0)+weapon.magazine;
+      }
+      return capacity;
+    }
+    function ammoOf(subject){
+      return Object.fromEntries(Object.entries(magazines(subject)).map(([type,capacity])=>{
+        const held=subject.ammo?.[type];
+        return [type,Number.isInteger(held)?Math.max(0,Math.min(capacity,held)):capacity];
+      }));
+    }
+    function rearmNeed(subject){
+      const capacity=magazines(subject),held=ammoOf(subject);
+      return Object.fromEntries(Object.keys(capacity).map(type=>[type,capacity[type]-held[type]]));
+    }
     const shieldCovers=(arc,alignment)=>arc>0&&(arc>=360||alignment>=Math.cos(arc*Math.PI/360));
     const hasTag=(subject,tag)=>calculateShipStats(subject).activeTags.includes(tag);
     function sync(state) {
@@ -542,7 +562,7 @@
       state.fuel=Math.min(state.fuel,current.fuel);
       return {message:result.name+'.'+(state.fuel<priorFuel?' Fuel adjusted to the new tank capacity.':'')};
     }
-    return {categories,cells,specs,blueprints,covered,equipmentBays,layout,stats,calculateShipStats,shieldCovers,hasTag,sync,quote,apply,
+    return {categories,cells,specs,blueprints,covered,equipmentBays,layout,stats,magazines,ammoOf,rearmNeed,calculateShipStats,shieldCovers,hasTag,sync,quote,apply,
       shipParts,frames,armorFacings,armorOf,paintPatterns,emblems,defaultPaint,presetAssembly,assemblyOf,assemblyParts,hullSpec,paintOf,paintUnlocked,assemblyError,refitQuote,paintQuote};
   }
   if (typeof module==='object') module.exports=attach;

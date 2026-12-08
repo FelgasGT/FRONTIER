@@ -82,6 +82,16 @@
     }
   }
   function serviceQuote(state,site,service){
+    if(service==='rearm'){
+      // Ports with a repair yard also sell kinetic slugs and missiles.
+      if(!site?.services.includes('repair'))return {error:'Port service unavailable.'};
+      const need=F.modules.rearmNeed(state),reputation=standing(state,site);
+      const missing=Object.values(need).reduce((sum,count)=>sum+count,0);
+      const cost=missing?Math.max(1,Math.ceil(((need.Kinetic??0)*2+(need.Missile??0)*14)*Math.max(.7,Math.min(1.25,1-reputation/250)))):0;
+      const error=reputation<=-25?'This port refuses your transponder.':
+        !Object.keys(need).length?'No ammunition-fed weapons fitted.':!missing?'Magazines are full.':wallet(state)<cost?'Requires '+cost+' Mr.':'';
+      return {cost,error};
+    }
     if(!site?.services.includes(service)||!['refuel','repair'].includes(service))return {error:'Port service unavailable.'};
     const reputation=standing(state,site);
     const topUp=service==='refuel';
@@ -230,8 +240,9 @@
       if(quote.error)return failure(quote.error);
       next.credits=wallet(next)-quote.cost;
       if(service==='refuel'){next.fuel=F.capacity(next);next.fuelled=true;}
+      else if(service==='rearm')next.ammo={...(next.ammo??{}),...F.modules.magazines(next)};
       else next.hullHP=F.modules.stats(next).hull;
-      message=(service==='refuel'?'Fuel tank filled':'Hull restored')+' for '+quote.cost+' Mr.';
+      message=(service==='refuel'?'Fuel tank filled':service==='rearm'?'Magazines restocked':'Hull restored')+' for '+quote.cost+' Mr.';
     }else if(command.type==='port-survey-sale'){
       if(next.portDock!==site.id||!site.services.includes('market'))return failure('Dock at a market to sell survey data.');
       const sale=surveySale(next);

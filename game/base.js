@@ -1166,6 +1166,7 @@ function yardHead() {
     (local && !docked ? button('Land at homebase', 'base-dock', '', state.scoop ? 'Finish fuel collection first.' : '', 'class="primary"') : '') +
     (docked ? button('Unload ship', 'base-unload', '', logistics.hasCargo(state) ? '' : 'Cargo hold is empty.', 'class="primary"') +
       (repair > 0 ? button('Repair hull · ' + repair + ' alloy', 'base-repair', '', state.resources[0] < repair ? 'Not enough alloy.' : '') : '') +
+      (logistics.rearmCost(state) > 0 ? button('Restock ammo · ' + logistics.rearmCost(state) + ' alloy', 'base-rearm', '', state.resources[0] < logistics.rearmCost(state) ? 'Not enough alloy.' : '') : '') +
       button('Refuel', 'refuel', '', state.fuel === F.capacity(state) ? 'Tank full.' : '') +
       button('Load probe crystal', 'base-probe-supply', '', state.resources[1] ? logistics.cargoError(state, [0, 1, 0]) : 'No crystal in storage.') +
       button('Open ship fitting', 'fitting', '') : '') + '</div>';

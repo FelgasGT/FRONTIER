@@ -189,6 +189,9 @@ function shipBayStats(stats) {
     ['Agility', stats.agility ?? '–'], ['Shield', stats.shield || 'None'], ['Item slots', logistics.occupied(state) + ' / ' + stats.slots],
     ['Cargo mass', stats.cargoMass + ' t'], ['Bay mass', stats.bayMass + ' t'], ['Route yield', (stats.efficiency ?? 1) + '×'], ['Seats', F.peopleAboard(state) + ' / ' + stats.people]];
   if(stats.boostRange)grid.push(['Drive stack','+'+stats.boostRange+' ly']);
+  const capacity=F.modules.magazines(state),held=F.modules.ammoOf(state);
+  for(const [type,label] of [['Kinetic','Rail slugs'],['Missile','Missiles']])
+    if(capacity[type])grid.push([label,held[type]+' / '+capacity[type]]);
   return '<div class="bay-meters">' + shipBayMeter('Hull', state.hullHP, stats.hull, state.hullHP < stats.hull * .4 ? 'bad' : 'hull', hullNote) +
     shipBayMeter('Fuel', state.fuel, stats.fuel, state.fuel < stats.fuel * .25 ? 'bad' : 'fuel', fuelNote) +
     shipBayMeter('Power', stats.draw, stats.supply, stats.draw > stats.supply ? 'bad' : 'power', stats.supply - stats.draw + ' spare') + '</div>' +

@@ -1,7 +1,7 @@
-const cacheName = 'frontier-shell-ship-combat-v1';
-const shell = ['./index.html', './style.css?v=164', './engine.js?v=81', './logistics.js?v=29', './modules.js?v=19',
+const cacheName = 'frontier-shell-ship-combat-v2';
+const shell = ['./index.html', './style.css?v=164', './engine.js?v=81', './logistics.js?v=30', './modules.js?v=20',
   './contracts.js?v=10','./planner.js?v=6','./world-store.js?v=2','./rings.js?v=1','./art.js?v=154',
-  './shipmesh.js?v=7', './hangar.js?v=6', './shipview.js?v=10', './clanbase.js?v=7', './base.js?v=29', './online.js?v=9', './dossiers.js?v=1', './audio.js?v=27', './comets.js?v=1', './catalogue.js?v=14', './combat.js?v=9', './ports.js?v=8', './oddities.js?v=9', './social.js?v=3', './career.js?v=4', './app.js?v=283', './manifest.webmanifest', './fitting-pathfinder-relief.webp', './fitting-pathfinder-racer.webp', './fitting-pathfinder-heavy.webp', './fitting-survey-farms.webp', './fitting-components.webp', './fitting-equipment.webp', './fitting-countermeasures.webp',
+  './shipmesh.js?v=7', './hangar.js?v=6', './shipview.js?v=11', './clanbase.js?v=7', './base.js?v=30', './online.js?v=9', './dossiers.js?v=1', './audio.js?v=27', './comets.js?v=1', './catalogue.js?v=14', './combat.js?v=10', './ports.js?v=9', './oddities.js?v=9', './social.js?v=3', './career.js?v=4', './app.js?v=284', './manifest.webmanifest', './fitting-pathfinder-relief.webp', './fitting-pathfinder-racer.webp', './fitting-pathfinder-heavy.webp', './fitting-survey-farms.webp', './fitting-components.webp', './fitting-equipment.webp', './fitting-countermeasures.webp',
   './icon-192.png', './icon-512.png', './README.md', './skim-wind-loop-v2.wav', './cockpit-console-wide.webp', './cockpit-console-tall.webp', './cockpit-console-refinished.png', './cockpit-nav-monitor.png', './cockpit-console-dock.png', './cockpit-status-panel.png'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(shell)).then(() => self.skipWaiting()));
