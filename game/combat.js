@@ -1018,6 +1018,7 @@ const ShipCombat = (() => {
       ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
     }
     ctx.restore();
+    if (c.side === 'player' && !g.ended) for (const weapon of c.weapons) if (weapon.fixed) aimLaser(ctx, c, weapon);
     if(c.side==='player')for(const weapon of c.weapons){
       if(!weapon.fixed)turret(ctx,c,weapon,w);
       else if(weapon.flash>0){
@@ -1046,6 +1047,42 @@ const ShipCombat = (() => {
       ctx.beginPath(); ctx.arc(0, 0, R, s.dir - half, s.dir + half); ctx.stroke();
       ctx.globalCompositeOperation = 'source-over';
     }
+    ctx.restore();
+  }
+  // Fixed forward weapons show a sighting laser out to their range. It brightens and marks the hull it would hit
+  // when the target sits in the line of fire, and dims while the weapon reloads or has nothing to shoot.
+  function aimLaser(ctx, c, weapon) {
+    const gun = weapon.gun, tip = artPoint(c, weapon.mount[0], weapon.mount[1] - .055);
+    const dx = Math.cos(c.a), dy = Math.sin(c.a), x0 = tip.x - c.x, y0 = tip.y - c.y;
+    const reach = gun.range + (gun.ram ? 14 : 0);
+    const e = g.enemy, live = e.hull > 0 && !(e.kind === 'Dummy' && g.respawn > 0);
+    let length = reach, onTarget = false;
+    if (live) {
+      // Where the target's centre sits along and across the beam.
+      const rx = e.x - tip.x, ry = e.y - tip.y, along = rx * dx + ry * dy, across = Math.abs(-rx * dy + ry * dx);
+      // A raised shield catches the shot first, so the beam stops at the bubble.
+      const shielded = e.shield && e.shield.up && e.shield.overload <= 0 && e.shield.hp > 0 && e.shield.arc >= 360;
+      const half = shielded ? shieldRadius(e) : Math.min(e.L, widthOf(e)) * .5;
+      if (along > 0 && across < half && along - half < reach) {
+        onTarget = true;
+        length = clamp(along - Math.sqrt(Math.max(0, half * half - across * across)), 0, reach);
+      }
+    }
+    const ready = weapon.cooldown <= 0 && !weapon.starved && !weapon.dry;
+    const alpha = (onTarget ? .8 : .38) * (ready ? 1 : .45);
+    const x1 = x0 + dx * length, y1 = y0 + dy * length;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const fade = ctx.createLinearGradient(x0, y0, x1, y1);
+    fade.addColorStop(0, gun.color); fade.addColorStop(1, onTarget ? gun.color : gun.color + '00');
+    ctx.strokeStyle = fade; ctx.lineCap = 'round';
+    ctx.globalAlpha = alpha * .35; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    ctx.globalAlpha = alpha; ctx.lineWidth = 1.2;
+    if (!onTarget) ctx.setLineDash([14, 8]);
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    ctx.setLineDash([]);
+    if (onTarget) { ctx.globalAlpha = alpha; disc(ctx, x1, y1, 3 + Math.sin(g.t * 14), gun.color); }
     ctx.restore();
   }
   function flames(ctx, c, w) {
@@ -1137,8 +1174,15 @@ const ShipCombat = (() => {
       const stocked = !weapon.gun.charge&&weapon.type in p.ammoMax;
       const empty = stocked ? p.ammo[weapon.type]<(weapon.gun.rounds??1) : weapon.starved;
       ctx.fillStyle = empty ? '#ff8a6a' : '#c9d4e4';
-      ctx.fillText((index < 9 ? index + 1 + ' ' : '') + weapon.name + (stocked ? ' · ' + p.ammo[weapon.type] + '/' + p.ammoMax[weapon.type] : weapon.gun.charge ? ' · ' + weapon.gun.charge + ' charge' : ''), bx, wy);
-      if (weapon.auto || g.autofire) { ctx.fillStyle = '#8fe3a2'; ctx.fillText('AUTO', bx + bw - 76, wy); }
+      // Number, then an AUTO tag, then the name, trimmed so it never runs into the reload bar.
+      const color = ctx.fillStyle, lead = index < 9 ? index + 1 + ' ' : '';
+      let tx = bx;
+      ctx.fillText(lead, tx, wy); tx += ctx.measureText(lead).width;
+      if (weapon.auto || g.autofire) { ctx.fillStyle = '#8fe3a2'; ctx.fillText('AUTO', tx, wy); tx += ctx.measureText('AUTO ').width; ctx.fillStyle = color; }
+      let label = weapon.name + (stocked ? ' · ' + p.ammo[weapon.type] + '/' + p.ammoMax[weapon.type] : weapon.gun.charge ? ' · ' + weapon.gun.charge + ' charge' : '');
+      const room = bx + bw - 46 - tx;
+      while (label.length > 4 && ctx.measureText(label).width > room) label = label.slice(0, -2).trimEnd() + '…';
+      ctx.fillText(label, tx, wy);
       bar(ctx, bx + bw - 40, wy - 8, 40, 5, 1 - clamp(weapon.cooldown * weapon.gun.rate, 0, 1), '#9ad0a0');
       wy += 18;
     }
