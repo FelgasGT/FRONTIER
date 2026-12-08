@@ -2379,6 +2379,74 @@ function paintCoreInfall(ctx,span,time,phase,{span:beamSpan=span*.27,widthScale=
   ctx.restore();
 }
 
+// Extra light stays off the shadow so the hole remains black.
+function clipOutsideShadow(ctx,span){
+  ctx.beginPath();
+  ctx.rect(-span*4,-span*4,span*8,span*8);
+  ctx.arc(0,0,span*.23,0,Math.PI*2,true);
+  ctx.clip('evenodd');
+}
+
+// Re-traces the disk's front strands and lensed back arcs with an extra light.
+function paintDiskLight(ctx,span,light,strands,reach,depth,lift,frontAlpha,backAlpha){
+  ctx.strokeStyle=light;
+  for(let strand=0;strand<strands;strand++){
+    const t=strand/(strands-1),r=span*(.29+t*reach);
+    ctx.globalAlpha=frontAlpha*(1-t*(reach<.5?1:.4));
+    ctx.lineWidth=.9+t*.52;
+    ctx.beginPath();ctx.ellipse(0,0,r,span*(.04+t*depth),0,0,Math.PI);ctx.stroke();
+  }
+  for(let strand=0;strand<strands+1;strand++){
+    const t=strand/strands,r=span*(.24+t*(reach+.05)),rise=span*(.17+t*lift);
+    ctx.globalAlpha=backAlpha*(1-t*(reach<.5?1:.5));
+    ctx.lineWidth=1.15+t*.7;
+    ctx.beginPath();
+    ctx.moveTo(-r,0);
+    ctx.bezierCurveTo(-r*.24,0,-r*.36,-rise,r*.02,-rise);
+    ctx.bezierCurveTo(r*.38,-rise,r*.24,0,r,0);
+    ctx.stroke();
+  }
+}
+
+// Quasars: a blue-white glow behind the hole (drawn before the disk), then a white-hot inner disk,
+// plasma knots travelling out along the jets and a helical thread around each jet.
+function paintQuasarHalo(ctx,span){
+  const halo=ctx.createRadialGradient(0,0,span*.15,0,0,span*1.5);
+  halo.addColorStop(0,'#f4f7ffb0');halo.addColorStop(.25,'#b9c8ff55');halo.addColorStop(.6,'#8a9cff18');halo.addColorStop(1,'#8a9cff00');
+  disc(ctx,0,0,span*1.5,halo);
+}
+function paintQuasarHighlights(ctx,span,time,phase){
+  ctx.save();
+  ctx.globalCompositeOperation='lighter';
+  const light=ctx.createLinearGradient(-span*.7,0,span*.7,0);
+  light.addColorStop(0,'#cfe0ff00');light.addColorStop(.3,'#f4f8ff');light.addColorStop(.6,'#dfe8ff90');light.addColorStop(1,'#cfe0ff00');
+  ctx.save();
+  clipOutsideShadow(ctx,span);
+  paintDiskLight(ctx,span,light,16,.4,.06,.1,.4,.3);
+  ctx.restore();
+  ctx.globalCompositeOperation='source-over';
+  paintQuasarJets(ctx,span,time,phase,0,true);
+  ctx.globalCompositeOperation='lighter';
+  ctx.rotate(-Math.PI/2);
+  ctx.filter='blur(.6px)';
+  ctx.strokeStyle='#d6dcff';
+  ctx.lineWidth=Math.max(.6,span*.006);
+  ctx.globalAlpha=.2;
+  for(const side of [-1,1]){
+    for(const strand of [0,Math.PI]){
+      ctx.beginPath();
+      for(let i=0;i<=80;i++){
+        const distance=span*(.27+i/80*2.3);
+        const width=span*.085*(.35+.5*(distance/span));
+        const offset=Math.sin(distance/span*9-time*3*side+strand+phase)*width*.7;
+        if(i===0)ctx.moveTo(side*distance,offset);else ctx.lineTo(side*distance,offset);
+      }
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
 // Relativistic beaming brightens the approaching (left) side of the disk; small hot spots orbit
 // in front of the hole, and a thin photon ring spans the top of the shadow from disk to disk.
 function paintSupermassiveHighlights(ctx,span,time,id){
@@ -2386,23 +2454,10 @@ function paintSupermassiveHighlights(ctx,span,time,id){
   ctx.globalCompositeOperation='lighter';
   const light=ctx.createLinearGradient(-span,0,span*.25,0);
   light.addColorStop(0,'#ffe9c400');light.addColorStop(.25,'#fff0d8');light.addColorStop(.55,'#ffd9a060');light.addColorStop(1,'#ffc27a00');
-  ctx.strokeStyle=light;
-  for(let strand=0;strand<29;strand++){
-    const t=strand/28,r=span*(.29+t*.71);
-    ctx.globalAlpha=.35*(1-t*.4);
-    ctx.lineWidth=.9+t*.52;
-    ctx.beginPath();ctx.ellipse(0,0,r,span*(.04+t*.105),0,0,Math.PI);ctx.stroke();
-  }
-  for(let strand=0;strand<30;strand++){
-    const t=strand/29,r=span*(.24+t*.76),lift=span*(.17+t*.18);
-    ctx.globalAlpha=.22*(1-t*.5);
-    ctx.lineWidth=1.15+t*.7;
-    ctx.beginPath();
-    ctx.moveTo(-r,0);
-    ctx.bezierCurveTo(-r*.24,0,-r*.36,-lift,r*.02,-lift);
-    ctx.bezierCurveTo(r*.38,-lift,r*.24,0,r,0);
-    ctx.stroke();
-  }
+  ctx.save();
+  clipOutsideShadow(ctx,span);
+  paintDiskLight(ctx,span,light,29,.71,.105,.18,.35,.22);
+  ctx.restore();
   for(let i=0;i<7;i++){
     const roll=key=>F.random(id+'/hotspot/'+i+'/'+key);
     const orbit=span*(.3+roll('r')*.55);
@@ -2443,6 +2498,7 @@ function paintCompactMotion(ctx, x, y, type, id, time, maxRadius, active = true,
     active=active&&type!=='Black hole';
     const palette=diskPalette??accretionDiskPalette(type,id);
     ctx.rotate(planeAngle);
+    if (type==='Quasar') paintQuasarHalo(ctx,span);
     if (type==='Quasar'||id==='0:0:520:0') {
       paintQuasarJets(ctx,span,time,phase,1,id==='0:0:520:0');
     }
@@ -2465,6 +2521,7 @@ function paintCompactMotion(ctx, x, y, type, id, time, maxRadius, active = true,
     } else if (active) {
       paintAccretionDisk(ctx,span,time,phase,palette,undefined,diskFrontOpacity);
       if(type==='Supermassive black hole')paintSupermassiveHighlights(ctx,span,time||0,id);
+      else if(type==='Quasar')paintQuasarHighlights(ctx,span,time||0,phase);
     }
     if(id==='0:0:520:0'&&showCoreCompanion)paintCoreInfall(ctx,span,time,phase,coreBeam);
     if(!active){
