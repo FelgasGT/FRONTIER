@@ -99,9 +99,10 @@ function hangarFooter() {
   let quote = '';
   if (changed) {
     const q = M.refitQuote(state, hangar.draft);
-    quote = q.error ? '<p class="detail-note">' + q.error + '</p>' : '<p class="trade-rate">Refit cost · ' + (materials(q.cost) || 'stored parts') + ' · ' + formatMorrows(FrontierPorts.refitFee) + ' labor</p>';
+    const fee=FrontierPorts.refitLabor(state);
+    quote = q.error ? '<p class="detail-note">' + q.error + '</p>' : '<p class="trade-rate">Refit cost · ' + (materials(q.cost) || 'No materials') + ' · ' + formatMorrows(fee) + ' labor</p>';
     var reason = q.error || logistics.dockError(state) || (!logistics.level(state, 'shipyard') ? 'Build a Shipyard first.' : '') ||
-      (FrontierPorts.wallet(state)<FrontierPorts.refitFee?'Requires '+formatMorrows(FrontierPorts.refitFee)+' for labor.':'');
+      (FrontierPorts.wallet(state)<fee?'Requires '+formatMorrows(fee)+' for labor.':'');
   }
   return statRows() + quote + '<div class="actions">' + button('Apply refit', 'hangar-apply', '', changed ? reason : 'No changes yet.', 'class="primary"') +
     button('Reset', 'hangar-reset', '', changed ? '' : 'No changes yet.') + '</div>';

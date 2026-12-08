@@ -121,6 +121,7 @@
         draw: Object.entries(buildings).reduce((sum,[id,building]) => sum + level(state,id) * building.power,0) };
     }
     function buildCost(state,id) {
+      if(F.debugMode(state))return [0,0,0];
       const n = level(state,id);
       if (id === 'beacon') return beaconCosts[n] || beaconCosts.at(-1);
       const cost = id === 'dock' ? [28,12,0] : buildings[id].cost.map(amount => Math.ceil(amount * (id === 'trade' ? 1 : 1 + n * .65)));
@@ -145,6 +146,7 @@
       if (id === 'atmos' && state.home.world === 'Barren / Airless') return 'This world has no atmosphere to process.';
       if(state.home.jobs.construction)return 'Construction queue is busy.';
       if (level(state,id) >= building.max) return 'Already at maximum level.';
+      if(F.debugMode(state))return '';
       if (['shipyard','scanner','lab','trade'].includes(id) && !level(state,'power')) return 'Build the power plant first.';
       if (id === 'scanner' && !level(state,'lab')) return 'Build a research lab first.';
       const capacity = grid(state);
@@ -225,7 +227,7 @@
       if (!level(state,recipe.lane)) return 'Build the ' + buildings[recipe.lane].name.toLowerCase() + ' first.';
       if (state.home.jobs[recipe.lane]) return 'This production line is busy.';
       if (recipe.item && factoryUsed(state)>=factoryCapacity(state)) return 'Factory output is full. Use, load, or store a finished item first.';
-      if (!canPay(state.resources,recipe.cost)) return 'Gather the listed materials.';
+      if (!F.debugMode(state)&&!canPay(state.resources,recipe.cost)) return 'Gather the listed materials.';
       return '';
     }
     function hullQuote(state,index) {
@@ -234,10 +236,10 @@
       if (!hull) return 'Select a hull.';
       if (error) return error;
       if (!level(state,'garage') || !level(state,'shipyard')) return 'Build a garage and shipyard.';
-      if (level(state,'shipyard') < hull.shipyardLevelReq) return 'Requires shipyard level '+hull.shipyardLevelReq+'.';
+      if (!F.debugMode(state)&&level(state,'shipyard') < hull.shipyardLevelReq) return 'Requires shipyard level '+hull.shipyardLevelReq+'.';
       if (state.home.jobs.shipyard) return 'The shipyard is busy.';
       if (state.home.ships.length >= 8) return 'The garage is full.';
-      if (!canPay(state.resources,hull.cost) || availableItem(state,'parts') < hull.parts) return 'Gather the materials and components.';
+      if (!F.debugMode(state)&&(!canPay(state.resources,hull.cost) || availableItem(state,'parts') < hull.parts)) return 'Gather the materials and components.';
       return '';
     }
     function routePath(seed, home, target) {
@@ -519,7 +521,7 @@
           const problem = productionQuote(state,target);
           if (problem) return fail(problem);
           const recipe=recipes[target];
-          pay(state,recipe.cost);
+          if(!F.debugMode(state))pay(state,recipe.cost);
           home.jobs[recipe.lane]={ recipe:target,endsAt:now+jobDuration(state,recipe.lane,recipe.time) };
           return done('Queued ' + recipe.name + '.');
         }
@@ -527,8 +529,10 @@
           const problem=hullQuote(state,tier);
           if (problem) return fail(problem);
           const hull=hulls[tier];
-          pay(state,hull.cost);
-          spendItem(state,'parts',hull.parts);
+          if(!F.debugMode(state)){
+            pay(state,hull.cost);
+            spendItem(state,'parts',hull.parts);
+          }
           home.jobs.shipyard={ recipe:'hull',index:tier,endsAt:now+jobDuration(state,'shipyard',hull.time) };
           return done('Started construction on a ' + hull.name + '.');
         }

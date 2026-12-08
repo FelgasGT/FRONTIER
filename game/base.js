@@ -1067,7 +1067,7 @@ function itemRows(filter) {
 function recipeRows(lane) {
   return Object.entries(logistics.recipes).filter(([, r]) => r.lane === lane && (!r.clan || state.home.clanId)).map(([id, spec]) => {
     const reason = logistics.productionQuote(state, id);
-    return '<div class="base-row"><div><strong>' + spec.name + '</strong><p>' + (materials(spec.cost) || 'No materials') + ' · ' +
+    return '<div class="base-row"><div><strong>' + spec.name + '</strong><p>' + (F.debugMode(state)?'No materials':materials(spec.cost) || 'No materials') + ' · ' +
       durationText(logistics.jobDuration(state, spec.lane, spec.time)) + (spec.reward ? ' · yields ' + materials(spec.reward) : '') + '</p>' + reasonText(reason) + '</div>' +
       button('Queue', 'base-produce', id, reason) + '</div>';
   }).join('');
@@ -1239,7 +1239,7 @@ function baseFleet() {
     const reason=logistics.hullQuote(state,index)||(FrontierPorts.wallet(state)<fees.total?'Requires '+formatMorrows(fees.total)+' for shipyard fees.':'');
     return '<div class="base-row"><img class="fleet-thumb" alt="" width="160" height="90" src="' + ShipMesh.thumbnail(F.modules.presetAssembly(index), F.modules.defaultPaint, 160, 90) +
       '"><div><strong>' + hull.name + '</strong><p>' + hull.role + ' · ' + hull.cells + ' grid cells · ' + hull.hull +
-      ' hull · ' + hull.slots + ' starting item slots</p><p>' + materials(hull.cost) + ' · ' + hull.parts + ' components · ' + durationText(logistics.jobDuration(state, 'shipyard', hull.time)) +
+      ' hull · ' + hull.slots + ' starting item slots</p><p>' + (F.debugMode(state)?'No materials or components':materials(hull.cost) + ' · ' + hull.parts + ' components') + ' · ' + durationText(logistics.jobDuration(state, 'shipyard', hull.time)) +
       '</p><p>'+formatMorrows(fees.labor)+' labor'+(fees.license?' · '+formatMorrows(fees.license)+' blueprint license':'')+
       '</p>' + reasonText(reason) + '</div>' + button('Build hull', 'base-hull', index, reason) + '</div>';
   }).join('');

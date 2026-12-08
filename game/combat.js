@@ -350,10 +350,11 @@ const CockpitCombat = (() => {
   function loadout(options) {
     const F = globalThis.Frontier;
     const state = options.state;
-    let hardpoints = [], hullMax = 40, shieldMax = 0, recharge = 0, hull = 40;
+    let hardpoints = [], hullMax = 40, shieldMax = 0, shieldArc = 0, recharge = 0, hull = 40;
     if (F && state) {
       const fit = F.modules.stats(state);
       hullMax = fit.hull; shieldMax = fit.shield || 0; recharge = fit.recharge || 0;
+      shieldArc = fit.shieldArc;
       hull = options.practice ? hullMax : (state.battle?.hull ?? state.hullHP ?? hullMax);
       hardpoints = F.modules.layout(state).weapons.map((tier, slot) => tier === null || tier === undefined ? null :
         { slot, name: F.weapons[tier].name, type: F.weapons[tier].type });
@@ -379,7 +380,7 @@ const CockpitCombat = (() => {
     }
     return {
       sections, model, paint, agility, evadeMul: 1, damageMul: globalThis.FrontierCareer?.has(state, 'weapons-tuning') ? 1.1 : 1,
-      hullMax, hull: clamp(hull, 1, hullMax), shieldMax, shield: shieldMax, recharge,
+      hullMax, hull: clamp(hull, 1, hullMax), shieldMax, shield: shieldMax, shieldArc, recharge,
       weapons: hardpoints.map(h => ({ ...h, spec: WEAPONS[h.type] || WEAPONS.Energy, heat: 0, overheated: false, charge: 0, cooldown: 0, flash: 0 })),
     };
   }
@@ -905,16 +906,20 @@ const CockpitCombat = (() => {
       if (k >= 1) {
         b.done = true;
         if (b.evaded) { Sound.noise(.25, 700, .15, 3); if (g.power === 'engines') say('Evaded.'); }
-        else playerHit(b.dmg, b.heavy);
+        else playerHit(b.dmg, b.heavy, b.from);
       }
     }
     g.bolts = g.bolts.filter(b => !b.done);
   }
-  function playerHit(amount, heavy) {
+  function playerHit(amount, heavy, from) {
     if (g.ended) return;
     const p = g.player;
     amount *= POWER[g.power].incoming;
-    const absorbed = Math.min(p.shield, amount);
+    const bow = add(mul(g.cam.f, Math.cos(g.shieldTurn)), mul(g.cam.r, Math.sin(g.shieldTurn)));
+    const alignment = dot(norm(sub(from, g.cam.pos)), bow);
+    const covered = globalThis.Frontier?.modules.shieldCovers(p.shieldArc, alignment);
+    const absorbed = covered ? Math.min(p.shield, amount) : 0;
+    if (!covered && p.shield > 0) say('Hit outside the forward shield.');
     p.shield -= absorbed;
     g.absorbed += absorbed;
     const through = amount - absorbed;
@@ -1030,6 +1035,9 @@ const CockpitCombat = (() => {
     g.fov = lerp(g.fov, power.fov, clamp(dt * 3, 0, 1));
     g.theta += .085 * power.rail * dt;
     g.cam = camera();
+    // The cockpit tracks the target while engine maneuvers and retreat turn the bow away.
+    const bankAway = g.spooling ? Math.PI : g.power === 'engines' ? 78 * Math.PI / 180 : 0;
+    g.shieldTurn = lerp(g.shieldTurn ?? 0, bankAway, Math.min(1, dt * 3));
     poseShip();
     updateEnemy(dt);
     fireWeapons(dt);
@@ -1337,7 +1345,11 @@ const CockpitCombat = (() => {
     ctx.globalAlpha = flicker;
     const gx = w * .23, gw = w * .18, gy = top + h * .035;
     segments(ctx, gx, gy, gw, 10, p.hull / p.hullMax, p.hull / p.hullMax < .35 ? [255, 90, 70] : [255, 190, 110], 'HULL');
-    if (p.shieldMax) segments(ctx, gx, gy + h * .05, gw, 10, p.shield / p.shieldMax, [110, 210, 255], 'SHIELD');
+    if (p.shieldMax) {
+      const exposed = p.shieldArc < 360 && (g.shieldTurn ?? 0) > p.shieldArc * Math.PI / 360;
+      segments(ctx, gx, gy + h * .05, gw, 10, p.shield / p.shieldMax, exposed?[238,178,106]:[110,210,255],
+        exposed?'FORE SHIELD · EXPOSED':p.shieldArc<360?'FORE SHIELD':'FULL SHIELD');
+    }
     // Power routing triangle.
     const cx = w / 2, cy = top + h * .085, r = Math.min(h * .055, 40);
     const corners = { weapons: [cx, cy - r], shields: [cx - r * .9, cy + r * .55], engines: [cx + r * .9, cy + r * .55] };

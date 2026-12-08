@@ -3995,19 +3995,21 @@ function renderShip() {
   const canMove=!availability&&!state.scoop&&!state.battle;
   const deckMode=shipDeckMode();
   const selectedModule=fit.grid.find(item=>M.covered(item).includes(fitCell));
+  const targetCell=debug?fitCell:selectedModule?.at??fitCell;
   const cell=(i,deck=false)=>{
     const item=fit.grid.find(item=>M.covered(item).includes(i));
-    if(item&&item.at!==i)return '';
-    const width=item?M.covered(item).length:1;
+    const continuation=item&&item.at!==i;
+    if(continuation&&!debug)return '';
+    const width=item&&!debug?M.covered(item).length:1;
     const movable=deck&&moving!==null&&!M.quote(state,{type:'module-move',target:moving+'/'+i}).error;
     const label=item?M.specs[item.kind][item.tier].name:'Empty cell '+(i+1);
-    const content=item?fittingModuleArt(item.kind,item.tier)+(deck?
+    const content=continuation?'<span aria-hidden="true">↔</span>':item?fittingModuleArt(item.kind,item.tier)+(deck?
       '<small class="fit-tier">T'+(item.tier+1)+'</small>':'<b>'+label+'</b><small>'+M.categories[item.kind]+'</small>'):'<span>+</span>';
     return button(content,
       'fit-select',i,'','class="fit-cell '+(item?'fitted '+item.kind:'empty')+'" aria-label="'+
-      label+'" aria-pressed="'+(selectedModule?selectedModule.at===i:fitCell===i)+
+      label+(continuation?' · cell '+(i+1):'')+'" aria-pressed="'+(targetCell===i)+
       '" style="grid-column:'+(i%4+1)+' / span '+width+';grid-row:'+(deck?Math.floor(i/4)+1:1)+'"'+
-      (deck?' title="'+label+'"'+(item&&canMove?' draggable="true"':'')+(movable?' data-move-target':''):''));
+      (deck?' title="'+label+'"'+(item&&canMove?' draggable="true" data-module-origin="'+item.at+'"':'')+(movable?' data-move-target':''):''));
   };
   // One module row per spine segment, labelled with the section it sits in.
   const grid=Array.from({length:Math.ceil(stats.cells/4)},(_,row)=>'<div class="fit-segment"><div class="fit-segment-head"><b>Row '+(row+1)+'</b><span>'+
@@ -4021,7 +4023,7 @@ function renderShip() {
   }).join('');
   const mounted=fit.weapons[fitPoint];
   const offers=M.specs[slot].map((item,tier)=>{
-    const target=slot==='weapon'?String(fitPoint):slot+'/'+(selectedModule?.at??fitCell);
+    const target=slot==='weapon'?String(fitPoint):slot+'/'+targetCell;
     const type=slot==='weapon'?'module-mount':'module-install';
     const quote=M.quote(state,{type,target,tier});
     const stored=state.home?.moduleStock?.[slot+'/'+tier]||0;
@@ -4030,14 +4032,14 @@ function renderShip() {
       slot==='drive'?[item.range+' ly base range',item.draw+' power',item.size+'×1']:
       slot==='cargo'?['2×1','+4 item slots','+50% base material capacity',...(debug?[]:['1 ship component'])] :
       slot==='passenger'?['2×1','1 power','+50 seats']:
-      slot==='shield'?['1×1',item.draw+' power',item.shield+' shield','+'+item.recharge+' on guard']:
+      slot==='shield'?['1×1',item.arc?'120° forward arc':'360° full coverage',item.draw+' power',item.shield+' shield',item.recharge+' recharge']:
       slot==='survey'?['1×1',item.draw+' power','+'+(tier+1)*6+' ly Spectral Survey','Less nebula interference']:
       [item.footprint.join('×'),item.draw+' power',...Object.entries(item.harvestRates).map(([kind,rate])=>F.harvestProfiles[kind].name+' '+(F.harvestProfiles[kind].fuelPerMinute*rate)+' fuel/min baseline')];
     return '<div class="module">'+fittingModuleArt(slot,tier)+'<div class="module-description"><h3>'+item.name+'</h3><p>'+fields.join(' · ')+'</p>'+
       (debug?'':stored?'<p>'+stored+' in home storage</p>':item.cost.some(Boolean)?'<p>'+materials(item.cost)+'</p>':'')+reasonText(quote.error)+'</div>'+
       button(slot==='weapon'?'Mount':'Install',type,target,quote.error,'data-tier="'+tier+'"')+'</div>';
   }).join('');
-  const moveTarget=moving===null?'':moving+'/'+(selectedModule?.at??fitCell);
+  const moveTarget=moving===null?'':moving+'/'+targetCell;
   const moveIssue=moving===null?'':M.quote(state,{type:'module-move',target:moveTarget}).error;
   const controls=slot==='weapon'&&mounted!==null?'<div class="actions">'+
     button('Unmount','module-unmount',fitPoint,M.quote(state,{type:'module-unmount',target:fitPoint}).error)+'</div>':
@@ -5093,7 +5095,7 @@ document.addEventListener('click', async event => {
     shipBay.part=null;
     slot = value;
     moving=null;
-    if(slot!=='weapon'){
+    if(slot!=='weapon'&&!F.debugMode(state)){
       const M=F.modules, layout=M.layout(state), occupied=new Set(layout.grid.flatMap(M.covered));
       const installed=layout.grid.find(item=>item.kind===slot);
       const width=M.specs[slot][0].size;

@@ -483,7 +483,7 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
   result=await setMarketPrice(c,s,data.command);
  }else if(['base-hull','base-refit'].includes(data.command.type)){
   const refit=data.command.type==='base-refit';
-  const fees=refit?{total:Ports.refitFee,license:0}:Ports.shipyardFees(s,data.command.tier);
+  const fees=refit?{total:Ports.refitLabor(s),license:0}:Ports.shipyardFees(s,data.command.tier);
   if(Ports.wallet(s)<fees.total)result={error:'Shipyard fee requires '+fees.total+' Mr.'};
   else{
    result=F.act(s,data.command,Date.now());

@@ -15,4 +15,8 @@ Trade infrastructure lets you put a fitted ship to work. A home trade route rese
 
 Find friend requests and clan controls in **Social**. Personal homebase and clan-base views serve different crews and facilities.
 
+Full shields cover 360°. Directional shields cover a 120° forward arc. They absorb more damage and recharge faster for less power, but a shot outside the arc goes directly to the hull. Watch for the **Exposed** warning during engine maneuvers or retreat.
+
+Debug fitting ignores power and equipment limits. Occupied cells can be replaced, and wide parts can fit into a single edge cell. Homebase construction, fabrication, hull builds, and refits are free in debug. Physical space, active queues, and the relevant facilities still apply.
+
 [[Ships and Economy]] · [[Home]]

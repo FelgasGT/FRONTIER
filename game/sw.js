@@ -1,7 +1,7 @@
-const cacheName = 'frontier-shell-pathfinder-fitting-v2';
-const shell = ['./index.html', './style.css?v=157', './engine.js?v=79', './logistics.js?v=25', './modules.js?v=13',
+const cacheName = 'frontier-shell-debug-shields-v1';
+const shell = ['./index.html', './style.css?v=158', './engine.js?v=79', './logistics.js?v=26', './modules.js?v=14',
   './contracts.js?v=10','./planner.js?v=5','./world-store.js?v=2','./rings.js?v=1','./art.js?v=154',
-  './shipmesh.js?v=5', './hangar.js?v=3', './shipview.js?v=4', './clanbase.js?v=7', './base.js?v=27', './online.js?v=9', './dossiers.js?v=1', './audio.js?v=27', './comets.js?v=1', './catalogue.js?v=14', './combat.js?v=5', './arena.js?v=2', './ports.js?v=7', './oddities.js?v=9', './social.js?v=3', './career.js?v=4', './app.js?v=276', './manifest.webmanifest', './fitting-pathfinder-relief.webp', './fitting-components.webp', './fitting-equipment.webp',
+  './shipmesh.js?v=5', './hangar.js?v=4', './shipview.js?v=5', './clanbase.js?v=7', './base.js?v=28', './online.js?v=9', './dossiers.js?v=1', './audio.js?v=27', './comets.js?v=1', './catalogue.js?v=14', './combat.js?v=6', './arena.js?v=2', './ports.js?v=8', './oddities.js?v=9', './social.js?v=3', './career.js?v=4', './app.js?v=277', './manifest.webmanifest', './fitting-pathfinder-relief.webp', './fitting-components.webp', './fitting-equipment.webp',
   './icon-192.png', './icon-512.png', './README.md', './skim-wind-loop-v2.wav', './cockpit-console-wide.webp', './cockpit-console-tall.webp', './cockpit-console-refinished.png', './cockpit-nav-monitor.png', './cockpit-console-dock.png', './cockpit-status-panel.png'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(shell)).then(() => self.skipWaiting()));

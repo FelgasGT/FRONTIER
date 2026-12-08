@@ -14,8 +14,9 @@ function fittingModuleArt(kind,tier) {
     const row=kind==='engine'?100:0;
     return '<span class="fitting-module-art fitting-equipment-art" aria-hidden="true" style="--art-x:'+tier*50+'%;--art-y:'+row+'%"></span>';
   }
-  const index=moduleArtCells[kind][tier];
-  return '<span class="fitting-module-art" aria-hidden="true" style="--art-x:'+(index%4)*100/3+'%;--art-y:'+
+  const directional=kind==='shield'&&tier>=2;
+  const index=moduleArtCells[kind][directional?tier-2:tier];
+  return '<span class="fitting-module-art'+(directional?' shield-directional-art':'')+'" aria-hidden="true" style="--art-x:'+(index%4)*100/3+'%;--art-y:'+
     Math.floor(index/4)*100/3+'%"></span>';
 }
 
@@ -80,7 +81,7 @@ function deckRefitPanel() {
       const title=engine?parts[id].name:deckArmor[id];
       const stats=mass+' t · '+(engine?thrust+' thrust':hull+' hull'+(slots?' · +'+slots+' item slot':''));
       const quote=F.modules.refitQuote(state,deckRefitCandidate(selection,id));
-      const fee=FrontierPorts.refitFee;
+      const fee=FrontierPorts.refitLabor(state);
       const reason=id===active?'Already fitted.':access||quote.error||(FrontierPorts.wallet(state)<fee?'Requires '+formatMorrows(fee)+' for labor.':'');
       const art=engine?fittingModuleArt('engine',index):'<span class="ship-armor-plate '+id+'" aria-hidden="true"></span>';
       return '<div class="module">'+art+'<div class="module-description"><h3>'+title+'</h3><p>'+stats+'</p>'+
@@ -108,7 +109,7 @@ function wireShipDeck() {
   grid.ondragstart=event=>{
     const tile=cell(event);
     if(!tile?.draggable||!event.dataTransfer){event.preventDefault();return;}
-    source=Number(tile.dataset.value);
+    source=Number(tile.dataset.moduleOrigin??tile.dataset.value);
     event.dataTransfer.setData('text/plain',String(source));
     event.dataTransfer.effectAllowed='move';
   };
