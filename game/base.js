@@ -1260,7 +1260,7 @@ function baseProgression() {
     ['0–45 min · Break ground', 'Found a base on a surveyed, landable world. The colony kit adds ' + materials(logistics.colonyKit) + '. Place a Factory and a Parts depot edge to edge so they link, then fit the Veil Drive.'],
     ['45 min–2 h · Tool up', 'Add a Power plant beside the Factory and a Refinery to turn spare crystal into alloy. Queue components and module chassis while you explore.'],
     ['2–5 h · First trade route', 'Build a Garage, Shipyard and Trade dock. Put the Trade dock against the landing pad for +10% throughput, then deploy a packed depot and assign a second ship.'],
-    ['5–12 h · Build a fleet', 'Upgrade the Shipyard, build Couriers or Bulk Haulers and add berths. Reach Vesper with the Slipstream Drive.'],
+    ['5–12 h · Build a fleet', 'Upgrade the Shipyard, build Bulk Haulers and add berths. Reach Vesper with the Slipstream Drive.'],
     ['12 h onward · Deep-field economy', 'Link the Research lab and Deep scanner, then run rare-signature searches to build the exotic reserve.'],
   ];
   return '<div class="base-split">' + card('Progression plan', 'Target playtimes for a steady early grind, including production waits.',

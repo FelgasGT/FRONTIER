@@ -94,7 +94,7 @@ The browser calculates the star catalog from a fixed seed, address, and generati
 
 ### Expedition fittings and jobs
 
-The Survey Array uses one interior cell and reduces nebula interference, widens the faint-signal lock and extends Deep Scan by 6 ly per tier. The starter Pathfinder is an eight-cell scout. The Courier trades hull for range. The Bulk Hauler has a larger grid and three initial item slots. The Vanguard uses an expanded grid and a 60-point hull for combat. Each ship retains its own damage. Repair at homebase for one alloy per four missing hull points, rounded up. Shields start charged each encounter. An emergency retreat leaves one hull point.
+The Survey Array uses one interior cell and reduces nebula interference, widens the faint-signal lock and extends Deep Scan by 6 ly per tier. The starter Pathfinder is a four-cell scout. The Bulk Hauler has a twelve-cell grid and three initial item slots. The Vanguard uses an eight-cell grid and a 60-point hull for combat. The Bastion uses an eight-cell grid and has 104 hull. Each ship retains its own damage. Repair at homebase for one alloy per four missing hull points, rounded up. Shields start charged each encounter. An emergency retreat leaves one hull point.
 
 Open **Missions** at your landed base to choose a survey, salvage, rescue, or delivery contract. A sealed delivery needs one item slot and a handoff at its target. Return and land to collect the payout. You can carry one active contract. Completed contract categories have an eight-minute refresh.
 
@@ -128,7 +128,7 @@ The Pathfinder starts with one item slot and separate holds for 100 alloy, 100 c
 | Garage | 35 / 18 / 0 | Roster of eight ships including your active ship and assigned traders. |
 | Factory | 18 / 10 / 0 | Makes tools in 2 min, components in 3 min, module chassis in 4 min, and packed depots in 6 min. |
 | Parts depot | 15 / 8 / 0 | Stores finished tools, parts, and packed depots. |
-| Shipyard | 80 / 44 / 8 | Builds Pathfinder, Courier, and Bulk Hauler hulls in 6, 10, and 18 min at base speed. Bulk Hauler requires level 2. |
+| Shipyard | 80 / 44 / 8 | Builds Pathfinder, Bulk Hauler, Vanguard, and Bastion hulls. Bulk Hauler and Vanguard require level 2. Bastion requires level 3. |
 | Power plant | 38 / 22 / 0 | Starts from a 2-power grid and adds 5 per plant level. |
 | Deep scanner | 110 / 65 / 14 | Twelve-minute searches classify rare atlas targets and yield 5 exotics for a search fee of 18 / 14 / 3. |
 | Trade dock | 52 / 26 / 5 per berth | One dedicated berth and one power per route. |

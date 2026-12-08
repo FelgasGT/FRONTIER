@@ -120,7 +120,7 @@
     };
     const frames = [
       { segments:[2,3], preset:{ bow:'scout-nose', spine:[{part:'frame',radial:'stub-wings',hardpoint:'turret'},{part:'frame',radial:'none',hardpoint:'mast'}], engine:'ion' } },
-      { segments:[1,2], preset:{ bow:'scout-nose', spine:[{part:'frame',radial:'stub-wings',hardpoint:'mast'},{part:'frame',radial:'drop-tanks',hardpoint:'none'}], engine:'racer' } },
+      , // Retired hull ID 1.
       { segments:[2,3], preset:{ bow:'freight-bow', spine:[{part:'freight',radial:'cargo-pods',hardpoint:'mast'},{part:'frame',radial:'none',hardpoint:'none'},{part:'frame',radial:'none',hardpoint:'turret'}], engine:'heavy' } },
       { segments:[2,3], preset:{ bow:'armored-prow', spine:[{part:'armored',radial:'sponsons',hardpoint:'turret'},{part:'armored',radial:'none',hardpoint:'turret'},{part:'frame',radial:'stub-wings',hardpoint:'mast'}], engine:'heavy' } },
       { segments:[2,3], preset:{ bow:'armored-prow', spine:[{part:'armored',radial:'sponsons',hardpoint:'turret'},{part:'armored',radial:'sponsons',hardpoint:'turret'}], engine:'heavy', armor:{ front:'heavy',right:'heavy',rear:'standard',left:'heavy' } } },
@@ -133,7 +133,7 @@
       aurora:{ name:'Aurora fade', unlock:['surveys',30,'Survey thirty systems'] },
     };
     const emblems = {
-      none:{ name:'None', unlock:null }, star:{ name:'Pathfinder star', unlock:null }, wing:{ name:'Courier wing', unlock:null },
+      none:{ name:'None', unlock:null }, star:{ name:'Pathfinder star', unlock:null }, wing:{ name:'Flight wing', unlock:null },
       ring:{ name:'Survey ring', unlock:['surveys',10,'Survey ten systems'] },
       fang:{ name:'Raider fang', unlock:['victories',5,'Win five engagements'] },
     };

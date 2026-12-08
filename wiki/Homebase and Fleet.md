@@ -5,7 +5,7 @@
 3. Build a **Factory** for production and a **Parts depot** for finished goods. Use a **Power plant** to expand the building grid's power capacity.
 4. Build a **Garage** and **Shipyard** to construct and store more ships. Check the requirements on the hull before starting a build.
 
-Ship power and base power are separate. A second ship needs its own viable module fit. The Pathfinder is a general-purpose hull, the Courier favors range, the Bulk Hauler favors cargo, and the Vanguard favors combat.
+Ship power and base power are separate. A second ship needs its own viable module fit. The Pathfinder is a general-purpose hull, the Bulk Hauler favors cargo, and the Vanguard and Bastion favor combat.
 
 On Beta, the Pathfinder has an overhead **Exterior** and a matching **Interior** fitting view. Select an installed block to inspect it. Drag a block to a compatible open position, or choose **Move module** and select a highlighted cell. The two weapon hardpoints sit on the forward shoulders. Use **3D Assembly** to inspect the hull and the models of the fitted weapons.
 

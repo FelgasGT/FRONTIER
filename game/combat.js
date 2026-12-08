@@ -94,7 +94,9 @@ const ShipCombat = (() => {
   function settings() {
     let saved = {};
     try { saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') || {}; } catch {}
-    return { keys: { ...DEFAULT_KEYS, ...(saved.keys || {}) }, fire: saved.fire || {}, loadout: saved.loadout || null };
+    const loadout = saved.loadout || null;
+    if(loadout?.hull===1)loadout.hull=0;
+    return { keys: { ...DEFAULT_KEYS, ...(saved.keys || {}) }, fire: saved.fire || {}, loadout };
   }
   function saveSettings(next) {
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(next)); } catch {}

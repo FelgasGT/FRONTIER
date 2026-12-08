@@ -37,13 +37,13 @@
     const colonyKit = [30,16,0];
     const hulls = [
       { name:'Pathfinder',role:'Scout',cells:4,hull:40,slots:1,efficiency:1,time:360000,cost:[55,26,0],parts:1 },
-      { name:'Courier',role:'Fast courier',cells:4,hull:34,slots:1,efficiency:1.35,time:600000,cost:[90,50,8],parts:2,range:4 },
+      , // Retired hull ID 1. Keep later IDs stable for saves and licenses.
       { name:'Bulk Hauler',role:'Freighter',cells:12,hull:44,slots:3,efficiency:1.1,time:1080000,cost:[155,90,18],parts:3,range:-2 },
       { name:'Vanguard',role:'Combat escort',cells:8,hull:60,slots:1,efficiency:.85,time:1200000,cost:[170,90,24],parts:3,shield:4 },
       { name:'Bastion',role:'Battleship',cells:8,hull:104,slots:2,efficiency:.65,time:1800000,cost:[295,180,52],parts:5,shield:12,range:-4 },
     ];
-    const hullIds=['pathfinder','courier','bulk-hauler','vanguard','bastion'];
-    hulls.forEach((hull,index)=>Object.assign(hull,{id:hullIds[index],sizeClass:[1,1,3,2,3][index],tier:index===4?3:index<2?1:2,shipyardLevelReq:index===4?3:index<2?1:2,hardpoints:2,largeHardpoints:[0,0,1,1,2][index],miningHardpoints:index===2?1:0,grid:{rows:hull.cells/4,cols:4},tags:[index===1?'fast_courier':index===2?'bulk_freighter':index>=3?'combat_hull':'exploration_hull']}));
+    const hullIds=['pathfinder',,'bulk-hauler','vanguard','bastion'];
+    hulls.forEach((hull,index)=>Object.assign(hull,{id:hullIds[index],sizeClass:[1,1,3,2,3][index],tier:index===4?3:index<2?1:2,shipyardLevelReq:index===4?3:index<2?1:2,hardpoints:2,largeHardpoints:[0,0,1,1,2][index],miningHardpoints:index===2?1:0,grid:{rows:hull.cells/4,cols:4},tags:[index===2?'bulk_freighter':index>=3?'combat_hull':'exploration_hull']}));
     const recipes = {
       tools: { lane: 'factory', name: 'Tool kit', cost: [12,0,0], time: 120000, item: 'tools' },
       parts: { lane: 'factory', name: 'Ship components', cost: [18,8,0], time: 180000, item: 'parts' },
@@ -107,6 +107,14 @@
     function addCargo(state, amounts) {
       state.cargo.materials = state.cargo.materials.map((amount,i) => amount + amounts[i]);
     }
+    function replaceRetiredHull(ship) {
+      if(ship.hull!==1)return;
+      ship.hull=0;
+      const defaults=F.modules.presetAssembly(0);
+      if(!Array.isArray(ship.assembly?.spine))ship.assembly={...defaults,...ship.assembly,spine:defaults.spine,engine:ship.assembly?.engine??'racer'};
+      else if(ship.assembly.spine.length===1)ship.assembly.spine.push(defaults.spine[1]);
+      if(Number.isFinite(ship.hullHP))ship.hullHP=Math.min(ship.hullHP,F.modules.hullSpec(ship).hull);
+    }
     function init(state) {
       state.cargo ??= { materials: [0,0,0], items: {} };
       state.cargoTier ??= 0;
@@ -115,6 +123,12 @@
       state.passengerGroups ??= [];
       state.home ??= null;
       state.cargoDrops ??= {};
+      replaceRetiredHull(state);
+      for(const ship of state.home?.ships??[])replaceRetiredHull(ship);
+      for(const ship of state.debugHangar??[])replaceRetiredHull(ship);
+      const job=state.home?.jobs?.shipyard;
+      if(job?.recipe==='hull'&&job.index===1)job.index=0;
+      if(state.hullLicenses?.includes(1))state.hullLicenses=state.hullLicenses.filter(index=>index!==1);
       return state;
     }
     function grid(state) {
