@@ -2664,7 +2664,8 @@ function systemArt(star, surveyed) {
   const companionScale=compactMode?Math.min(framing,1.3)*visualSize:orbitalScale;
   const companionPlaneRadius=5;
   const companionRadius=companionPlaneRadius*companionScale;
-  const enlargePlanets=star.id===formulaOneId&&formulaOnePlanetsLarge&&star.companions.length>0;
+  const formulaOne=star.id===formulaOneId;
+  const enlargePlanets=formulaOne&&formulaOnePlanetsLarge&&star.companions.length>0;
   const planetClarity=approach?.phase==='transit'?.62+.38*easeJump(Math.max(0,(approach.progress-.68)/.32)):1;
   // Planets stay dark until the system's own spectrum tuning, including after a remote Spectral Survey.
   const bodyReveal=surveyed?1:tuning?.bodyReveal??0;
@@ -2692,7 +2693,7 @@ function systemArt(star, surveyed) {
     ctx.scale(orbitalScale,orbitalScale);
     ctx.globalAlpha*=planetClarity;
     if (!foreground && !diskRadius && !photo) {
-      ctx.strokeStyle = '#8297c76d';
+      ctx.strokeStyle = formulaOne?'#8297c72c':'#8297c76d';
       ctx.lineWidth = Math.min(1,1/orbitalScale);
       for (const {orbit} of bodies) {
         ctx.beginPath(); ctx.ellipse(0,0,orbit,orbit*.31,0,0,Math.PI*2); ctx.stroke();
@@ -2704,7 +2705,7 @@ function systemArt(star, surveyed) {
       const normalRadius=F.giantBody(planet.type)?5:3.4;
       const diameter=planet.diameterKm??12742;
       const radius=enlargePlanets
-        ? companionPlaneRadius*Math.max(.19,Math.min(.29,.25*(diameter/20000)**.1))
+        ? companionPlaneRadius*Math.max(.26,Math.min(.40,.34*(diameter/20000)**.1))
         : compactMode==='disk'
         ? Math.min(normalRadius,Math.max(.85/framing,horizonRadius*Math.min(.52,(diameter/horizonDiameter)**.42)))
         : solarDiameters>=20
