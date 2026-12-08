@@ -6,14 +6,20 @@
       if(!record)return null;
       const radius=Math.max(100,Math.min(170,F.navigationDistance(origin,record)+1));
       const stars=F.visibleCatalog(state,F.worldPoint(origin),radius);
-      if(!stars.some(star=>star.id===target))return null;
+      const known=new Set([...F.surveys(state),...Object.keys(state.deepScans??{})]);
+      if(!stars.some(star=>star.id===target)){
+        if(!known.has(target))return null;
+        const from=F.address(origin.id),to=F.address(target);
+        if(from.galaxy!==to.galaxy||from.sector!==to.sector)return null;
+        stars.push(record);
+      }
       const debug=F.debugFuel(state),profile=F.modules.stats(state);
       const names=new Map(stars.map(star=>[star.id,star]));
       const ready=[{id:state.location,fuel:state.fuel,cost:0,steps:[]}], seen=new Map();
       const neighbors=new Map(stars.map(star=>[star.id,stars.flatMap(other=>{
         if(star.id===other.id)return [];
         const ly=F.navigationDistance(star,other);
-        return ly<=Math.min(profile.range,F.revealRange)?[{next:other,ly,fuel:debug?0:F.jumpFuel(state,ly)}]:[];
+        return ly<=profile.range&&(ly<=F.revealRange||known.has(other.id))?[{next:other,ly,fuel:debug?0:F.jumpFuel(state,ly)}]:[];
       })]));
       const sources=new Map(stars.map(star=>{
         if(!F.surveys(state).includes(star.id)){

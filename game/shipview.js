@@ -6,11 +6,15 @@ const moduleArtCells = {
   drive:[0,1,2,3], power:[4,5,6], cargo:[7], scoop:[8,9,10], passenger:[11], shield:[12,13], survey:[14,15],
 };
 const armorFacingLabel={front:'Front',left:'Left',right:'Right',rear:'Back'};
-const equipmentLabels={drive:'Jump drive',power:'Power',scoop:'Scoop',shield:'Shield',survey:'Survey'};
+const equipmentLabels={drive:'Jump drive',power:'Power',scoop:'Scoop',shield:'Shield',survey:'Survey',countermeasure:'Countermeasures'};
 const pathfinderHulls={ion:'fitting-pathfinder-relief.webp',racer:'fitting-pathfinder-racer.webp',heavy:'fitting-pathfinder-heavy.webp'};
 const deckEngines = ['ion','racer','heavy'];
 
 function fittingModuleArt(kind,tier) {
+  if(kind==='countermeasure'||kind==='weapon'&&tier===3){
+    const index=kind==='weapon'?0:tier+1;
+    return '<span class="fitting-module-art fitting-defense-art" aria-hidden="true" style="--art-x:'+(index%2)*100+'%;--art-y:'+Math.floor(index/2)*100+'%"></span>';
+  }
   if(kind==='weapon'||kind==='engine'){
     const row=kind==='engine'?100:0;
     return '<span class="fitting-module-art fitting-equipment-art" aria-hidden="true" style="--art-x:'+tier*50+'%;--art-y:'+row+'%"></span>';
@@ -48,8 +52,9 @@ function shipDeck(grid,rows,weapons,fit,equipment) {
       : art)+'</div>';
   }).join('');
   const engineArt=fittingModuleArt('engine',engine);
-  const engineSocket=side=>button(engineArt,'ship-part-select','engine','',
-    'aria-pressed="'+(shipBay.part==='engine')+'" aria-label="'+side+' engine socket" title="'+F.modules.shipParts.engine[assembly.engine].name+'"');
+  const engineName=F.modules.shipParts.engine[assembly.engine].name;
+  const engineSocket=button(engineArt+'<span class="ship-mount-label">'+engineName+'</span>','ship-part-select','engine','',
+    'aria-pressed="'+(shipBay.part==='engine')+'" aria-label="Engine socket · '+engineName+'" title="'+engineName+'"');
   const antennae=scanner?'<div class="ship-antenna-farms survey-'+scanner.tier+'" aria-hidden="true"><i></i><i></i></div>':'';
   return '<div class="ship-deck"><img class="ship-deck-hull" src="'+pathfinderHulls[assembly.engine]+'" alt="Pathfinder viewed from above" draggable="false">'+
     antennae+
@@ -58,7 +63,7 @@ function shipDeck(grid,rows,weapons,fit,equipment) {
       ? '<div class="ship-deck-equipment">'+equipment+'</div>'+
         '<div class="ship-deck-grid" aria-label="Cargo and passenger grid" style="--deck-rows:'+rows+'"><span class="ship-deck-cargo-label">Cargo space</span>'+grid+'</div>'+
         '<div class="ship-deck-mounts" aria-label="Weapon hardpoints">'+weapons+'</div>'+
-        '<div class="ship-engine-sockets" aria-label="Linked engine sockets">'+engineSocket('Port')+engineSocket('Starboard')+'</div>'
+        '<div class="ship-engine-sockets" aria-label="Engine block">'+engineSocket+'</div>'
       : '<div class="ship-exterior-weapons">'+fit.weapons.map(tier=>'<span class="ship-exterior-weapon">'+
           (tier===null?'':fittingModuleArt('weapon',tier))+'</span>').join('')+'</div>')+'</div>';
 }
@@ -86,7 +91,7 @@ function deckRefitPanel() {
   const active=engine?assembly.engine:F.modules.armorOf(assembly)[facing];
   const options=engine?deckEngines:Object.keys(parts);
   const access=logistics.dockError(state)||(!logistics.level(state,'shipyard')?'Build a Shipyard first.':state.scoop?'Finish fuel collection before refitting.':'');
-  return '<section class="ship-deck-refit"><h3>'+(engine?'Linked engine sockets':armorFacingLabel[facing]+' armor')+'</h3><p class="subtle">'+
+  return '<section class="ship-deck-refit"><h3>'+(engine?'Engine block':armorFacingLabel[facing]+' armor')+'</h3><p class="subtle">'+
     (engine?'One engine block powers both nacelles.':'Choose armor for this facing.')+'</p>'+
     options.map((id,index)=>{
       const {mass,hull,thrust,slots}=parts[id];
@@ -183,6 +188,7 @@ function shipBayStats(stats) {
   const grid = [['Jump range', stats.range + ' ly'], ['Mass', (stats.mass ?? '–') + ' t'], ['Thrust', stats.thrust ?? '–'],
     ['Agility', stats.agility ?? '–'], ['Shield', stats.shield || 'None'], ['Item slots', logistics.occupied(state) + ' / ' + stats.slots],
     ['Cargo mass', stats.cargoMass + ' t'], ['Bay mass', stats.bayMass + ' t'], ['Route yield', (stats.efficiency ?? 1) + '×'], ['Seats', F.peopleAboard(state) + ' / ' + stats.people]];
+  if(stats.boostRange)grid.push(['Drive stack','+'+stats.boostRange+' ly']);
   return '<div class="bay-meters">' + shipBayMeter('Hull', state.hullHP, stats.hull, state.hullHP < stats.hull * .4 ? 'bad' : 'hull', hullNote) +
     shipBayMeter('Fuel', state.fuel, stats.fuel, state.fuel < stats.fuel * .25 ? 'bad' : 'fuel', fuelNote) +
     shipBayMeter('Power', stats.draw, stats.supply, stats.draw > stats.supply ? 'bad' : 'power', stats.supply - stats.draw + ' spare') + '</div>' +

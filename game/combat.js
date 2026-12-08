@@ -249,6 +249,7 @@ const CockpitCombat = (() => {
     Disruption: { kind: 'ion', label: 'Ion burst', pellets: 6, damage: 5, spread: .045, interval: .55, heat: 20, cool: 26, shield: 3, armor: .15, struct: .15, carapace: .1, weak: .4 },
   };
   const MISSILE = { kind: 'missile', label: 'Torpedo', damage: 52, shield: .5, armor: 1.2, struct: 1.2, carapace: .6, weak: 1.4 };
+  WEAPONS.Missile={...MISSILE,label:'Guided missile',heat:12,cool:24};
   const POWER = {
     balanced: { label: 'Balanced', damage: 1, cool: 1, heatGain: 1, recharge: .5, evade: .15, fov: 62, rail: 1, incoming: 1 },
     weapons: { label: 'Weapons', damage: 1.22, cool: 1.35, heatGain: .9, recharge: 0, evade: .06, fov: 58, rail: .9, incoming: 1 },
@@ -350,11 +351,13 @@ const CockpitCombat = (() => {
   function loadout(options) {
     const F = globalThis.Frontier;
     const state = options.state;
-    let hardpoints = [], hullMax = 40, shieldMax = 0, shieldArc = 0, recharge = 0, hull = 40;
+    let hardpoints = [], hullMax = 40, shieldMax = 0, shieldArc = 0, recharge = 0, hull = 40, missiles = 2, countermeasures = {};
     if (F && state) {
       const fit = F.modules.stats(state);
       hullMax = fit.hull; shieldMax = fit.shield || 0; recharge = fit.recharge || 0;
       shieldArc = fit.shieldArc;
+      missiles += fit.missiles;
+      countermeasures = fit.countermeasures;
       hull = options.practice ? hullMax : (state.battle?.hull ?? state.hullHP ?? hullMax);
       hardpoints = F.modules.layout(state).weapons.map((tier, slot) => tier === null || tier === undefined ? null :
         { slot, name: F.weapons[tier].name, type: F.weapons[tier].type });
@@ -380,7 +383,7 @@ const CockpitCombat = (() => {
     }
     return {
       sections, model, paint, agility, evadeMul: 1, damageMul: globalThis.FrontierCareer?.has(state, 'weapons-tuning') ? 1.1 : 1,
-      hullMax, hull: clamp(hull, 1, hullMax), shieldMax, shield: shieldMax, shieldArc, recharge,
+      hullMax, hull: clamp(hull, 1, hullMax), shieldMax, shield: shieldMax, shieldArc, recharge, missiles, countermeasures,
       weapons: hardpoints.map(h => ({ ...h, spec: WEAPONS[h.type] || WEAPONS.Energy, heat: 0, overheated: false, charge: 0, cooldown: 0, flash: 0 })),
     };
   }
@@ -393,7 +396,7 @@ const CockpitCombat = (() => {
     enemy.centers = sectionCenters(enemy.model);
     g = {
       options, enemy, player: ship, t: 0, dt: 0, theta: rand(0, TAU), power: 'balanced', fov: 62, active: 0,
-      missiles: 2, lock: 0, lockPoint: null, aim: null, firing: false, paused: false, ended: null, spool: 0, spooling: false,
+      missiles: ship.missiles, lock: 0, lockPoint: null, aim: null, firing: false, paused: false, ended: null, spool: 0, spooling: false,
       particles: [], bolts: [], torpedoes: [], tracers: [], debris: [], cracks: [], flash: 0, glitch: 0, shake: 0, lastPlayerHit: -10,
       absorbed: 0, messages: [], stars: [], nebulae: [], fade: 0, ending: 0, hintUntil: 6,
       sun: norm([-.55, .5, .35]), cam: null, frame: null, last: performance.now(),
@@ -790,6 +793,12 @@ const CockpitCombat = (() => {
         w.flash = 1;
         Sound.noise(.12, 3200, .2, 2); Sound.tone(1400, 500, .1, 'square', .05);
       }
+      if(spec.kind==='missile'&&firingThis&&!w.overheated&&w.cooldown<=0&&g.lock>=LOCK_TIME&&g.missiles){
+        launchTorpedo(w.slot);
+        w.heat+=spec.heat*power.heatGain;
+        w.cooldown=1.5;
+        w.flash=1;
+      }
       if (!heating) w.heat = Math.max(0, w.heat - spec.cool * power.cool * dt);
       if (w.heat >= 100 && !w.overheated) {
         w.heat = 100; w.overheated = true; w.charge = 0;
@@ -807,13 +816,14 @@ const CockpitCombat = (() => {
       if (before < LOCK_TIME && g.lock >= LOCK_TIME) Sound.tone(1200, 1500, .12, 'sine', .1);
     } else g.lock = Math.max(0, g.lock - dt * 2);
   }
-  function launchTorpedo() {
+  function launchTorpedo(slot) {
     if (!g || g.paused || g.ended) return;
     if (!g.missiles) { say('Torpedo bay empty.'); return; }
     if (g.lock < LOCK_TIME || !g.lockPoint) { say('No lock. Hold the crosshair on the target.'); Sound.tone(300, 260, .12, 'square', .06); return; }
     g.missiles--;
-    const start = add(g.cam.pos, add(mul(g.cam.u, -14), mul(g.cam.r, (g.missiles % 2 ? 1 : -1) * 10)));
-    g.torpedoes.push({ p: start, start, local: g.lockPoint, age: 0, dur: 1.25, side: g.missiles % 2 ? 1 : -1 });
+    const side=slot===undefined?(g.missiles%2?1:-1):(slot===0?-1:1);
+    const start = add(g.cam.pos, add(mul(g.cam.u, -14), mul(g.cam.r, side * 10)));
+    g.torpedoes.push({ p: start, start, local: g.lockPoint, age: 0, dur: 1.25, side });
     g.lock = 0;
     say('Torpedo away.');
     Sound.noise(.6, 500, .3, .5);
@@ -886,11 +896,12 @@ const CockpitCombat = (() => {
     const each = e.kind === 'Pirate' ? damage / 2 : damage;
     const blind = e.kind === 'Alien' ? Object.values(e.eyes).filter(x => x.hp <= 0).length * .18 : 0;
     const p = g.player;
+    const weaponType=e.kind==='Pirate'?(e.heavy?'Missile':'Kinetic'):(e.heavy?'Energy':'Disruption');
     const evade = clamp(POWER[g.power].evade * p.evadeMul + (p.agility - .46) * .3 + blind, 0, .85);
     sources.forEach((local, i) => {
       const from = localToWorld(local);
       const evaded = Math.random() < evade;
-      g.bolts.push({ from, age: -i * .12, dur: 1.05, dmg: each, heavy: e.heavy, evaded,
+      g.bolts.push({ from, age: -i * .12, dur: 1.05, dmg: each, heavy: e.heavy, evaded, weaponType,
         miss: evaded ? [rand(-1, 1) > 0 ? 1 : -1, rand(-.6, .6)] : [rand(-.08, .08), rand(-.08, .08)],
         color: e.kind === 'Alien' ? [255, 90, 220] : [255, 120, 60] });
     });
@@ -906,15 +917,18 @@ const CockpitCombat = (() => {
       if (k >= 1) {
         b.done = true;
         if (b.evaded) { Sound.noise(.25, 700, .15, 3); if (g.power === 'engines') say('Evaded.'); }
-        else playerHit(b.dmg, b.heavy, b.from);
+        else playerHit(b.dmg, b.heavy, b.from, b.weaponType);
       }
     }
     g.bolts = g.bolts.filter(b => !b.done);
   }
-  function playerHit(amount, heavy, from) {
+  function playerHit(amount, heavy, from, weaponType) {
     if (g.ended) return;
     const p = g.player;
     amount *= POWER[g.power].incoming;
+    const reduction=p.countermeasures[weaponType]??0;
+    amount *= 1-reduction;
+    if(reduction)say(weaponType+' hit weakened by countermeasures.');
     const bow = add(mul(g.cam.f, Math.cos(g.shieldTurn)), mul(g.cam.r, Math.sin(g.shieldTurn)));
     const alignment = dot(norm(sub(from, g.cam.pos)), bow);
     const covered = globalThis.Frontier?.modules.shieldCovers(p.shieldArc, alignment);
@@ -1373,7 +1387,7 @@ const CockpitCombat = (() => {
       ctx.fillText((i === g.active ? '▶ ' : '  ') + weapon.spec.label, wx, wy + i * 16);
     });
     ctx.fillStyle = '#9aa6b8';
-    ctx.fillText('TORPEDO ' + '◆'.repeat(g.missiles) + '◇'.repeat(Math.max(0, 2 - g.missiles)), wx, wy + p.weapons.length * 16 + 4);
+    ctx.fillText('TORPEDO ' + '◆'.repeat(g.missiles) + '◇'.repeat(Math.max(0, p.missiles - g.missiles)), wx, wy + p.weapons.length * 16 + 4);
     if (g.spooling) segments(ctx, wx, wy + p.weapons.length * 16 + 18, w * .16, 8, g.spool, [180, 210, 255], 'JUMP');
     if (g.enemy.telegraph && !g.ended && Math.sin(g.t * 18) > 0) {
       ctx.fillStyle = g.enemy.heavy ? '#ff5a4a' : '#ffae5c';

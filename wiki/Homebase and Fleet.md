@@ -11,6 +11,8 @@ On Beta, the Pathfinder has an overhead **Exterior** and a matching **Interior**
 
 Jump drives, power cells, scoops, shields, and survey arrays use individual equipment bays. Larger frames support more reactor cells and larger shield bays. The central cargo grid is for cargo and passenger modules. An older fit that has more equipment than its new bay can hold keeps its extra equipment installed until you refit it.
 
+Small ships have a one-cell jump bay, medium ships have two cells, and large ships have three. The two-cell Slipstream Drive has a base range of 125 ly. Jumps beyond the 100 ly chart reveal radius are possible to already surveyed or classified systems. On a ship with multiple drives, the strongest drive sets base range and each secondary drive adds 35% of its own rated range, rounded to the nearest light-year. Every fitted drive draws power.
+
 Hull armor has four independent slots for the front, left, right, and back. Light plating contributes 5 hull at 4 t, Standard 8 hull at 6 t, and Heavy 16 hull at 10 t. The two aft sockets share an engine block. Armor and engine refits require a docked ship and a Shipyard. On the Pathfinder, a different engine block changes the complete overhead hull and a fitted survey array shows as side-mounted antenna farms.
 
 Trade infrastructure lets you put a fitted ship to work. A home trade route reserves a berth. Use the actual ship's range and cargo capacity when planning it. Check the job's route and status before refitting or reassigning a dispatched ship.
@@ -29,5 +31,16 @@ Cargo and passenger modules fit any ship with enough adjacent cells in the same 
 | 2×1 | +40 item slots, +50% base material capacity | +50 | 4 / 6 t |
 | 3×1 | +70 item slots, +85% base material capacity | +80 | 6 / 9 t |
 | 4×1 | +100 item slots, +125% base material capacity | +120 | 9 / 13 t |
+
+## Weapons and countermeasures
+
+| Weapon | Strength | Trade-off |
+| --- | --- | --- |
+| Pulse Array | Precise sustained fire, no ammunition slots | Builds heat and deals modest armor damage |
+| Rail Emitter | Punches through armor and exposed hull | Needs charge time and one ammo slot. Shields blunt it |
+| Ion Lance | Strips shields with a spread of ion pulses | Low armor and hull damage |
+| Kestrel Missile Rack | Guided burst damage. Adds three missiles per engagement | Requires a lock and reserves two ammo slots. Weak against shields |
+
+The dedicated countermeasures bay fits a **Chaff Dispenser** for 25% less kinetic damage, a **Phase Jammer** for 35% less disruption damage, or a **Point-Defense Grid** for 50% less missile damage. Reductions apply to matching incoming attacks before shields. Multiple modules targeting the same damage type cap at 60%. These values are provisional.
 
 [[Ships and Economy]] · [[Home]]

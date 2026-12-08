@@ -1286,6 +1286,7 @@ dialog.orbital-photo::backdrop { background:#03060e; }
   pointer-events:none;
 }
 .fitting-equipment-art{background-image:url("fitting-equipment.webp");background-size:300% 200%}
+.fitting-defense-art{background-image:url("fitting-countermeasures.webp");background-size:200% 200%}
 .shield-directional-art{filter:hue-rotate(70deg);clip-path:polygon(5% 0,95% 0,100% 72%,72% 100%,28% 100%,0 72%)}
 .storage-art-1{filter:saturate(.7) brightness(.9)}
 .storage-art-2{filter:hue-rotate(20deg) contrast(1.12)}
@@ -1303,21 +1304,30 @@ dialog.orbital-photo::backdrop { background:#03060e; }
   grid-column:span 2;display:grid;grid-template-rows:auto minmax(0,1fr);
   min-width:0;padding:3px;border:1px solid #6b8492;border-radius:4px;background:#111b23;
 }
-.ship-equipment-bay:nth-child(n+4){grid-column:span 3}
 .ship-equipment-bay>span{
   padding:0 2px 2px;color:#c5d5e0;font-size:clamp(.58rem,1.7vw,.7rem);
   line-height:1.15;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
 .ship-equipment-cells{min-width:0;display:grid;grid-template-columns:repeat(var(--bay-width),minmax(0,1fr));gap:2px;min-height:clamp(23px,7vw,39px)}
 .ship-equipment-cells .fitting-module-art{width:min(90%,2rem)}
+.ship-equipment-bay[data-width="1"]{justify-self:center;width:min(100%,4.15rem)}
+.ship-equipment-bay[data-width="1"] .ship-equipment-cells{
+  width:min(100%,2.35rem);min-height:0;aspect-ratio:1;justify-self:center;
+}
 .ship-equipment-panel .ship-equipment-cells{min-height:50px}
+.ship-equipment-panel .ship-equipment-bay[data-width="1"] .ship-equipment-cells{min-height:0}
 .fit-segment .fitting-module-art{width:2.5rem;margin-inline:auto}
 .ship-deck-mounts{position:absolute;inset:16.5% 29% auto;display:flex;justify-content:space-between;pointer-events:none}
 .ship-deck-mounts .hardpoint{
-  width:24%;aspect-ratio:1;display:grid;place-items:center;padding:0;
+  width:24%;aspect-ratio:1;display:grid;place-items:center;padding:0;position:relative;
   border-radius:4px;background:#1a252de8;pointer-events:auto;
 }
 .ship-deck-mounts .fitting-module-art{width:100%}
+.ship-mount-label{
+  position:absolute;bottom:calc(100% + 3px);left:50%;transform:translateX(-50%);
+  width:max-content;max-width:5.7rem;padding:2px 4px;border-radius:3px;
+  background:#101a21e8;color:#dfe9f3;font-size:.62rem;line-height:1.15;text-align:center;
+}
 .ship-armor-slot{position:absolute;top:50%;width:clamp(27px,11%,43px);aspect-ratio:1}
 .ship-armor-slot.left{left:10.2%}
 .ship-armor-slot.right{right:10.2%}
@@ -1347,8 +1357,9 @@ dialog.orbital-photo::backdrop { background:#03060e; }
 .ship-engine-sockets,.ship-exterior-weapons{
   position:absolute;inset:70% 14% auto;display:flex;justify-content:space-between;
 }
+.ship-engine-sockets{inset:80% 14% auto;justify-content:center}
 .ship-engine-sockets button{
-  display:grid;place-items:center;aspect-ratio:1;padding:0;
+  display:grid;place-items:center;aspect-ratio:1;padding:0;position:relative;
   background:#142029ed;border:1px solid #76909a;
 }
 .ship-engine-sockets button{width:21%}

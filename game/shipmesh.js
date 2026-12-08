@@ -175,6 +175,12 @@ const ShipMesh = (() => {
         box(m,[x+rail,y+.78,z+3.4],[.1,.08,3.25],{section,role:'metal',tint:'#a47847'});
       }
       for(const brace of [1.8,5.4])box(m,[x,y+.21,z+brace],[1,.2,.3],dark);
+    }else if(type==='Missile'){
+      box(m,[x,y+.6,z+.85],[1.56,1,1.95],dark);
+      for(const row of [.25,1.02])for(const offset of [-.9,0,.9]){
+        tube(m,z+1.6,z+3.1,.33,.32,x+offset,y+row,PROFILE.hex,metal,1);
+        tube(m,z+3.07,z+3.22,.23,.22,x+offset,y+row,PROFILE.hex,{section,role:'glass',glow:'#ffac55'},1);
+      }
     }else if(type==='Disruption'){
       tube(m,z-.6,z+2,1.63,1.18,x,y+.55,PROFILE.oct,dark,2,t=>.7+.3*t);
       tube(m,z+1.85,z+2.2,1.04,.78,x,y+.55,circle(10),{section,role:'glass',glow:'#ba8dff'},1);

@@ -1,9 +1,9 @@
 (function (root) {
   function attach(F) {
-    const categories = { cargo:'Cargo', drive:'Jump drive', power:'Power Cell', weapon:'Weaponry', scoop:'Scoop', shield:'Shield Generator', survey:'Survey Array', passenger:'Passenger Bay' };
+    const categories = { cargo:'Cargo', drive:'Jump drive', power:'Power Cell', weapon:'Weaponry', scoop:'Scoop', shield:'Shield Generator', survey:'Survey Array', passenger:'Passenger Bay', countermeasure:'Countermeasures' };
     const cells = 12;
-    const equipmentKinds=['drive','power','scoop','shield','survey'];
-    const equipmentWidths=[[2,2,2,1,1],[2,3,2,2,1],[2,4,2,2,2]];
+    const equipmentKinds=['drive','power','scoop','shield','survey','countermeasure'];
+    const equipmentWidths=[[1,2,2,1,1,1],[2,3,2,2,1,1],[3,4,2,2,2,2]];
     const specs = {
       cargo:[
         {name:'Cargo rack',size:2,draw:0,mass:4,itemSlots:40,materialBonus:.5,cost:[30,14,0]},
@@ -35,10 +35,15 @@
         { name:'Survey Array',size:1,draw:2,cost:[24,16,1] },
         { name:'Longwave Survey Array',size:1,draw:3,cost:[44,28,5] },
       ],
+      countermeasure:[
+        {name:'Chaff Dispenser',size:1,draw:0,counters:'Kinetic',reduction:.25,cost:[20,8,0]},
+        {name:'Phase Jammer',size:1,draw:1,counters:'Disruption',reduction:.35,cost:[24,16,2]},
+        {name:'Point-Defense Grid',size:1,draw:2,counters:'Missile',reduction:.5,cost:[42,20,4]},
+      ],
       weapon:F.weapons.map((weapon,tier)=>({...weapon,cost:tier?weapon.cost:[8,4,0],draw:weapon.type==='Kinetic'?0:weapon.type==='Energy'?1:2,
-        ammo:weapon.type==='Kinetic'?1:0})),
+        ammo:weapon.type==='Missile'?2:weapon.type==='Kinetic'?1:0})),
     };
-    const identifiers={drive:['survey-drive','veil-drive','halo-drive','slipstream-drive'],power:['scout-cell','reserve-cell','deep-storage'],cargo:['cargo-rack','compact-cargo-bay','freight-bay','bulk-cargo-hold'],passenger:['passenger-bay','compact-passenger-bay','passenger-cabin','passenger-deck'],scoop:['field_skimmer','corona_siphon','abyssal_tap'],shield:['shield-generator','reinforced-shield','directional-shield','reinforced-directional-shield'],survey:['survey-array','longwave-survey-array']};
+    const identifiers={drive:['survey-drive','veil-drive','halo-drive','slipstream-drive'],power:['scout-cell','reserve-cell','deep-storage'],cargo:['cargo-rack','compact-cargo-bay','freight-bay','bulk-cargo-hold'],passenger:['passenger-bay','compact-passenger-bay','passenger-cabin','passenger-deck'],scoop:['field_skimmer','corona_siphon','abyssal_tap'],shield:['shield-generator','reinforced-shield','directional-shield','reinforced-directional-shield'],survey:['survey-array','longwave-survey-array'],countermeasure:['chaff-dispenser','phase-jammer','point-defense-grid']};
     const categoryTags={drive:['jump_drive'],power:['power_supply','fuel_storage'],cargo:['cargo_storage'],passenger:['passenger_transport'],shield:['shield_generator'],survey:['survey_array','deep_scan']};
     for(const [category,list] of Object.entries(specs))list.forEach((definition,index)=>{
       definition.id=identifiers[category]?.[index]||'weapon-'+index;
@@ -244,7 +249,7 @@
       return equipmentKinds.map((kind,index)=>({kind,start:cells+index*4,width:equipmentWidths[size-1][index]}));
     }
     function covered(item) {
-      const width=item.debugCompact||item.legacyShieldFootprint||item.kind==='scoop'&&item.tier===2&&item.legacyFootprint===true?1:spec(item).size;
+      const width=item.debugCompact||item.legacyShieldFootprint||item.legacyDriveFootprint||item.kind==='scoop'&&item.tier===2&&item.legacyFootprint===true?1:spec(item).size;
       if (!Number.isInteger(item.at)||item.at<0||item.at>=cells+equipmentKinds.length*4||item.at%4+width>4) return [];
       return Array.from({length:width},(_,i)=>item.at+i);
     }
@@ -265,6 +270,11 @@
     }
     function layout(subject) {
       let current = subject.layout || legacy(subject);
+      const driveBay=equipmentBays(subject)[0];
+      if(driveBay.width===1&&current.grid.some(item=>item.kind==='drive'&&item.at===driveBay.start&&spec(item).size>1&&!item.legacyDriveFootprint)){
+        current={...current,grid:current.grid.map(item=>item.kind==='drive'&&item.at===driveBay.start&&spec(item).size>1?
+          {...item,legacyDriveFootprint:true}:item)};
+      }
       if(current.grid.some(item=>item.debugCompact)){
         const limit=hullSpec(subject).cells;
         const grid=current.grid.slice();
@@ -331,7 +341,9 @@
     }
     function calculateShipStats(subject, proposed=layout(subject)) {
       const {grid,weapons}=proposed;
-      const drive=grid.find(item=>item.kind==='drive')?.tier??0;
+      const driveTiers=grid.filter(item=>item.kind==='drive').map(item=>item.tier).sort((a,b)=>b-a);
+      const drive=driveTiers[0]??0;
+      const boostRange=driveTiers.slice(1).reduce((sum,tier)=>sum+Math.round(F.drives[tier].range*.35),0);
       const power=grid.filter(item=>item.kind==='power');
       const supply=power.reduce((sum,item)=>sum+spec(item).output,0);
       const hardware=weapons.filter(tier=>tier!==null).map(tier=>specs.weapon[tier]);
@@ -348,16 +360,20 @@
       const bonus=(hullSlots-1)*.5+cargo.reduce((sum,item)=>sum+item.materialBonus,0);
       const shield=grid.find(item=>item.kind==='shield');
       const array=grid.find(item=>item.kind==='survey');
+      const countermeasures={};
+      for(const module of grid.filter(item=>item.kind==='countermeasure').map(spec))
+        countermeasures[module.counters]=Math.min(.6,(countermeasures[module.counters]??0)+module.reduction);
       const activeTags=[...new Set([...(shape.tags||[]),...grid.flatMap(item=>spec(item).tags),...hardware.flatMap(item=>item.tags)])].sort();
       const weaponPower=hardware.reduce((sum,item)=>sum+item.power,0);
       // Pilot career perks apply to the flown ship (the state carries the career; garage ships do not).
       const perk=id=>!!F.career?.has(subject,id);
       const shieldValue=shield?Math.round((spec(shield).shield+(shape.shield||0))*(perk('shield-tuning')?1.1:1)):0;
       return { activeTags,capabilities:activeTags.filter(t=>tagLabels[t]).map(t=>tagLabels[t]),weaponPower,defenseScore:shieldValue+weaponPower, drive, tank:Math.max(0,...power.map(item=>item.tier)), weapon:weapons.find(tier=>tier!==null)??null,
-        supply:supply+(perk('forge-master')?3:0),draw,range:Math.round((F.drives[drive].range+Math.max(0,power.length-1)*3+(shape.range||0))*(perk('range-extension')?1.1:1)),
+        supply:supply+(perk('forge-master')?3:0),draw,range:Math.round((F.drives[drive].range+boostRange+Math.max(0,power.length-1)*3+(shape.range||0))*(perk('range-extension')?1.1:1)),
         fuel:power.length?14+power.reduce((sum,item)=>sum+spec(item).capacity-14,0):0,
         slots:hullSlots+cargo.reduce((sum,item)=>sum+item.itemSlots,0), limits:[100,100,20].map(value=>Math.round(value*(1+bonus)*(perk('deep-hold')?1.2:1))),
-        ammo:hardware.reduce((sum,weapon)=>sum+weapon.ammo,0), scoop:grid.find(item=>item.kind==='scoop')?.tier??null,
+        ammo:hardware.reduce((sum,weapon)=>sum+weapon.ammo,0), missiles:hardware.reduce((sum,weapon)=>sum+(weapon.missiles??0),0),
+        countermeasures, boostRange, scoop:grid.find(item=>item.kind==='scoop')?.tier??null,
         shield:shieldValue,recharge:shield?spec(shield).recharge:0,shieldArc:shield?(spec(shield).arc??360):0,
         survey:array?array.tier+1:0,
         cells:shape.cells,hull:shape.hull,hullArmor:armorOf(assemblyOf(subject)),mass,bayMass,cargoMass,thrust:shape.thrust,
@@ -377,7 +393,7 @@
     }
     function validation(state,candidate) {
       const {grid}=candidate;
-      if (grid.filter(x=>x.kind==='drive').length!==1) return 'Keep exactly one jump drive installed.';
+      if (!grid.some(x=>x.kind==='drive')) return 'Keep at least one jump drive installed.';
       if (!grid.some(x=>x.kind==='power')) return 'Keep at least one power cell installed.';
       if (grid.filter(x=>x.kind==='scoop').length>1) return 'Only one scoop can be installed.';
       if (grid.filter(x=>x.kind==='shield').length>1) return 'Only one shield generator can be installed.';
@@ -439,7 +455,7 @@
         const [from,to]=target.split('/').map(Number);
         const item=candidate.grid.find(item=>item.at===from);
         if(!item||from===to)return {error:'Choose a new cell for this module.'};
-        item.at=to;delete item.legacyFootprint;delete item.debugCompact;delete item.legacySocket;delete item.legacyCargo;
+        item.at=to;delete item.legacyFootprint;delete item.debugCompact;delete item.legacySocket;delete item.legacyCargo;delete item.legacyDriveFootprint;
         placed=item;name='Moved '+spec(item).name;
       } else {
         const [kind,cell]=target.split('/');
@@ -447,7 +463,7 @@
         if(!specs[kind]?.[tier]||kind==='weapon')return {error:'Choose a grid module.'};
         const itemSpec=spec(item);
         let existing=candidate.grid.find(x=>x.at===item.at&&x.kind===kind);
-        if(!debug&&['drive','scoop','shield','survey'].includes(kind)) existing=candidate.grid.find(x=>x.kind===kind);
+        if(!debug&&['scoop','shield','survey'].includes(kind)) existing=candidate.grid.find(x=>x.kind===kind);
         if(existing&&existing.tier===tier){
           if(existing.at===item.at)return {error:'Already installed here.'};
           return {error:'Use Move to reposition the installed module.'};
@@ -518,9 +534,11 @@
         for(const key of result.returned)state.home.moduleStock[key]=(state.home.moduleStock[key]||0)+1;
       }
       const current=sync(state);
-      const drive=result.candidate.grid.find(item=>item.kind==='drive');
-      if(!drive?.debugOnly&&!state.fabricatedDrives.includes(current.drive))state.fabricatedDrives.push(current.drive);
-      if(current.weapon!==null&&!result.candidate.debugWeapons?.[0]&&!state.fabricatedWeapons.includes(current.weapon))state.fabricatedWeapons.push(current.weapon);
+      for(const drive of state.layout.grid.filter(item=>item.kind==='drive'&&!item.debugOnly))
+        if(!state.fabricatedDrives.includes(drive.tier))state.fabricatedDrives.push(drive.tier);
+      state.layout.weapons.forEach((tier,point)=>{
+        if(tier!==null&&!state.layout.debugWeapons?.[point]&&!state.fabricatedWeapons.includes(tier))state.fabricatedWeapons.push(tier);
+      });
       state.fuel=Math.min(state.fuel,current.fuel);
       return {message:result.name+'.'+(state.fuel<priorFuel?' Fuel adjusted to the new tank capacity.':'')};
     }

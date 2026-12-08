@@ -3,7 +3,7 @@
     { name: 'Survey Drive', range: 17, cost: [0, 0, 0], clearance: 0 },
     { name: 'Veil Drive', range: 29, cost: [26, 12, 0], clearance: 1 },
     { name: 'Halo Drive', range: 51, cost: [54, 30, 9], clearance: 3 },
-    { name: 'Slipstream Drive', range: 85, cost: [92, 60, 24], clearance: 6 },
+    { name: 'Slipstream Drive', range: 125, cost: [92, 60, 24], clearance: 6 },
   ];
   const galaxies = ['Morrow', 'Vesper', 'Aster Deep'];
   const sectors = ['Local Reach', 'Outer Veil', 'Deep Halo', 'Galactic Core'];
@@ -109,9 +109,14 @@
   const ringOdds = { 'Gas giant': .82, 'Ice giant':.35, Rocky: .012, 'Ice world': .02, 'Ocean world': .003, Desert: .008 };
   const diskOdds = { 'Yellow dwarf': .15, 'Red dwarf': .06, 'Blue giant': .08, 'Orange giant': .03, 'White dwarf': .04 };
   const weapons = [
-    { name: 'Pulse Array', type: 'Energy', power: 10, cost: [0, 0, 0] },
-    { name: 'Rail Emitter', type: 'Kinetic', power: 13, cost: [12, 5, 0] },
-    { name: 'Ion Lance', type: 'Disruption', power: 13, cost: [8, 9, 0] },
+    { name: 'Pulse Array', type: 'Energy', power: 10, cost: [0, 0, 0],
+      strengths:'Steady precision fire with no ammo slots.', weaknesses:'Heat builds under sustained fire. Modest damage against armor.' },
+    { name: 'Rail Emitter', type: 'Kinetic', power: 13, cost: [12, 5, 0],
+      strengths:'High damage against armor and exposed hull.', weaknesses:'Needs a charge and an ammo slot. Shields blunt the shot.' },
+    { name: 'Ion Lance', type: 'Disruption', power: 13, cost: [8, 9, 0],
+      strengths:'Strips shields quickly with a spread of ion pulses.', weaknesses:'Spread makes it less precise. Weak against armor and hull.' },
+    { name: 'Kestrel Missile Rack', type: 'Missile', power: 18, cost: [28, 16, 3], missiles: 3,
+      strengths:'Guided burst damage against exposed hull. Adds three missiles per engagement.', weaknesses:'Needs target lock and ammo space. Shields and point defense blunt it.' },
   ];
   const factions = ['Patrolled space', 'Pirate territory', 'Alien territory', 'Contested space'];
   const opponents = {
@@ -1265,7 +1270,7 @@
     const fuel = debugJumps(state) || debugFuel(state) ? 0 : jumpFuel(state,ly);
     const error = state.scoop ? 'Finish or cancel fuel collection before departure.' :
       !debugJumps(state) && !surveys(state).includes(target) && !Object.hasOwn(state.deepScans??{},target) ? 'Spectral Survey required before jumping.' :
-      !debugJumps(state) && ly > Math.min(range(state),revealRange) ? 'Target outside jump range.' :
+      !debugJumps(state) && ly > range(state) ? 'Target outside jump range.' :
       state.fuel < fuel ? 'Insufficient fuel for this jump.' : '';
     return { ly, fuel, error };
   }
@@ -1281,7 +1286,7 @@
     const fuel=jumpFuel(state,ly);
     const error=!debugJumps(state)&&!surveys(state).includes(target)&&!Object.hasOwn(state.deepScans??{},target)
       ? 'Spectral Survey required for a new exit vector.'
-      : !debugJumps(state)&&ly>Math.min(range(state),revealRange) ? 'Outside jump range from In-Between.'
+      : !debugJumps(state)&&ly>range(state) ? 'Outside jump range from In-Between.'
       : state.fuel<fuel?'Insufficient fuel for this exit vector.':'';
     return {ly,fuel,error};
   }
@@ -1723,8 +1728,10 @@
               amount ? amount + ' ' + resources[i].toLowerCase() : '').filter(Boolean).join(', ') + '.';
         } else {
           const fit=api.modules.stats(next);
-          const absorbed=Math.min(battle.shield??fit.shield,incoming);
-          const hullDamage=incoming-absorbed;
+          const type=battle.enemy==='Pirate'?(battle.turn%3===0?'Missile':'Kinetic'):(battle.turn%3===0?'Energy':'Disruption');
+          const hit=Math.round(incoming*(1-(fit.countermeasures[type]??0)));
+          const absorbed=Math.min(battle.shield??fit.shield,hit);
+          const hullDamage=hit-absorbed;
           battle.shield=Math.min(fit.shield,(battle.shield??fit.shield)-absorbed+(guarding?fit.recharge:0));
           next.shieldAbsorbed=(next.shieldAbsorbed||0)+absorbed;
           battle.hull -= hullDamage;
