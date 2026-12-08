@@ -116,6 +116,8 @@ const ShipMesh = (() => {
     } else if (id === 'freight') {
       tube(m, z0, z1, 8, 6, 0, 0, PROFILE.rect, k => ({ ...P, role: k === 1 ? 'secondary' : 'primary' }), 3);
       for (const dz of [-4.5, 0, 4.5]) box(m, [0, 0, z + dz], [8.2, 6.2, .3], { ...P, role: 'trim' });
+    } else if (id === 'light') {
+      tube(m, z0, z1, 6, 4.4, 0, 0, PROFILE.oct, k => ({ ...P, role: k === 1 ? 'secondary' : 'primary' }), 3);
     } else {
       tube(m, z0, z1, 6.5, 4.8, 0, 0, PROFILE.oct, k => ({ ...P, role: k === 1 ? 'secondary' : 'primary' }), 3);
       for (const dz of [-SEG / 2 + .6, SEG / 2 - .6]) loft(m, [{ z: z + dz - .5, w: 7, h: 5.3 }, { z: z + dz + .5, w: 7, h: 5.3 }], PROFILE.oct, { ...P, role: 'trim' });
@@ -205,7 +207,8 @@ const ShipMesh = (() => {
     sections.push({ id: 'engine', kind: 'engine', part: assembly.engine, z: L.engineZ + engineDz });
     assembly.spine.forEach((segment, i) => {
       const z = L.segZ(i), dz = explode * (assembly.spine.length / 2 - i - .5) * 12;
-      const wide = segment.part === 'frame' ? 6.5 : segment.part === 'armored' ? 8.5 : 8, top = segment.part === 'frame' ? 4.8 : 6;
+      const wide = segment.part === 'light' ? 6 : segment.part === 'frame' ? 6.5 : segment.part === 'armored' ? 8.5 : 8;
+      const top = segment.part === 'light' ? 4.4 : segment.part === 'frame' ? 4.8 : 6;
       mark = m.faces.length;
       if (shown(order++, count)) { buildSpine(m, segment.part, z, 'spine:' + i); offset(mark, dz); }
       sections.push({ id: 'spine:' + i, kind: 'spine', part: segment.part, z: z + dz, index: i });
@@ -339,7 +342,8 @@ const ShipMesh = (() => {
     const L = model.layout;
     if (!L || !model.sections.some(s => s.id === 'spine:0')) return;
     const z = model.sections.find(s => s.id === 'spine:0').z;
-    const spine0 = model.sections.find(s => s.id === 'spine:0').part, wide = spine0 === 'frame' ? 6.5 : spine0 === 'armored' ? 8.5 : 8;
+    const spine0 = model.sections.find(s => s.id === 'spine:0').part;
+    const wide = spine0 === 'light' ? 6 : spine0 === 'frame' ? 6.5 : spine0 === 'armored' ? 8.5 : 8;
     for (const side of [-1, 1]) {
       const normal = [side, 0, 0];
       const view = cam.ortho ? cam.f : norm(sub([side * wide, 0, z], cam.pos));

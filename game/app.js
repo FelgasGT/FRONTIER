@@ -4060,7 +4060,12 @@ function renderShip() {
   const viewMarkup=deckMode==='assembly'
     ? '<div class="bay-viewport"><canvas id="ship-3d" tabindex="0" aria-label="3D ship view. Drag or use the arrow keys to orbit, scroll to zoom, click a section to jump to its module row."></canvas>'+
       '<div class="bay-tools">'+button(shipBay.explode?'Assemble':'Exploded view','ship-explode','','','aria-pressed="'+shipBay.explode+'"')+'</div></div>'
-    : shipDeck(deckGrid,Math.ceil(stats.cells/4),hardpoints(true));
+    : shipDeck(deckGrid,Math.ceil(stats.cells/4),hardpoints(true),fit);
+  const fittingTarget=slot==='weapon'?'Selected hardpoint '+(fitPoint+1):
+    moving!==null?'Select an open cell to move the module.':
+    selectedModule?M.specs[selectedModule.kind][selectedModule.tier].name+' · Cell '+(selectedModule.at+1):
+    'Selected cell '+(fitCell+1);
+  const partSelected=deckMode==='interior'&&shipBay.part;
   $('ship').innerHTML='<div class="fitting ship-bay"><div class="panel ship-stage">'+shipBayHead(portEscape(activeName),stats)+
     shipDeckSwitch()+viewMarkup+
     shipBayStats(stats)+(padActions?'<div class="actions">'+padActions+'</div>':'')+
@@ -4074,10 +4079,8 @@ function renderShip() {
     (stats.shield?' · '+stats.shield+' shields':'')+'</span></div><p class="subtle">'+stats.capabilities.join(' · ')+'</p>'+
     (deckMode==='interior'?'':'<div class="fit-rows">'+grid+'</div>')+
     '<h3>Weapons</h3><div class="hardpoint-row">'+hardpoints()+'</div><div class="slot-picker fit-categories">'+Object.entries(M.categories).map(([id,name])=>
-      button(name,'slot',id,'','aria-pressed="'+(id===slot)+'"')).join('')+'</div><p class="subtle">'+
-    (slot==='weapon'?'Selected hardpoint '+(fitPoint+1):moving!==null?'Select an open cell to move the module.':
-      selectedModule?M.specs[selectedModule.kind][selectedModule.tier].name+' · Cell '+(selectedModule.at+1):
-      'Selected cell '+(fitCell+1))+'</p>'+controls+offers+'</div></div>';
+      button(name,'slot',id,'','aria-pressed="'+(!partSelected&&id===slot)+'"')).join('')+'</div>'+
+    (partSelected?deckRefitPanel():'<p class="subtle">'+fittingTarget+'</p>'+controls+offers)+'</div></div>';
   mountShipBay(stats);
   wireShipDeck();
   if(state.scoop)shipArt();
@@ -5087,6 +5090,7 @@ document.addEventListener('click', async event => {
   } else if (action === 'fitting') {
     view = 'ship'; render();
   } else if (action === 'slot') {
+    shipBay.part=null;
     slot = value;
     moving=null;
     if(slot!=='weapon'){
@@ -5099,6 +5103,7 @@ document.addEventListener('click', async event => {
     renderShip();
     document.querySelector('[data-action=slot][data-value=' + value + ']').focus();
   } else if (['fit-select','fit-point','fit-move','fit-cancel'].includes(action)) {
+    shipBay.part=null;
     if(action==='fit-select'&&target.hasAttribute('data-move-target')){
       await moveFittingModule(moving,Number(value));
       return;
@@ -5132,7 +5137,7 @@ document.addEventListener('click', async event => {
     yardAction(action, value);
     if (!['yard-blueprint','yard-move'].includes(action))
       document.querySelector('#homebase [data-action='+action+'][data-value="'+value+'"]:not(:disabled)')?.focus({preventScroll:true});
-  } else if (action === 'ship-explode' || action === 'ship-hangar' || action === 'ship-deck') {
+  } else if (['ship-explode','ship-hangar','ship-deck','ship-part-select','ship-part-fit','ship-shield'].includes(action)) {
     shipBayAction(action,value);
   } else if (action?.startsWith('hangar-')) {
     hangarAction(action, value);

@@ -9,6 +9,8 @@ Ship power and base power are separate. A second ship needs its own viable modul
 
 On Beta, the Pathfinder has an overhead **Exterior** and a matching **Interior** fitting view. Select an installed block to inspect it. Drag a block to a compatible open position, or choose **Move module** and select a highlighted cell. The two weapon hardpoints flank the interior. Use **3D Assembly** to inspect the assembled hull and its exterior parts.
 
+The Pathfinder's edge armor comes in Light, Standard, and Heavy plate sets. One set covers both edges of a row and contributes 5, 8, or 16 hull at 4, 6, or 10 tonnes respectively. The two aft sockets share an engine block. Armor and engine refits require a docked ship and a Shipyard. The shield shortcut opens the generator fitting, which uses one core cell. **Exterior** shows the mounted weapons, scanner, and engine equipment.
+
 Trade infrastructure lets you put a fitted ship to work. A home trade route reserves a berth. Use the actual ship's range and cargo capacity when planning it. Check the job's route and status before refitting or reassigning a dispatched ship.
 
 Find friend requests and clan controls in **Social**. Personal homebase and clan-base views serve different crews and facilities.

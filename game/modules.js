@@ -56,6 +56,7 @@
         'freight-bow':{ name:'Freight bow', mass:7, hull:8, slots:1, cost:[34,14,1], yard:2, info:'Clamshell nose with a cargo bay.' },
       },
       spine: {
+        light:{ name:'Light plating', cells:4, mass:4, hull:5, cost:[14,6,0], yard:1, info:'Light alloy sheathing. One row of module cells.' },
         frame:{ name:'Frame segment', cells:4, mass:6, hull:8, cost:[18,8,0], yard:0, info:'Open truss. One row of module cells.' },
         armored:{ name:'Armored segment', cells:4, mass:10, hull:16, cost:[44,20,2], yard:2, info:'Double-skinned row of module cells.' },
         freight:{ name:'Freight segment', cells:4, mass:8, hull:5, slots:1, cost:[36,14,1], yard:1, info:'Module row plus an item hold.' },

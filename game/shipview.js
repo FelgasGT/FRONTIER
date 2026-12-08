@@ -1,13 +1,22 @@
 'use strict';
 // Ship bay: the active ship in 3D with its sections, systems and module rows. Rendered by renderShip() in app.js.
 
-const shipBay = { viewer: null, explode: false, camera: null, deck: 'interior' };
-const moduleArtColumns = {cargo:0,drive:1,power:2,weapon:3,scoop:0,shield:1,survey:2,passenger:3};
+const shipBay = { viewer: null, explode: false, camera: null, deck: 'interior', part: null };
+const moduleArtCells = {
+  drive:[0,1,2,3], power:[4,5,6], cargo:[7], scoop:[8,9,10], passenger:[11], shield:[12,13], survey:[14,15],
+};
+const deckArmor = {light:'Light plating',frame:'Standard plating',armored:'Heavy plating'};
+const deckArmorName = id=>deckArmor[id]??F.modules.shipParts.spine[id].name;
+const deckEngines = ['ion','racer','heavy'];
 
 function fittingModuleArt(kind,tier) {
-  const column=moduleArtColumns[kind], row=['scoop','shield','survey','passenger'].includes(kind)?1:0;
-  return '<span class="fitting-module-art" aria-hidden="true" style="--art-x:'+column*100/3+'%;--art-y:'+row*100+
-    '%;--art-tier:'+tier+'"></span>';
+  if(kind==='weapon'||kind==='engine'){
+    const row=kind==='engine'?100:0;
+    return '<span class="fitting-module-art fitting-equipment-art" aria-hidden="true" style="--art-x:'+tier*50+'%;--art-y:'+row+'%"></span>';
+  }
+  const index=moduleArtCells[kind][tier];
+  return '<span class="fitting-module-art" aria-hidden="true" style="--art-x:'+(index%4)*100/3+'%;--art-y:'+
+    Math.floor(index/4)*100/3+'%"></span>';
 }
 
 function shipDeckMode() {
@@ -21,10 +30,63 @@ function shipDeckSwitch() {
       button(label,'ship-deck',mode,'','aria-pressed="'+(shipDeckMode()===mode)+'"')).join('')+'</div>';
 }
 
-function shipDeck(grid,rows,weapons) {
-  return '<div class="ship-deck"><img class="ship-deck-hull" src="fitting-pathfinder.webp" alt="Pathfinder viewed from above" draggable="false">'+
-    (shipDeckMode()==='interior'?'<div class="ship-deck-grid" aria-label="Interior module grid" style="--deck-rows:'+rows+'">'+grid+'</div>'+
-      '<div class="ship-deck-mounts" aria-label="Weapon hardpoints">'+weapons+'</div>':'')+'</div>';
+function shipDeck(grid,rows,weapons,fit) {
+  const assembly=F.modules.assemblyOf(state);
+  const scanner=fit.grid.find(item=>item.kind==='survey');
+  const shield=fit.grid.find(item=>item.kind==='shield');
+  const engine=deckEngines.indexOf(assembly.engine);
+  const interior=shipDeckMode()==='interior';
+  const armor=side=>assembly.spine.map(({part},row)=>interior
+    ? button('<span class="ship-armor-plate '+part+'" aria-hidden="true"></span>','ship-part-select','armor/'+row,'',
+      'aria-label="'+side+' armor row '+(row+1)+' · '+deckArmorName(part)+'" title="'+deckArmorName(part)+'" aria-pressed="'+(shipBay.part==='armor/'+row)+'"')
+    : '<span class="ship-armor-plate '+part+'" aria-hidden="true"></span>').join('');
+  const engineArt=fittingModuleArt('engine',engine);
+  const engineSocket=side=>button(engineArt,'ship-part-select','engine','',
+    'aria-pressed="'+(shipBay.part==='engine')+'" aria-label="'+side+' engine socket" title="'+F.modules.shipParts.engine[assembly.engine].name+'"');
+  return '<div class="ship-deck'+(engine>0?' ship-deck-custom-engines':'')+'"><img class="ship-deck-hull" src="fitting-pathfinder-relief.webp" alt="Pathfinder viewed from above" draggable="false">'+
+    '<div class="ship-armor-rail port">'+armor('Port')+'</div><div class="ship-armor-rail starboard">'+armor('Starboard')+'</div>'+
+    (engine>0?'<div class="ship-exterior-engines engine-'+engine+'">'+engineArt+engineArt+'</div>':'')+
+    (interior
+      ? '<div class="ship-deck-grid" aria-label="Core module grid" style="--deck-rows:'+rows+'">'+grid+'</div>'+
+        '<div class="ship-deck-mounts" aria-label="Weapon hardpoints">'+weapons+'</div>'+
+        '<div class="ship-shield-socket">'+button(shield?fittingModuleArt('shield',shield.tier):'<span aria-hidden="true">◇</span>',
+          'ship-shield','','','title="Shield generator · uses one core cell" aria-label="Shield generator" aria-pressed="'+(slot==='shield'&&!shipBay.part)+'"')+'</div>'+
+        '<div class="ship-engine-sockets" aria-label="Linked engine sockets">'+engineSocket('Port')+engineSocket('Starboard')+'</div>'
+      : (scanner?'<div class="ship-exterior-scanner scanner-'+scanner.tier+'">'+fittingModuleArt('survey',scanner.tier)+'</div>':'')+
+        '<div class="ship-exterior-weapons">'+fit.weapons.map(tier=>'<span class="ship-exterior-weapon">'+
+          (tier===null?'':fittingModuleArt('weapon',tier))+'</span>').join('')+'</div>')+'</div>';
+}
+
+function deckRefitCandidate(selection,id) {
+  const draft=structuredClone(F.modules.assemblyOf(state));
+  if(selection==='engine')draft.engine=id;
+  else draft.spine[Number(selection.split('/')[1])].part=id;
+  return draft;
+}
+
+function deckRefitPanel() {
+  const selection=shipBay.part;
+  const engine=selection==='engine';
+  const row=Number(selection.split('/')[1]);
+  const parts=F.modules.shipParts[engine?'engine':'spine'];
+  const assembly=F.modules.assemblyOf(state);
+  const active=engine?assembly.engine:assembly.spine[row].part;
+  const options=engine?deckEngines:Object.keys(deckArmor);
+  const access=logistics.dockError(state)||(!logistics.level(state,'shipyard')?'Build a Shipyard first.':state.scoop?'Finish fuel collection before refitting.':'');
+  return '<section class="ship-deck-refit"><h3>'+(engine?'Linked engine sockets':'Armor row '+(row+1))+'</h3><p class="subtle">'+
+    (engine?'One engine block powers both nacelles.':'One plate set protects both edges of this row.')+'</p>'+
+    options.map((id,index)=>{
+      const {mass,hull,thrust,slots}=parts[id];
+      const title=engine?parts[id].name:deckArmor[id];
+      const stats=mass+' t · '+(engine?thrust+' thrust':hull+' hull'+(slots?' · +'+slots+' item slot':''));
+      const quote=F.modules.refitQuote(state,deckRefitCandidate(selection,id));
+      const fee=FrontierPorts.refitFee;
+      const reason=id===active?'Already fitted.':access||quote.error||(FrontierPorts.wallet(state)<fee?'Requires '+formatMorrows(fee)+' for labor.':'');
+      const art=engine?fittingModuleArt('engine',index):'<span class="ship-armor-plate '+id+'" aria-hidden="true"></span>';
+      return '<div class="module">'+art+'<div class="module-description"><h3>'+title+'</h3><p>'+stats+'</p>'+
+        (id===active?'':quote.error?'':'<p>'+(quote.cost.some(Boolean)?materials(quote.cost)+' · ':'')+formatMorrows(fee)+' labor</p>')+
+        reasonText(reason)+'</div>'+button(id===active?'Fitted':'Refit','ship-part-fit',id,reason)+'</div>';
+    }).join('')+'</section>';
 }
 
 async function moveFittingModule(from,to) {
@@ -166,8 +228,33 @@ function shipBayPick(id) {
 function shipBayAction(action,value) {
   if(action==='ship-deck'&&['interior','exterior','assembly'].includes(value)){
     shipBay.deck=value;
+    shipBay.part=null;
     renderShip();
     document.querySelector('.ship-deck-switch [aria-pressed=true]')?.focus({preventScroll:true});
+    return;
+  }
+  if(action==='ship-part-select'){
+    shipBay.part=value;
+    moving=null;
+    renderShip();
+    document.querySelector('[data-action=ship-part-select][aria-pressed=true]')?.focus({preventScroll:true});
+    return;
+  }
+  if(action==='ship-part-fit'&&shipBay.part){
+    change({type:'base-refit',assembly:deckRefitCandidate(shipBay.part,value)});
+    return;
+  }
+  if(action==='ship-shield'){
+    const M=F.modules, fit=M.layout(state);
+    const mounted=fit.grid.find(item=>item.kind==='shield');
+    const used=new Set(fit.grid.flatMap(M.covered));
+    const open=Array.from({length:M.stats(state).cells},(_,index)=>index).find(index=>!used.has(index));
+    shipBay.part=null;
+    moving=null;
+    fitCell=mounted?.at??open??fitCell;
+    slot='shield';
+    renderShip();
+    document.querySelector('[data-action=ship-shield]')?.focus({preventScroll:true});
     return;
   }
   if (action === 'ship-explode') {
