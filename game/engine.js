@@ -1515,7 +1515,7 @@
         if (surveys(next).includes(here.id)) return fail('This system is already surveyed.');
         const scan = spectrum(next, here.id, 'survey');
         if (!Number.isInteger(command.frequency) || Math.abs(command.frequency - scan.center) > scan.width) {
-          return fail('No lock. Tune until coherence reaches 80%.');
+          return fail('No lock. Keep the tuner on the drifting signal until the lock reaches 100%.');
         }
         scanned=generateSystem(state.seed,record);
         next.surveyed.push(here.id);
@@ -1531,7 +1531,7 @@
         if (next.faintScans.includes(here.id) || !here.signals.some(faintSignal)) return fail('No faint contacts to isolate.');
         const scan = spectrum(next, here.id, 'faint');
         if (!Number.isInteger(command.frequency) || Math.abs(command.frequency - scan.center) > scan.width) {
-          return fail('No lock. Tune until coherence reaches 82%.');
+          return fail('No lock. Keep the tuner on the drifting signal until the lock reaches 100%.');
         }
         next.faintScans.push(here.id);
         message = 'Isolated faint signatures at ' + here.name + '.';
@@ -1757,7 +1757,7 @@
   }
   // Flight school: a short guided chain for new pilots. Each step is read from state, so returning pilots keep their progress.
   const tutorial=[
-    {id:'scan',title:'Survey Haven',hint:'Open the scanner on the star chart and tune until coherence passes 80% to survey your current system.',view:'chart',
+    {id:'scan',title:'Survey Haven',hint:'On the star chart, drag the tuner to follow the drifting frequency. Stay inside the band until the lock reaches 100% to survey your current system; drifting out drops it back to 0%.',view:'chart',
       done:s=>surveys(s).length>0},
     {id:'jump',title:'Make your first jump',hint:'Pick a nearby system on the star chart and jump. Every jump burns fuel, so keep an eye on the gauge.',view:'chart',
       done:s=>s.visited.length>1},

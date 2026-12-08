@@ -2647,7 +2647,8 @@ function systemArt(star, surveyed) {
   const visualSize=size*camera.scale;
   const orbitalScale = framing*visualSize;
   const planetClarity=approach?.phase==='transit'?.62+.38*easeJump(Math.max(0,(approach.progress-.68)/.32)):1;
-  const bodyReveal=!surveyed&&(local||approach)?tuning?.bodyReveal??0:1;
+  // Planets stay dark until the system's own spectrum tuning, including after a remote Spectral Survey.
+  const bodyReveal=surveyed?1:tuning?.bodyReveal??0;
   const compactMode=compactMotionType(star.type);
   const supermassive=star.type==='Supermassive black hole';
   const compactFraming=(supermassive ? 1 : Math.min(1,framing/2.5))*(star.compactScale ?? 1);
@@ -4536,7 +4537,7 @@ function renderLibrary() {
   const signals = entries('Signals and secrets', 'Investigate individual sites after a system scan.', Object.values(F.signalTypes)
       .map(info => [info.name, info.action, materials(info.reward)]));
   const scanners = entries('Scanner modes', 'Routine surveys and contact investigations use the same console.', [
-      ['Spectrum tuning', 'Find a coherent frequency for the system survey or a faint contact.'],
+      ['Spectrum tuning', 'Drag the tuner to follow a drifting frequency. Inside the band the lock climbs to 100%; drift out and it falls back to 0%. Used for system surveys and faint contacts.'],
       ['Probe triangulation', 'Cross two probe bearings to locate wrecks and caches.'],
       ['Echo tracking', 'Lock two directional returns to follow biosignatures or patrols.'],
       ['Signal reconstruction', 'Join overlapping strips to decode beacons and anomalies.'],
