@@ -2808,11 +2808,19 @@ function systemArt(star, surveyed) {
   const showCoreCompanion=star.id==='0:0:520:0'&&star.companions.length>0;
   if(showCoreCompanion){
     const span=diskSpan*compactFraming*visualSize;
-    const position=coreInfallPosition(span);
+    const phase=F.random(star.id+'/compact-motion')*Math.PI*2;
+    const animated=size>=1&&!stellarMotionPreference.matches;
+    const position=()=>coreInfallPosition(span,animated?(performance.now()-stellarMotionEpoch)/1000:0,phase);
     ctx.save();
     ctx.translate(x,y);
     ctx.rotate(planeAngle);
-    mark('companion-0',position.x,position.y,span*.017);
+    mark('companion-0',position().x,position().y,span*.017);
+    // The neutron star orbits, so its click target follows it.
+    const hit=hits.get('companion-0'),transform=ctx.getTransform();
+    if(hit)Object.defineProperties(hit,{
+      x:{get:()=>transform.transformPoint(position()).x},
+      y:{get:()=>transform.transformPoint(position()).y},
+    });
     ctx.restore();
   }
   const companionCoronas=[],companionShedders=[];

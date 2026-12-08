@@ -2335,36 +2335,27 @@ function paintMagnetarJets(ctx,span,time,phase,color) {
   ctx.restore();
 }
 
-function coreInfallPosition(span){
-  return {x:-span*.54,y:span*.085};
+// Anchorage 520's neutron star orbits in the disk plane with the same law as the hot spots,
+// so it moves in the same direction and at the same speed as the disk around it.
+function coreInfallPosition(span,time=0,phase=0){
+  const orbit=span*.62,angle=phase+time*.9*(span*.3/orbit)**1.5;
+  return {angle,orbit,x:-Math.cos(angle)*orbit,y:Math.sin(angle)*orbit*(.04+.105*(orbit/span)),front:Math.sin(angle)>=0};
 }
 
 function paintCoreInfall(ctx,span,time,phase,{span:beamSpan=span*.27,widthScale=.78}={}){
-  const {x,y}=coreInfallPosition(span);
-  const flatten=.175;
-  const radiusAtStart=Math.hypot(x,y/flatten);
-  const angleAtStart=Math.atan2(y/flatten,-x);
-  const trail=ctx.createLinearGradient(x,y,-span*.045,span*.035);
-  trail.addColorStop(0,'#dcf5ffc8');
-  trail.addColorStop(.22,'#fde3c3cf');
-  trail.addColorStop(.58,'#ffb16b9c');
-  trail.addColorStop(.92,'#ff793865');
-  trail.addColorStop(1,'#e4723800');
+  const {angle,orbit,x,y}=coreInfallPosition(span,time||0,phase);
+  const flatten=orbit*(.04+.105*(orbit/span));
+  // Tidal stream trailing behind it along the orbit.
   ctx.save();
-  ctx.strokeStyle=trail;
   ctx.lineCap='round';
-  for(let strand=0;strand<9;strand++){
-    ctx.lineWidth=Math.max(.6,span*.0075)*(strand===4?1.55:1);
-    ctx.globalAlpha=.30+.42*(1-Math.abs(strand-4)/5);
+  for(let i=0;i<24;i++){
+    const a0=angle-i*.03,a1=angle-(i+1)*.03;
+    ctx.globalAlpha=.55*(1-i/24);
+    ctx.strokeStyle=i<6?'#dcf5ff':'#ffb16b';
+    ctx.lineWidth=Math.max(.6,span*.009)*(1-i/30);
     ctx.beginPath();
-    ctx.moveTo(x,y);
-    for(let step=1;step<=30;step++){
-      const progress=step/30;
-      const radius=radiusAtStart+(span*.20-radiusAtStart)*progress;
-      const angle=angleAtStart+progress*(1.12+(strand-4)*.068)
-        +Math.sin(time*1.6+progress*8+strand*.58)*.027*Math.sin(progress*Math.PI);
-      ctx.lineTo(-radius*Math.cos(angle),radius*flatten*Math.sin(angle));
-    }
+    ctx.moveTo(-Math.cos(a0)*orbit,Math.sin(a0)*flatten);
+    ctx.lineTo(-Math.cos(a1)*orbit,Math.sin(a1)*flatten);
     ctx.stroke();
   }
   ctx.restore();
@@ -2480,7 +2471,6 @@ function paintSupermassiveHighlights(ctx,span,time,id){
 }
 
 function compactMotionSpan(type,mode,maxRadius,id) {
-  if(id==='0:0:520:0')return maxRadius;
   return Math.min(maxRadius,type==='Supermassive black hole'?178:mode==='disk'?110:mode==='polar'?130:75);
 }
 
@@ -2491,6 +2481,8 @@ function paintCompactMotion(ctx, x, y, type, id, time, maxRadius, active = true,
   const color=palette?.core??F.classes[type];
   const phase = F.random(id + '/compact-motion') * Math.PI * 2;
   const span = compactMotionSpan(type,mode,maxRadius,id);
+  const coreCompanion=id==='0:0:520:0'&&showCoreCompanion;
+  const companionFront=coreCompanion&&coreInfallPosition(span,time||0,phase).front;
 
   ctx.save();
   ctx.translate(x,y);
@@ -2502,6 +2494,7 @@ function paintCompactMotion(ctx, x, y, type, id, time, maxRadius, active = true,
     if (type==='Quasar'||id==='0:0:520:0') {
       paintQuasarJets(ctx,span,time,phase,1,id==='0:0:520:0');
     }
+    if(coreCompanion&&!companionFront)paintCoreInfall(ctx,span,time,phase,coreBeam);
     if(type==='Binary black hole'){
       for(const side of [-1,1]){
         ctx.save();
@@ -2523,7 +2516,7 @@ function paintCompactMotion(ctx, x, y, type, id, time, maxRadius, active = true,
       if(type==='Supermassive black hole')paintSupermassiveHighlights(ctx,span,time||0,id);
       else if(type==='Quasar')paintQuasarHighlights(ctx,span,time||0,phase);
     }
-    if(id==='0:0:520:0'&&showCoreCompanion)paintCoreInfall(ctx,span,time,phase,coreBeam);
+    if(companionFront)paintCoreInfall(ctx,span,time,phase,coreBeam);
     if(!active){
       disc(ctx,0,0,span*.16,'#020309');
       paintPhotonRing(ctx,span*.167,false);
