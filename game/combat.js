@@ -30,7 +30,8 @@ const ShipCombat = (() => {
   const MINING_LASER={rate:2.5,speed:870,range:340,spread:.012,damage:p=>p*.42,charge:4.5,color:'#ffdb78',width:2.6,length:24};
   const LARGE_GUNS=[
     {rate:.32,speed:2100,range:1580,spread:.004,damage:p=>p*1.55,color:'#ffdb9d',width:4.7,length:64},
-    {rate:.85,speed:2800,range:1080,spread:0,damage:p=>p*1.05,color:'#86f8ff',width:5.1,length:115},
+    // Concentrated Laser: a continuous beam. Damage is per second while it fires; it drains the capacitor per second.
+    {beam:true,drain:24,rate:1,speed:2800,range:1080,spread:0,damage:p=>p*.95,color:'#86f8ff',width:3.4,length:0},
     {rate:.68,speed:860,range:34,spread:0,damage:p=>p*1.75,color:'#ffb75d',width:12,length:12,ram:true},
     {rate:.65,speed:820,range:385,spread:.26,pellets:8,damage:p=>p*.23,color:'#ffbc79',width:2.8,length:16},
     {rate:.55,speed:690,range:27,spread:0,damage:p=>p*.75,color:'#ffdc73',width:8,length:11,ram:true},
@@ -83,6 +84,9 @@ const ShipCombat = (() => {
   // common scale: escorts and capital ships come out far longer than the Pathfinder. Handling still uses the
   // fitting's nominal length, so this changes looks and hit area, not turn rate.
   const TURRET_SIZE = 28;
+  // Shield colours by type: a full 360° bubble is violet, a directional arc is red.
+  const shieldRGB = s => s.arc >= 360 ? '178,132,255' : '255,86,86';
+  const shieldHex = s => s.arc >= 360 ? '#b484ff' : '#ff5a5a';
   const COMBAT_LENGTH = { vanguard: 200, 'bulk-hauler': 300, bastion: 300 };
 
   // ---------- Player settings: key bindings, weapon fire modes and the simulator loadout ----------
@@ -632,6 +636,7 @@ const ShipCombat = (() => {
       w.cooldown -= dt; w.flash = Math.max(0, w.flash - dt * 6);
       const inRange=target&&Math.hypot(target.x-base.x,target.y-base.y)<gun.range+(gun.ram?target.L*.5:0);
       const trigger=auto?inRange:g.pointer.down&&(!gun.ram||inRange);
+      if (gun.beam) { beamWeapon(p, w, target, auto, dt); continue; }
       const requiresAlignment=!w.fixed||auto||gun.ram;
       if(!trigger||w.cooldown>0||requiresAlignment&&Math.abs(wrap(want-w.angle))>(gun.ram ? .26 : .14))continue;
       if (!feed(p, w)) continue;
@@ -654,6 +659,37 @@ const ShipCombat = (() => {
       else if (w.type === 'Kinetic') { Sound.noise(w.fixed ? .28 : .18, w.fixed ? 850 : 1400, .16); Sound.tone(220, 60, .14, 'sawtooth', .05); }
       else if (w.type === 'Disruption') Sound.tone(900, 300, .12, 'sine', .05);
       else Sound.tone(1300, 700, .05, 'square', .025);
+    }
+  }
+  // First point along a ray that meets the target's shield or hull, marching in short steps.
+  function rayHit(x, y, dx, dy, range, target) {
+    if (!target) return null;
+    for (let d = 0; d <= range; d += 6) {
+      const px = x + dx * d, py = y + dy * d;
+      if (shieldCovers(target, px, py) || insideHull(target, px, py)) return { x: px, y: py, d };
+    }
+    return null;
+  }
+  // A beam fires while the mouse is held (manual) or while the target is in its line (auto). Damage builds up and
+  // lands in short ticks so the hit numbers and sparks stay readable.
+  function beamWeapon(p, w, target, auto, dt) {
+    const gun = w.gun, tip = artPoint(p, w.mount[0], w.mount[1] - .055), dir = p.a + w.angle, dx = Math.cos(dir), dy = Math.sin(dir);
+    const hit = rayHit(tip.x, tip.y, dx, dy, gun.range, target);
+    const firing = auto ? Boolean(hit) : g.pointer.down;
+    if (!firing || p.cap.hp < gun.drain * dt) {
+      if (firing && !p.cap.warned) { p.cap.warned = true; say('Capacitor bank drained.'); }
+      w.starved = firing; w.beam = null; w.beamAcc = 0;
+      return;
+    }
+    p.cap.hp -= gun.drain * dt; p.cap.warned = false; w.starved = false;
+    const end = hit || { x: tip.x + dx * gun.range, y: tip.y + dy * gun.range };
+    w.beam = { x0: tip.x, y0: tip.y, x1: end.x, y1: end.y, hit: Boolean(hit) };
+    w.beamTick = (w.beamTick ?? 0) - dt;
+    if (hit) w.beamAcc = (w.beamAcc || 0) + gun.damage(w.power) * dt;
+    if (w.beamTick <= 0) {
+      w.beamTick = .12;
+      if (hit && w.beamAcc > 0) { strike(target, w.beamAcc, 'Energy', hit.x, hit.y, dx, dy); w.beamAcc = 0; }
+      Sound.tone(150, 165, .13, 'sawtooth', .018);
     }
   }
   // Takes what one shot costs: a slug or missile from the magazine, or charge from the capacitor bank.
@@ -779,10 +815,10 @@ const ShipCombat = (() => {
     if (shielded) {
       const s = c.shield, cost = raw * T.shield;
       s.flash = 1; s.lastHit = g.t;
-      spark(x, y, '#8fd8ff', 4, vx, vy);
+      spark(x, y, shieldHex(c.shield), 4, vx, vy);
       if (s.hp >= cost) {
         s.hp -= cost; if (player) g.absorbed += raw;
-        float(x, y, cost, '#8fd8ff');
+        float(x, y, cost, shieldHex(c.shield));
         Sound.tone(player ? 180 : 260, 120, .08, 'sine', .04);
         return true;
       }
@@ -1018,7 +1054,7 @@ const ShipCombat = (() => {
       ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
     }
     ctx.restore();
-    if (c.side === 'player' && !g.ended) for (const weapon of c.weapons) if (weapon.fixed) aimLaser(ctx, c, weapon);
+    if (c.side === 'player' && !g.ended) for (const weapon of c.weapons) if (weapon.fixed) { if (weapon.beam) drawBeam(ctx, c, weapon); else aimLaser(ctx, c, weapon); }
     if(c.side==='player')for(const weapon of c.weapons){
       if(!weapon.fixed)turret(ctx,c,weapon,w);
       else if(weapon.flash>0){
@@ -1033,12 +1069,13 @@ const ShipCombat = (() => {
     if (s && s.up && s.overload <= 0 && s.hp > 0) {
       const R = shieldRadius(c), k = s.hp / s.max;
       ctx.globalCompositeOperation = 'lighter';
-      const color = c.side === 'player' ? '120,210,255' : c.kind === 'Dummy' ? '160,255,190' : '255,140,110';
-      ctx.lineWidth = 2 + s.flash * 3;
-      ctx.strokeStyle = 'rgba(' + color + ',' + (.25 + .45 * s.flash + .2 * k) + ')';
+      const color = shieldRGB(s);
+      // A thin rim and a narrow inner glow; hits flash it brighter rather than thicker.
+      ctx.lineWidth = 1 + s.flash * 1.2;
+      ctx.strokeStyle = 'rgba(' + color + ',' + (.3 + .5 * s.flash + .2 * k) + ')';
       const half = s.arc >= 360 ? Math.PI : s.arc * Math.PI / 360;
-      const fill = ctx.createRadialGradient(0, 0, R * .55, 0, 0, R);
-      fill.addColorStop(0, 'rgba(' + color + ',0)'); fill.addColorStop(1, 'rgba(' + color + ',' + (.08 + .22 * s.flash) + ')');
+      const fill = ctx.createRadialGradient(0, 0, R * .84, 0, 0, R);
+      fill.addColorStop(0, 'rgba(' + color + ',0)'); fill.addColorStop(1, 'rgba(' + color + ',' + (.06 + .18 * s.flash) + ')');
       ctx.fillStyle = fill;
       ctx.beginPath();
       if (s.arc >= 360) ctx.arc(0, 0, R, 0, TAU);
@@ -1083,6 +1120,26 @@ const ShipCombat = (() => {
     ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
     ctx.setLineDash([]);
     if (onTarget) { ctx.globalAlpha = alpha; disc(ctx, x1, y1, 3 + Math.sin(g.t * 14), gun.color); }
+    ctx.restore();
+  }
+  function drawBeam(ctx, c, weapon) {
+    const b = weapon.beam, color = weapon.gun.color, x0 = b.x0 - c.x, y0 = b.y0 - c.y, x1 = b.x1 - c.x, y1 = b.y1 - c.y;
+    const flicker = .85 + .15 * Math.sin(g.t * 60);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = .22 * flicker; ctx.lineWidth = weapon.gun.width * 3.2;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    ctx.globalAlpha = .7 * flicker; ctx.lineWidth = weapon.gun.width;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    ctx.globalAlpha = 1; ctx.strokeStyle = '#f2ffff'; ctx.lineWidth = weapon.gun.width * .35;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    disc(ctx, x0, y0, weapon.gun.width * 1.4 * flicker, color);
+    if (b.hit) {
+      ctx.globalAlpha = .9; disc(ctx, x1, y1, weapon.gun.width * (1.8 + Math.sin(g.t * 40)), '#f2ffff');
+      ctx.globalAlpha = .35; disc(ctx, x1, y1, weapon.gun.width * 5, color);
+      if (Math.random() < .5) spark(b.x1, b.y1, color, 1, -(b.x1 - b.x0), -(b.y1 - b.y0));
+    }
     ctx.restore();
   }
   function flames(ctx, c, w) {
@@ -1163,7 +1220,7 @@ const ShipCombat = (() => {
       const s = p.shield;
       ctx.fillStyle = s.overload > 0 ? '#ff8a6a' : '#c9d4e4';
       ctx.fillText(s.overload > 0 ? 'Shield overloaded' : 'Shield ' + (s.up ? 'up' : 'down') + (s.arc < 360 ? ' · ' + s.arc + '° arc' : ''), bx, py + 32);
-      bar(ctx, bx, py + 36, bw, 6, s.hp / s.max, s.up ? '#7fd2ff' : '#4a6a84');
+      bar(ctx, bx, py + 36, bw, 6, s.hp / s.max, s.up ? shieldHex(s) : '#4a4a62');
     } else { ctx.fillStyle = '#7c8799'; ctx.fillText('No shield', bx, py + 32); }
     const cap = p.cap;
     ctx.fillStyle = cap.hp < cap.max * .15 ? '#ff8a6a' : '#c9d4e4';
@@ -1179,7 +1236,7 @@ const ShipCombat = (() => {
       let tx = bx;
       ctx.fillText(lead, tx, wy); tx += ctx.measureText(lead).width;
       if (weapon.auto || g.autofire) { ctx.fillStyle = '#8fe3a2'; ctx.fillText('AUTO', tx, wy); tx += ctx.measureText('AUTO ').width; ctx.fillStyle = color; }
-      let label = weapon.name + (stocked ? ' · ' + p.ammo[weapon.type] + '/' + p.ammoMax[weapon.type] : weapon.gun.charge ? ' · ' + weapon.gun.charge + ' charge' : '');
+      let label = weapon.name + (stocked ? ' · ' + p.ammo[weapon.type] + '/' + p.ammoMax[weapon.type] : weapon.gun.beam ? ' · ' + weapon.gun.drain + ' charge/s' : weapon.gun.charge ? ' · ' + weapon.gun.charge + ' charge' : '');
       const room = bx + bw - 46 - tx;
       while (label.length > 4 && ctx.measureText(label).width > room) label = label.slice(0, -2).trimEnd() + '…';
       ctx.fillText(label, tx, wy);
@@ -1197,7 +1254,7 @@ const ShipCombat = (() => {
       ctx.fillStyle = '#ffb08a'; ctx.fillText(e.name + (e.weak ? '  ·  weak to ' + e.weak : ''), ex + 50, ey + 10);
       plateDiagram(ctx, e, ex + 20, ey + 32, 40);
       bar(ctx, ex + 50, ey + 18, ew - 50, 6, e.hull / e.hullMax, '#ff6a52');
-      if (e.shield) bar(ctx, ex + 50, ey + 30, ew - 50, 6, e.shield.overload > 0 ? 0 : e.shield.hp / e.shield.max, '#ff9c7a');
+      if (e.shield) bar(ctx, ex + 50, ey + 30, ew - 50, 6, e.shield.overload > 0 ? 0 : e.shield.hp / e.shield.max, shieldHex(e.shield));
       ctx.fillStyle = '#7c8799';
       ctx.fillText(FACINGS.map(f => FACING_NAMES[f][0] + ' ' + Math.ceil(e.armor[f].hp)).join('  '), ex + 50, ey + 54);
     }
