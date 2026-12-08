@@ -182,7 +182,7 @@ const ShipCombat = (() => {
     return {
       side: 'player', name: logisticsName(state), L: art.length||104, art, img: image(art.src),
       x: 0, y: 260, vx: 0, vy: 0, a: -Math.PI / 2, va: 0,
-      ...drive(fit.mass || 40, fit.thrust || 10), mass: fit.mass || 40, thrust: fit.thrust || 10,
+      ...drive(fit.mass || 40, fit.thrust || 10, art.length || 104), mass: fit.mass || 40, thrust: fit.thrust || 10,
       hullMax: fit.hull, hull: clamp(hull, 1, fit.hull),
       armor: plating(F.modules.shipParts.armor, F.modules.armorOf(assembly)),
       shield: fit.shield ? { max: fit.shield * 4, hp: fit.shield * 4, regen: fit.recharge * 2.2, arc: fit.shieldArc || 360, up: false, dir: 0, overload: 0, flash: 0, lastHit: -9 } : null,
@@ -194,10 +194,25 @@ const ShipCombat = (() => {
       input: { thrust: 0, strafe: 0, turn: 0 },
     };
   }
-  // Thrust over mass sets how hard a hull accelerates and turns; heavy, loaded ships drift and swing wide.
-  function drive(mass, thrust) {
-    const ratio = clamp(thrust / mass, .06, 1.2);
-    return { accel: 620 * ratio, top: 140 + 300 * ratio, turn: .7 + 2.6 * ratio, turnAccel: clamp((3 + 14 * ratio) * Math.sqrt(40 / mass), 1.2, 14) };
+  // Mass is the ship's inertia. Thrust over mass sets acceleration and top speed. Turning also pays for length:
+  // a long hull's moment of inertia grows with mass × length², so a loaded battleship swings round slowly and
+  // drifts far once it stops thrusting.
+  function drive(mass, thrust, length = 104) {
+    const ratio = clamp(thrust / mass, .03, 1.2), spin = thrust / (mass * (length / 104) ** 2);
+    return { accel: 600 * ratio, top: 40 + 340 * Math.sqrt(ratio), turn: .25 + 2.6 * Math.sqrt(clamp(spin, .01, 1)),
+      turnAccel: clamp(22 * spin, .35, 14) };
+  }
+  // Weight class for the HUD and the simulator readout.
+  function weightClass(mass) {
+    return mass < 35 ? 'Light' : mass < 55 ? 'Medium' : mass < 85 ? 'Heavy' : 'Super-heavy';
+  }
+  // Impulse each damage type carries into the hull it hits, per point of damage. Divided by the target's mass,
+  // so rail slugs shove a light hull around and barely nudge a battleship.
+  const KNOCK = { Kinetic: 16, Energy: 2, Disruption: 5, Missile: 22 };
+  function shove(c, impulse, dx, dy) {
+    if (!c.accel || !impulse) return;
+    const d = Math.hypot(dx, dy) || 1, dv = impulse / c.mass;
+    c.vx += dx / d * dv; c.vy += dy / d * dv;
   }
   function logisticsName(state) {
     try {
@@ -215,12 +230,12 @@ const ShipCombat = (() => {
       armor: plating(parts, { front: 'heavy', right: 'standard', left: 'light', rear: 'light' }, 1.6),
       shield: { max: 70, hp: 70, regen: 9, arc: 360, up: true, dir: 0, overload: 0, flash: 0, lastHit: -9 }, guns: [] };
     if (kind === 'Alien') return { ...base, name: 'Thresher bioship', L: 134, W: 84, sprite: bioshipSprite(),
-      ...drive(70, 19), mass: 70, thrust: 19, hullMax: stats.hp * 3.4, hull: stats.hp * 3.4, regrow: 2.2, range: 330,
+      ...drive(70, 19, 134), mass: 70, thrust: 19, hullMax: stats.hp * 3.4, hull: stats.hp * 3.4, regrow: 2.2, range: 330,
       armor: plating(parts, { front: 'heavy', right: 'standard', left: 'standard', rear: 'light' }, 1.1), shield: null,
       guns: [{ type: 'Energy', rate: 1.2, speed: 620, damage: 3.2, spread: .09, arc: .7, color: '#b6ff7a', width: 4, length: 9, cooldown: 1 },
         { type: 'Disruption', rate: .2, speed: 520, damage: 2.2, pellets: 9, spread: .5, arc: .9, color: '#e78cff', width: 4, length: 8, cooldown: 4 }] };
     return { ...base, name: 'Iron Reaver raider', L: 104, W: 80, sprite: raiderSprite(),
-      ...drive(42, 15), mass: 42, thrust: 15, hullMax: stats.hp * 3, hull: stats.hp * 3, range: 470,
+      ...drive(42, 15, 104), mass: 42, thrust: 15, hullMax: stats.hp * 3, hull: stats.hp * 3, range: 470,
       armor: plating(parts, { front: 'heavy', right: 'standard', left: 'standard', rear: 'light' }),
       shield: { max: 46, hp: 46, regen: 5, arc: 360, up: true, dir: 0, overload: 0, flash: 0, lastHit: -9 },
       guns: [{ type: 'Kinetic', rate: 1.1, speed: 1000, damage: 2.6, spread: .09, arc: 1, color: '#ffcf7a', width: 2.4, length: 20, cooldown: 1.5 },
@@ -512,14 +527,28 @@ const ShipCombat = (() => {
     b.x += nx * (reach - d) * mb / share; b.y += ny * (reach - d) * mb / share;
     const closing = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
     if (closing <= 0) return;
+    // Momentum exchange: the same impulse acts on both hulls, so the lighter one changes speed far more.
     const impulse = closing * 1.4;
     a.vx -= nx * impulse * ma / share; a.vy -= ny * impulse * ma / share;
     b.vx += nx * impulse * mb / share; b.vy += ny * impulse * mb / share;
-    if (closing > 90) {
-      const x = a.x + nx * reach / 2, y = a.y + ny * reach / 2, hurt = (closing - 90) * .04;
-      strike(a, hurt, 'Kinetic', a.x + nx * widthOf(a) * .3, a.y + ny * widthOf(a) * .3, nx, ny);
-      strike(b, hurt, 'Kinetic', b.x - nx * widthOf(b) * .3, b.y - ny * widthOf(b) * .3, -nx, -ny);
-      spark(x, y, '#ffd28a', 10, nx, ny);
+    // An off-centre hit spins each hull, by less the heavier and longer it is.
+    for (const [c, sign, m] of [[a, 1, ma], [b, -1, mb]]) {
+      if (!m) continue;
+      const side = -Math.sin(c.a) * nx * sign + Math.cos(c.a) * ny * sign;
+      c.va = clamp(c.va + side * impulse * m / share * 2.4 / (c.L / 104), -c.turn * 2.5, c.turn * 2.5);
+    }
+    if (closing > 60) {
+      // Crash energy uses the reduced mass of the two hulls.
+      const massA = a.mass, massB = b.mass;
+      const reduced = massA * massB / (massA + massB), energy = .5 * reduced * (closing - 60) ** 2;
+      const x = a.x + nx * reach / 2, y = a.y + ny * reach / 2, hurt = energy * 4e-5;
+      // The lighter hull takes the larger share: a battleship ramming a raider wrecks it.
+      const shareA = a.accel ? 2 * massB / (massA + massB) : .3, shareB = b.accel ? 2 * massA / (massA + massB) : .3;
+      strike(a, hurt * Math.min(shareA, 1.9), 'Kinetic', a.x + nx * widthOf(a) * .3, a.y + ny * widthOf(a) * .3, nx, ny);
+      strike(b, hurt * Math.min(shareB, 1.9), 'Kinetic', b.x - nx * widthOf(b) * .3, b.y - ny * widthOf(b) * .3, -nx, -ny);
+      spark(x, y, '#ffd28a', 10 + Math.min(20, hurt), nx, ny);
+      g.shake = Math.max(g.shake, Math.min(1.2, hurt / 25));
+      if (hurt > 4) Sound.noise(Math.min(.6, .15 + hurt / 60), 260, .3);
     }
   }
   function exhaust(c) {
@@ -564,11 +593,16 @@ const ShipCombat = (() => {
       if (gun.missile) { launch(p, target, base, dir, gun.damage(w.power)); continue; }
       w.flash = 1;
       const muzzle = { x: base.x + Math.cos(dir) * 13, y: base.y + Math.sin(dir) * 13 };
+      // The Chain Bumper hits with the ship behind it: heavier hulls ram harder and shove the target further.
+      const heft = gun.ram ? clamp(Math.sqrt(p.mass / 50), .75, 2) : 1;
+      const damage = gun.damage(w.power) * heft, knock = (KNOCK[w.type] || 0) * (gun.ram ? 3.5 * heft : 1);
       for (let i = 0; i < (gun.pellets || 1); i++) {
         const a = dir + rand(-gun.spread, gun.spread);
         g.shots.push({ owner: 'player', x: muzzle.x, y: muzzle.y, vx: Math.cos(a) * gun.speed + p.vx, vy: Math.sin(a) * gun.speed + p.vy,
-          life: gun.range / gun.speed, damage: gun.damage(w.power), type: w.type, color: gun.color, width: gun.width, length: gun.length });
+          life: gun.range / gun.speed, damage, knock, type: w.type, color: gun.color, width: gun.width, length: gun.length });
       }
+      // Fixed kinetic guns kick back through the hull; a light frame feels every rail slug.
+      if (w.fixed && w.type === 'Kinetic' && !gun.ram) shove(p, damage * (gun.pellets || 1) * KNOCK.Kinetic * .35, -Math.cos(dir), -Math.sin(dir));
       if(gun.ram){Sound.noise(.29,430,.24);Sound.tone(120,38,.22,'sawtooth',.09);}
       else if (w.type === 'Kinetic') { Sound.noise(w.fixed ? .28 : .18, w.fixed ? 850 : 1400, .16); Sound.tone(220, 60, .14, 'sawtooth', .05); }
       else if (w.type === 'Disruption') Sound.tone(900, 300, .12, 'sine', .05);
@@ -638,7 +672,7 @@ const ShipCombat = (() => {
       for (let i = 0; i < (gun.pellets || 1); i++) {
         const d = a + rand(-gun.spread, gun.spread);
         g.shots.push({ owner: 'enemy', x: muzzle.x, y: muzzle.y, vx: Math.cos(d) * gun.speed + e.vx, vy: Math.sin(d) * gun.speed + e.vy,
-          life: 1.4, damage: gun.damage, type: gun.type, color: gun.color, width: gun.width, length: gun.length });
+          life: 1.4, damage: gun.damage, knock: KNOCK[gun.type] || 0, type: gun.type, color: gun.color, width: gun.width, length: gun.length });
       }
       if (gun.type === 'Kinetic') Sound.noise(.08, 900, .06); else Sound.tone(500, 260, .1, 'triangle', .04);
     }
@@ -661,6 +695,7 @@ const ShipCombat = (() => {
         s.x += s.vx * dt / steps; s.y += s.vy * dt / steps;
         const target = s.owner === 'player' ? g.enemy : g.player;
         if (target.hull > 0 && !(target.kind === 'Dummy' && g.respawn > 0)) hit = strike(target, s.damage, s.type, s.x, s.y, s.vx, s.vy);
+        if (hit) shove(target, s.damage * (s.knock || 0), s.vx, s.vy);
       }
       if (!hit && s.life > 0) out.push(s);
     }
@@ -681,6 +716,7 @@ const ShipCombat = (() => {
       m.x += m.vx * dt; m.y += m.vy * dt;
       if (Math.random() < .8) g.particles.push({ x: m.x, y: m.y, vx: rand(-8, 8), vy: rand(-8, 8), life: .7, max: .7, r: rand(1.5, 3), color: '#9a948c', smoke: true });
       let hit = enemy.hull > 0 && strike(enemy, m.damage, 'Missile', m.x, m.y, m.vx, m.vy);
+      if (hit) shove(enemy, m.damage * KNOCK.Missile, m.vx, m.vy);
       if (hit) { boom(m.x, m.y, .7); continue; }
       if (m.life > 0) out.push(m); else boom(m.x, m.y, .35);
     }
@@ -1057,7 +1093,7 @@ const ShipCombat = (() => {
       wy += 18;
     }
     if (!p.weapons.length) { ctx.fillStyle = '#7c8799'; ctx.fillText('No weapons fitted', bx, wy); wy += 18; }
-    ctx.fillStyle = '#7c8799'; ctx.fillText(Math.round(p.mass) + ' t · thrust ' + p.thrust + (g.autofire ? ' · autofire' : ''), bx, wy);
+    ctx.fillStyle = '#7c8799'; ctx.fillText(weightClass(p.mass) + ' · ' + Math.round(p.mass) + ' t · thrust ' + p.thrust + (g.autofire ? ' · autofire' : ''), bx, wy);
     const speed = Math.round(Math.hypot(p.vx, p.vy));
     ctx.fillStyle = '#7c8799'; ctx.fillText(speed + ' m/s', px, h - 12);
     // Enemy panel
@@ -1117,7 +1153,8 @@ const ShipCombat = (() => {
   function renderPractice(root, state, scene) {
     const F = globalThis.Frontier;
     const fit = F.modules.stats(state), armor = F.modules.armorOf(F.modules.assemblyOf(state)), parts = F.modules.shipParts.armor;
-    const weapons = F.modules.mountedWeapons(state).map(({weapon})=>weapon.name);
+    const mounted = F.modules.mountedWeapons(state), weapons = mounted.map(({weapon})=>weapon.name);
+    const hullLength = (globalThis.fittingHullArt?.(state) || {}).length || 104, handling = drive(fit.mass || 40, fit.thrust || 10, hullLength);
     root.innerHTML = '<header class="sim-header"><div><h2>Combat simulator</h2><p>Fly your fitted ship in real time. Nothing you do here is saved.</p></div></header>' +
       '<div class="sim-grid"><section><h3>Exercises</h3><div class="sim-launch">' +
       '<button type="button" class="primary" data-sim="dummy">Target dummy</button>' +
@@ -1133,10 +1170,12 @@ const ShipCombat = (() => {
       Object.entries(F.modules.magazines(state)).map(([type, max]) => '<div><dt>' + (type === 'Missile' ? 'Missiles' : 'Rail slugs') + '</dt><dd>' +
         F.modules.ammoOf(state)[type] + ' / ' + max + ' (full in practice)</dd></div>').join('') +
       '<div><dt>Capacitor</dt><dd>' + Math.max(24, (fit.supply || 6) * 8) + ' · recharges ' + (2 + (fit.supply || 6) * 1.3).toFixed(1) + '/s</dd></div>' +
-      '<div><dt>Mass · thrust</dt><dd>' + Math.round(fit.mass) + ' t · ' + fit.thrust + ' (' + Math.round(drive(fit.mass || 40, fit.thrust || 10).accel) + ' m/s²)</dd></div></dl>' +
-      '<p class="subtle">Cargo adds mass: a full hold accelerates and turns slower.</p></section>' +
+      '<div><dt>Mass · thrust</dt><dd>' + Math.round(fit.mass) + ' t · ' + fit.thrust + ' (' + Math.round(drive(fit.mass || 40, fit.thrust || 10, hullLength).accel) + ' m/s²)</dd></div>' +
+      '<div><dt>Weight class</dt><dd>' + weightClass(fit.mass || 40) + ' · ' + (fit.thrust / (fit.mass || 40)).toFixed(2) + ' thrust/t</dd></div>' +
+      '<div><dt>Top speed · turn</dt><dd>' + Math.round(handling.top) + ' m/s · ' + Math.round(handling.turn * 57.3) + '°/s</dd></div></dl>' +
+      '<p class="subtle">Mass is everything: cargo, armor and large guns slow acceleration, top speed and turning. Long hulls turn slower still. Heavy ships hit harder when they ram and shrug off kinetic hits that knock light ships around.</p></section>' +
       '<section><h3>Controls</h3><dl class="sc-keys">' + [['W / S', 'Thrust / reverse'], ['A / D', 'Turn'], ['Q / E', 'Strafe'], ['Mouse', 'Aim turrets · hold to fire'],
-        ['Right click · F', 'Raise or lower shields'], ...(g.player.weapons.some(w=>w.fixed)?[['Fixed weapons','Aim with the bow']]:[]), ['Space', 'Launch missile (missile rack)'], ['V', 'Autofire on the target'], ['Wheel', 'Zoom'], ['J', 'Spool jump drive (real fights)']]
+        ['Right click · F', 'Raise or lower shields'], ...(mounted.some(w=>w.kind==='largeWeapon')?[['Fixed weapons','Aim with the bow']]:[]), ['Space', 'Launch missile (missile rack)'], ['V', 'Autofire on the target'], ['Wheel', 'Zoom'], ['J', 'Spool jump drive (real fights)']]
         .map(([k, v]) => '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>').join('') + '</dl></section></div>';
     root.querySelectorAll('[data-sim]').forEach(button => button.onclick = () => {
       const kind = button.dataset.sim;
