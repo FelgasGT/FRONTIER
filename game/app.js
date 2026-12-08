@@ -1809,7 +1809,8 @@ function cockpitConsole(name,content,controls={}) {
       '<div class="cockpit-nav-art" aria-hidden="true"></div>'+
       '<div id="cockpit-nav-display" class="cockpit-nav-slot" aria-label="Cockpit navigation" inert></div>'+
       '<button class="cockpit-nav-lock" type="button" aria-pressed="false" aria-label="Lock navigation monitor">Lock</button></div></div>'+
-      '<button class="cockpit-nav-hotspot" type="button" aria-label="Raise navigation monitor" aria-controls="cockpit-nav-display" aria-expanded="false"></button></div>':'')+
+      '<button class="cockpit-nav-hotspot" type="button" aria-label="Raise navigation monitor" aria-controls="cockpit-nav-display" aria-expanded="false"></button>'+
+      '<button class="cockpit-nav-map" type="button" data-view="atlas" aria-label="Open the galaxy map" title="Galaxy map">MAP</button></div>':'')+
     '</div></div>';
   return console;
 }

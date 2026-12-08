@@ -932,9 +932,6 @@ dialog.orbital-photo::backdrop { background:#03060e; }
 .nav-chart-plans button:hover:not(:disabled) { color:#ffe4a8; background:#243948; }
 .nav-plan-right { display:flex; gap:.3rem; }
 .nav-chart-plans .nav-chart-galaxy { letter-spacing:.12em; color:#ffe4a8; border-color:#c9a25a; }
-[data-cockpit=claude] .orbit-cockpit .cockpit-nav-slot #map .nav-chart-plans { display:flex !important; justify-content:flex-end; }
-[data-cockpit=claude] .orbit-cockpit .cockpit-nav-slot .nav-chart-plans > :not(.nav-plan-right),
-[data-cockpit=claude] .orbit-cockpit .cockpit-nav-slot .nav-plan-home { display:none; }
 .itinerary:empty { display:none; }
 .cockpit-map-layout .cockpit-nav-slot {
   left:1.9%; bottom:3.64cqw; width:22.07%; height:22.35cqw;
@@ -1581,6 +1578,15 @@ html[data-cockpit=claude] {
   border-radius:50% !important; clip-path:circle(50%) !important; overflow:hidden; pointer-events:auto !important; background:#04111a;
 }
 [data-cockpit=claude] .orbit-cockpit .cockpit-nav-slot :is(.nav-chart-legend,.nav-chart-plans) { display:none !important; }
+/* Galaxy map shortcut: a chip on the rim of the round scope, outside the map itself. */
+.cockpit-nav-map { display:none; }
+[data-cockpit=claude] .cockpit-map-layout .orbit-cockpit .cockpit-nav-map {
+  display:block; position:absolute; right:-12px; bottom:-6px; z-index:6; pointer-events:auto;
+  padding:.24rem .55rem; border:1px solid #ffe2a3; border-radius:.35rem; background:#e0a948; color:#1a1206;
+  font-size:.74rem; font-weight:800; letter-spacing:.14em; line-height:1; box-shadow:0 2px 6px #000c;
+}
+[data-cockpit=claude] .cockpit-map-layout .orbit-cockpit .cockpit-nav-map:hover,
+[data-cockpit=claude] .cockpit-map-layout .orbit-cockpit .cockpit-nav-map:focus-visible { background:#ffc965; }
 /* System name and Jump at the right of the dash. */
 [data-cockpit=claude] .orbit-cockpit .cockpit-system-label {
   position:absolute !important; inset:auto 14px 10px auto !important; transform:none !important;
