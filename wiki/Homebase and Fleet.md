@@ -19,4 +19,13 @@ Full shields cover 360°. Directional shields cover a 120° forward arc. They ab
 
 Debug fitting ignores power and equipment-count limits. Occupied cells can be replaced. The Reinforced Shield still requires a larger frame and two adjacent cells. Homebase buildings and upgrades finish immediately in debug. Construction, fabrication, hull builds, and refits are free. Physical space, active queues, and the relevant facilities still apply.
 
+Cargo and passenger modules occupy adjacent cells in the same row, including in debug mode. Pathfinder and Courier are Small, Vanguard is Medium, and Bulk Hauler is Large.
+
+| Footprint | Minimum frame | Cargo capacity | Passenger seats |
+| --- | --- | --- | --- |
+| 1×1 | Small | +2 item slots, +25% base material capacity | +20 |
+| 2×1 | Small | +4 item slots, +50% base material capacity | +50 |
+| 3×1 | Medium | +7 item slots, +85% base material capacity | +80 |
+| 4×1 | Large | +10 item slots, +125% base material capacity | +120 |
+
 [[Ships and Economy]] · [[Home]]

@@ -14,8 +14,9 @@ function fittingModuleArt(kind,tier) {
     return '<span class="fitting-module-art fitting-equipment-art" aria-hidden="true" style="--art-x:'+tier*50+'%;--art-y:'+row+'%"></span>';
   }
   const directional=kind==='shield'&&tier>=2;
-  const index=moduleArtCells[kind][directional?tier-2:tier];
-  return '<span class="fitting-module-art'+(directional?' shield-directional-art':'')+'" aria-hidden="true" style="--art-x:'+(index%4)*100/3+'%;--art-y:'+
+  const storage=kind==='cargo'||kind==='passenger';
+  const index=moduleArtCells[kind][storage?0:directional?tier-2:tier];
+  return '<span class="fitting-module-art'+(directional?' shield-directional-art':'')+(storage?' storage-art-'+tier:'')+'" aria-hidden="true" style="--art-x:'+(index%4)*100/3+'%;--art-y:'+
     Math.floor(index/4)*100/3+'%"></span>';
 }
 
@@ -111,12 +112,20 @@ async function moveFittingModule(from,to) {
   document.querySelector('.ship-deck-grid [data-value="'+to+'"]')?.focus({preventScroll:true});
 }
 
+function fittingTileCell(tile,x) {
+  const start=Number(tile.dataset.value);
+  const span=Number(tile.dataset.span);
+  if(!F.debugMode(state)||span<=1||!Number.isFinite(x))return start;
+  const rect=tile.getBoundingClientRect();
+  return start+Math.max(0,Math.min(span-1,Math.floor((x-rect.left)*span/rect.width)));
+}
+
 function wireShipDeck() {
   const grid=document.querySelector('.ship-deck-grid');
   if(!grid)return;
   let source=null;
   const cell=event=>event.target.closest('.fit-cell');
-  const target=event=>source===null||!cell(event)?null:source+'/'+cell(event).dataset.value;
+  const target=event=>source===null||!cell(event)?null:source+'/'+fittingTileCell(cell(event),event.clientX);
   grid.ondragstart=event=>{
     const tile=cell(event);
     if(!tile?.draggable||!event.dataTransfer){event.preventDefault();return;}
@@ -164,7 +173,7 @@ function shipBayMeter(label, value, max, tone, note) {
 }
 function shipBayHead(name, stats) {
   const M = F.modules, frame = logistics.hulls[state.hull ?? 0], paint = M.paintOf(state), [tone, text] = shipBayStatus();
-  return '<header class="bay-head"><div><div class="eyebrow">' + frame.name + ' frame · ' + frame.role + '</div><h2>' + name +
+  return '<header class="bay-head"><div><div class="eyebrow">' + ['Small','Medium','Large'][frame.sizeClass-1] + ' frame · ' + frame.role + '</div><h2>' + name +
     (paint.registry ? ' <span class="bay-registry">' + paint.registry + '</span>' : '') + '</h2></div>' +
     '<span class="bay-status ' + tone + '">' + text + '</span></header>';
 }

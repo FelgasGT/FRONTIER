@@ -43,7 +43,7 @@
       { name:'Vanguard',role:'Combat escort',cells:12,hull:60,slots:1,efficiency:.85,time:1200000,cost:[170,90,24],parts:3,shield:4 },
     ];
     const hullIds=['pathfinder','courier','bulk-hauler','vanguard'];
-    hulls.forEach((hull,index)=>Object.assign(hull,{id:hullIds[index],tier:index<2?1:2,shipyardLevelReq:index<2?1:2,hardpoints:2,grid:{rows:hull.cells/4,cols:4},tags:[index===1?'fast_courier':index===2?'bulk_freighter':index===3?'combat_hull':'exploration_hull']}));
+    hulls.forEach((hull,index)=>Object.assign(hull,{id:hullIds[index],sizeClass:[1,1,3,2][index],tier:index<2?1:2,shipyardLevelReq:index<2?1:2,hardpoints:2,grid:{rows:hull.cells/4,cols:4},tags:[index===1?'fast_courier':index===2?'bulk_freighter':index===3?'combat_hull':'exploration_hull']}));
     const recipes = {
       tools: { lane: 'factory', name: 'Tool kit', cost: [12,0,0], time: 120000, item: 'tools' },
       parts: { lane: 'factory', name: 'Ship components', cost: [18,8,0], time: 180000, item: 'parts' },

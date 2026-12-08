@@ -3,8 +3,18 @@
     const categories = { cargo:'Cargo', drive:'Jump drive', power:'Power Cell', weapon:'Weaponry', scoop:'Scoop', shield:'Shield Generator', survey:'Survey Array', passenger:'Passenger Bay' };
     const cells = 12;
     const specs = {
-      cargo:[{ name:'Cargo rack', size:2, draw:0, cost:[30,14,0] }],
-      passenger:[{ name:'Passenger Bay',size:2,draw:1,cost:[34,18,0] }],
+      cargo:[
+        {name:'Cargo rack',size:2,draw:0,itemSlots:4,materialBonus:.5,cost:[30,14,0]},
+        {name:'Compact Cargo Bay',size:1,draw:0,itemSlots:2,materialBonus:.25,cost:[16,7,0]},
+        {name:'Freight Bay',size:3,minFrame:2,draw:0,itemSlots:7,materialBonus:.85,cost:[52,25,2]},
+        {name:'Bulk Cargo Hold',size:4,minFrame:3,draw:0,itemSlots:10,materialBonus:1.25,cost:[80,40,5]},
+      ],
+      passenger:[
+        {name:'Passenger Bay',size:2,draw:1,seats:50,cost:[34,18,0]},
+        {name:'Compact Passenger Bay',size:1,draw:1,seats:20,cost:[18,9,0]},
+        {name:'Passenger Cabin',size:3,minFrame:2,draw:2,seats:80,cost:[58,32,2]},
+        {name:'Passenger Deck',size:4,minFrame:3,draw:3,seats:120,cost:[92,52,6]},
+      ],
       drive:F.drives.map((drive,tier)=>({ ...drive,size:tier===3?2:1,draw:[2,4,6,9][tier] })),
       power:F.tanks.map((tank,tier)=>({ ...tank,size:1,output:[6,9,13][tier],cost:tier?tank.cost:[18,8,0] })),
       scoop:[
@@ -26,7 +36,7 @@
       weapon:F.weapons.map((weapon,tier)=>({...weapon,cost:tier?weapon.cost:[8,4,0],draw:weapon.type==='Kinetic'?0:weapon.type==='Energy'?1:2,
         ammo:weapon.type==='Kinetic'?1:0})),
     };
-    const identifiers={drive:['survey-drive','veil-drive','halo-drive','slipstream-drive'],power:['scout-cell','reserve-cell','deep-storage'],cargo:['cargo-rack'],passenger:['passenger-bay'],scoop:['field_skimmer','corona_siphon','abyssal_tap'],shield:['shield-generator','reinforced-shield','directional-shield','reinforced-directional-shield'],survey:['survey-array','longwave-survey-array']};
+    const identifiers={drive:['survey-drive','veil-drive','halo-drive','slipstream-drive'],power:['scout-cell','reserve-cell','deep-storage'],cargo:['cargo-rack','compact-cargo-bay','freight-bay','bulk-cargo-hold'],passenger:['passenger-bay','compact-passenger-bay','passenger-cabin','passenger-deck'],scoop:['field_skimmer','corona_siphon','abyssal_tap'],shield:['shield-generator','reinforced-shield','directional-shield','reinforced-directional-shield'],survey:['survey-array','longwave-survey-array']};
     const categoryTags={drive:['jump_drive'],power:['power_supply','fuel_storage'],cargo:['cargo_storage'],passenger:['passenger_transport'],shield:['shield_generator'],survey:['survey_array','deep_scan']};
     for(const [category,list] of Object.entries(specs))list.forEach((definition,index)=>{
       definition.id=identifiers[category]?.[index]||'weapon-'+index;
@@ -37,7 +47,7 @@
         definition.tags=Object.keys(definition.harvestRates).map(rate=>harvestTags[rate]);
         definition.powerDraw=definition.draw;
       }
-      definition.footprint=category==='weapon'?null:[1,definition.size];
+      definition.footprint=category==='weapon'?null:[definition.size,1];
     });
     const blueprints=Object.fromEntries(Object.values(specs).flat().map(definition=>[
       definition.id,definition.category==='scoop'?{...definition,size:definition.footprint}:definition
@@ -250,6 +260,23 @@
     }
     function layout(subject) {
       let current = subject.layout || legacy(subject);
+      if(current.grid.some(item=>item.debugCompact)){
+        const limit=hullSpec(subject).cells;
+        const grid=current.grid.slice();
+        for(const [index,item] of grid.entries()){
+          if(!item.debugCompact)continue;
+          const occupied=new Set(grid.filter((_,position)=>position!==index).flatMap(covered));
+          const full={...item};
+          delete full.debugCompact;
+          const fits=at=>{
+            const tiles=covered({...full,at});
+            return tiles.length&&tiles.every(tile=>tile<limit&&!occupied.has(tile));
+          };
+          const at=fits(item.at)?item.at:Array.from({length:limit},(_,cell)=>cell).find(fits);
+          if(at!==undefined)grid[index]={...full,at};
+        }
+        current={...current,grid};
+      }
       // Existing one-cell shields keep working until replaced, or moved to an available two-cell bay.
       if(current.grid.some(item=>reinforcedShield(item)&&!item.fullShieldBay&&!item.legacyShieldFootprint)){
         current={...current,grid:current.grid.map(item=>reinforcedShield(item)&&!item.fullShieldBay?
@@ -257,7 +284,7 @@
       }
       const tap = current.grid.find(item => item.kind==='scoop' && item.tier===2);
       if (!tap || tap.debugCompact || tap.legacyFootprint === true) return current;
-      const limit = hullSpec(subject).cells;
+      const limit=hullSpec(subject).cells;
       const occupied = new Set(current.grid.filter(item=>item!==tap).flatMap(covered));
       const fits = at => at >= 0 && at + 1 < limit && at % 4 < 3 && !occupied.has(at) && !occupied.has(at+1);
       if (fits(tap.at)) return current;
@@ -272,11 +299,11 @@
       const supply=power.reduce((sum,item)=>sum+spec(item).output,0);
       const hardware=weapons.filter(tier=>tier!==null).map(tier=>specs.weapon[tier]);
       const draw=grid.reduce((sum,item)=>sum+(spec(item).draw||0),0)+hardware.reduce((sum,weapon)=>sum+weapon.draw,0);
-      const cargo=grid.filter(item=>item.kind==='cargo').length;
-      const passengerBays=grid.filter(item=>item.kind==='passenger').length;
+      const cargo=grid.filter(item=>item.kind==='cargo').map(spec);
+      const passengerBays=grid.filter(item=>item.kind==='passenger').map(spec);
       const shape=hullSpec(subject);
       const hullSlots=shape.slots;
-      const bonus=(hullSlots-1+cargo)*.5;
+      const bonus=(hullSlots-1)*.5+cargo.reduce((sum,item)=>sum+item.materialBonus,0);
       const shield=grid.find(item=>item.kind==='shield');
       const array=grid.find(item=>item.kind==='survey');
       const activeTags=[...new Set([...(shape.tags||[]),...grid.flatMap(item=>spec(item).tags),...hardware.flatMap(item=>item.tags)])].sort();
@@ -287,11 +314,11 @@
       return { activeTags,capabilities:activeTags.filter(t=>tagLabels[t]).map(t=>tagLabels[t]),weaponPower,defenseScore:shieldValue+weaponPower, drive, tank:Math.max(0,...power.map(item=>item.tier)), weapon:weapons.find(tier=>tier!==null)??null,
         supply:supply+(perk('forge-master')?3:0),draw,range:Math.round((F.drives[drive].range+Math.max(0,power.length-1)*3+(shape.range||0))*(perk('range-extension')?1.1:1)),
         fuel:power.length?14+power.reduce((sum,item)=>sum+spec(item).capacity-14,0):0,
-        slots:hullSlots+cargo*4, limits:[100,100,20].map(value=>Math.round(value*(1+bonus)*(perk('deep-hold')?1.2:1))),
+        slots:hullSlots+cargo.reduce((sum,item)=>sum+item.itemSlots,0), limits:[100,100,20].map(value=>Math.round(value*(1+bonus)*(perk('deep-hold')?1.2:1))),
         ammo:hardware.reduce((sum,weapon)=>sum+weapon.ammo,0), scoop:grid.find(item=>item.kind==='scoop')?.tier??null,
         shield:shieldValue,recharge:shield?spec(shield).recharge:0,shieldArc:shield?(spec(shield).arc??360):0,
         survey:array?array.tier+1:0,
-        cells:shape.cells,hull:shape.hull,hullArmor:armorOf(assemblyOf(subject)),mass:shape.mass,thrust:shape.thrust,agility:shape.agility,efficiency:shape.efficiency,people:6+passengerBays*50 };
+        cells:shape.cells,hull:shape.hull,hullArmor:armorOf(assemblyOf(subject)),mass:shape.mass,thrust:shape.thrust,agility:shape.agility,efficiency:shape.efficiency,people:6+passengerBays.reduce((sum,item)=>sum+item.seats,0) };
     }
     const stats=calculateShipStats;
     const shieldCovers=(arc,alignment)=>arc>0&&(arc>=360||alignment>=Math.cos(arc*Math.PI/360));
@@ -397,6 +424,8 @@
         }
       }
       if(debugWeapons.some(Boolean))candidate.debugWeapons=debugWeapons;
+      if(placed&&spec(placed).minFrame>F.logistics.hulls[state.hull??0].sizeClass)
+        return {error:spec(placed).minFrame===3?'Requires a large frame.':'Requires a medium or large frame.'};
       if(placed&&reinforcedShield(placed)){
         if(smallFrame(state)&&!placed.legacyShieldFootprint)return {error:'Small hulls take one-cell shields only.'};
         if(!smallFrame(state)){
@@ -412,8 +441,9 @@
         if(placed){
           const limit=hullSpec(state).cells;
           if(!Number.isInteger(placed.at)||placed.at<0||placed.at>=limit)return {error:'Choose a cell within the hull.'};
-          if(placed.at%4+spec(placed).size>4||placed.at+spec(placed).size>limit)placed.debugCompact=true;
-          const tiles=new Set(covered(placed));
+          const footprint=covered(placed);
+          if(!footprint.length||footprint.some(at=>at>=limit))return {error:'That module needs its full footprint in the same row.'};
+          const tiles=new Set(footprint);
           // Occupied cells are replaced, so every installed module stays selectable.
           candidate.grid=candidate.grid.filter(item=>{
             if(item===placed||!covered(item).some(at=>tiles.has(at)))return true;

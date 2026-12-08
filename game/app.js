@@ -3998,17 +3998,16 @@ function renderShip() {
   const targetCell=debug?fitCell:selectedModule?.at??fitCell;
   const cell=(i,deck=false)=>{
     const item=fit.grid.find(item=>M.covered(item).includes(i));
-    const continuation=item&&item.at!==i;
-    if(continuation&&!debug)return '';
-    const width=item&&!debug?M.covered(item).length:1;
+    if(item&&item.at!==i)return '';
+    const width=item?M.covered(item).length:1;
     const movable=deck&&moving!==null&&!M.quote(state,{type:'module-move',target:moving+'/'+i}).error;
     const label=item?M.specs[item.kind][item.tier].name:'Empty cell '+(i+1);
-    const content=continuation?'<span aria-hidden="true">↔</span>':item?fittingModuleArt(item.kind,item.tier)+(deck?
+    const content=item?fittingModuleArt(item.kind,item.tier)+(deck?
       '<small class="fit-tier">T'+(item.tier+1)+'</small>':'<b>'+label+'</b><small>'+M.categories[item.kind]+'</small>'):'<span>+</span>';
     return button(content,
       'fit-select',i,'','class="fit-cell '+(item?'fitted '+item.kind:'empty')+'" aria-label="'+
-      label+(continuation?' · cell '+(i+1):'')+'" aria-pressed="'+(targetCell===i)+
-      '" style="grid-column:'+(i%4+1)+' / span '+width+';grid-row:'+(deck?Math.floor(i/4)+1:1)+'"'+
+      label+'" aria-pressed="'+(targetCell>=i&&targetCell<i+width)+
+      '" data-span="'+width+'" style="grid-column:'+(i%4+1)+' / span '+width+';grid-row:'+(deck?Math.floor(i/4)+1:1)+'"'+
       (deck?' title="'+label+'"'+(item&&canMove?' draggable="true" data-module-origin="'+item.at+'"':'')+(movable?' data-move-target':''):''));
   };
   // One module row per spine segment, labelled with the section it sits in.
@@ -4030,8 +4029,8 @@ function renderShip() {
     const fields=slot==='weapon'?[item.type,item.draw?item.draw+' power':'1 item slot for ammo']:
       slot==='power'?[item.output+' power',item.capacity+' fuel as sole cell']:
       slot==='drive'?[item.range+' ly base range',item.draw+' power',item.size+'×1']:
-      slot==='cargo'?['2×1','+4 item slots','+50% base material capacity',...(debug?[]:['1 ship component'])] :
-      slot==='passenger'?['2×1','1 power','+50 seats']:
+      slot==='cargo'?[item.size+'×1','+'+item.itemSlots+' item slots','+'+Math.round(item.materialBonus*100)+'% base material capacity',...(debug?[]:['1 ship component'])] :
+      slot==='passenger'?[item.size+'×1',item.draw+' power','+'+item.seats+' seats']:
       slot==='shield'?[item.size+'×1',item.arc?'120° forward arc':'360° full coverage',item.draw+' power',item.shield+' shield',item.recharge+' recharge']:
       slot==='survey'?['1×1',item.draw+' power','+'+(tier+1)*6+' ly Spectral Survey','Less nebula interference']:
       [item.footprint.join('×'),item.draw+' power',...Object.entries(item.harvestRates).map(([kind,rate])=>F.harvestProfiles[kind].name+' '+(F.harvestProfiles[kind].fuelPerMinute*rate)+' fuel/min baseline')];
@@ -5100,20 +5099,22 @@ document.addEventListener('click', async event => {
       const M=F.modules, layout=M.layout(state), occupied=new Set(layout.grid.flatMap(M.covered));
       const installed=layout.grid.find(item=>item.kind===slot);
       const width=M.specs[slot][0].size;
-      const open=Array.from({length:M.stats(state).cells},(_,i)=>i).find(i=>i%4+width<=4&&Array.from({length:width},(_,j)=>i+j).every(cell=>!occupied.has(cell)));
+      const positions=Array.from({length:M.stats(state).cells},(_,i)=>i);
+      const open=positions.find(i=>i+width<=positions.length&&i%4+width<=4&&Array.from({length:width},(_,j)=>i+j).every(cell=>!occupied.has(cell)))??
+        (M.specs[slot].some(spec=>spec.size===1)?positions.find(i=>!occupied.has(i)):undefined);
       fitCell=(['drive','scoop','shield','survey'].includes(slot)?installed?.at??open:open??installed?.at)??0;
     }
     renderShip();
     document.querySelector('[data-action=slot][data-value=' + value + ']').focus();
   } else if (['fit-select','fit-point','fit-move','fit-cancel'].includes(action)) {
     shipBay.part=null;
-    if(action==='fit-select'&&target.hasAttribute('data-move-target')){
-      await moveFittingModule(moving,Number(value));
-      return;
-    }
     if(action==='fit-point'){fitPoint=Number(value);slot='weapon';moving=null;}
     if(action==='fit-select'){
-      fitCell=Number(value);
+      fitCell=fittingTileCell(target,event.detail>0?event.clientX:undefined);
+      if(moving!==null&&target.closest('.ship-deck-grid')&&!F.modules.quote(state,{type:'module-move',target:moving+'/'+fitCell}).error){
+        await moveFittingModule(moving,fitCell);
+        return;
+      }
       const item=F.modules.layout(state).grid.find(module=>F.modules.covered(module).includes(fitCell));
       if(item&&moving===null)slot=item.kind;
       if(!item&&slot==='weapon')slot='cargo';

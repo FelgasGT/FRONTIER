@@ -1284,6 +1284,9 @@ dialog.orbital-photo::backdrop { background:#03060e; }
 }
 .fitting-equipment-art{background-image:url("fitting-equipment.webp");background-size:300% 200%}
 .shield-directional-art{filter:hue-rotate(70deg);clip-path:polygon(5% 0,95% 0,100% 72%,72% 100%,28% 100%,0 72%)}
+.storage-art-1{filter:saturate(.7) brightness(.9)}
+.storage-art-2{filter:hue-rotate(20deg) contrast(1.12)}
+.storage-art-3{filter:hue-rotate(-25deg) contrast(1.2)}
 .ship-deck-grid .fitting-module-art{
   position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
   width:min(94%,4.3rem);
