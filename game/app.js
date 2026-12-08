@@ -53,6 +53,9 @@ const bookmarkIcon = (add=false,saved=false) =>
     (add?'<path d="M20 6v6m-3-3h6"/>':'')+'</svg>';
 $('systems-toggle').querySelector('span').innerHTML=bookmarkIcon();
 const orbitalDebugControls=document.querySelector('.system-debug-controls');
+const formulaOneId='0:0:29982002:8';
+const formulaOneScaleKey='frontier.formula-one-planet-scale';
+let formulaOnePlanetsLarge=localStorage.getItem(formulaOneScaleKey)!=='original';
 
 function saveFlight() {
   // Emergency local cache never overwrites the original browser save.
@@ -2657,10 +2660,14 @@ function systemArt(star, surveyed) {
   const framing = Math.min(5,width*.44/halfWidth,height*.37/halfHeight);
   const visualSize=size*camera.scale;
   const orbitalScale = framing*visualSize;
+  const compactMode=compactMotionType(star.type);
+  const companionScale=compactMode?Math.min(framing,1.3)*visualSize:orbitalScale;
+  const companionPlaneRadius=5;
+  const companionRadius=companionPlaneRadius*companionScale;
+  const enlargePlanets=star.id===formulaOneId&&formulaOnePlanetsLarge&&star.companions.length>0;
   const planetClarity=approach?.phase==='transit'?.62+.38*easeJump(Math.max(0,(approach.progress-.68)/.32)):1;
   // Planets stay dark until the system's own spectrum tuning, including after a remote Spectral Survey.
   const bodyReveal=surveyed?1:tuning?.bodyReveal??0;
-  const compactMode=compactMotionType(star.type);
   const supermassive=star.type==='Supermassive black hole';
   const compactFraming=(supermassive ? 1 : Math.min(1,framing/2.5))*(star.compactScale ?? 1);
   if (size===1 && compactMode==='disk') {
@@ -2696,7 +2703,9 @@ function systemArt(star, surveyed) {
       if ((py>=0)!==foreground) continue;
       const normalRadius=F.giantBody(planet.type)?5:3.4;
       const diameter=planet.diameterKm??12742;
-      const radius=compactMode==='disk'
+      const radius=enlargePlanets
+        ? companionPlaneRadius*Math.max(.19,Math.min(.29,.25*(diameter/20000)**.1))
+        : compactMode==='disk'
         ? Math.min(normalRadius,Math.max(.85/framing,horizonRadius*Math.min(.52,(diameter/horizonDiameter)**.42)))
         : solarDiameters>=20
           ? Math.min(normalRadius,starRadius*(diameter/star.diameterKm)**.38)
@@ -2815,7 +2824,7 @@ function systemArt(star, surveyed) {
     else animateOrbitalLayer(art,draw);
     return;
   }
-  const companionScale = compactMode ? Math.min(framing,1.3)*visualSize : orbitalScale;
+
   const showCoreCompanion=star.id==='0:0:520:0'&&star.companions.length>0;
   if(showCoreCompanion){
     const span=diskSpan*compactFraming*visualSize;
@@ -2839,7 +2848,6 @@ function systemArt(star, surveyed) {
     if(showCoreCompanion)return;
     const side = index ? -1 : 1;
     const cx = x + side * companionOffset * orbitalScale, cy = y - 30 * orbitalScale;
-    const companionRadius=5*companionScale;
     const companionId=star.id+'/companion/'+index;
     const companionColor=F.classes[companion.type];
     mark('companion-'+index,cx,cy,companionRadius);
@@ -3750,7 +3758,8 @@ function renderChart() {
   debugToggle.textContent='Debug mode '+(debug?'ON':'OFF');
   debugToggle.setAttribute('aria-pressed',String(debug));
   orbitalDebugControls.querySelector('#orbital-debug-target').innerHTML=(quote?debugTeleportButton(star):'')+
-    (canPreviewMirrorFlare(star)?button('Mirror-Flare','debug-mirror-flare',''):'');
+    (canPreviewMirrorFlare(star)?button('Mirror-Flare','debug-mirror-flare',''):'')+
+    (star.id===formulaOneId&&surveyed?button(formulaOnePlanetsLarge?'Use original planet sizes':'Enlarge planets','formula-one-planet-scale',''):'');
   orbitalDebugControls.querySelector('#debug-coordinate-jump').hidden=!debug||!F.isMorrow(state.galaxy,state.sector);
   orbitalDebugControls.querySelector('#debug-name-jump').hidden=!debug;
   $('routes').innerHTML = [-1, 1].map(direction => {
@@ -5115,6 +5124,13 @@ document.addEventListener('click', async event => {
       $('bookmarks-close').focus();
       showBookmarkStatus(true);
     }else showBookmarkStatus(false);
+    return;
+  }
+  if(action==='formula-one-planet-scale'&&selected===formulaOneId){
+    formulaOnePlanetsLarge=!formulaOnePlanetsLarge;
+    localStorage.setItem(formulaOneScaleKey,formulaOnePlanetsLarge?'large':'original');
+    renderChart();
+    orbitalDebugControls.querySelector('[data-action="formula-one-planet-scale"]')?.focus({preventScroll:true});
     return;
   }
   if(action==='open-system-name'){openHomeSystemName(value);return;}
