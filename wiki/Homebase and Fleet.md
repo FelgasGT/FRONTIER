@@ -50,7 +50,7 @@ The Vanguard has one fixed forward mount. The Bastion has two. Both mount beneat
 | Weapon | Mass | Fitting power | Cost per shot |
 | --- | --- | --- | --- |
 | Rail Gun | 16 t | 5 | 4 slugs, 4 cargo slots reserved for ammunition |
-| Concentrated Laser | 13 t | 9 | 30 capacitor charge |
+| Concentrated Laser | 13 t | 9 | Continuous beam: 24 capacitor charge per second while firing |
 | Chain Bumper | 19 t | 6 | 18 capacitor charge, near contact |
 | Scattergun | 14 t | 4 | 3 slugs, 3 cargo slots reserved for ammunition |
 

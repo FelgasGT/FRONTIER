@@ -43,8 +43,8 @@
       largeWeapon:[
         {name:'Rail Gun',type:'Kinetic',power:34,draw:5,mass:16,ammo:4,magazine:24,rounds:4,cost:[75,39,10],
           strengths:'Long-range armor penetration.',weaknesses:'Slow reload and four slugs per shot.'},
-        {name:'Concentrated Laser',type:'Energy',power:34,draw:9,mass:13,ammo:0,charge:30,cost:[64,50,12],
-          strengths:'A precise forward lance with no ammunition hold.',weaknesses:'Consumes 30 capacitor charge per pulse.'},
+        {name:'Concentrated Laser',type:'Energy',power:34,draw:9,mass:13,ammo:0,charge:24,beam:true,cost:[64,50,12],
+          strengths:'A continuous forward beam that burns for as long as you hold it on target. No ammunition hold.',weaknesses:'Drains 24 capacitor charge per second while firing.'},
         {name:'Chain Bumper',type:'Kinetic',power:36,draw:6,mass:19,ammo:0,charge:18,cost:[56,33,8],
           strengths:'A powered, chain-driven ram that tears through plating up close.',weaknesses:'You need to bring the bow almost into contact. Uses 18 capacitor charge.'},
         {name:'Scattergun',type:'Kinetic',power:28,draw:4,mass:14,ammo:3,magazine:24,rounds:3,cost:[59,35,7],
