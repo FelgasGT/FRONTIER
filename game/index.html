@@ -8,8 +8,8 @@
 <title>FRONTIER | Flight console</title>
 <link rel="icon" href="icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css?v=163">
-<script src="engine.js?v=80" defer></script>
+<link rel="stylesheet" href="style.css?v=164">
+<script src="engine.js?v=81" defer></script>
 <script src="logistics.js?v=29" defer></script>
 <script src="modules.js?v=19" defer></script>
 <script src="contracts.js?v=10" defer></script>
@@ -27,13 +27,12 @@
 <script src="audio.js?v=27" defer></script>
 <script src="comets.js?v=1" defer></script>
 <script src="catalogue.js?v=14" defer></script>
-<script src="combat.js?v=8" defer></script>
-<script src="arena.js?v=2" defer></script>
+<script src="combat.js?v=9" defer></script>
 <script src="oddities.js?v=9" defer></script>
 <script src="ports.js?v=8" defer></script>
 <script src="social.js?v=3" defer></script>
 <script src="career.js?v=4" defer></script>
-<script src="app.js?v=282" defer></script>
+<script src="app.js?v=283" defer></script>
 </head>
 <body>
 <header class="top">
@@ -51,7 +50,7 @@
   <div class="heading">
 
     <nav class="tabs" aria-label="Console views">
-      <button data-view="chart" aria-pressed="true">Star chart</button><button data-view="atlas" aria-pressed="false">Galaxy map</button><button data-view="ship" aria-pressed="false">Pathfinder</button><button data-view="homebase" aria-pressed="false">Homebase</button><button data-view="missions" aria-pressed="false">Missions</button><button data-view="journal" aria-pressed="false">Flight log</button><button data-view="economy" aria-pressed="false">Economy</button><button data-view="library" aria-pressed="false">Library</button><button data-view="catalogue" aria-pressed="false">Catalogue</button><button data-view="arena" aria-pressed="false">Combat arena</button><button data-view="social" aria-pressed="false">Social</button><button id="systems-toggle" type="button" aria-haspopup="dialog" aria-controls="bookmarks-dialog"><span aria-hidden="true"></span>Bookmarks</button>
+      <button data-view="chart" aria-pressed="true">Star chart</button><button data-view="atlas" aria-pressed="false">Galaxy map</button><button data-view="ship" aria-pressed="false">Pathfinder</button><button data-view="homebase" aria-pressed="false">Homebase</button><button data-view="missions" aria-pressed="false">Missions</button><button data-view="journal" aria-pressed="false">Flight log</button><button data-view="economy" aria-pressed="false">Economy</button><button data-view="library" aria-pressed="false">Library</button><button data-view="catalogue" aria-pressed="false">Catalogue</button><button data-view="arena" aria-pressed="false">Combat simulator</button><button data-view="social" aria-pressed="false">Social</button><button id="systems-toggle" type="button" aria-haspopup="dialog" aria-controls="bookmarks-dialog"><span aria-hidden="true"></span>Bookmarks</button>
     </nav>
   </div>
   <section id="chart" class="view chart-layout" data-mobile-pane="chart">
@@ -107,7 +106,7 @@
     <button id="mobile-more" aria-expanded="false" aria-controls="mobile-menu">More</button>
   </nav>
   <div id="mobile-menu" class="mobile-only" hidden>
-    <button data-view="atlas">Galaxy map</button><button data-view="journal">Flight log</button><button data-view="economy">Economy</button><button data-view="library">Library</button><button data-view="catalogue">Catalogue</button><button data-view="arena" aria-pressed="false">Combat arena</button><button data-view="social" aria-pressed="false">Social</button><button type="button" data-action="open-bookmarks">Bookmarks</button>
+    <button data-view="atlas">Galaxy map</button><button data-view="journal">Flight log</button><button data-view="economy">Economy</button><button data-view="library">Library</button><button data-view="catalogue">Catalogue</button><button data-view="arena" aria-pressed="false">Combat simulator</button><button data-view="social" aria-pressed="false">Social</button><button type="button" data-action="open-bookmarks">Bookmarks</button>
   </div>
   <section id="atlas" class="view" hidden></section>
   <section id="ship" class="view" hidden></section>

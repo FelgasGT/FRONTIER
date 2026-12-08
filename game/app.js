@@ -732,9 +732,18 @@ async function change(command,retryConflict=true,stopJob=null) {
   if ((command.type === 'engage' || command.type === 'clan-base-sortie') && state.battle) openCockpitCombat();
   return true;
 }
+// The fight's backdrop is the object where it started: the system's star (or black hole) at the ship's location.
+function combatScene(){
+  const star=F.recordAt(state.seed,state.location);
+  if(!star)return {};
+  const type=surveyedAt(star.id)?star.type:state.deepScans?.[star.id];
+  let active=true;
+  try{if(type&&compactMotionType(type))active=blackHoleActive(worldStore.surveyed(state.seed,star)??star);}catch{}
+  return {id:star.id,name:star.name,type,active};
+}
 function openCockpitCombat(){
-  if(!state.battle||CockpitCombat.active)return;
-  CockpitCombat.open({state,enemy:state.battle.enemy,onEnd:result=>{
+  if(!state.battle||ShipCombat.active)return;
+  ShipCombat.open({state,enemy:state.battle.enemy,scene:combatScene(),onEnd:result=>{
     change({type:'combat-resolve',outcome:result.outcome,hull:result.hull,absorbed:result.absorbed});
   }});
 }
@@ -3837,13 +3846,13 @@ function renderChart() {
       const battle = atTarget && state.battle;
       const tracked = (state.patrolsTracked || []).includes(star.id);
       const hullMax=F.modules.stats(state).hull;
-      const hint=star.encounter==='Alien'?'Bioship · hit the eyes, gills, or the heart when its jaws open.':
-        'Shielded raider · punch a hole in the shield, then strip plating off the bridge or main hull.';
+      const hint=(star.encounter==='Alien'?'Bioship · its plating regrows, so keep hitting one side.':
+        'Shielded raider · drop its shield, then work on its weakest plating.')+' W/S thrust, A/D turn, Q/E strafe, aim with the mouse.';
       combat = '<div class="combat"><h3>' + star.encounter + ' patrol</h3><p class="detail-note">Weak to ' + enemy.weak +
         ' · resists ' + enemy.resist + '</p>' + (battle ?
           '<div class="battle-meter"><label>Hull <strong>' + battle.hull + '/'+hullMax+'</strong><progress max="'+hullMax+'" value="' + battle.hull +
           '"></progress></label></div><p class="detail-note">'+hint+'</p><div class="actions">' +
-          button('Enter cockpit', 'combat-open', star.id, '', 'class="primary"') + button('Disengage', 'retreat', '') + '</div>' :
+          button('Launch into combat', 'combat-open', star.id, '', 'class="primary"') + button('Disengage', 'retreat', '') + '</div>' :
           atTarget && !state.battle ? tracked ? '<div class="actions">' +
             button('Engage patrol', 'engage', '', state.scoop ? 'Fuel collection in progress.' : state.weapon===null?'Install a weapon first.':'') + '</div>' :
             puzzle?.mode === 'patrol' ? contactPanel(F.patrolSignal(star), true) :
@@ -4765,7 +4774,7 @@ function renderMissions() {
   if (view === 'library') renderLibrary();
   if (view === 'economy') renderEconomy();
   if (view === 'catalogue') renderCatalogue();
-  if (view === 'arena') CombatArena.render($('arena'),state);
+  if (view === 'arena') ShipCombat.renderPractice($('arena'),state,combatScene());
   if (view === 'social') FrontierSocial.mount($('social'));
   if (view === 'journal') {
     $('journal').innerHTML = '<div class="journal-inner"><h2>Flight log</h2><p class="subtle">' + F.surveys(state).length +

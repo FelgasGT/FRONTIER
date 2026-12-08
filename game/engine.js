@@ -1343,7 +1343,7 @@
     let message, kind = 'flight', scanned;
     const fail = error => ({ error, state });
     if(next.interstice&&command.type!=='exit-interstice')return fail('Leave In-Between before taking another flight action.');
-    if (next.battle && !['fire', 'guard', 'retreat', 'debug-mode', 'debug-fuel', 'debug-jumps', 'bookmark-add', 'bookmark-remove'].includes(command.type)) {
+    if (next.battle && !['retreat', 'debug-mode', 'debug-fuel', 'debug-jumps', 'bookmark-add', 'bookmark-remove'].includes(command.type)) {
       return fail('Finish the engagement or disengage first.');
     }
     if (command.type.startsWith('base-')) {
@@ -1697,58 +1697,6 @@
         message = 'Tracked a ' + here.encounter.toLowerCase() + ' patrol at ' + here.name + '.';
         kind = 'combat';
         break;
-      case 'guard':
-      case 'fire': {
-        const battle = next.battle;
-        if (!battle) return fail('No active engagement.');
-        const enemy = opponents[battle.enemy];
-        const guarding = command.type === 'guard';
-        const hardpoints=api.modules.layout(next).weapons;
-        const selection=command.target;
-        const armed=selection===undefined||selection===''||selection==='all'?hardpoints:
-          selection==='0'||selection==='1'?[hardpoints[Number(selection)]]:[];
-        const volley=armed.filter(tier=>tier!==null).map(tier=>weapons[tier]);
-        if(!guarding&&!volley.length)return fail('That hardpoint has no mounted weapon.');
-        const strike = battle.turn % 3 === 0 ? enemy.damage + 6 : enemy.damage;
-        const incoming = guarding ? Math.ceil(strike / 4) : strike;
-        const dealt = guarding ? 0 : volley.reduce((damage,weapon,i)=>{
-          const multiplier=weapon.type===enemy.weak?1.65:weapon.type===enemy.resist?.7:1;
-          return damage+Math.round((weapon.power+(battle.focused&&i===0?6:0))*multiplier*(perk(next,'weapons-tuning')?1.1:1));
-        },0);
-        battle.hp -= dealt;
-        if (battle.hp <= 0) {
-          const spoils = perk(next,'warlord') ? enemy.reward.map(n => Math.ceil(n * 1.5)) : enemy.reward;
-          const overflow = logistics.cargoError(next,spoils);
-          if (overflow) next.cargoDrops[here.id] = spoils;
-          else logistics.addCargo(next,spoils);
-          next.victories.push(here.id);
-          next.battle = null;
-          message = overflow ? 'Patrol defeated. Its cargo remains here until you have space.' :
-            'Patrol defeated. Loaded ' + spoils.map((amount, i) =>
-              amount ? amount + ' ' + resources[i].toLowerCase() : '').filter(Boolean).join(', ') + '.';
-        } else {
-          const fit=api.modules.stats(next);
-          const type=battle.enemy==='Pirate'?(battle.turn%3===0?'Missile':'Kinetic'):(battle.turn%3===0?'Energy':'Disruption');
-          const hit=Math.round(incoming*(1-(fit.countermeasures[type]??0)));
-          const absorbed=Math.min(battle.shield??fit.shield,hit);
-          const hullDamage=hit-absorbed;
-          battle.shield=Math.min(fit.shield,(battle.shield??fit.shield)-absorbed+(guarding?fit.recharge:0));
-          next.shieldAbsorbed=(next.shieldAbsorbed||0)+absorbed;
-          battle.hull -= hullDamage;
-          next.hullHP=Math.max(1,battle.hull);
-          battle.focused = guarding;
-          battle.turn++;
-          const damage=hullDamage+' hull damage'+(absorbed?' · '+absorbed+' shield absorbed':'');
-          message = guarding ? 'Guarded · '+damage+'. Next shot charged.' :
-            'Dealt '+dealt+' damage · took '+damage+'.';
-          if (battle.hull <= 0) {
-            next.battle = null;
-            message = 'Emergency disengagement with 1 hull. Land at homebase for repairs.';
-          }
-        }
-        kind = 'combat';
-        break;
-      }
       case 'retreat':
         if (!next.battle) return fail('No active engagement.');
         next.hullHP=Math.max(1,next.battle.hull);

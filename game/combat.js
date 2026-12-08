@@ -1,1024 +1,773 @@
 'use strict';
-// First-person, on-rails cockpit combat. The Pathfinder flies a fixed orbit around the
-// patrol; the pilot aims, routes power and manages weapon heat. The result is sent to
-// the server as one `combat-resolve` command when the engagement ends.
-const CockpitCombat = (() => {
+// Real-time combat seen from above. W/S thrust, A/D turn, Q/E strafe; weapons are turrets that track the pointer
+// through 360°. Each side of a hull carries its own armor, so hits strip that side before they reach the hull.
+// A real engagement sends one `combat-resolve` command when it ends; practice runs send nothing.
+const ShipCombat = (() => {
   const TAU = Math.PI * 2;
-  const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-  const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
-  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-  const len = a => Math.hypot(a[0], a[1], a[2]);
-  const norm = a => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
-  const lerp = (a, b, t) => a + (b - a) * t;
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const rand = (lo, hi) => lo + Math.random() * (hi - lo);
-  function mat3(a, b) {
-    const r = new Array(9);
-    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++)
-      r[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j];
-    return r;
-  }
-  function rot(yaw, pitch, roll) {
-    const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), cr = Math.cos(roll), sr = Math.sin(roll);
-    return mat3(mat3([cy, 0, sy, 0, 1, 0, -sy, 0, cy], [1, 0, 0, 0, cp, -sp, 0, sp, cp]), [cr, -sr, 0, sr, cr, 0, 0, 0, 1]);
-  }
-  const apply = (m, v) => [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]];
-  const applyT = (m, v) => [m[0] * v[0] + m[3] * v[1] + m[6] * v[2], m[1] * v[0] + m[4] * v[1] + m[7] * v[2], m[2] * v[0] + m[5] * v[1] + m[8] * v[2]];
-  const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-  const mix = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
-  const rgba = (c, k = 1, a = 1) => 'rgba(' + Math.round(clamp(c[0] * k, 0, 255)) + ',' + Math.round(clamp(c[1] * k, 0, 255)) + ',' +
-    Math.round(clamp(c[2] * k, 0, 255)) + ',' + a + ')';
+  const wrap = a => { a = (a + Math.PI) % TAU; return a < 0 ? a + TAU - Math.PI : a - Math.PI; };
+  const toward = (a, b, step) => { const d = wrap(b - a); return Math.abs(d) <= step ? b : a + Math.sign(d) * step; };
+  const FACINGS = ['front', 'right', 'rear', 'left'];
+  const FACING_NAMES = { front: 'Front', right: 'Starboard', rear: 'Rear', left: 'Port' };
 
-  // ---------- Mesh construction ----------
-  const PROFILE = {
-    rect: [[-1, 1], [1, 1], [1, -1], [-1, -1]],
-    oct: [[-.55, 1], [.55, 1], [1, .45], [1, -.45], [.55, -1], [-.55, -1], [-1, -.45], [-1, .45]],
+  // How each damage type treats shields, armor plating and bare hull.
+  const TYPES = {
+    Energy: { shield: 1, armor: .8, hull: 1 },
+    Kinetic: { shield: .6, armor: 1.4, hull: 1 },
+    Disruption: { shield: 1.8, armor: .45, hull: .6 },
+    Missile: { shield: .5, armor: 1.25, hull: 1.4 },
   };
-  const circle = n => Array.from({ length: n }, (_, i) => [Math.cos(i / n * TAU), Math.sin(i / n * TAU)]);
-  function newell(pts) {
-    let x = 0, y = 0, z = 0;
-    for (let i = 0; i < pts.length; i++) {
-      const a = pts[i], b = pts[(i + 1) % pts.length];
-      x += (a[1] - b[1]) * (a[2] + b[2]); y += (a[2] - b[2]) * (a[0] + b[0]); z += (a[0] - b[0]) * (a[1] + b[1]);
-    }
-    return [x, y, z];
-  }
-  const centroid = pts => mul(pts.reduce(add, [0, 0, 0]), 1 / pts.length);
-  function part(opts = {}) { return { verts: [], faces: [], pivot: opts.pivot || [0, 0, 0], anim: opts.anim || null }; }
-  function vert(p, v) { p.verts.push(v); return p.verts.length - 1; }
-  function face(p, idx, props, ref) {
-    const pts = idx.map(i => p.verts[i]);
-    let n = newell(pts);
-    if (len(n) < 1e-7) return;
-    if (ref && dot(n, sub(centroid(pts), ref)) < 0) { idx = idx.slice().reverse(); n = mul(n, -1); }
-    p.faces.push({ idx, n: norm(n), color: hex(props.color), section: props.section, glow: props.glow || null });
-  }
-  function loft(p, rings, prof, props, caps = true) {
-    const pick = k => typeof props === 'function' ? props(k) : props;
-    const ids = rings.map(r => prof.map(([a, b]) => vert(p, [(r.x || 0) + a * r.w, (r.y || 0) + b * r.h, r.z])));
-    const center = r => [r.x || 0, r.y || 0, r.z];
-    for (let k = 0; k < rings.length - 1; k++) {
-      const ref = mul(add(center(rings[k]), center(rings[k + 1])), .5);
-      for (let i = 0; i < prof.length; i++) {
-        const j = (i + 1) % prof.length;
-        face(p, [ids[k][i], ids[k][j], ids[k + 1][j], ids[k + 1][i]], pick(k), ref);
-      }
-    }
-    if (caps) {
-      face(p, ids[0].slice(), pick(0), center(rings[1]));
-      face(p, ids.at(-1).slice(), pick(rings.length - 2), center(rings.at(-2)));
-    }
-  }
-  const box = (p, c, s, props) => loft(p, [{ z: c[2] - s[2], w: s[0], h: s[1], x: c[0], y: c[1] },
-    { z: c[2] + s[2], w: s[0], h: s[1], x: c[0], y: c[1] }], PROFILE.rect, props);
-  function sphere(p, c, r, props, lat = 5, lon = 8) {
-    const rings = [];
-    for (let i = 0; i <= lat; i++) {
-      const phi = i / lat * Math.PI;
-      rings.push({ z: c[2] - r * Math.cos(phi), w: r * Math.sin(phi), h: r * Math.sin(phi), x: c[0], y: c[1] });
-    }
-    loft(p, rings, circle(lon), props, false);
-  }
-  function icosphere() {
-    const t = (1 + Math.sqrt(5)) / 2;
-    const v = [[-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]].map(norm);
-    const f = [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
-      [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]];
-    const cache = new Map();
-    const mid = (a, b) => {
-      const k = a < b ? a + '_' + b : b + '_' + a;
-      if (!cache.has(k)) { v.push(norm(mul(add(v[a], v[b]), .5))); cache.set(k, v.length - 1); }
-      return cache.get(k);
-    };
-    const faces = [];
-    for (const [a, b, c] of f) { const ab = mid(a, b), bc = mid(b, c), ca = mid(c, a); faces.push([a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]); }
-    return { verts: v, faces };
-  }
-
-  // Iron Reaver raider: armored industrial hull, outrigger engines, two turrets, shield bubble.
-  function buildRaider() {
-    const hull = part();
-    const plate = ['#857565', '#6e6760'];
-    loft(hull, [{ z: 70, w: 3, h: 2, y: -2 }, { z: 52, w: 12, h: 7, y: -1 }, { z: 30, w: 20, h: 11 }, { z: 5, w: 24, h: 13 },
-      { z: -25, w: 26, h: 14 }, { z: -45, w: 22, h: 12 }, { z: -52, w: 16, h: 9 }], PROFILE.oct,
-      k => ({ color: k < 2 ? (k ? '#7d6a58' : '#8f7c68') : plate[k % 2], section: k < 2 ? 'prow' : 'core' }));
-    box(hull, [0, 14, -10], [5, 2.5, 30], { color: '#4e5058', section: 'core' });
-    for (const side of [-1, 1]) {
-      box(hull, [side * 24.5, 0, -8], [1.6, 8, 16], { color: '#9a5a36', section: 'core' });
-      box(hull, [side * 16, -5, 44], [1.2, 3, 8], { color: '#9a5a36', section: 'prow' });
-      box(hull, [side * 32, -2, -20], [9, 1.6, 12], { color: '#3f434b', section: 'core' });
-      const engine = side < 0 ? 'engineL' : 'engineR';
-      loft(hull, [{ z: 18, w: 4, h: 4, x: side * 42, y: -2 }, { z: 13, w: 7.5, h: 7.5, x: side * 42, y: -2 }, { z: -38, w: 8, h: 8, x: side * 42, y: -2 },
-        { z: -49, w: 6.5, h: 6.5, x: side * 42, y: -2 }, { z: -53, w: 5, h: 5, x: side * 42, y: -2 }], circle(10),
-        k => ({ color: k === 1 ? '#5c5f68' : '#767068', section: engine }));
-      box(hull, [side * 42, 6.5, -12], [1.2, 2, 14], { color: '#9a5a36', section: engine });
-    }
-    // Bridge tower
-    box(hull, [0, 15.5, -24], [5, 3, 9], { color: '#4e5058', section: 'bridge' });
-    loft(hull, [{ z: -6, w: 5, h: 2.5, y: 20 }, { z: -14, w: 9, h: 4.5, y: 20 }, { z: -32, w: 10, h: 5, y: 20 }, { z: -40, w: 7, h: 3.5, y: 19 }],
-      PROFILE.oct, k => ({ color: k ? '#8a7b6b' : '#7a6c5e', section: 'bridge' }));
-    box(hull, [0, 21.3, -12.6], [6.5, 1.3, 1.1], { color: '#9fe3ff', section: 'bridge', glow: '#8fdcff' });
-    box(hull, [0, 27, -34], [.6, 4, 2.5], { color: '#4e5058', section: 'bridge' });
-    // Turrets
-    box(hull, [0, 15.5, 24], [5, 2.5, 5], { color: '#3a3f48', section: 'turretD' });
-    for (const x of [-1.8, 1.8]) box(hull, [x, 16.8, 32], [.8, .8, 8], { color: '#2d3139', section: 'turretD' });
-    box(hull, [0, -15.5, 0], [5, 2.5, 5], { color: '#3a3f48', section: 'turretV' });
-    for (const x of [-1.8, 1.8]) box(hull, [x, -16.6, 8], [.8, .8, 8], { color: '#2d3139', section: 'turretV' });
-    return {
-      parts: [hull],
-      shield: { center: [0, 3, 8], radii: [60, 36, 82] },
-      muzzles: { turretD: [0, 16.8, 40], turretV: [0, -16.6, 16] },
-      nozzles: { engineL: [-42, -2, -55], engineR: [42, -2, -55] },
-    };
-  }
-
-  // Pirate raiders assembled from the same part library as player ships (modules.shipParts / ShipMesh).
-  const RAIDER_CLASSES = [
-    { name: 'Iron Reaver cutter', armor: [0, 0], assembly: { bow: 'scout-nose', engine: 'racer', spine: [
-      { part: 'frame', radial: 'stub-wings', hardpoint: 'turret' }, { part: 'frame', radial: 'drop-tanks', hardpoint: 'mast' }] } },
-    { name: 'Iron Reaver gunship', armor: [12, 10], assembly: { bow: 'armored-prow', engine: 'heavy', spine: [
-      { part: 'armored', radial: 'sponsons', hardpoint: 'turret' }, { part: 'frame', radial: 'stub-wings', hardpoint: 'dish' },
-      { part: 'armored', radial: 'none', hardpoint: 'mast' }] } },
-    { name: 'Iron Reaver hauler', armor: [4, 18], assembly: { bow: 'freight-bow', engine: 'heavy', spine: [
-      { part: 'freight', radial: 'cargo-pods', hardpoint: 'turret' }, { part: 'armored', radial: 'sponsons', hardpoint: 'mast' },
-      { part: 'freight', radial: 'cargo-pods', hardpoint: 'none' }] } },
-  ];
-  const RAIDER_PAINTS = [
-    { primary: '#6e5f50', secondary: '#9a5a36', trim: '#2d3139', pattern: 'hazard', wear: 4 },
-    { primary: '#4a4f45', secondary: '#7a3b2c', trim: '#24272c', pattern: 'camo', wear: 3 },
-    { primary: '#857565', secondary: '#3f434b', trim: '#9a5a36', pattern: 'split', wear: 4 },
-  ].map(p => ({ emblem: 'fang', glow: '#ff8a3a', lights: '#ff3a2a', registry: '', ...p }));
-  function buildRaiderFromParts(cls, paint) {
-    const SCALE = 1.8;
-    const src = ShipMesh.build(cls.assembly, { dorsalWeapons: ['#ff6a3a', '#ff6a3a'] });
-    const midZ = (src.bounds.min[2] + src.bounds.max[2]) / 2;
-    const at = v => [v[0] * SCALE, v[1] * SCALE, (v[2] - midZ) * SCALE];
-    const turretAt = cls.assembly.spine.findIndex(s => s.hardpoint === 'turret');
-    const hull = part();
-    const glowOf = f => f.glow === 'engine' ? paint.glow : f.glow === 'lights' ? paint.lights : f.glow;
-    const sectionOf = f => {
-      const s = f.section;
-      if (s === 'bow') return f.role === 'glass' || f.role === 'metal' ? 'bridge' : 'prow';
-      if (s === 'engine') return f.c[0] < -.5 ? 'engineL' : f.c[0] > .5 ? 'engineR' : 'core';
-      if (s === 'hardpoint:' + turretAt) return 'turretD';
-      return 'core';
-    };
-    const put = (pts, n, color, section, glow) => {
-      const idx = pts.map(p => vert(hull, p));
-      hull.faces.push({ idx, n, color, section, glow: glow || null });
-    };
-    const turret = [];
-    for (const f of src.faces) {
-      const section = sectionOf(f);
-      const color = ShipMesh.faceColor(f, paint);
-      put(f.pts.map(at), f.n, color, section, glowOf(f));
-      if (section === 'turretD') turret.push({ f, color });
-    }
-    // Ventral turret: mirror the dorsal one under the keel.
-    for (const { f, color } of turret) put(f.pts.map(p => at([p[0], -p[1], p[2]])).reverse(), [f.n[0], -f.n[1], f.n[2]], color, 'turretV', glowOf(f));
-    const tip = turret.reduce((best, { f }) => f.c[2] > best[2] ? f.c : best, [0, 0, -Infinity]);
-    const side = sign => {
-      const list = src.nozzles.filter(p => Math.sign(p[0]) === sign);
-      return list.length ? at(list.reduce((a, b) => [a[0] + b[0] / list.length, a[1] + b[1] / list.length, a[2] + b[2] / list.length], [0, 0, 0])) : at([sign * 4, 0, src.bounds.min[2]]);
-    };
-    const b = src.bounds;
-    const half = [0, 1, 2].map(i => (b.max[i] - b.min[i]) / 2 * SCALE);
-    return {
-      parts: [hull],
-      shield: { center: [0, (b.max[1] + b.min[1]) / 2 * SCALE, 0], radii: [half[0] * 1.35 + 10, half[1] * 1.6 + 12, half[2] * 1.18 + 8] },
-      muzzles: { turretD: at([0, tip[1], tip[2] + .5]), turretV: at([0, -tip[1], tip[2] + .5]) },
-      nozzles: { engineL: side(-1), engineR: side(1) },
-    };
-  }
-
-  // Thresher bioship: chitin carapace, eyes, gills and a heart behind opening jaws.
-  function buildBioship(creature) {
-    const body = part();
-    const chitin = ['#5a8580', '#456770', '#6d5d90'];
-    loft(body, [{ z: -95, w: 2, h: 2, y: 4 }, { z: -78, w: 6, h: 6, y: 3 }, { z: -55, w: 14, h: 13, y: 1 }, { z: -30, w: 22, h: 20 },
-      { z: -5, w: 26, h: 23 }, { z: 18, w: 24, h: 21 }, { z: 34, w: 17, h: 15, y: 1 }], circle(10),
-      k => ({ color: chitin[k % 3], section: 'carapace' }), false);
-    face(body, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => 60 + i), { color: '#160b14', section: 'carapace' }, [0, 1, 20]);
-    for (const [z, r] of [[-62, 11], [-38, 19], [-12, 23], [12, 22]]) {
-      loft(body, [{ z: z + 7, w: 3, h: 1, y: r }, { z: z - 5, w: .3, h: .3, y: r + 10 }], PROFILE.rect, { color: '#5d4a72', section: 'carapace' });
-    }
-    for (const side of [-1, 1]) {
-      const gill = side < 0 ? 'gillL' : 'gillR';
-      for (const y of [6, 0, -6]) box(body, [side * 26.2, y, -4], [1.3, 1.4, 9], { color: '#ff6f93', section: gill, glow: '#ff5f87' });
-    }
-    sphere(body, [0, 0, 38], 7.5, { color: '#ff4fd8', section: 'heart', glow: '#ff4fd8' });
-    const jawU = part({ pivot: [0, 5, 34], anim: g => ({ R: rot(0, -.62 * g.enemy.jaw, 0) }) });
-    loft(jawU, [{ z: 34, w: 15, h: 5, y: 5 }, { z: 54, w: 9, h: 3.5, y: 4 }, { z: 66, w: 2, h: 1.5, y: 1.5 }], PROFILE.oct,
-      { color: '#6a8c8a', section: 'carapace' });
-    const jawL = part({ pivot: [0, -5, 34], anim: g => ({ R: rot(0, .5 * g.enemy.jaw, 0) }) });
-    loft(jawL, [{ z: 34, w: 14, h: 5, y: -5 }, { z: 52, w: 8, h: 3.5, y: -4 }, { z: 61, w: 2, h: 1.4, y: -1.5 }], PROFILE.oct,
-      { color: '#58787a', section: 'carapace' });
-    const eyes = ['eyeL', 'eyeR'].map((id, i) => {
-      const center = [(i ? 1 : -1) * 16, 11, 27];
-      const eye = part({ pivot: center, anim: g => ({ S: [1, clamp(g.enemy.eyes[id].lid, .12, 1), 1] }) });
-      sphere(eye, center, 5, { color: '#ffd166', section: id, glow: '#ffd166' }, 4, 8);
-      return eye;
-    });
-    const fins = [-1, 1].map(side => {
-      const fin = part({ pivot: [side * 22, 0, -15], anim: g => ({ R: rot(0, 0, side * .35 * Math.sin(g.t * 2.1)) }) });
-      loft(fin, [{ z: 2, w: 12, h: .9, x: side * 33 }, { z: -28, w: 20, h: .7, x: side * 44 }, { z: -46, w: 6, h: .4, x: side * 54 }],
-        PROFILE.rect, { color: '#5d4f85', section: 'carapace' });
-      return fin;
-    });
-    const tails = [-1, 1].map((side, i) => {
-      const tail = part({ pivot: [side * 2, 4, -92], anim: g => ({ R: rot(.45 * Math.sin(g.t * 1.6 + i * 1.7), 0, 0) }) });
-      loft(tail, [{ z: -92, w: 1.8, h: 1.8, x: side * 2, y: 4 }, { z: -116, w: 1, h: 1, x: side * 6, y: 5 }, { z: -138, w: .3, h: .3, x: side * 3, y: 7 }],
-        circle(6), { color: '#3f5b5b', section: 'carapace' });
-      return tail;
-    });
-    return {
-      parts: [body, jawU, jawL, ...eyes, ...fins, ...tails],
-      shield: null,
-      muzzles: { mouth: [0, 0, 60] },
-      nozzles: {},
-      creature,
-    };
-  }
-
-  // ---------- Combat rules ----------
-  const WEAPONS = {
-    Energy: { kind: 'beam', label: 'Pulse laser', dps: 28, heat: 30, cool: 30, shield: 1, armor: .8, struct: 1, carapace: .45, weak: 1.3 },
-    Kinetic: { kind: 'rail', label: 'Railgun', damage: 34, charge: .85, heat: 32, cool: 20, shield: .6, armor: 1.6, struct: 1.2, carapace: .25, weak: 1.5 },
-    Disruption: { kind: 'ion', label: 'Ion burst', pellets: 6, damage: 5, spread: .045, interval: .55, heat: 20, cool: 26, shield: 3, armor: .15, struct: .15, carapace: .1, weak: .4 },
+  // Heavier plating takes less damage per hit and holds more.
+  const PLATING = { light: { mult: 1, scale: 3.2 }, standard: { mult: .85, scale: 3.4 }, heavy: { mult: .68, scale: 3.6 } };
+  const GUNS = {
+    Energy: { rate: 4.2, speed: 950, range: 900, spread: .025, damage: p => p * .3, heat: 7, color: '#78f4ff', width: 2.2, length: 16 },
+    Kinetic: { rate: .95, speed: 1700, range: 1250, spread: .006, damage: p => p * 1.35, color: '#ffd38a', width: 2.8, length: 34 },
+    Disruption: { rate: 1.4, speed: 780, range: 760, spread: .13, pellets: 3, damage: p => p * .36, color: '#bb94ff', width: 3.4, length: 10 },
+    Missile: { rate: .55, speed: 260, range: 1500, damage: p => p * 1.6, color: '#ffb36b', missile: true },
   };
-  const MISSILE = { kind: 'missile', label: 'Torpedo', damage: 52, shield: .5, armor: 1.2, struct: 1.2, carapace: .6, weak: 1.4 };
-  WEAPONS.Missile={...MISSILE,label:'Guided missile',heat:12,cool:24};
-  const POWER = {
-    balanced: { label: 'Balanced', damage: 1, cool: 1, heatGain: 1, recharge: .5, evade: .15, fov: 62, rail: 1, incoming: 1 },
-    weapons: { label: 'Weapons', damage: 1.22, cool: 1.35, heatGain: .9, recharge: 0, evade: .06, fov: 58, rail: .9, incoming: 1 },
-    shields: { label: 'Shields', damage: .9, cool: .9, heatGain: 1.25, recharge: 1.5, evade: .08, fov: 60, rail: .85, incoming: .8 },
-    engines: { label: 'Engines', damage: .9, cool: 1, heatGain: 1, recharge: .3, evade: .4, fov: 80, rail: 1.7, incoming: 1 },
-  };
-  const SECTION_NAMES = { prow: 'prow', core: 'main hull', bridge: 'bridge', engineL: 'port engine', engineR: 'starboard engine',
-    turretD: 'dorsal turret', turretV: 'ventral turret' };
-  const SHIELD_MAX = 32, BREACH = 6, SHIELD_SIGMA = .42;
-  const LOCK_TIME = .9;
-
-  function opponentStats(kind) {
-    const fallback = kind === 'Alien' ? { damage: 9, weak: 'Kinetic', resist: 'Disruption' } : { damage: 8, weak: 'Disruption', resist: 'Energy' };
-    return globalThis.Frontier?.opponents?.[kind] || fallback;
-  }
-  function makeEnemy(kind) {
-    const stats = opponentStats(kind);
-    const base = { kind, stats, timer: 5.5, volley: 0, telegraph: 0, heavy: false, yawOffset: Math.PI / 2, lastHit: -10 };
-    if (kind === 'Alien') {
-      return { ...base, name: 'Thresher bioship', model: buildBioship(true), integrity: 160, maxIntegrity: 160, jaw: 0, gillsOpen: 0,
-        gillTimer: 0, eyes: { eyeL: { hp: 22, lid: 1, closedUntil: 0, blinkAt: 3 }, eyeR: { hp: 22, lid: 1, closedUntil: 0, blinkAt: 4.5 } },
-        gills: { gillL: { hp: 30 }, gillR: { hp: 30 } }, interval: 6.8, telegraphTime: 1.6 };
-    }
-    let model, name = 'Iron Reaver raider', bonus = [0, 0];
-    try {
-      if (!globalThis.ShipMesh?.faceColor) throw new Error('no part library');
-      const cls = RAIDER_CLASSES[Math.floor(Math.random() * RAIDER_CLASSES.length)];
-      model = buildRaiderFromParts(cls, RAIDER_PAINTS[Math.floor(Math.random() * RAIDER_PAINTS.length)]);
-      name = cls.name; bonus = cls.armor;
-    } catch { model = buildRaider(); }
-    const ico = icosphere();
-    const sections = {};
-    for (const [id, armor, struct] of [['prow', 50 + bonus[0], 60], ['core', 70 + bonus[1], 110], ['bridge', 55, 40], ['engineL', 22, 30], ['engineR', 22, 30],
-      ['turretD', 16, 24], ['turretV', 16, 24]]) sections[id] = { armor, maxArmor: armor, struct, maxStruct: struct, chips: 0 };
-    return { ...base, name, model, sections, ico, shieldStrength: ico.verts.map(() => SHIELD_MAX), shieldHits: [],
-      interval: 6.5, telegraphTime: 1.1 };
-  }
-  function sectionCenters(model) {
-    const sums = {};
-    for (const p of model.parts) for (const f of p.faces) {
-      const c = centroid(f.idx.map(i => p.verts[i]));
-      const s = sums[f.section] ??= { c: [0, 0, 0], n: 0 };
-      s.c = add(s.c, c); s.n++;
-    }
-    return Object.fromEntries(Object.entries(sums).map(([k, v]) => [k, mul(v.c, 1 / v.n)]));
-  }
 
   // ---------- Sound ----------
   const Sound = (() => {
-    let ctx, out, beam, beamGain, hum, humGain;
+    let ctx = null, out = null;
     const allowed = () => { try { return localStorage.getItem('frontier.audio.enabled') !== 'false'; } catch { return true; } };
     function init() {
-      if (!allowed()) return;
+      if (ctx || !allowed()) return;
       const A = globalThis.AudioContext || globalThis.webkitAudioContext;
       if (!A) return;
-      try {
-        if (!ctx) {
-          ctx = new A(); out = ctx.createGain(); out.gain.value = .3; out.connect(ctx.destination);
-          hum = ctx.createOscillator(); hum.type = 'sawtooth'; hum.frequency.value = 55;
-          const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 240;
-          humGain = ctx.createGain(); humGain.gain.value = .05; hum.connect(lp).connect(humGain).connect(out); hum.start();
-          beam = ctx.createOscillator(); beam.type = 'sawtooth'; beam.frequency.value = 180;
-          const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 2;
-          beamGain = ctx.createGain(); beamGain.gain.value = 0; beam.connect(bp).connect(beamGain).connect(out); beam.start();
-        }
-        if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-      } catch { ctx = null; }
+      ctx = new A(); out = ctx.createGain(); out.gain.value = .35; out.connect(ctx.destination);
     }
-    function tone(f0, f1, dur, type = 'sine', vol = .25) {
+    function tone(f0, f1, dur, type = 'square', vol = .12) {
       if (!ctx) return;
-      const t = ctx.currentTime, o = ctx.createOscillator(), gn = ctx.createGain();
+      const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
       o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
-      gn.gain.setValueAtTime(vol, t); gn.gain.exponentialRampToValueAtTime(.001, t + dur);
-      o.connect(gn).connect(out); o.start(t); o.stop(t + dur + .02);
+      g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+      o.connect(g); g.connect(out); o.start(t); o.stop(t + dur + .02);
     }
-    function noise(dur, freq, vol = .3, q = 1) {
+    function noise(dur, freq, vol = .2) {
       if (!ctx) return;
       const t = ctx.currentTime, n = Math.ceil(ctx.sampleRate * dur), buffer = ctx.createBuffer(1, n, ctx.sampleRate), data = buffer.getChannelData(0);
-      for (let i = 0; i < n; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / n);
-      const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), gn = ctx.createGain();
-      src.buffer = buffer; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q; gn.gain.value = vol;
-      src.connect(f).connect(gn).connect(out); src.start(t);
-    }
-    function levels(humLevel, beamLevel, beamPitch) {
-      if (!ctx) return;
-      const t = ctx.currentTime;
-      humGain.gain.setTargetAtTime(humLevel, t, .08);
-      beamGain.gain.setTargetAtTime(beamLevel, t, .03);
-      beam.frequency.setTargetAtTime(beamPitch, t, .05);
+      for (let i = 0; i < n; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 2;
+      const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+      src.buffer = buffer; f.type = 'lowpass'; f.frequency.value = freq; g.gain.value = vol;
+      src.connect(f); f.connect(g); g.connect(out); src.start(t);
     }
     function stop() { if (ctx) { ctx.close().catch(() => {}); ctx = null; } }
-    return { init, tone, noise, levels, stop };
+    return { init, tone, noise, stop };
   })();
+
+  // ---------- Art ----------
+  const images = {};
+  function image(src) {
+    if (!images[src]) { const img = new Image(); img.src = src; images[src] = img; }
+    return images[src];
+  }
+  const ready = img => img && img.complete && img.naturalWidth > 0;
+  const HULL_ART = {
+    ion: { src: 'fitting-pathfinder-relief.webp', nozzles: [[.22, .975], [.78, .975]], flame: '#ffb257' },
+    racer: { src: 'fitting-pathfinder-racer.webp', nozzles: [[.26, .955], [.74, .955]], flame: '#6fb6ff' },
+    heavy: { src: 'fitting-pathfinder-heavy.webp', nozzles: [[.25, .945], [.74, .945]], flame: '#ffa64a' },
+  };
+  // Weapon mounts on the Pathfinder art, as fractions of the image (matches the ship bay's exterior view).
+  const MOUNTS = [[.325, .19], [.675, .19]];
+
+  function grime(ctx, w, h, seed = 1, amount = .18) {
+    let s = seed * 9301 + 49297;
+    const r = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+    ctx.save(); ctx.globalCompositeOperation = 'source-atop';
+    for (let i = 0; i < w * h / 18; i++) {
+      ctx.globalAlpha = r() * amount;
+      ctx.fillStyle = r() < .5 ? '#000' : r() < .5 ? '#6b3a1e' : '#c9b9a0';
+      ctx.fillRect(r() * w, r() * h, 1 + r() * 2, 1 + r() * 2);
+    }
+    ctx.restore();
+  }
+  function sprite(w, h, draw) {
+    const c = document.createElement('canvas'), k = 2;
+    c.width = w * k; c.height = h * k;
+    const ctx = c.getContext('2d'); ctx.scale(k, k);
+    draw(ctx, w, h);
+    return c;
+  }
+  const poly = (ctx, pts) => { ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); };
+  // Sprites face up (-y), like the ship art.
+  function raiderSprite() {
+    return sprite(80, 104, (ctx, w, h) => {
+      const hull = [[40, 4], [50, 26], [62, 20], [70, 46], [78, 74], [64, 96], [52, 88], [28, 88], [16, 96], [2, 74], [10, 46], [18, 20], [30, 26]];
+      poly(ctx, hull); ctx.fillStyle = '#3b3836'; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = '#151312'; ctx.stroke();
+      poly(ctx, [[40, 10], [48, 30], [48, 70], [32, 70], [32, 30]]); ctx.fillStyle = '#55504b'; ctx.fill();
+      poly(ctx, [[12, 50], [30, 44], [30, 74], [8, 76]]); ctx.fillStyle = '#6e2b20'; ctx.fill();
+      poly(ctx, [[68, 50], [50, 44], [50, 74], [72, 76]]); ctx.fill();
+      ctx.fillStyle = '#c99a2e';
+      for (let i = 0; i < 4; i++) { poly(ctx, [[14 + i * 4, 78], [17 + i * 4, 78], [13 + i * 4, 86], [10 + i * 4, 86]]); ctx.fill(); }
+      ctx.strokeStyle = '#1f1c1a'; ctx.lineWidth = 1;
+      for (const y of [36, 52, 64]) { ctx.beginPath(); ctx.moveTo(32, y); ctx.lineTo(48, y); ctx.stroke(); }
+      ctx.fillStyle = '#ff5a3a'; ctx.fillRect(37, 22, 6, 4);
+      ctx.fillStyle = '#2a2624'; ctx.fillRect(22, 86, 12, 10); ctx.fillRect(46, 86, 12, 10);
+      ctx.fillStyle = '#ffb36b'; ctx.fillRect(24, 94, 8, 2); ctx.fillRect(48, 94, 8, 2);
+      grime(ctx, w, h, 7, .28);
+    });
+  }
+  function bioshipSprite() {
+    return sprite(84, 134, (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, w, 0);
+      g.addColorStop(0, '#2c3f4a'); g.addColorStop(.5, '#4d6a6c'); g.addColorStop(1, '#2c3f4a');
+      ctx.fillStyle = '#3a2b4c';
+      for (const s of [-1, 1]) { ctx.beginPath(); ctx.ellipse(42 + s * 26, 70, 16, 34, s * .35, 0, TAU); ctx.fill(); }
+      ctx.beginPath(); ctx.moveTo(42, 2); ctx.bezierCurveTo(74, 20, 74, 90, 46, 126); ctx.lineTo(38, 126); ctx.bezierCurveTo(10, 90, 10, 20, 42, 2);
+      ctx.fillStyle = g; ctx.fill(); ctx.strokeStyle = '#141c22'; ctx.lineWidth = 2; ctx.stroke();
+      for (let i = 0; i < 7; i++) {
+        const y = 22 + i * 13, rx = 20 - Math.abs(i - 2) * 2.2;
+        ctx.beginPath(); ctx.ellipse(42, y, rx, 7, 0, Math.PI, TAU); ctx.fillStyle = i % 2 ? '#587a78' : '#4a6a6a'; ctx.fill();
+        ctx.strokeStyle = '#1b2a2e'; ctx.lineWidth = 1.2; ctx.stroke();
+      }
+      ctx.strokeStyle = '#a7ff8f'; ctx.globalAlpha = .55; ctx.lineWidth = 1;
+      for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(42, 18); ctx.quadraticCurveTo(42 + s * 22, 60, 42 + s * 8, 112); ctx.stroke(); }
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#ff6fd8'; ctx.beginPath(); ctx.ellipse(42, 62, 6, 9, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#d9ff6a'; for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(42 + s * 9, 16, 3, 0, TAU); ctx.fill(); }
+      ctx.strokeStyle = '#2c3f4a'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+      for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(42 + s * 8, 10); ctx.quadraticCurveTo(42 + s * 18, -2, 42 + s * 6, -6); ctx.stroke(); }
+      grime(ctx, w, h, 3, .2);
+    });
+  }
+  function dummySprite() {
+    return sprite(110, 110, (ctx, w, h) => {
+      ctx.fillStyle = '#2d3135'; ctx.fillRect(8, 8, 94, 94);
+      // Plating thickness shows the facing: heavy front, standard starboard, light port and rear.
+      ctx.fillStyle = '#6d7277'; ctx.fillRect(4, 0, 102, 14);
+      ctx.fillStyle = '#585c60'; ctx.fillRect(96, 10, 10, 90);
+      ctx.fillStyle = '#44484c'; ctx.fillRect(4, 10, 6, 90); ctx.fillRect(4, 100, 102, 6);
+      ctx.save(); ctx.beginPath(); ctx.rect(4, 0, 102, 14); ctx.clip();
+      ctx.fillStyle = '#d6a22b'; for (let x = -10; x < 110; x += 14) { poly(ctx, [[x, 14], [x + 7, 14], [x + 21, 0], [x + 14, 0]]); ctx.fill(); }
+      ctx.restore();
+      for (const [r, c] of [[34, '#8a2b22'], [26, '#d9d2c4'], [18, '#8a2b22'], [10, '#d9d2c4'], [4, '#8a2b22']]) {
+        ctx.beginPath(); ctx.arc(55, 56, r, 0, TAU); ctx.fillStyle = c; ctx.fill();
+      }
+      ctx.strokeStyle = '#1a1c1e'; ctx.lineWidth = 1;
+      for (const v of [30, 80]) { ctx.beginPath(); ctx.moveTo(10, v); ctx.lineTo(96, v); ctx.moveTo(v, 14); ctx.lineTo(v, 100); ctx.stroke(); }
+      ctx.fillStyle = '#ffcc55'; for (const [x, y] of [[12, 18], [92, 18], [12, 94], [92, 94]]) ctx.fillRect(x, y, 4, 4);
+      grime(ctx, w, h, 11, .3);
+    });
+  }
+
+  // ---------- Craft ----------
+  function plating(parts, armor, scale = 1) {
+    return Object.fromEntries(FACINGS.map(facing => {
+      const id = armor[facing] || 'standard', part = parts?.[id] || { name: 'Plating', hull: 8 }, kind = PLATING[id] || PLATING.standard;
+      const max = Math.round(part.hull * kind.scale * scale);
+      return [facing, { id, name: part.name, max, hp: max, mult: kind.mult, flash: 0 }];
+    }));
+  }
+  function playerCraft(state, practice) {
+    const F = globalThis.Frontier;
+    const fit = F.modules.stats(state), assembly = F.modules.assemblyOf(state);
+    const art = HULL_ART[assembly.engine] || HULL_ART.ion;
+    const tiers = F.modules.layout(state).weapons;
+    const agility = clamp(fit.agility || .4, .15, 1.2);
+    const hull = practice ? fit.hull : (state.battle?.hull ?? state.hullHP ?? fit.hull);
+    const weapons = tiers.map((tier, slot) => {
+      if (tier === null || tier === undefined) return null;
+      const w = F.weapons[tier], gun = GUNS[w.type] || GUNS.Energy;
+      return { slot, tier, name: w.name, type: w.type, gun, power: w.power * (F.career?.has(state, 'weapons-tuning') ? 1.1 : 1),
+        mount: MOUNTS[slot % MOUNTS.length], angle: 0, cooldown: rand(0, .2), heat: 0, overheated: false, flash: 0 };
+    }).filter(Boolean);
+    return {
+      side: 'player', name: logisticsName(state), L: 104, art, img: image(art.src),
+      x: 0, y: 260, vx: 0, vy: 0, a: -Math.PI / 2, va: 0,
+      accel: 110 + 260 * agility, top: 170 + 210 * agility, turn: 1.1 + 2.2 * agility, turnAccel: 4 + 6 * agility,
+      hullMax: fit.hull, hull: clamp(hull, 1, fit.hull),
+      armor: plating(F.modules.shipParts.armor, F.modules.armorOf(assembly)),
+      shield: fit.shield ? { max: fit.shield * 4, hp: fit.shield * 4, regen: fit.recharge * 2.2, arc: fit.shieldArc || 360, up: false, dir: 0, overload: 0, flash: 0, lastHit: -9 } : null,
+      counters: fit.countermeasures || {}, weapons, missiles: 2 + (fit.missiles || 0), missileCooldown: 0,
+      input: { thrust: 0, strafe: 0, turn: 0 },
+    };
+  }
+  function logisticsName(state) {
+    try {
+      const F = globalThis.Frontier, registry = F.modules.paintOf(state).registry;
+      return F.logistics.hulls[state.hull ?? 0].name + (registry ? ' ' + registry : '');
+    } catch { return 'Pathfinder'; }
+  }
+  function enemyCraft(kind) {
+    const F = globalThis.Frontier, stats = F?.opponents?.[kind] || { hp: 36, weak: 'Disruption', resist: 'Energy' };
+    const parts = { light: { name: 'Light plating', hull: 5 }, standard: { name: 'Standard plating', hull: 8 }, heavy: { name: 'Heavy plating', hull: 16 } };
+    const base = { side: 'enemy', kind, x: rand(-160, 160), y: -520, vx: 0, vy: 0, a: Math.PI / 2, va: 0, input: { thrust: 0, strafe: 0, turn: 0 },
+      weak: stats.weak, resist: stats.resist, counters: {}, missileCooldown: 6, orbit: Math.random() < .5 ? 1 : -1, orbitTimer: rand(4, 7), brain: 'close', brainTimer: 0 };
+    if (kind === 'Dummy') return { ...base, name: 'Target dummy', L: 112, W: 112, sprite: dummySprite(), x: 0, y: -90, a: Math.PI / 2,
+      accel: 0, top: 0, turn: .25, turnAccel: .5, hullMax: 260, hull: 260, weak: null, resist: null,
+      armor: plating(parts, { front: 'heavy', right: 'standard', left: 'light', rear: 'light' }, 1.6),
+      shield: { max: 70, hp: 70, regen: 9, arc: 360, up: true, dir: 0, overload: 0, flash: 0, lastHit: -9 }, guns: [] };
+    if (kind === 'Alien') return { ...base, name: 'Thresher bioship', L: 134, W: 84, sprite: bioshipSprite(),
+      accel: 170, top: 210, turn: 1.7, turnAccel: 4, hullMax: stats.hp * 3.4, hull: stats.hp * 3.4, regrow: 2.2, range: 330,
+      armor: plating(parts, { front: 'heavy', right: 'standard', left: 'standard', rear: 'light' }, 1.1), shield: null,
+      guns: [{ type: 'Energy', rate: 1.2, speed: 620, damage: 3.2, spread: .09, arc: .7, color: '#b6ff7a', width: 4, length: 9, cooldown: 1 },
+        { type: 'Disruption', rate: .2, speed: 520, damage: 2.2, pellets: 9, spread: .5, arc: .9, color: '#e78cff', width: 4, length: 8, cooldown: 4 }] };
+    return { ...base, name: 'Iron Reaver raider', L: 104, W: 80, sprite: raiderSprite(),
+      accel: 190, top: 240, turn: 1.9, turnAccel: 5, hullMax: stats.hp * 3, hull: stats.hp * 3, range: 470,
+      armor: plating(parts, { front: 'heavy', right: 'standard', left: 'standard', rear: 'light' }),
+      shield: { max: 46, hp: 46, regen: 5, arc: 360, up: true, dir: 0, overload: 0, flash: 0, lastHit: -9 },
+      guns: [{ type: 'Kinetic', rate: 1.1, speed: 1000, damage: 2.6, spread: .09, arc: 1, color: '#ffcf7a', width: 2.4, length: 20, cooldown: 1.5 },
+        { type: 'Kinetic', rate: 1.1, speed: 1000, damage: 2.6, spread: .09, arc: 1, color: '#ffcf7a', width: 2.4, length: 20, cooldown: 2 }],
+      missiles: 4 };
+  }
+  const widthOf = c => c.W || (c.img && ready(c.img) ? c.L * c.img.naturalWidth / c.img.naturalHeight : c.L * .61);
+  // A point in the craft's frame: forward is +f, starboard is +s.
+  function local(c, x, y) {
+    const dx = x - c.x, dy = y - c.y, ca = Math.cos(c.a), sa = Math.sin(c.a);
+    return { f: dx * ca + dy * sa, s: -dx * sa + dy * ca };
+  }
+  function world(c, f, s) {
+    const ca = Math.cos(c.a), sa = Math.sin(c.a);
+    return { x: c.x + f * ca - s * sa, y: c.y + f * sa + s * ca };
+  }
+  // Art fractions (u across, v down the image) to world space.
+  const artPoint = (c, u, v) => world(c, (.5 - v) * c.L, (u - .5) * widthOf(c));
+  function facingOf(c, x, y) {
+    const p = local(c, x, y), a = Math.atan2(p.s / (widthOf(c) / 2), p.f / (c.L / 2));
+    if (Math.abs(a) <= Math.PI / 4) return 'front';
+    if (Math.abs(a) >= Math.PI * 3 / 4) return 'rear';
+    return a > 0 ? 'right' : 'left';
+  }
+  function insideHull(c, x, y) {
+    const p = local(c, x, y), w = widthOf(c);
+    return (p.f / (c.L / 2)) ** 2 + (p.s / (w / 2)) ** 2 <= 1;
+  }
+  const shieldRadius = c => Math.max(c.L, widthOf(c)) * .62;
+  function shieldCovers(c, x, y) {
+    const s = c.shield;
+    if (!s || !s.up || s.overload > 0 || s.hp <= 0) return false;
+    if (Math.hypot(x - c.x, y - c.y) > shieldRadius(c)) return false;
+    return s.arc >= 360 || Math.abs(wrap(Math.atan2(y - c.y, x - c.x) - s.dir)) <= s.arc * Math.PI / 360;
+  }
 
   // ---------- Game ----------
   let g = null;
   const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  function loadout(options) {
-    const F = globalThis.Frontier;
-    const state = options.state;
-    let hardpoints = [], hullMax = 40, shieldMax = 0, shieldArc = 0, recharge = 0, hull = 40, missiles = 2, countermeasures = {};
-    if (F && state) {
-      const fit = F.modules.stats(state);
-      hullMax = fit.hull; shieldMax = fit.shield || 0; recharge = fit.recharge || 0;
-      shieldArc = fit.shieldArc;
-      missiles += fit.missiles;
-      countermeasures = fit.countermeasures;
-      hull = options.practice ? hullMax : (state.battle?.hull ?? state.hullHP ?? hullMax);
-      hardpoints = F.modules.layout(state).weapons.map((tier, slot) => tier === null || tier === undefined ? null :
-        { slot, name: F.weapons[tier].name, type: F.weapons[tier].type });
-    }
-    hardpoints = hardpoints.filter(Boolean);
-    if (!hardpoints.length) hardpoints = [{ slot: 0, name: 'Pulse Array', type: 'Energy' }];
-    // Hull sections from the modular assembly: hits land on sections, and a breached section has an effect.
-    let sections = null, model = null, paint = null, agility = .46;
-    if (F?.modules?.assemblyOf && state && globalThis.ShipMesh) {
-      const assembly = F.modules.assemblyOf(state), parts = F.modules.shipParts;
-      paint = F.modules.paintOf(state);
-      agility = F.modules.stats(state).agility ?? .46;
-      const list = [['bow', 'bow', assembly.bow, 'Bow'], ['engine', 'engine', assembly.engine, 'Engine block']];
-      assembly.spine.forEach((s, i) => {
-        list.push(['spine:' + i, 'spine', s.part, 'Spine segment ' + (i + 1)]);
-        if (s.radial !== 'none') list.push(['radial:' + i, 'radial', s.radial, parts.radial[s.radial].name]);
-        if (s.hardpoint !== 'none') list.push(['hardpoint:' + i, 'hardpoint', s.hardpoint, parts.hardpoint[s.hardpoint].name]);
-      });
-      const weights = list.map(([, kind, id]) => Math.max(3, parts[kind][id].hull || parts[kind][id].mass || 3));
-      const total = weights.reduce((a, b) => a + b, 0);
-      sections = list.map(([id, kind, part, name], i) => ({ id, kind, part, name, weight: weights[i], max: Math.max(4, hullMax * weights[i] / total), dmg: 0, broken: false }));
-      model = ShipMesh.build(assembly, { weapons: Object.fromEntries(hardpoints.map(h => [h.slot,h.type])) });
-    }
-    return {
-      sections, model, paint, agility, evadeMul: 1, damageMul: globalThis.FrontierCareer?.has(state, 'weapons-tuning') ? 1.1 : 1,
-      hullMax, hull: clamp(hull, 1, hullMax), shieldMax, shield: shieldMax, shieldArc, recharge, missiles, countermeasures,
-      weapons: hardpoints.map(h => ({ ...h, spec: WEAPONS[h.type] || WEAPONS.Energy, heat: 0, overheated: false, charge: 0, cooldown: 0, flash: 0 })),
-    };
-  }
-
   function open(options) {
-    if (g) return;
-    const enemyKind = options.enemy === 'Alien' ? 'Alien' : 'Pirate';
-    const ship = loadout(options);
-    const enemy = makeEnemy(enemyKind);
-    enemy.centers = sectionCenters(enemy.model);
+    if (g || !globalThis.Frontier) return;
+    const kind = options.practice === 'dummy' ? 'Dummy' : options.enemy === 'Alien' ? 'Alien' : 'Pirate';
     g = {
-      options, enemy, player: ship, t: 0, dt: 0, theta: rand(0, TAU), power: 'balanced', fov: 62, active: 0,
-      missiles: ship.missiles, lock: 0, lockPoint: null, aim: null, firing: false, paused: false, ended: null, spool: 0, spooling: false,
-      particles: [], bolts: [], torpedoes: [], tracers: [], debris: [], cracks: [], flash: 0, glitch: 0, shake: 0, lastPlayerHit: -10,
-      absorbed: 0, messages: [], stars: [], nebulae: [], fade: 0, ending: 0, hintUntil: 6,
-      sun: norm([-.55, .5, .35]), cam: null, frame: null, last: performance.now(),
+      options, practice: Boolean(options.practice), t: 0, last: performance.now(), frame: 0, paused: false, ended: null, ending: 0,
+      player: playerCraft(options.state, options.practice), enemy: enemyCraft(kind),
+      shots: [], missiles: [], particles: [], texts: [], keys: new Set(), pointer: { x: 0, y: 0, sx: 0, sy: 0, down: false },
+      zoom: 1, shake: 0, absorbed: 0, autofire: false, spool: 0, spooling: false, hintUntil: 14, respawn: 0,
+      dummyLog: [],
     };
-    for (let i = 0; i < 520; i++) g.stars.push({ d: norm([rand(-1, 1), rand(-1, 1), rand(-1, 1)]), m: Math.random() ** 3 });
-    const tints = enemyKind === 'Alien' ? ['#5b2a66', '#173f55', '#3a1f4d'] : ['#5a3324', '#1c3350', '#40283a'];
-    for (let i = 0; i < 5; i++) g.nebulae.push({ d: norm([rand(-1, 1), rand(-.5, .7), rand(-1, 1)]), r: rand(.5, 1.1), c: hex(tints[i % 3]) });
     mount();
     Sound.init();
-    say((enemyKind === 'Alien' ? 'Bioship contact. Watch for the jaws opening.' : 'Raider contact. Shields up on the target.'));
+    say(kind === 'Dummy' ? 'Target dummy deployed. Each side carries different plating.' :
+      kind === 'Alien' ? 'Bioship contact. It spits disruptor bursts at close range.' : 'Raider contact. Its shield is up.');
     g.frame = requestAnimationFrame(loop);
   }
 
-  function say(text) {
-    if (!g) return;
-    g.messages.unshift({ text, t: g.t });
-    g.messages = g.messages.slice(0, 3);
-    if (g.dom?.status) g.dom.status.textContent = text;
-  }
-
-  // ---------- DOM ----------
   function mount() {
     const root = document.createElement('div');
-    root.className = 'cockpit-combat';
+    root.className = 'ship-combat';
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-modal', 'true');
-    root.setAttribute('aria-label', 'Cockpit engagement with ' + g.enemy.name);
-    root.innerHTML = '<canvas class="cc-view" aria-label="Cockpit view. Aim with the pointer and hold to fire."></canvas>' +
-      '<div class="cc-controls">' +
-      '<div class="cc-power" role="group" aria-label="Power routing">' +
-      ['weapons', 'shields', 'engines'].map((mode, i) => '<button type="button" data-cc="power" data-mode="' + mode + '" aria-pressed="false">' +
-        POWER[mode].label + ' <kbd>' + (i + 1) + '</kbd></button>').join('') + '</div>' +
-      (g.player.weapons.length > 1 ? '<button type="button" data-cc="swap">Swap weapon <kbd>Q</kbd></button>' : '') +
-      '<button type="button" data-cc="missile">Torpedo <kbd>Space</kbd></button>' +
-      '<button type="button" data-cc="disengage">Disengage <kbd>R</kbd></button>' +
-      '<button type="button" data-cc="pause">Pause <kbd>Esc</kbd></button></div>' +
-      '<p class="cc-status" role="status" aria-live="polite"></p>' +
-      '<div class="cc-panel" hidden></div>';
+    root.setAttribute('aria-label', 'Engagement with ' + g.enemy.name);
+    root.innerHTML = '<canvas class="sc-view" tabindex="0" aria-label="Top-down combat view. W and S thrust, A and D turn, Q and E strafe. Aim with the pointer and hold to fire."></canvas>' +
+      '<div class="sc-controls"><button type="button" data-sc="autofire" aria-pressed="false">Autofire <kbd>V</kbd></button>' +
+      (g.practice ? '' : '<button type="button" data-sc="disengage" aria-pressed="false">Disengage <kbd>J</kbd></button>') +
+      '<button type="button" data-sc="pause">' + (g.practice ? 'Menu' : 'Pause') + ' <kbd>Esc</kbd></button></div>' +
+      '<p class="sc-status" role="status" aria-live="polite"></p><div class="sc-panel" hidden></div>';
     document.body.append(root);
     const canvas = root.querySelector('canvas');
-    g.dom = { root, canvas, ctx: canvas.getContext('2d'), status: root.querySelector('.cc-status'), panel: root.querySelector('.cc-panel') };
+    g.dom = { root, canvas, ctx: canvas.getContext('2d'), status: root.querySelector('.sc-status'), panel: root.querySelector('.sc-panel') };
     resize();
-    g.onResize = () => resize();
+    g.background = paintBackground();
+    g.onResize = () => { resize(); g.background = paintBackground(); };
     addEventListener('resize', g.onResize);
+    const pointer = event => {
+      const r = canvas.getBoundingClientRect();
+      g.pointer.sx = event.clientX - r.left; g.pointer.sy = event.clientY - r.top;
+    };
     canvas.addEventListener('pointermove', pointer);
     canvas.addEventListener('pointerdown', event => {
-      Sound.init();
-      if (event.button === 2) { launchTorpedo(); return; }
-      canvas.setPointerCapture?.(event.pointerId);
-      pointer(event);
-      if (!g.paused && !g.ended) g.firing = true;
+      Sound.init(); pointer(event); canvas.focus({ preventScroll: true });
+      if (g.paused || g.ended) return;
+      if (event.button === 2) { toggleShield(); return; }
+      g.pointer.down = true;
+      try { canvas.setPointerCapture(event.pointerId); } catch {}
     });
-    const release = () => { if (g) g.firing = false; };
+    const release = () => { if (g) g.pointer.down = false; };
     canvas.addEventListener('pointerup', release);
     canvas.addEventListener('pointercancel', release);
     canvas.addEventListener('contextmenu', event => event.preventDefault());
+    canvas.addEventListener('wheel', event => { event.preventDefault(); g.zoom = clamp(g.zoom * (event.deltaY > 0 ? .9 : 1.1), .55, 1.8); }, { passive: false });
     root.addEventListener('click', event => {
-      const button = event.target.closest('button[data-cc]');
+      const button = event.target.closest('button[data-sc]');
       if (!button) return;
       Sound.init();
-      const action = button.dataset.cc;
-      if (action === 'power') setPower(button.dataset.mode);
-      if (action === 'swap') swapWeapon();
-      if (action === 'missile') launchTorpedo();
+      const action = button.dataset.sc;
+      if (action === 'autofire') toggleAutofire();
       if (action === 'disengage') toggleSpool();
       if (action === 'pause') togglePause();
       if (action === 'resume') togglePause(false);
       if (action === 'retreat-now') endGame('retreat');
       if (action === 'finish') finish();
+      canvas.focus({ preventScroll: true });
     });
     g.onKey = event => {
-      if (!g || event.repeat && event.key !== ' ') return;
+      if (!g) return;
       const key = event.key.toLowerCase();
-      if (g.ended && g.ending >= 1 && (key === 'enter' || key === 'escape')) { event.preventDefault(); finish(); return; }
+      if (event.type === 'keyup') { g.keys.delete(key); return; }
+      if (['w', 'a', 's', 'd', 'q', 'e', ' ', 'tab'].includes(key)) event.preventDefault();
+      if (g.ended && g.ending >= 1.6 && (key === 'enter' || key === 'escape')) { event.preventDefault(); finish(); return; }
       if (key === 'escape') { event.preventDefault(); togglePause(); return; }
       if (g.paused || g.ended) return;
-      if (key === '1') setPower('weapons');
-      else if (key === '2') setPower('shields');
-      else if (key === '3') setPower('engines');
-      else if (key === 'q' || key === 'tab') { event.preventDefault(); swapWeapon(); }
-      else if (key === ' ' || key === 'f') { event.preventDefault(); launchTorpedo(); }
-      else if (key === 'r') toggleSpool();
-      else return;
+      g.keys.add(key);
+      if (event.repeat) return;
+      if (key === 'f') toggleShield();
+      else if (key === 'v') toggleAutofire();
+      else if (key === ' ') fireMissile(g.player, g.enemy);
+      else if (key === 'j' && !g.practice) toggleSpool();
     };
     addEventListener('keydown', g.onKey);
+    addEventListener('keyup', g.onKey);
+    g.onBlur = () => g && g.keys.clear();
+    addEventListener('blur', g.onBlur);
     g.onVisibility = () => { if (document.hidden && g && !g.ended) togglePause(true); };
     document.addEventListener('visibilitychange', g.onVisibility);
-    canvas.focus?.();
-    syncControls();
+    canvas.focus({ preventScroll: true });
   }
   function resize() {
-    const { canvas, ctx } = g.dom;
-    const dpr = Math.min(2, devicePixelRatio || 1);
-    g.w = canvas.clientWidth || innerWidth; g.h = canvas.clientHeight || innerHeight;
-    canvas.width = Math.round(g.w * dpr); canvas.height = Math.round(g.h * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (!g.aim) g.aim = [g.w / 2, g.h * .44];
+    const c = g.dom.canvas, dpr = Math.min(2, devicePixelRatio || 1);
+    g.w = c.clientWidth || innerWidth; g.h = c.clientHeight || innerHeight; g.dpr = dpr;
+    c.width = Math.round(g.w * dpr); c.height = Math.round(g.h * dpr);
   }
-  function pointer(event) {
-    const r = g.dom.canvas.getBoundingClientRect();
-    g.aim = [clamp(event.clientX - r.left, 0, g.w), clamp(event.clientY - r.top, 0, g.h)];
+  // The scene behind the fight is the object where the encounter started: the system's star, or whatever stands in for it.
+  function paintBackground() {
+    const pad = 1.12, w = Math.ceil(g.w * pad), h = Math.ceil(g.h * pad), scene = g.options.scene || {};
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const ctx = c.getContext('2d');
+    try {
+      if (typeof backdrop === 'function') backdrop(ctx, w, h, 160, scene.id || 'combat');
+      else { ctx.fillStyle = '#060a14'; ctx.fillRect(0, 0, w, h); }
+      const type = scene.type, x = w * .74, y = h * .3, r = Math.min(w, h) * .15;
+      if (type && type !== 'Rogue system') {
+        if (typeof compactMotionType === 'function' && compactMotionType(type)) {
+          paintCompactMotion(ctx, x, y, type, scene.id, 0, r * 2.2, scene.active ?? true);
+        } else {
+          paintStellarCorona(ctx, x, y, r, type);
+          paintBody(ctx, x, y, r, type, scene.id);
+          const surface = typeof stellarSurface === 'function' ? stellarSurface(scene.id, type) : null;
+          if (surface) paintStellarSurface(ctx, x, y, r, surface);
+        }
+      }
+    } catch (error) { console.warn('Combat backdrop', error); }
+    const v = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * .3, w / 2, h / 2, Math.max(w, h) * .75);
+    v.addColorStop(0, '#0000'); v.addColorStop(1, '#000a');
+    ctx.fillStyle = v; ctx.fillRect(0, 0, w, h);
+    return c;
   }
-  function syncControls() {
-    for (const b of g.dom.root.querySelectorAll('[data-cc=power]')) b.setAttribute('aria-pressed', String(b.dataset.mode === g.power));
-    const torpedo = g.dom.root.querySelector('[data-cc=missile]');
-    if (torpedo) torpedo.disabled = !g.missiles;
-    const disengage = g.dom.root.querySelector('[data-cc=disengage]');
-    if (disengage) disengage.textContent = g.spooling ? 'Cancel jump spool' : 'Disengage';
+
+  function say(text) {
+    if (!g) return;
+    g.message = { text, t: g.t };
+    if (g.dom?.status) g.dom.status.textContent = text;
   }
-  function setPower(mode) {
-    if (g.ended) return;
-    g.power = g.power === mode ? 'balanced' : mode;
-    say('Power routed · ' + POWER[g.power].label.toLowerCase() + '.');
-    Sound.tone(g.power === 'balanced' ? 300 : 520, g.power === 'balanced' ? 220 : 760, .16, 'triangle', .12);
-    syncControls();
+  function syncButtons() {
+    const set = (name, on) => g.dom.root.querySelector('[data-sc="' + name + '"]')?.setAttribute('aria-pressed', String(on));
+    set('autofire', g.autofire); set('disengage', g.spooling);
   }
-  function swapWeapon() {
-    if (g.player.weapons.length < 2) return;
-    g.firing = false;
-    g.player.weapons[g.active].charge = 0;
-    g.active = (g.active + 1) % g.player.weapons.length;
-    say('Hardpoint ' + (g.active + 1) + ' · ' + g.player.weapons[g.active].spec.label + '.');
-    Sound.tone(420, 380, .08, 'square', .08);
+  function toggleShield() {
+    const s = g.player.shield;
+    if (!s) { say('No shield generator fitted.'); return; }
+    if (s.overload > 0) { say('Shield emitters overloaded.'); return; }
+    s.up = !s.up;
+    Sound.tone(s.up ? 300 : 500, s.up ? 700 : 200, .15, 'sine', .08);
+  }
+  function toggleAutofire() {
+    g.autofire = !g.autofire;
+    say(g.autofire ? 'Autofire on: turrets track the target.' : 'Autofire off: turrets follow your aim.');
+    syncButtons();
   }
   function toggleSpool() {
     if (g.ended) return;
     g.spooling = !g.spooling;
     if (!g.spooling) g.spool = 0;
-    say(g.spooling ? 'Jump drive spooling. Hold the line until it is ready.' : 'Jump spool cancelled.');
-    Sound.tone(g.spooling ? 120 : 300, g.spooling ? 480 : 90, .4, 'sawtooth', .08);
-    syncControls();
+    say(g.spooling ? 'Spooling the jump drive. Hold on for five seconds.' : 'Jump spool cancelled.');
+    syncButtons();
   }
   function togglePause(force) {
     if (!g || g.ended) return;
     g.paused = force ?? !g.paused;
-    g.firing = false;
+    g.keys.clear(); g.pointer.down = false;
     const panel = g.dom.panel;
     if (g.paused) {
-      panel.innerHTML = '<h2>Engagement paused</h2><p>The patrol is holding position.</p><div class="actions">' +
-        '<button type="button" data-cc="resume" class="primary">Resume</button><button type="button" data-cc="retreat-now">Disengage now</button></div>';
+      panel.innerHTML = '<h2>' + (g.practice ? 'Combat simulator' : 'Paused') + '</h2>' + controlsHelp() + '<div class="actions">' +
+        '<button type="button" data-sc="resume" class="primary">Resume</button>' +
+        '<button type="button" data-sc="retreat-now">' + (g.practice ? 'End practice' : 'Emergency jump out') + '</button></div>';
       panel.hidden = false;
       panel.querySelector('button').focus();
-    } else { panel.hidden = true; g.last = performance.now(); }
+    } else { panel.hidden = true; g.last = performance.now(); g.dom.canvas.focus({ preventScroll: true }); }
+  }
+  function controlsHelp() {
+    return '<dl class="sc-keys">' + [['W / S', 'Thrust / reverse'], ['A / D', 'Turn'], ['Q / E', 'Strafe'], ['Mouse', 'Aim turrets · hold to fire'],
+      ['Right click · F', 'Raise or lower shields'], ['Space', 'Launch missile'], ['V', 'Autofire on the target'], ['Wheel', 'Zoom']]
+      .concat(g.practice ? [] : [['J', 'Spool jump drive to disengage']]).map(([k, v]) => '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>').join('') + '</dl>';
   }
 
-  // ---------- Camera & projection ----------
-  function camera() {
-    const e = g.enemy;
-    const weave = e.kind === 'Pirate' ? ((e.sections.engineL.struct > 0) + (e.sections.engineR.struct > 0)) / 2 : 1;
-    const t = g.t;
-    const anchor = [0, 0, 0];
-    const radius = 190 + 25 * Math.sin(t * .23);
-    const height = 12 + 32 * Math.sin(t * .17);
-    const pos = add(anchor, [radius * Math.sin(g.theta), height, radius * Math.cos(g.theta)]);
-    const enemyPos = [26 * Math.sin(t * .41) * (.25 + .75 * weave), 13 * Math.sin(t * .57) * (.25 + .75 * weave), 20 * Math.sin(t * .31) * weave];
-    let f = norm(sub(enemyPos, pos));
-    let r = norm(cross([0, 1, 0], f));
-    let u = cross(f, r);
-    // Let the view lean a little toward the crosshair.
-    const ax = (g.aim[0] / g.w - .5) * 2, ay = (g.aim[1] / g.h - .44) * 2;
-    f = norm(add(f, add(mul(r, ax * .07), mul(u, -ay * .05))));
-    r = norm(cross([0, 1, 0], f)); u = cross(f, r);
-    const bank = .1 * Math.sin(t * .3) + (g.power === 'engines' ? .06 * Math.sin(t * 1.3) : 0);
-    const cb = Math.cos(bank), sb = Math.sin(bank);
-    const r2 = add(mul(r, cb), mul(u, sb)), u2 = add(mul(u, cb), mul(r, -sb));
-    const focal = (g.h / 2) / Math.tan(g.fov * Math.PI / 360);
-    return { pos, f, r: r2, u: u2, focal, enemyPos };
+  // ---------- Simulation ----------
+  function loop(now) {
+    if (!g) return;
+    const dt = Math.min(.05, (now - g.last) / 1000);
+    g.last = now;
+    if (!g.paused) { g.t += dt; step(dt); }
+    draw();
+    g.frame = requestAnimationFrame(loop);
   }
-  function toCam(p) { const c = g.cam, d = sub(p, c.pos); return [dot(d, c.r), dot(d, c.u), dot(d, c.f)]; }
-  function project(cp) { if (cp[2] < 2) return null; const c = g.cam; return [g.w / 2 + cp[0] * c.focal / cp[2], g.h / 2 - cp[1] * c.focal / cp[2]]; }
-  function screenRay(sx, sy) { const c = g.cam; return norm(add(mul(c.f, c.focal), add(mul(c.r, sx - g.w / 2), mul(c.u, g.h / 2 - sy)))); }
-
-  // Per-frame ship pose and animated vertices.
-  function poseShip() {
-    const e = g.enemy;
-    const toCamera = sub(g.cam.pos, g.cam.enemyPos);
-    const facing = Math.atan2(toCamera[0], toCamera[2]);
-    const sweep = Math.PI / 2 + 1.15 * Math.sin(g.t * .13 + 1);
-    const want = e.kind === 'Alien' && e.telegraph > 0 ? .15 * Math.sin(g.t) : sweep;
-    e.yawOffset = lerp(e.yawOffset, want, clamp(g.dt * 1.4, 0, 1));
-    e.R = rot(facing + e.yawOffset, .14 * Math.sin(g.t * .27), .22 * Math.sin(g.t * .21));
-    e.P = g.cam.enemyPos;
-    for (const p of e.model.parts) {
-      if (!p.anim) { p.cur = p.verts; p.Rp = null; continue; }
-      const a = p.anim(g);
-      p.Rp = a.R || null;
-      p.cur = p.verts.map(v => {
-        let d = sub(v, p.pivot);
-        if (a.S) d = [d[0] * a.S[0], d[1] * a.S[1], d[2] * a.S[2]];
-        if (a.R) d = apply(a.R, d);
-        return add(p.pivot, d);
-      });
+  function step(dt) {
+    const p = g.player, e = g.enemy;
+    if (!g.ended) {
+      const k = g.keys;
+      p.input.thrust = (k.has('w') ? 1 : 0) - (k.has('s') ? 1 : 0);
+      p.input.turn = (k.has('d') ? 1 : 0) - (k.has('a') ? 1 : 0);
+      p.input.strafe = (k.has('e') ? 1 : 0) - (k.has('q') ? 1 : 0);
+    } else p.input = { thrust: 0, strafe: 0, turn: 0 };
+    g.aim = screenToWorld(g.pointer.sx, g.pointer.sy);
+    if (e.hull > 0) think(e, p, dt);
+    for (const c of [p, e]) if (c.hull > 0) fly(c, dt);
+    if (p.hull > 0 && e.hull > 0 && !(e.kind === 'Dummy' && g.respawn > 0)) collide(p, e);
+    if (p.hull > 0 && !g.ended) playerWeapons(p, e, dt);
+    if (e.hull > 0 && !g.ended) enemyWeapons(e, p, dt);
+    for (const c of [p, e]) shields(c, dt);
+    if (e.regrow && e.hull > 0) for (const f of FACINGS) e.armor[f].hp = Math.min(e.armor[f].max, e.armor[f].hp + e.regrow * dt);
+    moveShots(dt);
+    moveMissiles(dt);
+    for (const c of [p, e]) for (const f of FACINGS) c.armor[f].flash = Math.max(0, c.armor[f].flash - dt * 2);
+    g.particles = g.particles.filter(q => (q.life -= dt) > 0);
+    for (const q of g.particles) { q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 1 - dt * (q.drag ?? 1.5); q.vy *= 1 - dt * (q.drag ?? 1.5); }
+    g.texts = g.texts.filter(t => (t.life -= dt) > 0);
+    for (const t of g.texts) t.y -= 26 * dt;
+    g.shake = Math.max(0, g.shake - dt * 3);
+    if (g.spooling && !g.ended) {
+      g.spool += dt / 5;
+      if (g.spool >= 1) endGame('retreat');
     }
-  }
-  const localToWorld = p => add(g.enemy.P, apply(g.enemy.R, p));
-
-  // ---------- Hit testing ----------
-  function triHit(o, d, a, b, c) {
-    const e1 = sub(b, a), e2 = sub(c, a), p = cross(d, e2), det = dot(e1, p);
-    if (Math.abs(det) < 1e-9) return -1;
-    const inv = 1 / det, s = sub(o, a), u = dot(s, p) * inv;
-    if (u < 0 || u > 1) return -1;
-    const q = cross(s, e1), v = dot(d, q) * inv;
-    if (v < 0 || u + v > 1) return -1;
-    const t = dot(e2, q) * inv;
-    return t > 1e-3 ? t : -1;
-  }
-  function hidden(section) {
-    const e = g.enemy;
-    return e.kind === 'Pirate' && section?.startsWith('turret') && e.sections[section].struct <= 0;
-  }
-  function hullHit(o, d) {
-    let best = null;
-    for (const p of g.enemy.model.parts) for (const f of p.faces) {
-      if (hidden(f.section)) continue;
-      const v = f.idx.map(i => p.cur[i]);
-      for (let k = 1; k < v.length - 1; k++) {
-        const t = triHit(o, d, v[0], v[k], v[k + 1]);
-        if (t > 0 && (!best || t < best.t)) best = { t, section: f.section, point: add(o, mul(d, t)) };
+    if (!g.ended) {
+      if (p.hull <= 0) endGame(g.practice ? 'defeat' : 'defeat');
+      else if (e.hull <= 0) {
+        if (e.kind !== 'Dummy') endGame('victory');
+        else if (!(g.respawn > 0)) dummyDown();
       }
     }
-    return best;
-  }
-  function shieldHit(o, d) {
-    const s = g.enemy.model.shield;
-    if (!s) return null;
-    const oo = [(o[0] - s.center[0]) / s.radii[0], (o[1] - s.center[1]) / s.radii[1], (o[2] - s.center[2]) / s.radii[2]];
-    const dd = [d[0] / s.radii[0], d[1] / s.radii[1], d[2] / s.radii[2]];
-    const a = dot(dd, dd), b = 2 * dot(oo, dd), c = dot(oo, oo) - 1, disc = b * b - 4 * a * c;
-    if (disc < 0) return null;
-    const t = (-b - Math.sqrt(disc)) / (2 * a);
-    if (t <= 0) return null;
-    const unit = add(oo, mul(dd, t));
-    return { t, dir: norm(unit), point: add(o, mul(d, t)) };
-  }
-  function shieldStrengthAt(dir) {
-    const e = g.enemy;
-    let sum = 0, weight = 0;
-    e.ico.verts.forEach((u, i) => { const w = Math.exp((dot(u, dir) - 1) / .03); sum += w * e.shieldStrength[i]; weight += w; });
-    return weight ? sum / weight : 0;
-  }
-  function cast(origin, dirWorld) {
-    const e = g.enemy;
-    const o = applyT(e.R, sub(origin, e.P)), d = applyT(e.R, dirWorld);
-    const hull = hullHit(o, d);
-    const shield = shieldActive() ? shieldHit(o, d) : null;
-    return { hull, shield: shield && (!hull || shield.t < hull.t) ? shield : null };
-  }
-  function shieldActive() { return g.enemy.kind === 'Pirate' && g.enemy.shieldStrength.some(s => s > BREACH); }
-
-  // ---------- Damage ----------
-  function typeMultiplier(type) {
-    const s = g.enemy.stats;
-    return type === s.weak ? 1.65 : type === s.resist ? .7 : 1;
-  }
-  function strike(origin, dirWorld, spec, amount, type) {
-    if (g.ended) return 'miss';
-    const e = g.enemy, hit = cast(origin, dirWorld);
-    const scale = amount * typeMultiplier(type) * (spec.kind === 'missile' ? 1 : POWER[g.power].damage) * (g.player.damageMul || 1);
-    if (hit.shield && shieldStrengthAt(hit.shield.dir) > BREACH) {
-      damageShield(hit.shield.dir, scale * spec.shield);
-      spark(localToWorld(hit.shield.point), [120, 220, 255], spec.kind === 'beam' ? 1 : 5);
-      e.lastHit = g.t;
-      return 'shield';
+    if (g.respawn > 0 && (g.respawn -= dt) <= 0) {
+      Object.assign(e, enemyCraft('Dummy'), { x: e.x, y: e.y, a: e.a });
+      say('Target dummy rebuilt.');
     }
-    if (!hit.hull) return 'miss';
-    e.lastHit = g.t;
-    const world = localToWorld(hit.hull.point);
-    if (e.kind === 'Pirate') hitRaider(hit.hull.section, scale, spec, world);
-    else hitBioship(hit.hull.section, scale, spec, world);
-    return 'hull';
-  }
-  function damageShield(dir, amount) {
-    const e = g.enemy;
-    e.ico.verts.forEach((u, i) => {
-      const c = dot(u, dir);
-      if (c < .3) return;
-      const th = Math.acos(clamp(c, -1, 1));
-      e.shieldStrength[i] = Math.max(0, e.shieldStrength[i] - amount * Math.exp(-th * th / (2 * SHIELD_SIGMA * SHIELD_SIGMA)));
-    });
-    e.shieldHits.push({ dir, t: g.t });
-    if (e.shieldHits.length > 24) e.shieldHits.shift();
-    if (shieldStrengthAt(dir) <= BREACH && !e.breachSaid) { e.breachSaid = g.t; say('Shield breached. Fire through the gap.'); Sound.tone(900, 300, .25, 'square', .08); }
-    if (!shieldActive()) say('Target shield collapsed.');
-  }
-  function hitRaider(id, amount, spec, world) {
-    const e = g.enemy;
-    let s = e.sections[id];
-    if (s.struct <= 0) { id = 'core'; s = e.sections.core; amount *= .5; }
-    if (s.armor > 0) {
-      const before = s.armor;
-      s.armor = Math.max(0, s.armor - amount * spec.armor);
-      const quarter = q => Math.ceil(q / s.maxArmor * 4);
-      if (quarter(s.armor) < quarter(before)) chips(world, 4);
-      spark(world, [255, 190, 120], spec.kind === 'beam' ? 1 : 6);
-      if (s.armor <= 0) { say('Plating stripped · ' + SECTION_NAMES[id] + ' exposed.'); chips(world, 10); Sound.noise(.35, 600, .25); }
-    } else {
-      s.struct = Math.max(0, s.struct - amount * spec.struct * 1.5);
-      spark(world, [255, 140, 60], spec.kind === 'beam' ? 2 : 10);
-      if (s.struct <= 0) {
-        explode(world, 1.3);
-        const outcome = { bridge: 'Bridge destroyed.', core: 'Main hull breached.', engineL: 'Port engine destroyed · the raider is losing speed.',
-          engineR: 'Starboard engine destroyed · the raider is losing speed.', turretD: 'Dorsal turret destroyed.', turretV: 'Ventral turret destroyed.',
-          prow: 'Prow torn open.' }[id];
-        say(outcome);
-      }
+    if (g.ended) {
+      g.ending += dt;
+      if (g.ending >= 1.6 && g.dom.panel.hidden) showResult();
     }
-    if (e.sections.core.struct <= 0 || e.sections.bridge.struct <= 0) endGame('victory');
   }
-  function hitBioship(id, amount, spec, world) {
-    const e = g.enemy;
-    let kind = 'carapace';
-    if ((id === 'eyeL' || id === 'eyeR') && e.eyes[id].hp > 0 && e.eyes[id].lid > .5) kind = 'eye';
-    else if ((id === 'gillL' || id === 'gillR') && e.gills[id].hp > 0 && e.gillsOpen > .5) kind = 'gill';
-    else if (id === 'heart' && e.jaw > .55) kind = 'heart';
-    if (kind === 'carapace') {
-      e.integrity -= amount * spec.carapace;
-      spark(world, [150, 200, 190], spec.kind === 'beam' ? 1 : 3);
-      if (spec.kind !== 'beam' && g.t - (e.deflectSaid || -9) > 6) { e.deflectSaid = g.t; say('Carapace deflects most of it. Wait for a weak point.'); }
-    } else {
-      const d = amount * spec.weak;
-      spark(world, kind === 'heart' ? [255, 90, 220] : [255, 210, 120], spec.kind === 'beam' ? 2 : 12);
-      if (kind === 'heart') {
-        e.integrity -= d * 1.5;
-        if (spec.kind !== 'beam' || g.t - (e.heartSaid || -9) > 4) { e.heartSaid = g.t; say('Direct hit on the heart.'); }
-        Sound.tone(200, 60, .3, 'sine', .25);
-      } else {
-        const organ = kind === 'eye' ? e.eyes[id] : e.gills[id];
-        organ.hp = Math.max(0, organ.hp - d);
-        e.integrity -= d * .6;
-        if (kind === 'eye' && organ.hp > 0) organ.closedUntil = g.t + 1.6;
-        if (organ.hp <= 0) {
-          explode(world, .6);
-          say(kind === 'eye' ? 'Eye destroyed · its aim is failing.' : 'Gill ruptured · the bioship is bleeding.');
-        }
-      }
+  function fly(c, dt) {
+    const { thrust, strafe, turn } = c.input;
+    const fx = Math.cos(c.a), fy = Math.sin(c.a);
+    const forward = thrust > 0 ? c.accel : thrust < 0 ? -c.accel * .6 : 0;
+    const side = strafe * c.accel * .65;
+    c.vx += (fx * forward - fy * side) * dt;
+    c.vy += (fy * forward + fx * side) * dt;
+    if (!thrust && !strafe) { const sp = Math.hypot(c.vx, c.vy), drop = Math.min(sp, c.accel * .35 * dt); if (sp) { c.vx -= c.vx / sp * drop; c.vy -= c.vy / sp * drop; } }
+    const speed = Math.hypot(c.vx, c.vy), top = c.top * (c.shield?.up && c.side === 'player' ? .9 : 1);
+    if (speed > top) { c.vx *= top / speed; c.vy *= top / speed; }
+    c.va = turn ? clamp(c.va + turn * c.turnAccel * dt, -c.turn, c.turn) : toward(c.va, 0, c.turnAccel * 1.4 * dt);
+    c.a = wrap(c.a + c.va * dt);
+    c.x += c.vx * dt; c.y += c.vy * dt;
+    // Soft walls keep the fight together.
+    const d = Math.hypot(c.x, c.y), limit = 2600;
+    if (d > limit) { c.vx -= c.x / d * 160 * dt; c.vy -= c.y / d * 160 * dt; }
+    if (c.side === 'player' && thrust > 0 && Math.random() < .5) exhaust(c);
+  }
+  // Hulls bump off each other; a hard ram scrapes the plating on the side that hit.
+  function collide(a, b) {
+    const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1;
+    const reach = (Math.min(a.L, widthOf(a)) + Math.min(b.L, widthOf(b))) * .5;
+    if (d >= reach) return;
+    const nx = dx / d, ny = dy / d, ma = a.accel ? 1 : 0, mb = b.accel ? 1 : 0, share = ma + mb || 1;
+    a.x -= nx * (reach - d) * ma / share; a.y -= ny * (reach - d) * ma / share;
+    b.x += nx * (reach - d) * mb / share; b.y += ny * (reach - d) * mb / share;
+    const closing = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+    if (closing <= 0) return;
+    const impulse = closing * 1.4;
+    a.vx -= nx * impulse * ma / share; a.vy -= ny * impulse * ma / share;
+    b.vx += nx * impulse * mb / share; b.vy += ny * impulse * mb / share;
+    if (closing > 90) {
+      const x = a.x + nx * reach / 2, y = a.y + ny * reach / 2, hurt = (closing - 90) * .04;
+      strike(a, hurt, 'Kinetic', a.x + nx * widthOf(a) * .3, a.y + ny * widthOf(a) * .3, nx, ny);
+      strike(b, hurt, 'Kinetic', b.x - nx * widthOf(b) * .3, b.y - ny * widthOf(b) * .3, -nx, -ny);
+      spark(x, y, '#ffd28a', 10, nx, ny);
     }
-    if (e.integrity <= 0) endGame('victory');
+  }
+  function exhaust(c) {
+    if (!c.art) return;
+    for (const [u, v] of c.art.nozzles) {
+      const n = artPoint(c, u, v + .02);
+      g.particles.push({ x: n.x, y: n.y, vx: c.vx - Math.cos(c.a) * rand(60, 120) + rand(-10, 10), vy: c.vy - Math.sin(c.a) * rand(60, 120) + rand(-10, 10),
+        life: rand(.2, .45), max: .45, r: rand(1.5, 3), color: c.art.flame, glow: true });
+    }
+  }
+  function shields(c, dt) {
+    const s = c.shield;
+    if (!s) return;
+    s.flash = Math.max(0, s.flash - dt * 3);
+    if (s.overload > 0) { s.overload -= dt; if (s.overload <= 0) { s.hp = s.max * .25; if (c.side === 'player') say('Shield emitters back online.'); } return; }
+    const idle = g.t - s.lastHit > 2;
+    s.hp = Math.min(s.max, s.hp + s.regen * dt * (!s.up ? 1.6 : idle ? .7 : .15));
+    if (c.side === 'player') s.dir = toward(s.dir, Math.atan2(g.aim.y - c.y, g.aim.x - c.x), 6 * dt);
+    else s.dir = Math.atan2(g.player.y - c.y, g.player.x - c.x);
   }
 
-  // ---------- Effects ----------
-  function spark(world, color, count) {
-    for (let i = 0; i < count; i++) g.particles.push({ p: world, v: mul(norm([rand(-1, 1), rand(-1, 1), rand(-1, 1)]), rand(10, 50)),
-      life: rand(.25, .6), age: 0, color, size: rand(1, 2.4) });
+  function lead(from, target, speed) {
+    const dx = target.x - from.x, dy = target.y - from.y, t = Math.hypot(dx, dy) / speed;
+    return { x: target.x + (target.vx - (from.vx || 0)) * t, y: target.y + (target.vy - (from.vy || 0)) * t };
   }
-  function chips(world, count) {
-    for (let i = 0; i < count; i++) g.debris.push({ p: world, v: mul(norm([rand(-1, 1), rand(-1, 1), rand(-1, 1)]), rand(12, 38)),
-      life: rand(1.2, 2.4), age: 0, spin: rand(-8, 8), size: rand(1.6, 3.6) });
-  }
-  function explode(world, scale) {
-    for (let i = 0; i < 40 * scale; i++) g.particles.push({ p: world, v: mul(norm([rand(-1, 1), rand(-1, 1), rand(-1, 1)]), rand(10, 80) * scale),
-      life: rand(.5, 1.3), age: 0, color: Math.random() < .5 ? [255, 160, 70] : [255, 230, 170], size: rand(2, 5) * scale });
-    chips(world, 8 * scale);
-    g.shake = Math.max(g.shake, 4 * scale);
-    Sound.noise(.8 * scale, 180, .45);
-  }
-
-  // ---------- Player weapons ----------
-  function muzzle(slot) { return [g.w * (slot ? .8 : .2), g.h * .97]; }
-  function fireWeapons(dt) {
-    const p = g.player, power = POWER[g.power];
-    p.weapons.forEach((w, i) => {
-      const firingThis = i === g.active && g.firing && !g.paused && !g.ended;
-      const spec = w.spec;
-      w.cooldown = Math.max(0, w.cooldown - dt);
-      w.flash = Math.max(0, w.flash - dt * 4);
-      let heating = false;
-      if (w.overheated && w.heat <= 35) { w.overheated = false; if (i === g.active) say(spec.label + ' cooled. Weapons free.'); }
-      if (spec.kind === 'beam' && firingThis && !w.overheated) {
-        heating = true;
-        w.heat += spec.heat * power.heatGain * dt;
-        w.flash = 1;
-        const result = strike(g.cam.pos, screenRay(...g.aim), spec, spec.dps * dt, w.type);
-        g.beam = { from: muzzle(w.slot), to: g.aim, result };
+  function playerWeapons(p, e, dt) {
+    const target = e.hull > 0 && g.respawn <= 0 ? e : null;
+    for (const w of p.weapons) {
+      const base = artPoint(p, w.mount[0], w.mount[1]);
+      const gun = w.gun;
+      const aim = g.autofire && target ? lead(base, target, gun.speed * (gun.missile ? 1.6 : 1)) : g.aim;
+      const want = Math.atan2(aim.y - base.y, aim.x - base.x) - p.a;
+      w.angle = toward(w.angle, wrap(want), 5 * dt);
+      w.cooldown -= dt; w.flash = Math.max(0, w.flash - dt * 6);
+      if (gun.heat) { w.heat = Math.max(0, w.heat - 22 * dt); if (w.overheated && w.heat < 35) w.overheated = false; }
+      const inRange = target && Math.hypot(target.x - base.x, target.y - base.y) < gun.range;
+      const trigger = g.autofire ? inRange : g.pointer.down;
+      if (!trigger || w.cooldown > 0 || w.overheated || Math.abs(wrap(want - w.angle)) > .14) continue;
+      const dir = p.a + w.angle;
+      if (gun.missile) {
+        if (p.missiles <= 0) continue;
+        launch(p, target, base, dir, gun.damage(w.power));
+        w.cooldown = 1 / gun.rate;
+        continue;
       }
-      if (spec.kind === 'rail') {
-        if (firingThis && !w.overheated && w.cooldown <= 0) { w.charge = Math.min(1, w.charge + dt / (spec.charge * (g.power === 'weapons' ? .75 : 1))); heating = true; }
-        else if (!firingThis && w.charge >= 1 && !w.overheated) {
-          const result = strike(g.cam.pos, screenRay(...g.aim), spec, spec.damage, w.type);
-          g.tracers.push({ from: muzzle(w.slot), to: g.aim.slice(), age: 0, life: .22, color: [170, 220, 255], width: 4, result });
-          w.heat += spec.heat * power.heatGain; w.cooldown = .25; w.charge = 0; w.flash = 1; g.shake = Math.max(g.shake, 2.2);
-          Sound.noise(.25, 2400, .35, .7); Sound.tone(160, 50, .3, 'square', .18);
-        } else if (!firingThis) w.charge = 0;
+      w.cooldown = 1 / gun.rate;
+      w.flash = 1;
+      if (gun.heat) { w.heat += gun.heat; if (w.heat >= 100) { w.overheated = true; say(w.name + ' overheated.'); } }
+      const muzzle = { x: base.x + Math.cos(dir) * 13, y: base.y + Math.sin(dir) * 13 };
+      for (let i = 0; i < (gun.pellets || 1); i++) {
+        const a = dir + rand(-gun.spread, gun.spread);
+        g.shots.push({ owner: 'player', x: muzzle.x, y: muzzle.y, vx: Math.cos(a) * gun.speed + p.vx, vy: Math.sin(a) * gun.speed + p.vy,
+          life: gun.range / gun.speed, damage: gun.damage(w.power), type: w.type, color: gun.color, width: gun.width, length: gun.length });
       }
-      if (spec.kind === 'ion' && firingThis && !w.overheated && w.cooldown <= 0) {
-        const spread = spec.spread * g.h;
-        for (let k = 0; k < spec.pellets; k++) {
-          const target = [g.aim[0] + rand(-1, 1) * spread, g.aim[1] + rand(-1, 1) * spread];
-          const result = strike(g.cam.pos, screenRay(...target), spec, spec.damage, w.type);
-          g.tracers.push({ from: muzzle(w.slot), to: target, age: 0, life: .14, color: [150, 255, 210], width: 2, result });
-        }
-        w.heat += spec.heat * power.heatGain;
-        w.cooldown = spec.interval * (g.power === 'weapons' ? .75 : 1);
-        w.flash = 1;
-        Sound.noise(.12, 3200, .2, 2); Sound.tone(1400, 500, .1, 'square', .05);
-      }
-      if(spec.kind==='missile'&&firingThis&&!w.overheated&&w.cooldown<=0&&g.lock>=LOCK_TIME&&g.missiles){
-        launchTorpedo(w.slot);
-        w.heat+=spec.heat*power.heatGain;
-        w.cooldown=1.5;
-        w.flash=1;
-      }
-      if (!heating) w.heat = Math.max(0, w.heat - spec.cool * power.cool * dt);
-      if (w.heat >= 100 && !w.overheated) {
-        w.heat = 100; w.overheated = true; w.charge = 0;
-        if (i === g.active) { say(spec.label + ' overheated.'); Sound.tone(700, 200, .4, 'sawtooth', .1); }
-      }
-    });
-  }
-  function updateLock(dt) {
-    const hit = cast(g.cam.pos, screenRay(...g.aim));
-    const target = hit.hull || hit.shield;
-    if (target && g.missiles && !g.ended) {
-      const before = g.lock;
-      g.lock = Math.min(LOCK_TIME, g.lock + dt);
-      g.lockPoint = target.point;
-      if (before < LOCK_TIME && g.lock >= LOCK_TIME) Sound.tone(1200, 1500, .12, 'sine', .1);
-    } else g.lock = Math.max(0, g.lock - dt * 2);
-  }
-  function launchTorpedo(slot) {
-    if (!g || g.paused || g.ended) return;
-    if (!g.missiles) { say('Torpedo bay empty.'); return; }
-    if (g.lock < LOCK_TIME || !g.lockPoint) { say('No lock. Hold the crosshair on the target.'); Sound.tone(300, 260, .12, 'square', .06); return; }
-    g.missiles--;
-    const side=slot===undefined?(g.missiles%2?1:-1):(slot===0?-1:1);
-    const start = add(g.cam.pos, add(mul(g.cam.u, -14), mul(g.cam.r, side * 10)));
-    g.torpedoes.push({ p: start, start, local: g.lockPoint, age: 0, dur: 1.25, side });
-    g.lock = 0;
-    say('Torpedo away.');
-    Sound.noise(.6, 500, .3, .5);
-    syncControls();
-  }
-  function updateTorpedoes(dt) {
-    for (const m of g.torpedoes) {
-      m.age += dt;
-      const k = Math.min(1, m.age / m.dur);
-      const target = localToWorld(m.local);
-      const arc = add(mul(g.cam.r, m.side * 30 * Math.sin(k * Math.PI)), mul(g.cam.u, 18 * Math.sin(k * Math.PI)));
-      const prev = m.p;
-      m.p = add(add(mul(m.start, 1 - k), mul(target, k)), arc);
-      g.particles.push({ p: prev, v: [0, 0, 0], life: .5, age: 0, color: [255, 200, 140], size: 1.6 });
-      if (k >= 1) {
-        m.done = true;
-        const dir = norm(sub(target, g.cam.pos));
-        const result = strike(g.cam.pos, dir, MISSILE, MISSILE.damage, 'Explosive');
-        explode(target, result === 'shield' ? .5 : .9);
-      }
+      if (w.type === 'Kinetic') { Sound.noise(.18, 1400, .16); Sound.tone(220, 60, .14, 'sawtooth', .05); }
+      else if (w.type === 'Disruption') Sound.tone(900, 300, .12, 'sine', .05);
+      else Sound.tone(1300, 700, .05, 'square', .025);
     }
-    g.torpedoes = g.torpedoes.filter(m => !m.done);
+  }
+  function fireMissile(from, target) {
+    if (from.missiles <= 0) { say('Missile racks empty.'); return; }
+    if (from.missileCooldown > g.t) return;
+    from.missileCooldown = g.t + .5;
+    launch(from, target, world(from, from.L * .2, 0), from.a, 26);
+  }
+  function launch(from, target, base, dir, damage) {
+    from.missiles--;
+    g.missiles.push({ owner: from.side, x: base.x, y: base.y, vx: from.vx + Math.cos(dir) * 120, vy: from.vy + Math.sin(dir) * 120, a: dir,
+      target: target && target.hull > 0 ? target : null, life: 7, damage, speed: 120 });
+    Sound.noise(.35, 700, .12);
   }
 
   // ---------- Enemy behaviour ----------
-  function updateEnemy(dt) {
-    const e = g.enemy;
-    if (e.kind === 'Pirate') {
-      const regen = g.t - e.lastHit > 2.2;
-      if (regen) e.shieldStrength = e.shieldStrength.map(s => Math.min(SHIELD_MAX, s + 5 * dt));
-      if (regen && shieldActive()) e.breachSaid = 0;
-      e.shieldHits = e.shieldHits.filter(h => g.t - h.t < .6);
-    } else {
-      for (const [id, eye] of Object.entries(e.eyes)) {
-        const open = eye.hp > 0 && g.t > eye.closedUntil && !(g.t > eye.blinkAt && g.t < eye.blinkAt + .22);
-        if (g.t > eye.blinkAt + .22) eye.blinkAt = g.t + rand(2.5, 6);
-        eye.lid = lerp(eye.lid, open ? 1 : 0, clamp(dt * 14, 0, 1));
-        if (eye.hp <= 0) eye.lid = .35;
+  function think(e, p, dt) {
+    if (e.kind === 'Dummy') { e.input = { thrust: 0, strafe: 0, turn: .5 }; e.vx *= 1 - dt; e.vy *= 1 - dt; return; }
+    const dx = p.x - e.x, dy = p.y - e.y, dist = Math.hypot(dx, dy);
+    if ((e.orbitTimer -= dt) <= 0) { e.orbit *= -1; e.orbitTimer = rand(4, 8); }
+    if ((e.brainTimer -= dt) <= 0) {
+      const hurt = e.shield ? e.shield.hp < e.shield.max * .15 : e.hull < e.hullMax * .35;
+      e.brain = hurt && Math.random() < .5 ? 'evade' : 'close';
+      e.brainTimer = rand(2.5, 4.5);
+    }
+    const aim = lead(e, p, 900);
+    const face = Math.atan2(aim.y - e.y, aim.x - e.x);
+    const turnErr = wrap(face - e.a);
+    e.input.turn = Math.abs(turnErr) < .05 ? 0 : Math.sign(turnErr) * Math.min(1, Math.abs(turnErr) * 2);
+    const want = e.brain === 'evade' ? e.range * 1.8 : e.range;
+    e.input.thrust = dist > want + 90 ? 1 : dist < want - 90 ? -1 : 0;
+    e.input.strafe = e.orbit;
+    if (p.hull <= 0 || g.ended) e.input = { thrust: 0, strafe: 0, turn: 0 };
+  }
+  function enemyWeapons(e, p, dt) {
+    if (p.hull <= 0) return;
+    const dist = Math.hypot(p.x - e.x, p.y - e.y);
+    for (const gun of e.guns) {
+      gun.cooldown -= dt;
+      if (gun.cooldown > 0) continue;
+      const aim = lead(e, p, gun.speed);
+      const a = Math.atan2(aim.y - e.y, aim.x - e.x);
+      if (Math.abs(wrap(a - e.a)) > gun.arc || dist > gun.speed * 1.05) continue;
+      gun.cooldown = 1 / gun.rate * rand(.85, 1.2);
+      const muzzle = world(e, e.L * .45, 0);
+      for (let i = 0; i < (gun.pellets || 1); i++) {
+        const d = a + rand(-gun.spread, gun.spread);
+        g.shots.push({ owner: 'enemy', x: muzzle.x, y: muzzle.y, vx: Math.cos(d) * gun.speed + e.vx, vy: Math.sin(d) * gun.speed + e.vy,
+          life: 1.4, damage: gun.damage, type: gun.type, color: gun.color, width: gun.width, length: gun.length });
       }
-      e.gillTimer = Math.max(0, e.gillTimer - dt);
-      e.gillsOpen = lerp(e.gillsOpen, e.gillTimer > 0 ? 1 : 0, clamp(dt * 6, 0, 1));
-      const bleeding = Object.values(e.gills).filter(x => x.hp <= 0).length;
-      if (bleeding && !g.ended) { e.integrity -= bleeding * 1.5 * dt; if (e.integrity <= 0) endGame('victory'); }
-      const jawTarget = e.telegraph > 0 || e.afterFire > 0 ? 1 : 0;
-      e.afterFire = Math.max(0, (e.afterFire || 0) - dt);
-      e.jaw = lerp(e.jaw, jawTarget, clamp(dt * (jawTarget ? 2.4 : 4), 0, 1));
+      if (gun.type === 'Kinetic') Sound.noise(.08, 900, .06); else Sound.tone(500, 260, .1, 'triangle', .04);
     }
-    if (g.ended) return;
-    e.timer -= dt;
-    if (e.timer <= e.telegraphTime && !e.telegraph) {
-      e.volley++;
-      e.heavy = e.volley % 3 === 0;
-      e.telegraph = 1;
-      Sound.tone(e.heavy ? 180 : 260, e.heavy ? 420 : 380, e.telegraphTime, 'sawtooth', e.heavy ? .07 : .04);
-      if (e.heavy) say(e.kind === 'Alien' ? 'Heavy strike · the jaws are opening wide.' : 'Heavy strike charging.');
+    if (e.missiles > 0 && g.t > e.missileCooldown && dist < 1200) {
+      e.missileCooldown = g.t + rand(7, 11);
+      launch(e, p, world(e, 0, 0), e.a, 14);
+      say('Missile inbound.');
     }
-    if (e.timer <= 0) {
-      e.telegraph = 0;
-      e.timer = e.interval;
-      enemyFire();
-    }
-  }
-  function enemyFire() {
-    const e = g.enemy;
-    const damage = e.stats.damage + (e.heavy ? 6 : 0);
-    let sources = [];
-    if (e.kind === 'Pirate') sources = ['turretD', 'turretV'].filter(id => e.sections[id].struct > 0).map(id => e.model.muzzles[id]);
-    else { sources = [e.model.muzzles.mouth]; e.afterFire = .6; e.gillTimer = 2.8; }
-    if (!sources.length) return;
-    const each = e.kind === 'Pirate' ? damage / 2 : damage;
-    const blind = e.kind === 'Alien' ? Object.values(e.eyes).filter(x => x.hp <= 0).length * .18 : 0;
-    const p = g.player;
-    const weaponType=e.kind==='Pirate'?(e.heavy?'Missile':'Kinetic'):(e.heavy?'Energy':'Disruption');
-    const evade = clamp(POWER[g.power].evade * p.evadeMul + (p.agility - .46) * .3 + blind, 0, .85);
-    sources.forEach((local, i) => {
-      const from = localToWorld(local);
-      const evaded = Math.random() < evade;
-      g.bolts.push({ from, age: -i * .12, dur: 1.05, dmg: each, heavy: e.heavy, evaded, weaponType,
-        miss: evaded ? [rand(-1, 1) > 0 ? 1 : -1, rand(-.6, .6)] : [rand(-.08, .08), rand(-.08, .08)],
-        color: e.kind === 'Alien' ? [255, 90, 220] : [255, 120, 60] });
-    });
-    Sound.noise(.3, e.kind === 'Alien' ? 300 : 900, .2, 1.2);
-  }
-  function updateBolts(dt) {
-    for (const b of g.bolts) {
-      b.age += dt;
-      if (b.age < 0) continue;
-      const k = b.age / b.dur;
-      const target = add(g.cam.pos, add(mul(g.cam.r, b.miss[0] * 26), add(mul(g.cam.u, b.miss[1] * 20 - 4), mul(g.cam.f, 6))));
-      b.p = add(mul(b.from, 1 - k), mul(target, k));
-      if (k >= 1) {
-        b.done = true;
-        if (b.evaded) { Sound.noise(.25, 700, .15, 3); if (g.power === 'engines') say('Evaded.'); }
-        else playerHit(b.dmg, b.heavy, b.from, b.weaponType);
-      }
-    }
-    g.bolts = g.bolts.filter(b => !b.done);
-  }
-  function playerHit(amount, heavy, from, weaponType) {
-    if (g.ended) return;
-    const p = g.player;
-    amount *= POWER[g.power].incoming;
-    const reduction=p.countermeasures[weaponType]??0;
-    amount *= 1-reduction;
-    if(reduction)say(weaponType+' hit weakened by countermeasures.');
-    const bow = add(mul(g.cam.f, Math.cos(g.shieldTurn)), mul(g.cam.r, Math.sin(g.shieldTurn)));
-    const alignment = dot(norm(sub(from, g.cam.pos)), bow);
-    const covered = globalThis.Frontier?.modules.shieldCovers(p.shieldArc, alignment);
-    const absorbed = covered ? Math.min(p.shield, amount) : 0;
-    if (!covered && p.shield > 0) say('Hit outside the forward shield.');
-    p.shield -= absorbed;
-    g.absorbed += absorbed;
-    const through = amount - absorbed;
-    p.hull = Math.max(0, p.hull - through);
-    g.lastPlayerHit = g.t;
-    if (through > 0 && p.sections) sectionHit(through);
-    g.flash = Math.min(1, .35 + through / 12);
-    g.shake = Math.max(g.shake, reducedMotion() ? 1 : heavy ? 9 : 5);
-    if (g.power === 'weapons') g.glitch = .7;
-    if (through > 0 && p.hull / p.hullMax < .6 && g.cracks.length < 3) {
-      const x = rand(.15, .85) * g.w, y = rand(.1, .55) * g.h, lines = [];
-      for (let i = 0; i < 4; i++) { let a = rand(0, TAU), px = x, py = y; const seg = [[px, py]]; for (let j = 0; j < 3; j++) { a += rand(-.5, .5); px += Math.cos(a) * rand(10, 26); py += Math.sin(a) * rand(10, 26); seg.push([px, py]); } lines.push(seg); }
-      g.cracks.push(lines);
-    }
-    if (absorbed && !through) Sound.noise(.3, 1500, .25, 1.5); else Sound.noise(.45, 140, .5, .8);
-    if (p.hull <= 0) endGame('defeat');
   }
 
-  function sectionHit(amount) {
-    const p = g.player, live = p.sections.filter(s => !s.broken);
-    if (!live.length) return;
-    let roll = Math.random() * live.reduce((sum, s) => sum + s.weight, 0), s = live[0];
-    for (const item of live) { roll -= item.weight; if (roll <= 0) { s = item; break; } }
-    s.dmg += amount;
-    s.flash = g.t;
-    if (s.dmg < s.max) return;
-    s.broken = true;
-    if (s.kind === 'engine') { p.evadeMul *= .5; say('Engine block breached. Evasion halved.'); }
-    else if (s.kind === 'radial' && s.part === 'sponsons') { p.shieldMax = Math.max(0, p.shieldMax - 2); p.shield = Math.min(p.shield, p.shieldMax); say('Armor sponsons lost. Shield capacity down.'); }
-    else if (s.kind === 'radial') { p.evadeMul *= .85; say(s.name + ' shot away. Agility down.'); }
-    else if (s.kind === 'hardpoint' && s.part === 'emitter') { p.shieldMax = Math.max(0, p.shieldMax - 4); p.shield = Math.min(p.shield, p.shieldMax); say('Shield emitter destroyed.'); }
-    else if (s.kind === 'bow') { g.glitch = 1; say('Bow breached. Sensors flickering.'); }
-    else say(s.name + ' breached.');
+  // ---------- Projectiles and damage ----------
+  function moveShots(dt) {
+    const out = [];
+    for (const s of g.shots) {
+      s.life -= dt;
+      const steps = 2;
+      let hit = false;
+      for (let i = 0; i < steps && !hit; i++) {
+        s.x += s.vx * dt / steps; s.y += s.vy * dt / steps;
+        const target = s.owner === 'player' ? g.enemy : g.player;
+        if (target.hull > 0 && !(target.kind === 'Dummy' && g.respawn > 0)) hit = strike(target, s.damage, s.type, s.x, s.y, s.vx, s.vy);
+      }
+      if (!hit && s.life > 0) out.push(s);
+    }
+    g.shots = out;
   }
-  // Top-down schematic of your own hull on the dashboard, tinted by section damage.
-  function drawSchematic(ctx, x, y, w, h) {
-    const p = g.player;
-    if (!p.model) return;
-    const b = p.model.bounds;
-    const scale = Math.min(w / (b.max[2] - b.min[2] + 4), h / (b.max[0] - b.min[0] + 4));
-    const cam = { pos: [0, 300, (b.min[2] + b.max[2]) / 2], f: [0, -1, 0], r: [0, 0, 1], u: [-1, 0, 0], ortho: scale, cx: x + w / 2, cy: y + h / 2 };
-    const damage = {};
-    for (const s of p.sections) damage[s.id] = s.broken ? 1 : Math.min(.85, s.dmg / s.max) + (g.t - (s.flash ?? -9) < .25 ? .3 : 0);
-    ShipMesh.render(ctx, p.model, cam, p.paint, { damage, static: true, decals: false, plume: .25, t: g.t });
-    const broken = p.sections.filter(s => s.broken).length;
-    ctx.font = '600 10px system-ui, sans-serif'; ctx.textAlign = 'left';
-    ctx.fillStyle = '#7d8899'; ctx.fillText('HULL SECTIONS', x, y - 4);
-    if (broken) { ctx.fillStyle = '#ff8a70'; ctx.textAlign = 'right'; ctx.fillText(broken + ' BREACHED', x + w, y - 4); ctx.textAlign = 'left'; }
+  function moveMissiles(dt) {
+    const out = [];
+    for (const m of g.missiles) {
+      m.life -= dt;
+      const enemy = m.owner === 'player' ? g.enemy : g.player;
+      if (m.target && m.target.hull > 0) {
+        const want = Math.atan2(m.target.y - m.y, m.target.x - m.x);
+        m.a = toward(m.a, want, 2.6 * dt);
+      }
+      m.speed = Math.min(540, m.speed + 420 * dt);
+      m.vx = m.vx * (1 - dt * 3) + Math.cos(m.a) * m.speed * dt * 3;
+      m.vy = m.vy * (1 - dt * 3) + Math.sin(m.a) * m.speed * dt * 3;
+      m.x += m.vx * dt; m.y += m.vy * dt;
+      if (Math.random() < .8) g.particles.push({ x: m.x, y: m.y, vx: rand(-8, 8), vy: rand(-8, 8), life: .7, max: .7, r: rand(1.5, 3), color: '#9a948c', smoke: true });
+      let hit = enemy.hull > 0 && strike(enemy, m.damage, 'Missile', m.x, m.y, m.vx, m.vy);
+      if (hit) { boom(m.x, m.y, .7); continue; }
+      if (m.life > 0) out.push(m); else boom(m.x, m.y, .35);
+    }
+    g.missiles = out;
+  }
+  // Applies a hit at (x,y) if it touches the craft. Shield first, then that side's plating, then the hull.
+  function strike(c, amount, type, x, y, vx, vy) {
+    const shielded = shieldCovers(c, x, y);
+    if (!shielded && !insideHull(c, x, y)) return false;
+    const T = TYPES[type] || TYPES.Energy;
+    let raw = amount * (c.weak === type ? 1.4 : c.resist === type ? .75 : 1) * (1 - (c.counters[type] || 0));
+    const player = c.side === 'player';
+    if (shielded) {
+      const s = c.shield, cost = raw * T.shield;
+      s.flash = 1; s.lastHit = g.t;
+      spark(x, y, '#8fd8ff', 4, vx, vy);
+      if (s.hp >= cost) {
+        s.hp -= cost; if (player) g.absorbed += raw;
+        float(x, y, cost, '#8fd8ff');
+        Sound.tone(player ? 180 : 260, 120, .08, 'sine', .04);
+        return true;
+      }
+      raw *= 1 - s.hp / cost;
+      if (player) g.absorbed += amount - raw;
+      s.hp = 0; s.overload = 3.5; s.up = c.side !== 'player';
+      say(player ? 'Shields overloaded!' : c.name + ' shield overloaded.');
+      Sound.tone(600, 80, .4, 'sawtooth', .08);
+      if (!insideHull(c, x, y)) return true;
+    }
+    const facing = facingOf(c, x, y), plate = c.armor[facing];
+    plate.flash = 1;
+    if (plate.hp > 0) {
+      const cost = raw * T.armor * plate.mult;
+      if (plate.hp >= cost) {
+        plate.hp -= cost;
+        float(x, y, cost, '#ffc46b');
+        spark(x, y, '#ffd28a', 5, vx, vy);
+        if (plate.hp <= 0.01 || plate.hp < plate.max * .02) plate.hp = 0;
+        if (plate.hp === 0) say(FACING_NAMES[facing] + ' plating stripped on ' + (player ? 'your ship' : c.name) + '.');
+        Sound.noise(.06, player ? 500 : 2200, .05);
+        return true;
+      }
+      raw *= 1 - plate.hp / cost;
+      plate.hp = 0;
+      say(FACING_NAMES[facing] + ' plating stripped on ' + (player ? 'your ship' : c.name) + '.');
+    }
+    const loss = raw * T.hull;
+    c.hull -= loss;
+    float(x, y, loss, '#ff6a52');
+    spark(x, y, '#ff8a4a', 8, vx, vy);
+    if (player) g.shake = Math.min(1, g.shake + .35);
+    Sound.noise(.12, player ? 350 : 1200, player ? .14 : .07);
+    return true;
+  }
+  function float(x, y, value, color) {
+    if (value < .05) return;
+    const t = g.texts.find(t => t.color === color && Math.hypot(t.x - x, t.y - y) < 40 && t.life > .55);
+    if (t) { t.value += value; t.life = .9; return; }
+    g.texts.push({ x: x + rand(-6, 6), y, value, color, life: .9 });
+  }
+  function spark(x, y, color, n, vx = 0, vy = 0) {
+    const sp = Math.hypot(vx, vy) || 1;
+    for (let i = 0; i < n; i++) {
+      const a = Math.atan2(-vy / sp, -vx / sp) + rand(-1.2, 1.2), v = rand(60, 260);
+      g.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(.15, .4), max: .4, r: rand(.8, 2), color, glow: true, drag: 3 });
+    }
+  }
+  function boom(x, y, size = 1) {
+    for (let i = 0; i < 26 * size; i++) {
+      const a = rand(0, TAU), v = rand(20, 240) * size;
+      g.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(.3, 1.1), max: 1.1, r: rand(2, 6) * size, color: Math.random() < .5 ? '#ffb257' : '#fff0c8', glow: true, drag: 2 });
+    }
+    for (let i = 0; i < 14 * size; i++) {
+      const a = rand(0, TAU), v = rand(10, 80) * size;
+      g.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(.8, 2), max: 2, r: rand(5, 12) * size, color: '#4a4440', smoke: true, drag: 1 });
+    }
+    g.flash = Math.max(g.flash || 0, .4 * size);
+    Sound.noise(.6 * size, 400, .25 * size);
+  }
+  function dummyDown() {
+    const e = g.enemy;
+    boom(e.x, e.y, 1.4);
+    e.hull = 0;
+    g.respawn = 3;
+    g.kills = (g.kills || 0) + 1;
+    say('Target dummy destroyed in ' + Math.round(g.t - (g.lastSpawn || 0)) + ' s. Rebuilding.');
+    g.lastSpawn = g.t + 3;
   }
 
   // ---------- Endings ----------
   function endGame(outcome) {
     if (g.ended) return;
-    g.ended = outcome; g.ending = 0; g.firing = false; g.spooling = false; g.paused = false;
-    g.dom.root.classList.add('cc-ended');
+    g.ended = outcome; g.ending = 0; g.spooling = false; g.paused = false; g.pointer.down = false;
+    g.dom.root.classList.add('sc-ended');
     g.dom.panel.hidden = true;
+    const p = g.player, e = g.enemy;
     if (outcome === 'victory') {
-      const e = g.enemy;
-      say(e.kind === 'Alien' ? 'The bioship is dying.' : 'The raider is breaking apart.');
-      const centers = Object.values(e.centers);
-      for (let i = 0; i < 6; i++) setTimeout(() => g && explode(localToWorld(centers[i % centers.length]), 1.1 + i * .15), i * 320);
+      say(e.kind === 'Alien' ? 'The bioship is coming apart.' : 'The raider is breaking up.');
+      for (let i = 0; i < 5; i++) setTimeout(() => g && boom(e.x + rand(-30, 30), e.y + rand(-30, 30), 1 + i * .2), i * 260);
     }
-    if (outcome === 'defeat') { say('Hull failure. Emergency disengagement.'); Sound.tone(400, 80, 1.2, 'sawtooth', .2); }
-    if (outcome === 'retreat') { say('Jump drive engaged.'); Sound.tone(80, 900, .8, 'sawtooth', .15); }
+    if (outcome === 'defeat') { say('Hull failure. Emergency jump.'); boom(p.x, p.y, .8); }
+    if (outcome === 'retreat') { say(g.practice ? 'Practice ended.' : 'Jump drive engaged.'); Sound.tone(80, 900, .8, 'sawtooth', .1); }
   }
   function showResult() {
-    const p = g.player, practice = g.options.practice;
-    const text = {
-      victory: [practice ? 'Exercise won' : 'Patrol defeated', (practice ? 'Simulated kill.' : 'Salvage will be loaded when you return to the console.') +
-        ' Hull ' + Math.ceil(p.hull) + '/' + p.hullMax + '.'],
-      defeat: [practice ? 'Exercise lost' : 'Emergency disengagement', practice ? 'Your ship would have been disabled.' :
-        'The Pathfinder escaped with 1 hull. Land at homebase for repairs.'],
-      retreat: [practice ? 'Exercise ended' : 'Disengaged', 'The patrol remains in the system. Hull ' + Math.ceil(Math.max(1, p.hull)) + '/' + p.hullMax + '.'],
+    const p = g.player, hull = Math.ceil(Math.max(1, p.hull)) + '/' + p.hullMax;
+    const text = g.practice ? ['Practice over', g.kills ? 'Dummies destroyed: ' + g.kills + '.' : 'Nothing is saved from the simulator.'] : {
+      victory: ['Patrol defeated', 'Salvage is loaded when you return to the console. Hull ' + hull + '.'],
+      defeat: ['Emergency jump', 'The ship escaped with 1 hull. Land at homebase or a port for repairs.'],
+      retreat: ['Disengaged', 'The patrol remains in the system. Hull ' + hull + '.'],
     }[g.ended];
-    const breached = (p.sections || []).filter(s => s.broken).map(s => s.name.toLowerCase());
-    if (breached.length) text[1] += ' Breached in the fight: ' + breached.join(', ') + '.';
     const panel = g.dom.panel;
-    panel.innerHTML = '<h2>' + text[0] + '</h2><p>' + text[1] + '</p><div class="actions"><button type="button" data-cc="finish" class="primary">Return to console</button></div>';
+    panel.innerHTML = '<h2>' + text[0] + '</h2><p>' + text[1] + '</p><div class="actions"><button type="button" data-sc="finish" class="primary">Return to console</button></div>';
     panel.hidden = false;
     panel.querySelector('button').focus();
   }
   function finish() {
     if (!g) return;
     const result = { outcome: g.ended || 'retreat', hull: Math.max(1, Math.ceil(g.player.hull)), absorbed: Math.round(g.absorbed) };
-    const callback = g.options.onEnd;
+    const callback = g.practice ? null : g.options.onEnd;
     close();
     callback?.(result);
   }
@@ -1027,439 +776,315 @@ const CockpitCombat = (() => {
     cancelAnimationFrame(g.frame);
     removeEventListener('resize', g.onResize);
     removeEventListener('keydown', g.onKey);
+    removeEventListener('keyup', g.onKey);
+    removeEventListener('blur', g.onBlur);
     document.removeEventListener('visibilitychange', g.onVisibility);
     g.dom.root.remove();
     Sound.stop();
     g = null;
   }
 
-  // ---------- Main loop ----------
-  function loop(now) {
-    if (!g) return;
-    const dt = Math.min(.05, (now - g.last) / 1000);
-    g.last = now;
-    g.dt = g.paused ? 0 : dt;
-    if (!g.paused) step(dt);
-    draw();
-    g.frame = requestAnimationFrame(loop);
+  // ---------- Drawing ----------
+  function camera() {
+    const p = g.player, scale = Math.min(g.w, g.h) / 640 * g.zoom;
+    const px = (g.pointer.sx - g.w / 2) / scale, py = (g.pointer.sy - g.h / 2) / scale;
+    const cx = p.x + clamp(px, -400, 400) * .25, cy = p.y + clamp(py, -400, 400) * .25;
+    g.cam = g.cam ? { x: g.cam.x + (cx - g.cam.x) * .12, y: g.cam.y + (cy - g.cam.y) * .12, scale } : { x: cx, y: cy, scale };
+    return g.cam;
   }
-  function step(dt) {
-    g.t += dt;
-    const power = POWER[g.power];
-    g.fov = lerp(g.fov, power.fov, clamp(dt * 3, 0, 1));
-    g.theta += .085 * power.rail * dt;
-    g.cam = camera();
-    // The cockpit tracks the target while engine maneuvers and retreat turn the bow away.
-    const bankAway = g.spooling ? Math.PI : g.power === 'engines' ? 78 * Math.PI / 180 : 0;
-    g.shieldTurn = lerp(g.shieldTurn ?? 0, bankAway, Math.min(1, dt * 3));
-    poseShip();
-    updateEnemy(dt);
-    fireWeapons(dt);
-    if (!g.ended) updateLock(dt);
-    updateTorpedoes(dt);
-    updateBolts(dt);
-    const p = g.player;
-    if (p.shieldMax && g.t - g.lastPlayerHit > 1.5) p.shield = Math.min(p.shieldMax, p.shield + p.recharge * power.recharge * dt);
-    if (g.spooling && !g.ended) {
-      g.spool += dt / 3;
-      if (g.spool >= 1) endGame('retreat');
-    }
-    for (const list of [g.particles, g.debris, g.tracers]) for (const q of list) { q.age += dt; if (q.v) q.p = add(q.p, mul(q.v, dt)); }
-    g.particles = g.particles.filter(q => q.age < q.life);
-    g.debris = g.debris.filter(q => q.age < q.life);
-    g.tracers = g.tracers.filter(q => q.age < q.life);
-    g.flash = Math.max(0, g.flash - dt * 2.2);
-    g.glitch = Math.max(0, g.glitch - dt);
-    g.shake = Math.max(0, g.shake - dt * 14);
-    if (g.ended) {
-      g.ending += dt / (g.ended === 'victory' ? 2.6 : 1.4);
-      if (g.ended === 'victory') g.fade = clamp((g.ending - .45) * 2, 0, 1);
-      if (g.ending >= 1 && g.dom.panel.hidden) showResult();
-    }
-    const w = g.player.weapons[g.active];
-    Sound.levels(g.power === 'weapons' ? .11 : g.power === 'engines' ? .08 : .05,
-      w.spec.kind === 'beam' && g.firing && !w.overheated && !g.ended ? (g.power === 'weapons' ? .2 : .13) : 0, 170 + w.heat * 1.4);
+  function screenToWorld(sx, sy) {
+    const c = g.cam || { x: 0, y: 0, scale: 1 };
+    return { x: c.x + (sx - g.w / 2) / c.scale, y: c.y + (sy - g.h / 2) / c.scale };
   }
-
-  // ---------- Rendering ----------
   function draw() {
-    const ctx = g.dom.ctx, w = g.w, h = g.h;
-    if (!g.cam) { g.cam = camera(); poseShip(); }
+    const { ctx, canvas } = g.dom, w = g.w, h = g.h;
+    ctx.setTransform(g.dpr, 0, 0, g.dpr, 0, 0);
+    const cam = camera();
+    // Background: the encounter's object, with a slow parallax drift.
+    const bg = g.background, mx = (bg.width - w) / 2, my = (bg.height - h) / 2;
+    ctx.drawImage(bg, -mx - clamp(cam.x * .02, -mx, mx), -my - clamp(cam.y * .02, -my, my));
+    dust(ctx, cam, .12, 70, 1.1, '#b9c6dd55');
+    dust(ctx, cam, .35, 50, 1.4, '#c8d4ee77');
     ctx.save();
-    const shake = g.shake;
-    if (shake) ctx.translate(rand(-shake, shake), rand(-shake, shake));
-    drawSpace(ctx, w, h);
-    drawShip(ctx);
-    drawEffects(ctx);
+    const shake = reducedMotion() ? 0 : g.shake * 6;
+    ctx.translate(w / 2 + rand(-shake, shake), h / 2 + rand(-shake, shake));
+    ctx.scale(cam.scale, cam.scale);
+    ctx.translate(-cam.x, -cam.y);
+    boundary(ctx);
+    for (const q of g.particles) if (q.smoke) { ctx.globalAlpha = .35 * q.life / q.max; disc(ctx, q.x, q.y, q.r * (2 - q.life / q.max), q.color); }
+    ctx.globalAlpha = 1;
+    const e = g.enemy, p = g.player;
+    if (e.hull > 0 && !(e.kind === 'Dummy' && g.respawn > 0)) drawCraft(ctx, e);
+    if (p.hull > 0 || g.ended !== 'defeat') drawCraft(ctx, p);
+    ctx.globalCompositeOperation = 'lighter';
+    for (const s of g.shots) {
+      const sp = Math.hypot(s.vx, s.vy), ux = s.vx / sp, uy = s.vy / sp;
+      ctx.strokeStyle = s.color; ctx.lineCap = 'round';
+      ctx.globalAlpha = .35; ctx.lineWidth = s.width * 2.6;
+      ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x - ux * s.length, s.y - uy * s.length); ctx.stroke();
+      ctx.globalAlpha = 1; ctx.lineWidth = s.width * .8; ctx.strokeStyle = '#fff8ea';
+      ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x - ux * s.length * .7, s.y - uy * s.length * .7); ctx.stroke();
+    }
+    for (const q of g.particles) if (!q.smoke) { ctx.globalAlpha = q.life / q.max; disc(ctx, q.x, q.y, q.r, q.color); }
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    for (const m of g.missiles) drawMissile(ctx, m);
+    ctx.font = '600 13px ui-monospace,monospace'; ctx.textAlign = 'center';
+    for (const t of g.texts) {
+      ctx.globalAlpha = clamp(t.life / .5, 0, 1);
+      ctx.fillStyle = '#000a'; ctx.fillText(Math.max(1, Math.round(t.value)), t.x + 1, t.y + 1);
+      ctx.fillStyle = t.color; ctx.fillText(Math.max(1, Math.round(t.value)), t.x, t.y);
+    }
+    ctx.globalAlpha = 1;
     ctx.restore();
-    drawCockpit(ctx, w, h);
+    if (g.flash > 0) { ctx.fillStyle = 'rgba(255,220,170,' + g.flash * .25 + ')'; ctx.fillRect(0, 0, w, h); g.flash = Math.max(0, g.flash - .03); }
+    hud(ctx, w, h);
   }
-  function dirToScreen(d) {
-    const c = g.cam, z = dot(d, c.f);
-    if (z <= .05) return null;
-    return [g.w / 2 + dot(d, c.r) * c.focal / z, g.h / 2 - dot(d, c.u) * c.focal / z, z];
-  }
-  function drawSpace(ctx, w, h) {
-    const sky = ctx.createLinearGradient(0, 0, 0, h);
-    sky.addColorStop(0, '#04060d'); sky.addColorStop(1, '#0b1322');
-    ctx.fillStyle = sky; ctx.fillRect(-20, -20, w + 40, h + 40);
-    ctx.globalCompositeOperation = 'lighter';
-    for (const n of g.nebulae) {
-      const s = dirToScreen(n.d);
-      if (!s) continue;
-      const r = n.r * g.cam.focal;
-      const grad = ctx.createRadialGradient(s[0], s[1], 0, s[0], s[1], r);
-      grad.addColorStop(0, rgba(n.c, 1, .32)); grad.addColorStop(1, rgba(n.c, 1, 0));
-      ctx.fillStyle = grad; ctx.fillRect(s[0] - r, s[1] - r, r * 2, r * 2);
-    }
-    const sun = dirToScreen(g.sun);
-    if (sun) {
-      const grad = ctx.createRadialGradient(sun[0], sun[1], 0, sun[0], sun[1], g.cam.focal * .5);
-      grad.addColorStop(0, 'rgba(255,240,215,.95)'); grad.addColorStop(.05, 'rgba(255,214,170,.5)'); grad.addColorStop(1, 'rgba(255,170,110,0)');
-      ctx.fillStyle = grad; ctx.fillRect(sun[0] - g.cam.focal * .5, sun[1] - g.cam.focal * .5, g.cam.focal, g.cam.focal);
-    }
-    const streak = g.power === 'engines' && !reducedMotion() ? clamp((g.fov - 64) / 16, 0, 1) : 0;
-    for (const s of g.stars) {
-      const p = dirToScreen(s.d);
-      if (!p || p[0] < -5 || p[1] < -5 || p[0] > w + 5 || p[1] > h + 5) continue;
-      const a = .35 + .65 * s.m;
-      if (streak) {
-        const dx = p[0] - w / 2, dy = p[1] - h / 2;
-        ctx.strokeStyle = 'rgba(200,225,255,' + a * .8 + ')'; ctx.lineWidth = 1 + s.m;
-        ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(p[0] + dx * .12 * streak, p[1] + dy * .12 * streak); ctx.stroke();
-      } else { ctx.fillStyle = 'rgba(210,228,255,' + a + ')'; const z = .8 + s.m * 1.8; ctx.fillRect(p[0], p[1], z, z); }
-    }
-    ctx.globalCompositeOperation = 'source-over';
-  }
-  function faceStyle(f) {
-    const e = g.enemy;
-    const pulse = .5 + .5 * Math.sin(g.t * 6);
-    if (e.kind === 'Pirate') {
-      const s = e.sections[f.section];
-      if (f.glow) return s.struct > 0 ? { color: hex(f.glow), emissive: .7 + .3 * pulse } : { color: [30, 24, 24] };
-      if (s.struct <= 0) return { color: mix([40, 33, 30], [255, 110, 40], .25 * pulse), edge: 'rgba(255,120,50,.5)' };
-      if (s.armor <= 0) return { color: mix(f.color, [255, 120, 40], .35 + .25 * pulse), emissive: .3, edge: 'rgba(255,150,70,.85)' };
-      return { color: mix(f.color, [50, 42, 38], (1 - s.armor / s.maxArmor) * .55) };
-    }
-    if (f.section === 'eyeL' || f.section === 'eyeR') {
-      const eye = e.eyes[f.section];
-      if (eye.hp <= 0) return { color: [70, 18, 18] };
-      return eye.lid > .5 ? { color: hex('#ffd166'), emissive: .75 + .25 * pulse } : { color: [42, 58, 60] };
-    }
-    if (f.section === 'gillL' || f.section === 'gillR') {
-      if (e.gills[f.section].hp <= 0) return { color: [90, 20, 30], emissive: .2 };
-      return e.gillsOpen > .5 ? { color: hex('#ff5f87'), emissive: .6 + .4 * pulse } : { color: [36, 52, 58] };
-    }
-    if (f.section === 'heart') return { color: hex('#ff4fd8'), emissive: .35 + .65 * e.jaw };
-    const hurt = 1 - clamp(e.integrity / e.maxIntegrity, 0, 1);
-    return { color: mix(f.color, [80, 30, 40], hurt * .4) };
-  }
-  function drawShip(ctx) {
-    const e = g.enemy, cam = g.cam;
-    const items = [];
-    for (const p of e.model.parts) {
-      const world = p.cur.map(v => localToWorld(v));
-      const camPts = world.map(toCam);
-      for (const f of p.faces) {
-        if (hidden(f.section)) continue;
-        const n = apply(e.R, p.Rp ? apply(p.Rp, f.n) : f.n);
-        const center = centroid(f.idx.map(i => world[i]));
-        if (dot(n, sub(center, cam.pos)) >= 0) continue;
-        const pts = [];
-        let ok = true;
-        for (const i of f.idx) { const s = project(camPts[i]); if (!s) { ok = false; break; } pts.push(s); }
-        if (!ok) continue;
-        items.push({ z: dot(sub(center, cam.pos), cam.f), pts, n, f });
+  function disc(ctx, x, y, r, color) { ctx.beginPath(); ctx.arc(x, y, Math.max(.1, r), 0, TAU); ctx.fillStyle = color; ctx.fill(); }
+  function dust(ctx, cam, depth, cell, size, color) {
+    const scale = cam.scale * (.5 + depth), ox = cam.x * depth, oy = cam.y * depth;
+    const span = cell * 4;
+    ctx.fillStyle = color;
+    const x0 = Math.floor((ox - g.w / 2 / scale) / span) - 1, x1 = Math.ceil((ox + g.w / 2 / scale) / span) + 1;
+    const y0 = Math.floor((oy - g.h / 2 / scale) / span) - 1, y1 = Math.ceil((oy + g.h / 2 / scale) / span) + 1;
+    for (let i = x0; i <= x1; i++) for (let j = y0; j <= y1; j++) {
+      let s = (i * 73856093 ^ j * 19349663 ^ Math.round(depth * 1000)) >>> 0;
+      for (let k = 0; k < 3; k++) {
+        s = (s * 1103515245 + 12345) >>> 0; const fx = (s % 1000) / 1000;
+        s = (s * 1103515245 + 12345) >>> 0; const fy = (s % 1000) / 1000;
+        const sx = g.w / 2 + ((i + fx) * span - ox) * scale, sy = g.h / 2 + ((j + fy) * span - oy) * scale;
+        ctx.fillRect(sx, sy, size, size);
       }
     }
-    // Shield back faces render behind the hull.
-    const shieldFront = [];
-    if (e.kind === 'Pirate' && !g.fade) {
-      const s = e.model.shield;
-      const world = e.ico.verts.map(u => localToWorld([s.center[0] + u[0] * s.radii[0], s.center[1] + u[1] * s.radii[1], s.center[2] + u[2] * s.radii[2]]));
-      for (const tri of e.ico.faces) {
-        const dirLocal = norm(add(add(e.ico.verts[tri[0]], e.ico.verts[tri[1]]), e.ico.verts[tri[2]]));
-        const strength = (e.shieldStrength[tri[0]] + e.shieldStrength[tri[1]] + e.shieldStrength[tri[2]]) / 3;
-        const center = centroid(tri.map(i => world[i]));
-        const n = apply(e.R, dirLocal);
-        const pts = tri.map(i => project(toCam(world[i])));
-        if (pts.some(x => !x)) continue;
-        let ripple = 0;
-        for (const hit of e.shieldHits) {
-          const c = dot(hit.dir, dirLocal);
-          if (c > .55) ripple += (1 - (g.t - hit.t) / .6) * (c - .55) / .45;
-        }
-        const entry = { z: dot(sub(center, cam.pos), cam.f), pts, strength, ripple, shield: true };
-        if (dot(n, sub(center, cam.pos)) < 0) shieldFront.push(entry); else items.push(entry);
-      }
-    }
-    items.sort((a, b) => b.z - a.z);
-    ctx.globalAlpha = 1 - g.fade;
-    for (const it of items) {
-      if (it.shield) { drawShieldFace(ctx, it, .45); continue; }
-      const style = faceStyle(it.f);
-      const light = .2 + .75 * Math.max(0, dot(it.n, g.sun)) + .15 * Math.max(0, -dot(it.n, cam.f));
-      const k = style.emissive ? Math.max(light, style.emissive * 1.15) : light;
-      ctx.beginPath();
-      it.pts.forEach((pt, i) => i ? ctx.lineTo(pt[0], pt[1]) : ctx.moveTo(pt[0], pt[1]));
-      ctx.closePath();
-      ctx.fillStyle = rgba(style.color, k);
-      ctx.fill();
-      ctx.strokeStyle = style.edge || rgba(style.color, k * .7, .9);
-      ctx.lineWidth = style.edge ? 1.4 : .6;
-      ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
-    drawGlows(ctx);
-    for (const it of shieldFront.sort((a, b) => b.z - a.z)) drawShieldFace(ctx, it, 1);
   }
-  function drawShieldFace(ctx, it, scale) {
-    const ratio = it.strength / SHIELD_MAX;
-    ctx.beginPath();
-    it.pts.forEach((pt, i) => i ? ctx.lineTo(pt[0], pt[1]) : ctx.moveTo(pt[0], pt[1]));
-    ctx.closePath();
-    if (ratio * SHIELD_MAX <= BREACH) {
-      ctx.strokeStyle = 'rgba(255,170,90,' + (.35 * scale + it.ripple * .4) + ')'; ctx.lineWidth = 1.2; ctx.stroke();
-      return;
-    }
-    const shimmer = .03 + .025 * Math.sin(g.t * 3 + it.pts[0][0] * .05);
-    ctx.fillStyle = 'rgba(' + Math.round(lerp(255, 110, ratio)) + ',' + Math.round(lerp(170, 210, ratio)) + ',255,' +
-      clamp((shimmer + .09 * ratio + it.ripple * .45) * scale, 0, .8) + ')';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(150,220,255,' + clamp((.05 + .12 * ratio + it.ripple * .5) * scale, 0, .9) + ')';
-    ctx.lineWidth = .6; ctx.stroke();
+  function boundary(ctx) {
+    const p = g.player, d = Math.hypot(p.x, p.y);
+    if (d < 2000) return;
+    ctx.strokeStyle = 'rgba(255,170,90,' + clamp((d - 2000) / 600, 0, .5) + ')';
+    ctx.setLineDash([24, 18]); ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(0, 0, 2600, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
   }
-  function glowAt(ctx, world, radius, color, alpha) {
-    const c = toCam(world), s = project(c);
-    if (!s) return;
-    const r = radius * g.cam.focal / c[2];
-    const grad = ctx.createRadialGradient(s[0], s[1], 0, s[0], s[1], r);
-    grad.addColorStop(0, rgba(color, 1, alpha)); grad.addColorStop(.35, rgba(color, 1, alpha * .45)); grad.addColorStop(1, rgba(color, 1, 0));
-    ctx.fillStyle = grad; ctx.fillRect(s[0] - r, s[1] - r, r * 2, r * 2);
-  }
-  function drawGlows(ctx) {
-    const e = g.enemy;
-    if (g.fade >= 1) return;
-    ctx.globalCompositeOperation = 'lighter';
-    const fade = 1 - g.fade;
-    if (e.kind === 'Pirate') {
-      const exhaust = apply(e.R, [0, 0, -1]);
-      for (const [id, n] of Object.entries(e.model.nozzles)) {
-        if (e.sections[id].struct <= 0) continue;
-        const world = localToWorld(n), facing = dot(exhaust, norm(sub(g.cam.pos, world)));
-        if (facing > -.15) glowAt(ctx, world, (10 + 6 * Math.max(0, facing)) + 2 * Math.sin(g.t * 20), [255, 150, 80], .85 * fade * clamp(facing + .15, 0, 1));
-      }
-      if (e.telegraph) {
-        const k = 1 - Math.max(0, e.timer) / e.telegraphTime;
-        for (const id of ['turretD', 'turretV']) if (e.sections[id].struct > 0) glowAt(ctx, localToWorld(e.model.muzzles[id]), (e.heavy ? 14 : 8) * k + 2, e.heavy ? [255, 60, 40] : [255, 160, 60], .9 * fade);
-      }
+  function drawCraft(ctx, c) {
+    const w = widthOf(c);
+    ctx.save();
+    ctx.translate(c.x, c.y);
+    // Shadow, then the hull art rotated so the image's top is the bow.
+    ctx.save();
+    ctx.rotate(c.a + Math.PI / 2);
+    ctx.globalAlpha = .45; ctx.fillStyle = '#000';
+    ctx.beginPath(); ctx.ellipse(6, 8, w * .5, c.L * .5, 0, 0, TAU); ctx.fill(); ctx.globalAlpha = 1;
+    if (c.side === 'player') {
+      if (c.input.thrust > 0 || c.input.strafe) flames(ctx, c, w);
+      if (ready(c.img)) ctx.drawImage(c.img, -w / 2, -c.L / 2, w, c.L);
+      else { ctx.fillStyle = '#555'; ctx.fillRect(-w / 2, -c.L / 2, w, c.L); }
     } else {
-      if (e.jaw > .05) glowAt(ctx, localToWorld([0, 0, 40]), 26 * e.jaw, [255, 80, 220], .7 * e.jaw * fade);
-      for (const [id, eye] of Object.entries(e.eyes)) if (eye.hp > 0 && eye.lid > .5) glowAt(ctx, localToWorld([(id === 'eyeL' ? -1 : 1) * 16, 11, 29]), 9, [255, 210, 100], .45 * fade);
-      if (e.gillsOpen > .3) for (const side of [-1, 1]) glowAt(ctx, localToWorld([side * 27, 0, -4]), 16, [255, 90, 130], .35 * e.gillsOpen * fade);
+      if (c.input.thrust > 0) { ctx.globalCompositeOperation = 'lighter'; disc(ctx, 0, c.L * .5, w * .16 * rand(.8, 1.1), c.kind === 'Alien' ? '#b6ff7a88' : '#ffb36b88'); ctx.globalCompositeOperation = 'source-over'; }
+      ctx.drawImage(c.sprite, -w / 2, -c.L / 2, w, c.L);
     }
-    ctx.globalCompositeOperation = 'source-over';
-  }
-  function drawEffects(ctx) {
-    ctx.globalCompositeOperation = 'lighter';
-    for (const q of g.particles) {
-      const c = toCam(q.p), s = project(c);
-      if (!s) continue;
-      const a = 1 - q.age / q.life, r = Math.max(.8, q.size * 90 / c[2] * (1 + a));
-      ctx.fillStyle = rgba(q.color, 1, a);
-      ctx.beginPath(); ctx.arc(s[0], s[1], r, 0, TAU); ctx.fill();
+    // Plating flashes where a side takes a hit; a stripped side glows hot.
+    for (const f of FACINGS) {
+      const plate = c.armor[f], stripped = plate.hp <= 0;
+      if (!plate.flash && !stripped) continue;
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = stripped ? .25 + .15 * Math.sin(g.t * 6) : plate.flash * .45;
+      ctx.fillStyle = stripped ? '#ff5a2a' : '#ffd08a';
+      const r = { front: [-w * .3, -c.L * .5, w * .6, c.L * .14], rear: [-w * .32, c.L * .36, w * .64, c.L * .14],
+        left: [-w * .5, -c.L * .3, w * .16, c.L * .6], right: [w * .34, -c.L * .3, w * .16, c.L * .6] }[f];
+      ctx.fillRect(...r);
+      ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
     }
-    ctx.globalCompositeOperation = 'source-over';
-    for (const q of g.debris) {
-      const c = toCam(q.p), s = project(c);
-      if (!s) continue;
-      const r = q.size * 120 / c[2], a = q.age * q.spin;
-      ctx.fillStyle = 'rgba(120,104,90,' + (1 - q.age / q.life) + ')';
+    ctx.restore();
+    if (c.side === 'player') for (const weapon of c.weapons) turret(ctx, c, weapon, w);
+    // Shield: a bubble, or an arc that follows the aim.
+    const s = c.shield;
+    if (s && s.up && s.overload <= 0 && s.hp > 0) {
+      const R = shieldRadius(c), k = s.hp / s.max;
+      ctx.globalCompositeOperation = 'lighter';
+      const color = c.side === 'player' ? '120,210,255' : c.kind === 'Dummy' ? '160,255,190' : '255,140,110';
+      ctx.lineWidth = 2 + s.flash * 3;
+      ctx.strokeStyle = 'rgba(' + color + ',' + (.25 + .45 * s.flash + .2 * k) + ')';
+      const half = s.arc >= 360 ? Math.PI : s.arc * Math.PI / 360;
+      const fill = ctx.createRadialGradient(0, 0, R * .55, 0, 0, R);
+      fill.addColorStop(0, 'rgba(' + color + ',0)'); fill.addColorStop(1, 'rgba(' + color + ',' + (.08 + .22 * s.flash) + ')');
+      ctx.fillStyle = fill;
       ctx.beginPath();
-      for (let i = 0; i < 3; i++) ctx.lineTo(s[0] + Math.cos(a + i * 2.2) * r, s[1] + Math.sin(a + i * 2.2) * r * .6);
+      if (s.arc >= 360) ctx.arc(0, 0, R, 0, TAU);
+      else { ctx.moveTo(0, 0); ctx.arc(0, 0, R, s.dir - half, s.dir + half); ctx.closePath(); }
       ctx.fill();
+      ctx.beginPath(); ctx.arc(0, 0, R, s.dir - half, s.dir + half); ctx.stroke();
+      ctx.globalCompositeOperation = 'source-over';
     }
+    ctx.restore();
+  }
+  function flames(ctx, c, w) {
     ctx.globalCompositeOperation = 'lighter';
-    for (const b of g.bolts) {
-      if (b.age < 0 || !b.p) continue;
-      const c = toCam(b.p), s = project(c);
-      if (!s) continue;
-      const tail = project(toCam(add(b.p, mul(norm(sub(b.from, b.p)), 18))));
-      const r = clamp((b.heavy ? 7 : 4.5) * 120 / c[2], 2, 140);
-      if (tail) { ctx.strokeStyle = rgba(b.color, 1, .5); ctx.lineWidth = r * .8; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(tail[0], tail[1]); ctx.lineTo(s[0], s[1]); ctx.stroke(); }
-      const grad = ctx.createRadialGradient(s[0], s[1], 0, s[0], s[1], r * 2);
-      grad.addColorStop(0, 'rgba(255,255,240,1)'); grad.addColorStop(.3, rgba(b.color, 1, .9)); grad.addColorStop(1, rgba(b.color, 1, 0));
-      ctx.fillStyle = grad; ctx.fillRect(s[0] - r * 2, s[1] - r * 2, r * 4, r * 4);
-    }
-    for (const m of g.torpedoes) {
-      const c = toCam(m.p), s = project(c);
-      if (!s) continue;
-      const r = clamp(300 / c[2], 2, 20);
-      const grad = ctx.createRadialGradient(s[0], s[1], 0, s[0], s[1], r * 2);
-      grad.addColorStop(0, 'rgba(255,255,230,1)'); grad.addColorStop(1, 'rgba(255,170,80,0)');
-      ctx.fillStyle = grad; ctx.fillRect(s[0] - r * 2, s[1] - r * 2, r * 4, r * 4);
-    }
-    for (const t of g.tracers) {
-      const a = 1 - t.age / t.life;
-      ctx.strokeStyle = rgba(t.color, 1, a); ctx.lineWidth = t.width * a + .5; ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(...t.from); ctx.lineTo(...t.to); ctx.stroke();
-    }
-    if (g.beam) {
-      const { from, to, result } = g.beam;
-      const jitter = rand(-1.5, 1.5);
-      for (const [width, color] of [[9, 'rgba(255,80,60,.25)'], [4, 'rgba(255,140,110,.7)'], [1.6, 'rgba(255,240,230,.95)']]) {
-        ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = 'round';
-        ctx.beginPath(); ctx.moveTo(from[0], from[1]); ctx.lineTo(to[0] + jitter, to[1] + jitter); ctx.stroke();
-      }
-      if (result !== 'miss') {
-        const grad = ctx.createRadialGradient(to[0], to[1], 0, to[0], to[1], 18);
-        grad.addColorStop(0, result === 'shield' ? 'rgba(160,220,255,.9)' : 'rgba(255,200,140,.9)'); grad.addColorStop(1, 'rgba(255,120,60,0)');
-        ctx.fillStyle = grad; ctx.fillRect(to[0] - 18, to[1] - 18, 36, 36);
-      }
-      g.beam = null;
+    for (const [u, v] of c.art.nozzles) {
+      const x = (u - .5) * w, y = (v - .5) * c.L, len = c.L * (c.input.thrust > 0 ? .22 : .1) * rand(.8, 1.15), r = w * .11;
+      const grad = ctx.createLinearGradient(x, y, x, y + len);
+      grad.addColorStop(0, '#fff6e0'); grad.addColorStop(.25, c.art.flame); grad.addColorStop(1, c.art.flame + '00');
+      ctx.fillStyle = grad;
+      ctx.beginPath(); ctx.moveTo(x - r, y); ctx.quadraticCurveTo(x, y + len * 1.2, x + r, y); ctx.closePath(); ctx.fill();
     }
     ctx.globalCompositeOperation = 'source-over';
   }
-
-  function drawCockpit(ctx, w, h) {
-    const p = g.player, wpn = p.weapons[g.active];
-    // Glass effects first so the frame sits on top.
-    if (g.flash) { ctx.fillStyle = 'rgba(255,90,60,' + g.flash * .35 + ')'; ctx.fillRect(0, 0, w, h); }
-    if (g.glitch) {
-      for (let i = 0; i < 6; i++) { ctx.fillStyle = 'rgba(160,220,255,' + g.glitch * rand(.05, .2) + ')'; ctx.fillRect(0, rand(0, h), w, rand(2, 14)); }
+  function turret(ctx, c, weapon, w) {
+    const base = artPoint(c, weapon.mount[0], weapon.mount[1]);
+    const size = w * .34;
+    ctx.save();
+    ctx.translate(base.x - c.x, base.y - c.y);
+    ctx.rotate(c.a + weapon.angle + Math.PI / 2);
+    const missile = weapon.type === 'Missile';
+    const img = image(missile ? 'fitting-countermeasures.webp' : 'fitting-equipment.webp');
+    if (ready(img)) {
+      const cols = missile ? 2 : 3, rows = 2, cw = img.naturalWidth / cols, ch = img.naturalHeight / rows;
+      const col = missile ? 0 : weapon.tier;
+      ctx.drawImage(img, col * cw, 0, cw, ch, -size / 2, -size * .62, size, size);
+    } else { ctx.fillStyle = '#888'; ctx.fillRect(-3, -size * .5, 6, size * .6); }
+    if (weapon.flash > 0) {
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = weapon.flash;
+      disc(ctx, 0, -size * .62, size * .22, weapon.gun.color);
+      ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
     }
-    if (g.ended === 'retreat') { ctx.fillStyle = 'rgba(220,235,255,' + clamp(g.ending, 0, 1) + ')'; ctx.fillRect(0, 0, w, h); }
-    if (g.ended === 'defeat') { ctx.fillStyle = 'rgba(40,0,0,' + clamp(g.ending * .7, 0, .7) + ')'; ctx.fillRect(0, 0, w, h); }
-    ctx.strokeStyle = 'rgba(220,235,255,.38)'; ctx.lineWidth = 1;
-    for (const crack of g.cracks) for (const seg of crack) { ctx.beginPath(); seg.forEach((pt, i) => i ? ctx.lineTo(...pt) : ctx.moveTo(...pt)); ctx.stroke(); }
-    // Canopy frame.
-    const frame = '#0c0f15', edge = '#2a313d';
-    ctx.fillStyle = frame; ctx.strokeStyle = edge; ctx.lineWidth = 2;
-    const poly = pts => { ctx.beginPath(); pts.forEach((pt, i) => i ? ctx.lineTo(...pt) : ctx.moveTo(...pt)); ctx.closePath(); ctx.fill(); ctx.stroke(); };
-    poly([[0, 0], [w, 0], [w, h * .045], [w * .62, h * .07], [w * .38, h * .07], [0, h * .045]]);
-    poly([[0, 0], [w * .06, 0], [w * .17, h * .78], [w * .11, h * .82], [0, h * .82]]);
-    poly([[w, 0], [w * .94, 0], [w * .83, h * .78], [w * .89, h * .82], [w, h * .82]]);
-    // Gun barrels.
+    if (weapon.overheated) { ctx.globalAlpha = .5 + .3 * Math.sin(g.t * 12); disc(ctx, 0, 0, size * .2, '#ff5a2a'); ctx.globalAlpha = 1; }
+    ctx.restore();
+  }
+  function drawMissile(ctx, m) {
+    ctx.save(); ctx.translate(m.x, m.y); ctx.rotate(m.a);
+    ctx.fillStyle = m.owner === 'player' ? '#d7d2c4' : '#c96a4a';
+    ctx.fillRect(-7, -2, 14, 4);
+    ctx.globalCompositeOperation = 'lighter';
+    disc(ctx, -9, 0, rand(2.5, 4), '#ffb36bcc');
+    ctx.restore();
+  }
+
+  // ---------- HUD ----------
+  function bar(ctx, x, y, w, h, k, color, back = '#1a2230') {
+    ctx.fillStyle = back; ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = color; ctx.fillRect(x, y, w * clamp(k, 0, 1), h);
+  }
+  function plateDiagram(ctx, c, x, y, size) {
+    // Four plates around a hull outline; the bow points up.
+    const plates = { front: [x - size * .3, y - size * .62, size * .6, size * .1], rear: [x - size * .3, y + size * .52, size * .6, size * .1],
+      left: [x - size * .48, y - size * .4, size * .1, size * .8], right: [x + size * .38, y - size * .4, size * .1, size * .8] };
+    ctx.fillStyle = '#2b3546';
+    ctx.beginPath(); ctx.moveTo(x, y - size * .5); ctx.lineTo(x + size * .28, y - size * .2); ctx.lineTo(x + size * .28, y + size * .45);
+    ctx.lineTo(x - size * .28, y + size * .45); ctx.lineTo(x - size * .28, y - size * .2); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ff6a52';
+    ctx.fillRect(x - size * .12, y + size * .4 - size * .7 * clamp(c.hull / c.hullMax, 0, 1), size * .24, size * .7 * clamp(c.hull / c.hullMax, 0, 1));
+    for (const f of FACINGS) {
+      const p = c.armor[f], k = p.hp / p.max, [px, py, pw, ph] = plates[f];
+      ctx.fillStyle = '#121822'; ctx.fillRect(px, py, pw, ph);
+      ctx.fillStyle = k <= 0 ? '#ff5a2a' : k < .35 ? '#e0a040' : '#c9c1a8';
+      if (k > 0) ctx.fillRect(px, py, pw, ph);
+      if (p.flash) { ctx.fillStyle = 'rgba(255,255,255,' + p.flash * .6 + ')'; ctx.fillRect(px, py, pw, ph); }
+    }
+  }
+  function hud(ctx, w, h) {
+    const p = g.player, e = g.enemy, small = w < 640;
+    ctx.font = '600 12px system-ui,sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    // Player panel
+    const pw = small ? 220 : 270, px = 14, py = h - (small ? 128 : 150);
+    ctx.fillStyle = '#0a1019d9'; ctx.fillRect(px - 8, py - 22, pw + 16, h - py + 14);
+    ctx.fillStyle = '#ffd59a'; ctx.fillText(p.name, px, py - 6);
+    plateDiagram(ctx, p, px + 34, py + 44, 64);
+    const bx = px + 78, bw = pw - 80;
+    ctx.fillStyle = '#c9d4e4'; ctx.fillText('Hull ' + Math.max(0, Math.ceil(p.hull)) + '/' + p.hullMax, bx, py + 8);
+    bar(ctx, bx, py + 12, bw, 6, p.hull / p.hullMax, '#ff6a52');
+    if (p.shield) {
+      const s = p.shield;
+      ctx.fillStyle = s.overload > 0 ? '#ff8a6a' : '#c9d4e4';
+      ctx.fillText(s.overload > 0 ? 'Shield overloaded' : 'Shield ' + (s.up ? 'up' : 'down') + (s.arc < 360 ? ' · ' + s.arc + '° arc' : ''), bx, py + 32);
+      bar(ctx, bx, py + 36, bw, 6, s.hp / s.max, s.up ? '#7fd2ff' : '#4a6a84');
+    } else { ctx.fillStyle = '#7c8799'; ctx.fillText('No shield', bx, py + 32); }
+    let wy = py + 58;
     for (const weapon of p.weapons) {
-      const [mx, my] = muzzle(weapon.slot), side = weapon.slot ? 1 : -1;
-      const heat = weapon.heat / 100;
-      ctx.fillStyle = rgba(mix([42, 46, 56], [255, 110, 40], heat * .8), 1);
-      ctx.strokeStyle = '#4a5260';
-      poly([[mx - 22 * side, h], [mx - 8 * side, my - h * .06], [mx + 10 * side, my - h * .06], [mx + 34 * side, h]]);
-      if (weapon.flash) { ctx.globalCompositeOperation = 'lighter'; glow2d(ctx, mx, my - h * .06, 30 * weapon.flash, weapon.spec.kind === 'ion' ? [150, 255, 210] : weapon.spec.kind === 'rail' ? [170, 220, 255] : [255, 120, 90]); ctx.globalCompositeOperation = 'source-over'; }
+      ctx.fillStyle = weapon.overheated ? '#ff8a6a' : '#c9d4e4';
+      const label = weapon.name + (weapon.type === 'Missile' ? ' · ' + p.missiles : '');
+      ctx.fillText(label, bx, wy);
+      if (weapon.gun.heat) bar(ctx, bx + bw - 50, wy - 8, 50, 5, weapon.heat / 100, weapon.overheated ? '#ff5a2a' : '#e0a040');
+      else bar(ctx, bx + bw - 50, wy - 8, 50, 5, 1 - clamp(weapon.cooldown * weapon.gun.rate, 0, 1), '#9ad0a0');
+      wy += 18;
     }
-    // Dashboard.
-    const top = h * .8;
-    const dash = ctx.createLinearGradient(0, top, 0, h);
-    dash.addColorStop(0, '#1a1f29'); dash.addColorStop(1, '#090b10');
-    ctx.fillStyle = dash;
-    ctx.beginPath(); ctx.moveTo(0, h * .84); ctx.lineTo(w * .2, top); ctx.lineTo(w * .8, top); ctx.lineTo(w, h * .84); ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = '#38414f'; ctx.stroke();
-    const flicker = g.glitch ? (Math.random() < .5 ? .4 : 1) : 1;
-    ctx.globalAlpha = flicker;
-    const gx = w * .23, gw = w * .18, gy = top + h * .035;
-    segments(ctx, gx, gy, gw, 10, p.hull / p.hullMax, p.hull / p.hullMax < .35 ? [255, 90, 70] : [255, 190, 110], 'HULL');
-    if (p.shieldMax) {
-      const exposed = p.shieldArc < 360 && (g.shieldTurn ?? 0) > p.shieldArc * Math.PI / 360;
-      segments(ctx, gx, gy + h * .05, gw, 10, p.shield / p.shieldMax, exposed?[238,178,106]:[110,210,255],
-        exposed?'FORE SHIELD · EXPOSED':p.shieldArc<360?'FORE SHIELD':'FULL SHIELD');
+    ctx.fillStyle = '#c9d4e4'; ctx.fillText('Missiles ' + p.missiles + (g.autofire ? ' · autofire' : ''), bx, wy);
+    const speed = Math.round(Math.hypot(p.vx, p.vy));
+    ctx.fillStyle = '#7c8799'; ctx.fillText(speed + ' m/s', px, h - 12);
+    // Enemy panel
+    if (e.hull > 0 || e.kind !== 'Dummy') {
+      const ew = small ? 220 : 300, ex = w / 2 - ew / 2, ey = 14;
+      ctx.fillStyle = '#0a1019d9'; ctx.fillRect(ex - 8, ey - 6, ew + 16, 70);
+      ctx.fillStyle = '#ffb08a'; ctx.fillText(e.name + (e.weak ? '  ·  weak to ' + e.weak : ''), ex + 50, ey + 10);
+      plateDiagram(ctx, e, ex + 20, ey + 32, 40);
+      bar(ctx, ex + 50, ey + 18, ew - 50, 6, e.hull / e.hullMax, '#ff6a52');
+      if (e.shield) bar(ctx, ex + 50, ey + 30, ew - 50, 6, e.shield.overload > 0 ? 0 : e.shield.hp / e.shield.max, '#ff9c7a');
+      ctx.fillStyle = '#7c8799';
+      ctx.fillText(FACINGS.map(f => FACING_NAMES[f][0] + ' ' + Math.ceil(e.armor[f].hp)).join('  '), ex + 50, ey + 54);
     }
-    // Power routing triangle.
-    const cx = w / 2, cy = top + h * .085, r = Math.min(h * .055, 40);
-    const corners = { weapons: [cx, cy - r], shields: [cx - r * .9, cy + r * .55], engines: [cx + r * .9, cy + r * .55] };
-    ctx.strokeStyle = '#4a5566'; ctx.lineWidth = 1.5;
-    ctx.beginPath(); Object.values(corners).forEach((pt, i) => i ? ctx.lineTo(...pt) : ctx.moveTo(...pt)); ctx.closePath(); ctx.stroke();
-    ctx.font = '600 10px system-ui, sans-serif'; ctx.textAlign = 'center';
-    for (const [mode, pt] of Object.entries(corners)) {
-      const on = g.power === mode;
-      ctx.fillStyle = on ? '#ffd27a' : '#3b4452';
-      ctx.beginPath(); ctx.arc(pt[0], pt[1], on ? 6 : 4, 0, TAU); ctx.fill();
-      ctx.fillStyle = on ? '#ffe2a8' : '#7d8899';
-      ctx.fillText(mode[0].toUpperCase(), pt[0], pt[1] + (mode === 'weapons' ? -10 : 18));
-    }
-    const dotPos = corners[g.power] || [cx, cy + r * .12];
-    ctx.fillStyle = '#ffd27a'; ctx.beginPath(); ctx.arc(dotPos[0], dotPos[1], 2.5, 0, TAU); ctx.fill();
-    // Weapons panel.
-    const wx = w * .6, wy = top + h * .045;
-    ctx.textAlign = 'left'; ctx.font = '600 12px system-ui, sans-serif';
-    p.weapons.forEach((weapon, i) => {
-      ctx.fillStyle = i === g.active ? (weapon.overheated ? '#ff7a5c' : '#ffe2a8') : '#6f7a8a';
-      ctx.fillText((i === g.active ? '▶ ' : '  ') + weapon.spec.label, wx, wy + i * 16);
-    });
-    ctx.fillStyle = '#9aa6b8';
-    ctx.fillText('TORPEDO ' + '◆'.repeat(g.missiles) + '◇'.repeat(Math.max(0, p.missiles - g.missiles)), wx, wy + p.weapons.length * 16 + 4);
-    if (g.spooling) segments(ctx, wx, wy + p.weapons.length * 16 + 18, w * .16, 8, g.spool, [180, 210, 255], 'JUMP');
-    if (g.enemy.telegraph && !g.ended && Math.sin(g.t * 18) > 0) {
-      ctx.fillStyle = g.enemy.heavy ? '#ff5a4a' : '#ffae5c';
-      ctx.beginPath(); ctx.arc(w * .2 + 14, top + h * .155, 5, 0, TAU); ctx.fill();
-      ctx.fillText(g.enemy.heavy ? 'HEAVY STRIKE' : 'INCOMING', w * .2 + 26, top + h * .16);
-    }
-    if (w > 560) drawSchematic(ctx, w * .79, top + h * .045, w * .15, h * .12);
-    ctx.globalAlpha = 1;
-    drawCrosshair(ctx, wpn);
-    // Messages and hints.
-    ctx.textAlign = 'center'; ctx.font = '600 14px system-ui, sans-serif';
-    g.messages.forEach((m, i) => {
-      const age = g.t - m.t;
-      if (age > 4) return;
-      ctx.fillStyle = 'rgba(230,238,250,' + clamp(1 - (age - 3), 0, 1) * (1 - i * .3) + ')';
-      ctx.fillText(m.text, w / 2, h * .12 + i * 20);
-    });
-    if (g.t < g.hintUntil) {
-      ctx.font = '13px system-ui, sans-serif';
-      ctx.fillStyle = 'rgba(200,215,235,' + clamp(g.hintUntil - g.t, 0, 1) + ')';
-      ctx.fillText('Aim with the pointer · hold to fire' + (wpn.spec.kind === 'rail' ? ' (release to shoot)' : '') +
-        ' · 1 2 3 route power · Space torpedo · R disengage', w / 2, h * .74);
-    }
-  }
-  function glow2d(ctx, x, y, r, color) {
-    const grad = ctx.createRadialGradient(x, y, 0, x, y, r);
-    grad.addColorStop(0, rgba(color, 1, .9)); grad.addColorStop(1, rgba(color, 1, 0));
-    ctx.fillStyle = grad; ctx.fillRect(x - r, y - r, r * 2, r * 2);
-  }
-  function segments(ctx, x, y, width, count, value, color, label) {
-    ctx.font = '600 10px system-ui, sans-serif'; ctx.textAlign = 'left';
-    ctx.fillStyle = '#7d8899'; ctx.fillText(label, x, y - 4);
-    const gap = 3, seg = (width - gap * (count - 1)) / count;
-    for (let i = 0; i < count; i++) {
-      const fill = clamp(value * count - i, 0, 1);
-      ctx.fillStyle = fill > 0 ? rgba(color, .45 + .55 * fill) : '#232a35';
-      ctx.fillRect(x + i * (seg + gap), y, seg, 9);
-    }
-  }
-  function drawCrosshair(ctx, wpn) {
-    if (g.ended) return;
-    const [x, y] = g.aim, r = 18;
-    const heat = wpn.heat / 100;
-    const heatColor = wpn.overheated ? (Math.sin(g.t * 20) > 0 ? '#ff4a3a' : '#7a2018') : rgba(mix([120, 220, 255], [255, 90, 50], heat), 1);
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = 'rgba(200,230,255,.35)';
-    ctx.beginPath(); ctx.arc(x, y, r, Math.PI * .75, Math.PI * 2.25); ctx.stroke();
-    ctx.strokeStyle = heatColor; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(x, y, r, Math.PI * .75, Math.PI * (.75 + 1.5 * heat)); ctx.stroke();
-    ctx.lineWidth = 1.5;
-    ctx.strokeStyle = wpn.overheated ? '#ff6a50' : 'rgba(230,245,255,.9)';
-    const gap = wpn.overheated ? 9 : 5;
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      ctx.beginPath(); ctx.moveTo(x + dx * gap, y + dy * gap); ctx.lineTo(x + dx * (gap + 7), y + dy * (gap + 7)); ctx.stroke();
-    }
-    if (wpn.spec.kind === 'rail' && wpn.charge > 0) {
-      ctx.strokeStyle = wpn.charge >= 1 ? '#ffffff' : '#a8d8ff'; ctx.lineWidth = 2.5;
-      ctx.beginPath(); ctx.arc(x, y, r - 6, -Math.PI / 2, -Math.PI / 2 + TAU * wpn.charge); ctx.stroke();
-    }
-    if (wpn.spec.kind === 'ion') {
-      ctx.strokeStyle = 'rgba(150,255,210,.35)'; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.arc(x, y, wpn.spec.spread * g.h * 1.2, 0, TAU); ctx.stroke();
-    }
-    if (g.lock > 0 && g.missiles) {
-      const k = g.lock / LOCK_TIME, s = 40 - 16 * k;
-      ctx.strokeStyle = k >= 1 ? '#ffd27a' : 'rgba(255,210,122,' + (.3 + .5 * k) + ')'; ctx.lineWidth = k >= 1 ? 2.5 : 1.5;
-      for (const [dx, dy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-        ctx.beginPath(); ctx.moveTo(x + dx * s, y + dy * (s - 8)); ctx.lineTo(x + dx * s, y + dy * s); ctx.lineTo(x + dx * (s - 8), y + dy * s); ctx.stroke();
+    // Off-screen pointer to the enemy.
+    if (e.hull > 0) {
+      const c = g.cam, sx = w / 2 + (e.x - c.x) * c.scale, sy = h / 2 + (e.y - c.y) * c.scale;
+      if (sx < 0 || sy < 0 || sx > w || sy > h) {
+        const a = Math.atan2(sy - h / 2, sx - w / 2), r = Math.min(w, h) / 2 - 30;
+        const ax = w / 2 + Math.cos(a) * r, ay = h / 2 + Math.sin(a) * r;
+        ctx.save(); ctx.translate(ax, ay); ctx.rotate(a);
+        ctx.fillStyle = '#ff8a6a'; ctx.beginPath(); ctx.moveTo(12, 0); ctx.lineTo(-6, -8); ctx.lineTo(-6, 8); ctx.closePath(); ctx.fill();
+        ctx.restore();
       }
-      if (k >= 1) { ctx.font = '700 10px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#ffd27a'; ctx.fillText('LOCK', x, y + s + 14); }
+    }
+    // Reticle
+    if (!g.ended && !g.paused) {
+      const { sx, sy } = g.pointer;
+      ctx.strokeStyle = g.pointer.down ? '#ffd59a' : '#cfe0ff'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(sx, sy, 10, 0, TAU); ctx.moveTo(sx - 16, sy); ctx.lineTo(sx - 6, sy); ctx.moveTo(sx + 6, sy); ctx.lineTo(sx + 16, sy);
+      ctx.moveTo(sx, sy - 16); ctx.lineTo(sx, sy - 6); ctx.moveTo(sx, sy + 6); ctx.lineTo(sx, sy + 16); ctx.stroke();
+    }
+    // Scene and messages
+    const scene = g.options.scene;
+    ctx.textAlign = 'right'; ctx.fillStyle = '#9aa8bd';
+    if (scene?.name) ctx.fillText(scene.name + (scene.type ? ' · ' + scene.type : ''), w - 14, h - 12);
+    ctx.textAlign = 'center';
+    if (g.message && g.t - g.message.t < 4) {
+      ctx.globalAlpha = clamp(4 - (g.t - g.message.t), 0, 1);
+      ctx.font = '600 14px system-ui,sans-serif'; ctx.fillStyle = '#ffe2b0';
+      ctx.fillText(g.message.text, w / 2, 112); ctx.globalAlpha = 1;
+    }
+    if (g.spooling) {
+      ctx.fillStyle = '#c9d4e4'; ctx.font = '600 12px system-ui,sans-serif';
+      ctx.fillText('Jump drive spooling', w / 2, h - 46);
+      bar(ctx, w / 2 - 90, h - 40, 180, 6, g.spool, '#b9a6ff');
+    }
+    if (g.t < g.hintUntil && !g.ended) {
+      ctx.globalAlpha = clamp(g.hintUntil - g.t, 0, 1) * .9;
+      ctx.font = '12px system-ui,sans-serif'; ctx.fillStyle = '#c9d4e4';
+      ctx.fillText('W/S thrust · A/D turn · Q/E strafe · aim with the mouse, hold to fire · right click or F shields · Space missile · V autofire', w / 2, h - (small ? 150 : 20));
+      ctx.globalAlpha = 1;
     }
   }
 
-  return { open, close, get active() { return Boolean(g); } };
+  // ---------- Simulator view ----------
+  function renderPractice(root, state, scene) {
+    const F = globalThis.Frontier;
+    const fit = F.modules.stats(state), armor = F.modules.armorOf(F.modules.assemblyOf(state)), parts = F.modules.shipParts.armor;
+    const weapons = F.modules.layout(state).weapons.filter(t => t !== null && t !== undefined).map(t => F.weapons[t].name);
+    root.innerHTML = '<header class="sim-header"><div><h2>Combat simulator</h2><p>Fly your fitted ship in real time. Nothing you do here is saved.</p></div></header>' +
+      '<div class="sim-grid"><section><h3>Exercises</h3><div class="sim-launch">' +
+      '<button type="button" class="primary" data-sim="dummy">Target dummy</button>' +
+      '<button type="button" data-sim="Pirate">Spar: Iron Reaver raider</button>' +
+      '<button type="button" data-sim="Alien">Spar: Thresher bioship</button></div>' +
+      '<p class="subtle">The dummy has heavy plating at the front, standard on the starboard side and light plating on the port side and rear. ' +
+      'Kinetic rounds tear through plating, disruptors strip shields, and missiles hit bare hull hardest.</p></section>' +
+      '<section><h3>Your loadout</h3><dl class="sim-fit">' +
+      '<div><dt>Hull</dt><dd>' + fit.hull + '</dd></div>' +
+      '<div><dt>Shield</dt><dd>' + (fit.shield ? fit.shield * 4 + (fit.shieldArc < 360 ? ' · ' + fit.shieldArc + '° arc' : ' · bubble') : 'None') + '</dd></div>' +
+      FACINGS.map(f => '<div><dt>' + FACING_NAMES[f] + ' plating</dt><dd>' + (parts[armor[f]]?.name || armor[f]) + '</dd></div>').join('') +
+      '<div><dt>Weapons</dt><dd>' + (weapons.join(', ') || 'None') + '</dd></div>' +
+      '<div><dt>Agility</dt><dd>' + (fit.agility ?? '–') + '</dd></div></dl></section>' +
+      '<section><h3>Controls</h3><dl class="sc-keys">' + [['W / S', 'Thrust / reverse'], ['A / D', 'Turn'], ['Q / E', 'Strafe'], ['Mouse', 'Aim turrets · hold to fire'],
+        ['Right click · F', 'Raise or lower shields'], ['Space', 'Launch missile'], ['V', 'Autofire on the target'], ['Wheel', 'Zoom'], ['J', 'Spool jump drive (real fights)']]
+        .map(([k, v]) => '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>').join('') + '</dl></section></div>';
+    root.querySelectorAll('[data-sim]').forEach(button => button.onclick = () => {
+      const kind = button.dataset.sim;
+      open({ state, scene, practice: kind === 'dummy' ? 'dummy' : 'spar', enemy: kind === 'dummy' ? null : kind });
+    });
+  }
+
+  return { open, close, renderPractice, get active() { return Boolean(g); } };
 })();
