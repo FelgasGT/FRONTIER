@@ -9,6 +9,16 @@ const hasStellarSurface=type=>Object.hasOwn(flareActivity,type)||type==='Thorne�
 function paintStellarCorona(ctx,x,y,radius,type) {
   if (!hasStellarSurface(type)) return;
   const color = F.classes[type];
+  if(type==='Wolf–Rayet'){
+    // A lavender halo on the photosphere, then a wide stellar wind.
+    const halo=ctx.createRadialGradient(x,y,radius*.9,x,y,radius*1.6);
+    halo.addColorStop(0,'#d6d0ff66');halo.addColorStop(.35,color+'40');halo.addColorStop(1,color+'00');
+    disc(ctx,x,y,radius*1.6,halo);
+    const wind=ctx.createRadialGradient(x,y,radius,x,y,radius*3.2);
+    wind.addColorStop(0,color+'70');wind.addColorStop(.3,color+'3a');wind.addColorStop(.65,color+'16');wind.addColorStop(1,color+'00');
+    disc(ctx,x,y,radius*3.2,wind);
+    return;
+  }
   const corona=ctx.createRadialGradient(x,y,radius,x,y,radius*1.5);
   corona.addColorStop(0,color+'49');
   corona.addColorStop(.24,color+'33');
@@ -42,6 +52,17 @@ function stellarSurface(id,type) {
     });
   const surface={bands,granules,spots,color:F.classes[type],id,burstPeriod:38+30*F.random(id+'/burst-period'),
     burstOffset:68*F.random(id+'/burst-offset')};
+  if(type==='Wolf–Rayet'){
+    // Wolf–Rayet winds: long streamers, frequent ejections and flickering flame tongues.
+    surface.wolfRayet=true;
+    surface.burstPeriod=9+8*F.random(id+'/burst-period');
+    for(const [i,band] of bands.entries())band.reach=1.5+F.random(id+'/wr-wind/'+i)*.9;
+    surface.tongues=Array.from({length:18},(_,i)=>{
+      const roll=key=>F.random(id+'/wr-tongue/'+i+'/'+key);
+      return {angle:i/18*Math.PI*2+roll('a')*.25,length:.35+roll('l')*.75,width:.05+roll('w')*.07,
+        speed:.5+roll('s')*.9,phase:roll('p')*Math.PI*2,curl:(roll('c')-.5)*.9};
+    });
+  }
   if(stellarSurfaces.size>=8)stellarSurfaces.delete(stellarSurfaces.keys().next().value);
   stellarSurfaces.set(id,surface);
   return surface;
@@ -73,7 +94,33 @@ function paintStellarStreamers(ctx,x,y,radius,color,surface) {
   }
 }
 
+function paintWolfRayetFlames(ctx,x,y,radius,color,surface,time) {
+  ctx.save();
+  ctx.globalCompositeOperation='lighter';
+  ctx.filter='blur('+Math.max(.5,radius*.025).toFixed(2)+'px)';
+  for(const tongue of surface.tongues){
+    const flicker=.6+.3*Math.sin(time*tongue.speed*2.1+tongue.phase)+.12*Math.sin(time*tongue.speed*5.3+tongue.phase*2);
+    const length=radius*tongue.length*flicker,base=radius*tongue.width*.8,root=radius*.98,tip=root+length;
+    const sway=length*(tongue.curl+.25*Math.sin(time*tongue.speed+tongue.phase));
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.rotate(tongue.angle+.04*Math.sin(time*.7+tongue.phase));
+    const light=ctx.createLinearGradient(root,0,tip,0);
+    light.addColorStop(0,color+'10');light.addColorStop(.25,color+'48');light.addColorStop(.7,color+'1c');light.addColorStop(1,color+'00');
+    ctx.fillStyle=light;
+    ctx.beginPath();
+    ctx.moveTo(root,-base);
+    ctx.bezierCurveTo(root+length*.35,-base*.9,root+length*.7,sway-base*.2,tip,sway);
+    ctx.bezierCurveTo(root+length*.65,sway+base*.25,root+length*.3,base*.9,root,base);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 function paintStellarBursts(ctx,x,y,radius,color,surface,time) {
+  if(surface.wolfRayet)paintWolfRayetFlames(ctx,x,y,radius,color,surface,time||0);
   if(!(time>0))return;
   const clock=time+surface.burstOffset;
   const cycle=Math.floor(clock/surface.burstPeriod);
@@ -108,6 +155,14 @@ function paintStellarBursts(ctx,x,y,radius,color,surface,time) {
 }
 
 function paintStellarSurface(ctx,x,y,radius,surface,limbDarkening=true) {
+  if(surface.wolfRayet&&limbDarkening){
+    // No dark limb: a faint violet lift lets the edge blend into the flames.
+    paintStellarSurface(ctx,x,y,radius,surface,false);
+    const edge=ctx.createRadialGradient(x,y,radius*.6,x,y,radius*1.08);
+    edge.addColorStop(0,'#c8c0ff00');edge.addColorStop(.75,'#c8c0ff22');edge.addColorStop(.9,'#c8c0ff30');edge.addColorStop(1,'#c8c0ff00');
+    disc(ctx,x,y,radius*1.08,edge);
+    return;
+  }
   ctx.save();
   ctx.translate(x,y);
   ctx.scale(radius,radius);
@@ -155,7 +210,7 @@ const stellarArtProfiles={
   'Red supergiant':{cells:5,contrast:.32,warm:'#ffd39e',rim:'#ee8d65'},
   'Blue giant':{cells:7,contrast:.12,warm:'#ebf7ff',wash:'#daeaff65'},
   'Blue supergiant':{cells:7,contrast:.16,warm:'#f1f8ff',wash:'#e2efff78',rim:'#a4cbff'},
-  'Wolf–Rayet':{cells:3,contrast:.12,warm:'#f4f3ff',wash:'#e8e4ff83',rim:'#c0b9ff'},
+  'Wolf–Rayet':{cells:3,contrast:.10,warm:'#ffffff',wash:'#f6f4ffd0',rim:'#d4ceff'},
   'Protostar':{cells:4,contrast:.14,warm:'#ffdab4'},
   'White dwarf':{cells:0,warm:'#f0f7ff',wash:'#f3f8ff97'},
   'Brown dwarf':{cells:0,warm:'#dab19a',shade:'#34152454'}
@@ -195,6 +250,13 @@ function paintStellarDetail(ctx,x,y,r,type,key,hasDisk=false){
 
 function solarFlares(seed, star) {
   const roll = salt => F.random(seed+'/'+star.id+'/solar-flare/'+salt);
+  if (star.type==='Wolf–Rayet') return Array.from({length:5+Math.floor(roll('count')*3)},(_,i) => ({
+    angle:roll(i+'/angle')*Math.PI*2,
+    span:.10+roll(i+'/span')*.14,
+    height:.45+roll(i+'/height')*.55,
+    period:16+roll(i+'/period')*18,
+    phase:roll(i+'/phase'),
+  }));
   if (!star.primaryRadiusSolar && roll('activity') >= (flareActivity[star.type] ?? 0)) return [];
   return Array.from({length:2+Math.floor(roll('count')*3)},(_,i) => ({
     angle:roll(i+'/angle')*Math.PI*2,
@@ -1356,7 +1418,103 @@ function paintPlanetGeology(ctx,x,y,r,type,key){
       ctx.stroke();
     }
     ctx.restore();
+    paintAnomalyTraces(ctx,x,y,r,key,landform);
   }
+}
+
+// Fold traces: the landform's outline glows teal, with a fainter inner echo and scattered ruin lights.
+function paintAnomalyTraces(ctx,x,y,r,key,landform){
+  const roll=tag=>F.random(key+'/geology/'+tag);
+  const circle=landform==='circle'||landform==='fractured arcs';
+  ctx.save();
+  const side=roll('side')<.5?-1:1;
+  ctx.translate(x+r*(circle?side*.47:-.16),y+r*(circle?.20:.03));
+  ctx.rotate(circle?side*-.38+(roll('tilt')-.5)*.24:(roll('tilt')-.5)*1.6);
+  ctx.lineJoin='round';
+  ctx.lineCap='round';
+  const trace=scale=>{
+    ctx.beginPath();
+    if(circle){
+      if(landform==='fractured arcs'){
+        for(const [a,b] of [[-.4,.65],[1.10,2.4],[2.95,4.35]]){
+          ctx.moveTo(Math.cos(a)*r*.265*scale,Math.sin(a)*r*.145*scale);
+          ctx.ellipse(0,0,r*.265*scale,r*.145*scale,0,a,b);
+        }
+      }else ctx.ellipse(0,0,r*.265*scale,r*.145*scale,0,0,Math.PI*2);
+      return;
+    }
+    for(let i=0;i<6;i++){
+      if(scale===1&&i===3)continue;
+      const start=i*Math.PI/3,end=(i+1)*Math.PI/3;
+      const ax=Math.cos(start),ay=Math.sin(start),bx=Math.cos(end),by=Math.sin(end);
+      for(let j=0;j<=8;j++){
+        const t=j/8,xx=(ax+(bx-ax)*t)*scale,yy=(ay+(by-ay)*t)*scale;
+        const curve=1-.18*yy*yy;
+        const px=r*xx*.57*curve,py=r*yy*.40-r*xx*xx*.075;
+        if(j===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);
+      }
+    }
+  };
+  ctx.globalCompositeOperation='lighter';
+  for(const [scale,alpha] of [[1,.55],[.55,.28]]){
+    trace(scale);
+    ctx.shadowColor='#59ffe0';
+    ctx.shadowBlur=r*.06;
+    ctx.strokeStyle='#59ffe0';ctx.globalAlpha=alpha*.5;ctx.lineWidth=r*.022;ctx.stroke();
+    ctx.shadowBlur=0;
+    ctx.strokeStyle='#d8fff6';ctx.globalAlpha=alpha;ctx.lineWidth=r*.006;ctx.stroke();
+  }
+  if(!circle){
+    ctx.globalAlpha=.18;ctx.strokeStyle='#8fffe8';ctx.lineWidth=r*.004;
+    ctx.beginPath();
+    for(let i=0;i<6;i++){
+      const a=i*Math.PI/3;
+      ctx.moveTo(0,0);
+      ctx.lineTo(r*Math.cos(a)*.57*(1-.18*Math.sin(a)**2),r*Math.sin(a)*.40-r*Math.cos(a)**2*.075);
+    }
+    ctx.stroke();
+  }
+  for(let i=0;i<26;i++){
+    const a=roll('light-a/'+i)*Math.PI*2,d=.35+roll('light-d/'+i)*.7;
+    ctx.globalAlpha=.35+.5*roll('light-b/'+i);
+    disc(ctx,Math.cos(a)*r*(circle?.265:.5)*d,Math.sin(a)*r*(circle?.145:.36)*d,
+      Math.max(.4,r*(.004+.006*roll('light-s/'+i))),'#bffff2');
+  }
+  ctx.restore();
+}
+
+// A missing chunk shows a glowing cut face with shards drifting out of the gap.
+function paintAnomalyCut(ctx,x,y,r,key){
+  const angle=(F.random(key+'/bite-angle')-.5)*Math.PI*2;
+  const distance=r*.90,bite=r*.28;
+  const bx=x+Math.cos(angle)*distance,by=y+Math.sin(angle)*distance;
+  const inner=Math.acos((distance*distance+bite*bite-r*r)/(2*distance*bite));
+  ctx.save();
+  ctx.globalCompositeOperation='lighter';
+  ctx.beginPath();
+  ctx.arc(bx,by,bite,angle+Math.PI+inner,angle+Math.PI-inner,true);
+  ctx.shadowColor='#ff8de9';ctx.shadowBlur=r*.12;
+  ctx.strokeStyle='#ff9ff0';ctx.globalAlpha=.55;ctx.lineWidth=r*.028;ctx.stroke();
+  ctx.shadowBlur=0;
+  ctx.strokeStyle='#fff1fd';ctx.globalAlpha=.85;ctx.lineWidth=r*.008;ctx.stroke();
+  ctx.restore();
+  ctx.save();
+  for(let i=0;i<9;i++){
+    const roll=tag=>F.random(key+'/shard/'+i+'/'+tag);
+    const spread=(roll('a')-.5)*1.1,out=bite*(.25+roll('d')*1.6);
+    const size=r*(.012+roll('s')*.035);
+    ctx.save();
+    ctx.translate(bx+Math.cos(angle+spread)*out,by+Math.sin(angle+spread)*out);
+    ctx.rotate(roll('r')*Math.PI*2);
+    ctx.fillStyle=roll('c')<.3?'#ffc6f4':'#7d6aa6';
+    ctx.globalAlpha=.9-.5*(out/(bite*1.85));
+    ctx.beginPath();
+    ctx.moveTo(-size,-size*.4);ctx.lineTo(size*.2,-size);ctx.lineTo(size,size*.3);ctx.lineTo(-size*.3,size*.8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
 }
 
 function paintBody(ctx, x, y, r, type, key, rings, hideRings=false) {
@@ -1452,6 +1610,7 @@ function paintBody(ctx, x, y, r, type, key, rings, hideRings=false) {
     edge.addColorStop(1,'#20162c00');
     disc(ctx,bx,by,r*.34,edge);
     ctx.restore();
+    if(r>=6)paintAnomalyCut(ctx,x,y,r,key);
   }
 }
 function paintSurface(ctx, w, h, body, key) {
@@ -2218,6 +2377,50 @@ function paintCoreInfall(ctx,span,time,phase,{span:beamSpan=span*.27,widthScale=
   ctx.restore();
 }
 
+// The dense star cluster around a galactic core, with a faint warm bulge.
+function paintNuclearCluster(ctx,span,time,id){
+  const bulge=ctx.createRadialGradient(0,0,span*.2,0,0,span*2.2);
+  bulge.addColorStop(0,'#ffe2b830');bulge.addColorStop(.4,'#c9b6ff12');bulge.addColorStop(1,'#c9b6ff00');
+  disc(ctx,0,0,span*2.2,bulge);
+  for(let i=0;i<320;i++){
+    const roll=key=>F.random(id+'/nuclear-cluster/'+i+'/'+key);
+    const distance=span*(.3+2.2*roll('d')**2.2);
+    const angle=roll('a')*Math.PI*2+time*.05*(span/distance)**1.5;
+    ctx.globalAlpha=(.2+.55*roll('b')**2)*Math.min(1,span*.7/distance+.2);
+    disc(ctx,Math.cos(angle)*distance,Math.sin(angle)*distance*.72,.25+roll('s')**3*.9,roll('c')<.25?'#ffe0b8':'#e6ecff');
+  }
+  ctx.globalAlpha=1;
+}
+
+// Relativistic beaming on the approaching side, orbiting hot spots and a thin photon ring.
+function paintSupermassiveHighlights(ctx,span,time,id){
+  ctx.save();
+  ctx.globalCompositeOperation='lighter';
+  const beam=ctx.createRadialGradient(-span*.45,span*.03,0,-span*.45,span*.03,span*.55);
+  beam.addColorStop(0,'#fff2d699');beam.addColorStop(.45,'#ffc27a40');beam.addColorStop(1,'#ff8a3a00');
+  ctx.fillStyle=beam;
+  ctx.beginPath();ctx.ellipse(-span*.45,span*.03,span*.55,span*.12,0,0,Math.PI*2);ctx.fill();
+  for(let i=0;i<7;i++){
+    const roll=key=>F.random(id+'/hotspot/'+i+'/'+key);
+    const orbit=span*(.3+roll('r')*.55);
+    const angle=roll('a')*Math.PI*2+time*.9*(span*.3/orbit)**1.5;
+    if(Math.sin(angle)<0)continue;
+    const hx=-Math.cos(angle)*orbit,hy=Math.sin(angle)*orbit*(.04+.105*(orbit/span));
+    ctx.globalAlpha=Math.cos(angle)>0?.9:.35;
+    const spot=ctx.createRadialGradient(hx,hy,0,hx,hy,span*.045);
+    spot.addColorStop(0,'#fffaf0');spot.addColorStop(.35,'#ffd08a88');spot.addColorStop(1,'#ff8a3a00');
+    ctx.fillStyle=spot;
+    ctx.beginPath();ctx.ellipse(hx,hy,span*.045,span*.018,0,0,Math.PI*2);ctx.fill();
+  }
+  ctx.globalAlpha=.7+.2*Math.sin(time*3);
+  ctx.strokeStyle='#fff4dc';
+  ctx.lineWidth=Math.max(.6,span*.004);
+  ctx.shadowColor='#ffcf8a';
+  ctx.shadowBlur=span*.03;
+  ctx.beginPath();ctx.arc(0,0,span*.226,Math.PI*1.04,Math.PI*1.96);ctx.stroke();
+  ctx.restore();
+}
+
 function compactMotionSpan(type,mode,maxRadius,id) {
   if(id==='0:0:520:0')return maxRadius;
   return Math.min(maxRadius,type==='Supermassive black hole'?178:mode==='disk'?110:mode==='polar'?130:75);
@@ -2230,9 +2433,11 @@ function paintCompactMotion(ctx, x, y, type, id, time, maxRadius, active = true,
   const color=palette?.core??F.classes[type];
   const phase = F.random(id + '/compact-motion') * Math.PI * 2;
   const span = compactMotionSpan(type,mode,maxRadius,id);
+  const supermassive=type==='Supermassive black hole';
 
   ctx.save();
   ctx.translate(x,y);
+  if(supermassive)paintNuclearCluster(ctx,span,time||0,id);
   if (mode === 'disk') {
     active=active&&type!=='Black hole';
     const palette=diskPalette??accretionDiskPalette(type,id);
@@ -2256,7 +2461,10 @@ function paintCompactMotion(ctx, x, y, type, id, time, maxRadius, active = true,
           ctx.restore();
         }
       },diskFrontOpacity);
-    } else if (active) paintAccretionDisk(ctx,span,time,phase,palette,undefined,diskFrontOpacity);
+    } else if (active) {
+      paintAccretionDisk(ctx,span,time,phase,palette,undefined,diskFrontOpacity);
+      if(supermassive)paintSupermassiveHighlights(ctx,span,time||0,id);
+    }
     if(id==='0:0:520:0'&&showCoreCompanion)paintCoreInfall(ctx,span,time,phase,coreBeam);
     if(!active){
       disc(ctx,0,0,span*.16,'#020309');
