@@ -1,7 +1,72 @@
 'use strict';
 // Ship bay: the active ship in 3D with its sections, systems and module rows. Rendered by renderShip() in app.js.
 
-const shipBay = { viewer: null, explode: false, camera: null };
+const shipBay = { viewer: null, explode: false, camera: null, deck: 'interior' };
+const moduleArtColumns = {cargo:0,drive:1,power:2,weapon:3,scoop:0,shield:1,survey:2,passenger:3};
+
+function fittingModuleArt(kind,tier) {
+  const column=moduleArtColumns[kind], row=['scoop','shield','survey','passenger'].includes(kind)?1:0;
+  return '<span class="fitting-module-art" aria-hidden="true" style="--art-x:'+column*100/3+'%;--art-y:'+row*100+
+    '%;--art-tier:'+tier+'"></span>';
+}
+
+function shipDeckMode() {
+  return (state.hull??0)===0?shipBay.deck:'assembly';
+}
+
+function shipDeckSwitch() {
+  if((state.hull??0)!==0)return '';
+  return '<div class="ship-deck-switch" role="group" aria-label="Ship view">'+
+    [['interior','Interior'],['exterior','Exterior'],['assembly','3D Assembly']].map(([mode,label])=>
+      button(label,'ship-deck',mode,'','aria-pressed="'+(shipDeckMode()===mode)+'"')).join('')+'</div>';
+}
+
+function shipDeck(grid,rows,weapons) {
+  return '<div class="ship-deck"><img class="ship-deck-hull" src="fitting-pathfinder.webp" alt="Pathfinder viewed from above" draggable="false">'+
+    (shipDeckMode()==='interior'?'<div class="ship-deck-grid" aria-label="Interior module grid" style="--deck-rows:'+rows+'">'+grid+'</div>'+
+      '<div class="ship-deck-mounts" aria-label="Weapon hardpoints">'+weapons+'</div>':'')+'</div>';
+}
+
+async function moveFittingModule(from,to) {
+  const previous=fitCell;
+  fitCell=to;
+  if(!await change({type:'module-move',target:from+'/'+to})){
+    fitCell=previous;
+    return;
+  }
+  document.querySelector('.ship-deck-grid [data-value="'+to+'"]')?.focus({preventScroll:true});
+}
+
+function wireShipDeck() {
+  const grid=document.querySelector('.ship-deck-grid');
+  if(!grid)return;
+  let source=null;
+  const cell=event=>event.target.closest('.fit-cell');
+  const target=event=>source===null||!cell(event)?null:source+'/'+cell(event).dataset.value;
+  grid.ondragstart=event=>{
+    const tile=cell(event);
+    if(!tile?.draggable||!event.dataTransfer){event.preventDefault();return;}
+    source=Number(tile.dataset.value);
+    event.dataTransfer.setData('text/plain',String(source));
+    event.dataTransfer.effectAllowed='move';
+  };
+  grid.ondragover=event=>{
+    const move=target(event);
+    if(move===null||F.modules.quote(state,{type:'module-move',target:move}).error)return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect='move';
+  };
+  grid.ondrop=async event=>{
+    const move=target(event);
+    source=null;
+    if(move===null)return;
+    event.preventDefault();
+    if(F.modules.quote(state,{type:'module-move',target:move}).error)return;
+    const [from,to]=move.split('/').map(Number);
+    await moveFittingModule(from,to);
+  };
+  grid.ondragend=()=>{source=null;};
+}
 
 function shipBayStatus() {
   if (state.battle) return ['alert', 'Engaged in combat'];
@@ -62,8 +127,15 @@ function shipBayDamage(stats) {
 }
 function mountShipBay(stats) {
   const canvas = $('ship-3d');
-  if (!canvas || !globalThis.ShipMesh) return;
   const old = shipBay.viewer;
+  if (!canvas || !globalThis.ShipMesh) {
+    if(old){
+      shipBay.camera={yaw:old.yaw,pitch:old.pitch,zoom:old.zoom};
+      old.destroy();
+      shipBay.viewer=null;
+    }
+    return;
+  }
   if (old?.canvas !== canvas) {
     if (old) { shipBay.camera = { yaw: old.yaw, pitch: old.pitch, zoom: old.zoom }; old.destroy(); }
     shipBay.viewer = ShipMesh.viewer(canvas, { onPick: shipBayPick });
@@ -91,7 +163,13 @@ function shipBayPick(id) {
     document.querySelector('[data-action=fit-select][data-value="' + fitCell + '"]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
 }
-function shipBayAction(action) {
+function shipBayAction(action,value) {
+  if(action==='ship-deck'&&['interior','exterior','assembly'].includes(value)){
+    shipBay.deck=value;
+    renderShip();
+    document.querySelector('.ship-deck-switch [aria-pressed=true]')?.focus({preventScroll:true});
+    return;
+  }
   if (action === 'ship-explode') {
     shipBay.explode = !shipBay.explode;
     shipBay.viewer?.setExplode(shipBay.explode);

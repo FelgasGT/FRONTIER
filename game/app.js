@@ -3990,24 +3990,35 @@ function shipArt() {
 function renderShip() {
   const M=F.modules, fit=M.layout(state), stats=M.stats(state);
   const activeName=state.home?.ships.find(ship=>ship.id===state.activeShip)?.name||'Pathfinder';
+  const debug=F.debugMode(state);
+  const availability=debug?'':logistics.fittingError(state);
+  const canMove=!availability&&!state.scoop&&!state.battle;
+  const deckMode=shipDeckMode();
   const selectedModule=fit.grid.find(item=>M.covered(item).includes(fitCell));
-  const cell=i=>{
+  const cell=(i,deck=false)=>{
     const item=fit.grid.find(item=>M.covered(item).includes(i));
     if(item&&item.at!==i)return '';
     const width=item?M.covered(item).length:1;
-    return button(item?'<b>'+M.specs[item.kind][item.tier].name+'</b><small>'+M.categories[item.kind]+'</small>':'<span>+</span>',
+    const movable=deck&&moving!==null&&!M.quote(state,{type:'module-move',target:moving+'/'+i}).error;
+    const label=item?M.specs[item.kind][item.tier].name:'Empty cell '+(i+1);
+    const content=item?fittingModuleArt(item.kind,item.tier)+(deck?
+      '<small class="fit-tier">T'+(item.tier+1)+'</small>':'<b>'+label+'</b><small>'+M.categories[item.kind]+'</small>'):'<span>+</span>';
+    return button(content,
       'fit-select',i,'','class="fit-cell '+(item?'fitted '+item.kind:'empty')+'" aria-label="'+
-      (item?M.specs[item.kind][item.tier].name:'Empty cell '+(i+1))+'" aria-pressed="'+(selectedModule?selectedModule.at===i:fitCell===i)+
-      '" style="grid-column:'+(i%4+1)+' / span '+width+';grid-row:1"');
+      label+'" aria-pressed="'+(selectedModule?selectedModule.at===i:fitCell===i)+
+      '" style="grid-column:'+(i%4+1)+' / span '+width+';grid-row:'+(deck?Math.floor(i/4)+1:1)+'"'+
+      (deck?' title="'+label+'"'+(item&&canMove?' draggable="true"':'')+(movable?' data-move-target':''):''));
   };
   // One module row per spine segment, labelled with the section it sits in.
   const grid=Array.from({length:Math.ceil(stats.cells/4)},(_,row)=>'<div class="fit-segment"><div class="fit-segment-head"><b>Row '+(row+1)+'</b><span>'+
     shipBayRowName(row)+'</span></div><div class="fit-grid">'+Array.from({length:4},(_,k)=>row*4+k<stats.cells?cell(row*4+k):'').join('')+'</div></div>').join('');
-  const hardpoints=fit.weapons.map((tier,point)=>button('<small>Weapon point '+(point+1)+' · '+shipBayMount(point)+'</small><b>'+
-    (tier===null?'Empty':F.weapons[tier].name)+'</b>',
-    'fit-point',point,'','class="hardpoint" aria-pressed="'+(slot==='weapon'&&fitPoint===point)+'"')).join('');
-  const debug=F.debugMode(state);
-  const availability=debug?'':logistics.fittingError(state);
+  const hardpoints=(deck=false)=>fit.weapons.map((tier,point)=>{
+    const label=tier===null?'Empty':F.weapons[tier].name;
+    const art=tier===null?'<span>+</span>':fittingModuleArt('weapon',tier);
+    const details='<small>Weapon point '+(point+1)+' · '+shipBayMount(point)+'</small><b>'+label+'</b>';
+    return button(deck?art:art+details,'fit-point',point,'','class="hardpoint" aria-pressed="'+
+      (slot==='weapon'&&fitPoint===point)+'" title="Weapon '+(point+1)+' · '+label+'" aria-label="Weapon '+(point+1)+' · '+label+'"');
+  }).join('');
   const mounted=fit.weapons[fitPoint];
   const offers=M.specs[slot].map((item,tier)=>{
     const target=slot==='weapon'?String(fitPoint):slot+'/'+(selectedModule?.at??fitCell);
@@ -4022,7 +4033,7 @@ function renderShip() {
       slot==='shield'?['1×1',item.draw+' power',item.shield+' shield','+'+item.recharge+' on guard']:
       slot==='survey'?['1×1',item.draw+' power','+'+(tier+1)*6+' ly Spectral Survey','Less nebula interference']:
       [item.footprint.join('×'),item.draw+' power',...Object.entries(item.harvestRates).map(([kind,rate])=>F.harvestProfiles[kind].name+' '+(F.harvestProfiles[kind].fuelPerMinute*rate)+' fuel/min baseline')];
-    return '<div class="module"><div><h3>'+item.name+'</h3><p>'+fields.join(' · ')+'</p>'+
+    return '<div class="module">'+fittingModuleArt(slot,tier)+'<div class="module-description"><h3>'+item.name+'</h3><p>'+fields.join(' · ')+'</p>'+
       (debug?'':stored?'<p>'+stored+' in home storage</p>':item.cost.some(Boolean)?'<p>'+materials(item.cost)+'</p>':'')+reasonText(quote.error)+'</div>'+
       button(slot==='weapon'?'Mount':'Install',type,target,quote.error,'data-tier="'+tier+'"')+'</div>';
   }).join('');
@@ -4045,23 +4056,30 @@ function renderShip() {
       logistics.dockError(state)||(state.resources[0]<repairCost?'Not enough homebase alloy.':'')):'')+
     (docked?button('Refuel','refuel','',state.fuel===F.capacity(state)?'Tank full.':''):'')+
     (state.home?button(docked?'Refit in hangar':'Hangar (land to refit)','ship-hangar',''):'');
-  $('ship').innerHTML='<div class="fitting ship-bay"><div class="panel ship-stage">'+shipBayHead(activeName,stats)+
-    '<div class="bay-viewport"><canvas id="ship-3d" tabindex="0" aria-label="3D view of '+activeName+'. Drag or use the arrow keys to orbit, scroll to zoom, click a section to jump to its module row."></canvas>'+
-    '<div class="bay-tools">'+button(shipBay.explode?'Assemble':'Exploded view','ship-explode','','','aria-pressed="'+shipBay.explode+'"')+'</div></div>'+
+  const deckGrid=deckMode==='interior'?Array.from({length:stats.cells},(_,index)=>cell(index,true)).join(''):'';
+  const viewMarkup=deckMode==='assembly'
+    ? '<div class="bay-viewport"><canvas id="ship-3d" tabindex="0" aria-label="3D ship view. Drag or use the arrow keys to orbit, scroll to zoom, click a section to jump to its module row."></canvas>'+
+      '<div class="bay-tools">'+button(shipBay.explode?'Assemble':'Exploded view','ship-explode','','','aria-pressed="'+shipBay.explode+'"')+'</div></div>'
+    : shipDeck(deckGrid,Math.ceil(stats.cells/4),hardpoints(true));
+  $('ship').innerHTML='<div class="fitting ship-bay"><div class="panel ship-stage">'+shipBayHead(portEscape(activeName),stats)+
+    shipDeckSwitch()+viewMarkup+
     shipBayStats(stats)+(padActions?'<div class="actions">'+padActions+'</div>':'')+
     (state.scoop?'<canvas id="ship-art" role="img" aria-label="'+activeName+' collecting fuel at '+state.scoop.name+'"></canvas>'+scoopPanel():'')+
     shipBaySections()+cargo+'<h3>People aboard · '+F.peopleAboard(state)+'/'+stats.people+
     '</h3><p class="subtle">1 pilot</p>'+state.passengerGroups.map(group=>'<p class="detail-note">'+group.people+
       (group.people===1?' survivor':' survivors')+' · Drop off at '+group.name+' · '+group.ly.toFixed(1)+' ly from pickup</p>').join('')+
-    '</div><div class="panel fits"><h2>Systems &amp; module rows</h2><p class="subtle">'+
-    (docked?'Landed at homebase. Fittings can be changed.':'Land at homebase to change fittings.')+'</p><div class="power-readout"><strong>'+
+    '</div><div class="panel fits"><h2>Ship fitting</h2><p class="subtle">'+
+    (debug?'Debug fitting enabled.':docked?'Landed at homebase. Fittings can be changed.':'Land at homebase to change fittings.')+'</p><div class="power-readout"><strong>'+
     stats.draw+'/'+stats.supply+' power</strong><span>'+fit.grid.flatMap(M.covered).length+'/'+stats.cells+' grid cells'+
-    (stats.shield?' · '+stats.shield+' shields':'')+'</span></div><p class="subtle">'+stats.capabilities.join(' · ')+'</p><div class="fit-rows">'+grid+
-    '</div><h3>Weapons</h3><div class="hardpoint-row">'+hardpoints+'</div><div class="slot-picker fit-categories">'+Object.entries(M.categories).map(([id,name])=>
+    (stats.shield?' · '+stats.shield+' shields':'')+'</span></div><p class="subtle">'+stats.capabilities.join(' · ')+'</p>'+
+    (deckMode==='interior'?'':'<div class="fit-rows">'+grid+'</div>')+
+    '<h3>Weapons</h3><div class="hardpoint-row">'+hardpoints()+'</div><div class="slot-picker fit-categories">'+Object.entries(M.categories).map(([id,name])=>
       button(name,'slot',id,'','aria-pressed="'+(id===slot)+'"')).join('')+'</div><p class="subtle">'+
     (slot==='weapon'?'Selected hardpoint '+(fitPoint+1):moving!==null?'Select an open cell to move the module.':
-      'Selected cell '+((selectedModule?.at??fitCell)+1))+'</p>'+controls+offers+'</div></div>';
+      selectedModule?M.specs[selectedModule.kind][selectedModule.tier].name+' · Cell '+(selectedModule.at+1):
+      'Selected cell '+(fitCell+1))+'</p>'+controls+offers+'</div></div>';
   mountShipBay(stats);
+  wireShipDeck();
   if(state.scoop)shipArt();
 }
 const atlasCamera={x:0,y:0,zoom:1};
@@ -5081,6 +5099,10 @@ document.addEventListener('click', async event => {
     renderShip();
     document.querySelector('[data-action=slot][data-value=' + value + ']').focus();
   } else if (['fit-select','fit-point','fit-move','fit-cancel'].includes(action)) {
+    if(action==='fit-select'&&target.hasAttribute('data-move-target')){
+      await moveFittingModule(moving,Number(value));
+      return;
+    }
     if(action==='fit-point'){fitPoint=Number(value);slot='weapon';moving=null;}
     if(action==='fit-select'){
       fitCell=Number(value);
@@ -5110,8 +5132,8 @@ document.addEventListener('click', async event => {
     yardAction(action, value);
     if (!['yard-blueprint','yard-move'].includes(action))
       document.querySelector('#homebase [data-action='+action+'][data-value="'+value+'"]:not(:disabled)')?.focus({preventScroll:true});
-  } else if (action === 'ship-explode' || action === 'ship-hangar') {
-    shipBayAction(action);
+  } else if (action === 'ship-explode' || action === 'ship-hangar' || action === 'ship-deck') {
+    shipBayAction(action,value);
   } else if (action?.startsWith('hangar-')) {
     hangarAction(action, value);
     document.querySelector('#homebase [data-action='+action+'][data-value="'+value+'"]:not(:disabled)')?.focus({preventScroll:true});

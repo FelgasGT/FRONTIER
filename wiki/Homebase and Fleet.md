@@ -7,6 +7,8 @@
 
 Ship power and base power are separate. A second ship needs its own viable module fit. The Pathfinder is a general-purpose hull, the Courier favors range, the Bulk Hauler favors cargo, and the Vanguard favors combat.
 
+On Beta, the Pathfinder has an overhead **Exterior** and a matching **Interior** fitting view. Select an installed block to inspect it. Drag a block to a compatible open position, or choose **Move module** and select a highlighted cell. The two weapon hardpoints flank the interior. Use **3D Assembly** to inspect the assembled hull and its exterior parts.
+
 Trade infrastructure lets you put a fitted ship to work. A home trade route reserves a berth. Use the actual ship's range and cargo capacity when planning it. Check the job's route and status before refitting or reassigning a dispatched ship.
 
 Find friend requests and clan controls in **Social**. Personal homebase and clan-base views serve different crews and facilities.
