@@ -930,6 +930,11 @@ dialog.orbital-photo::backdrop { background:#03060e; }
   border-radius:.32rem; background:#132839ee; color:#dfecf0; font-size:.68rem; font-weight:650;
 }
 .nav-chart-plans button:hover:not(:disabled) { color:#ffe4a8; background:#243948; }
+.nav-plan-right { display:flex; gap:.3rem; }
+.nav-chart-plans .nav-chart-galaxy { letter-spacing:.12em; color:#ffe4a8; border-color:#c9a25a; }
+[data-cockpit=claude] .orbit-cockpit .cockpit-nav-slot #map .nav-chart-plans { display:flex !important; justify-content:flex-end; }
+[data-cockpit=claude] .orbit-cockpit .cockpit-nav-slot .nav-chart-plans > :not(.nav-plan-right),
+[data-cockpit=claude] .orbit-cockpit .cockpit-nav-slot .nav-plan-home { display:none; }
 .itinerary:empty { display:none; }
 .cockpit-map-layout .cockpit-nav-slot {
   left:1.9%; bottom:3.64cqw; width:22.07%; height:22.35cqw;
@@ -1398,7 +1403,7 @@ dialog.orbital-photo::backdrop { background:#03060e; }
 }
 .system-owner-row[hidden] { display:none !important; }
 .system-owner-row dd { overflow-wrap:anywhere; text-align:right; }
-#social { max-width:1100px; margin-inline:auto; padding:clamp(.65rem,2vw,1.3rem); }
+#profile { max-width:1100px; margin-inline:auto; padding:clamp(.65rem,2vw,1.3rem); }
 .social-heading,.social-list li { display:flex; justify-content:space-between; align-items:center; gap:.6rem; }
 .social-heading h2 { margin:0; }
 .social-layout { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr)); gap:.8rem; }
@@ -1808,3 +1813,17 @@ html[data-cockpit=claude] {
   .economy-header button,.economy-market-title button { font-size:.72rem; }
 }
 .legend-credit { color:#ffd76a; font-weight:700; text-shadow:0 0 8px #ffb84d66; }
+/* Profile and mission category tabs */
+.profile-tabs,.mission-tabs { display:flex; flex-wrap:wrap; gap:.4rem; margin-bottom:.8rem; }
+.profile-tabs button,.mission-tabs button { font-size:.88rem; padding:.4rem .8rem; }
+.profile-tabs button[aria-pressed=true],.mission-tabs button[aria-pressed=true] { background:#243948; border-color:#8fb5c8; color:#fff; }
+.mission-tab-count { color:var(--muted); margin-left:.3rem; font-size:.8rem; }
+.mission-tab-count.ready { color:#1a1206; background:var(--amber); border-radius:999px; padding:0 .45rem; font-weight:700; }
+#profile-exploration { padding:1rem 1.2rem; }
+#profile-exploration details { margin:.35rem 0; }
+#profile-exploration summary { cursor:pointer; }
+/* Ship rename and overhead garage thumbnails */
+.bay-rename-open { font-size:.72rem; padding:.18rem .5rem; vertical-align:middle; letter-spacing:0; }
+.bay-rename { display:flex; flex-wrap:wrap; gap:.4rem; align-items:center; margin:.2rem 0; }
+.bay-rename input { font:inherit; font-size:1.05rem; padding:.3rem .5rem; width:min(12rem,100%); }
+.fleet-thumb-overhead { object-fit:contain; padding:.25rem; }

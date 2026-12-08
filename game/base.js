@@ -411,21 +411,6 @@ function shipModel(cx, cy, z, hullIndex, alpha = 1) {
   light(cx + len * .5, cy, z + .2, '#ffffff', .1, blink(1.6, cx));
   ctx.restore();
 }
-// The real ship, rendered from its hull assembly with an orthographic camera matching the plot.
-const SHIP_YAW = Math.PI * .75;
-function padShip(cx, cy, z) {
-  const ctx = yard.ctx, assembly = F.modules.assemblyOf(state), L = ShipMesh.layoutOf(assembly);
-  const [sx, sy] = P(cx, cy, z);
-  ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(sx, sy + 3, 48, 20, 0, 0, Math.PI * 2); ctx.fill();
-  ShipMesh.drawIso(ctx, assembly, F.modules.paintOf(state), sx, sy, 95 / L.length, { t: yard.t, yaw: SHIP_YAW, static: reducedMotion(),
-    weapons: F.modules.layout(state).weapons.map(tier => tier === null || tier === undefined ? null : F.weapons[tier].type) });
-}
-function slipwayShip(cx, cy, z, hullIndex, progress) {
-  const assembly = F.modules.presetAssembly(hullIndex), L = ShipMesh.layoutOf(assembly);
-  const [sx, sy] = P(cx, cy, z);
-  ShipMesh.drawIso(yard.ctx, assembly, { ...F.modules.defaultPaint, primary: '#9aa3ad', secondary: '#7d848d', trim: '#5b5f66', registry: '' }, sx, sy, 120 / L.length,
-    { progress, yaw: SHIP_YAW, plume: 0, t: yard.t, static: true });
-}
 const designs = {
   dock(b) {
     const { level } = b;
@@ -445,7 +430,6 @@ const designs = {
     line3([[.35, .35, 1.55], [.35, .35, 1.95]], '#3a3e45', 1.2);
     light(.35, .35, 1.97, '#ff4a3a', .2, blink(1.4));
     if (level > 1) { box(.7, .1, .14, 1.6, .25, .32, { tint: equipmentPaint.dock }); line3([[1.5, .35, .46], [1.6, 1, .5]], '#4a4f57', 2); }
-    if (b.docked) padShip(1.67, 1.67, .14);
   },
   garage(b) {
     const w = b.w, d = b.h, tint = '#8d8679';
@@ -516,7 +500,6 @@ const designs = {
     box(.12, .12, 1.95, .18, d - .24, .14, { tint: '#d8a84d' });
     if (job) {
       const ribs = Math.max(1, Math.ceil(progress * 8));
-      slipwayShip(1.5, 1.5, .12, state.home.jobs.shipyard?.index ?? 0, Math.max(.08, progress));
       const spark = Math.floor(yard.t * 6) % ribs;
       light(.55 + spark * .24, 1.5 - .3, .55, '#bfe6ff', .25, Math.random() < .6 ? .9 : .2);
     } else {
@@ -1218,7 +1201,6 @@ function baseAfterCommand(command) {
     yard.mode = null; yard.menu = false;
     if (command.target) yard.selected = command.target;
   }
-  if (['base-refit', 'base-paint', 'base-select'].includes(command.type)) { hangar.key = ''; if (command.type !== 'base-paint') hangar.selected = null; }
 }
 function baseArt() { if (yard.canvas?.isConnected) { if (!yard.userCamera) yard.camera = null; withYardState(() => drawYard(performance.now())); } }
 
@@ -1230,23 +1212,13 @@ function baseFleet() {
     const active = info.status === 'active';
     const route = routes.find(route => route.ships.includes(ship.id));
     const config = active ? state : ship;
-    return '<div class="fleet-row"><div class="base-row"><img class="fleet-thumb" alt="" width="160" height="90" src="' +
-      ShipMesh.thumbnail(F.modules.assemblyOf(config), F.modules.paintOf(config), 160, 90) + '"><div><strong>' + ship.name + '</strong><p>' +
+    return '<div class="fleet-row"><div class="base-row"><img class="fleet-thumb fleet-thumb-overhead" alt="" src="' +
+      shipOverheadArt(config) + '"><div><strong>' + (active ? shipDisplayName() : ship.name) + '</strong><p>' +
       (active ? 'Piloted' : route ? 'On route to ' + route.planet + (route.paused ? ' (paused)' : '') : 'Docked') + ' · ' + info.stats.range + ' ly · ' + info.stats.draw + '/' + info.stats.supply + ' power · ' + logistics.spaces(state, config) + ' slots · ' +
       F.drives[F.modules.stats(config).drive].name + (!active && ship.cargo && logistics.hasCargo(state, ship.cargo) ? ' · Cargo aboard' : '') + '</p></div>' +
       (!active && !route ? button('Board ship', 'base-select', ship.id, logistics.dockError(state)) : '') + '</div></div>';
   }).join('');
-  const contracts = logistics.hulls.map((hull, index) => {
-    const fees=FrontierPorts.shipyardFees(state,index);
-    const reason=logistics.hullQuote(state,index)||(FrontierPorts.wallet(state)<fees.total?'Requires '+formatMorrows(fees.total)+' for shipyard fees.':'');
-    return '<div class="base-row"><img class="fleet-thumb" alt="" width="160" height="90" src="' + ShipMesh.thumbnail(F.modules.presetAssembly(index), F.modules.defaultPaint, 160, 90) +
-      '"><div><strong>' + hull.name + '</strong><p>' + hull.role + ' · ' + hull.cells + ' grid cells · ' + hull.hull +
-      ' hull · ' + hull.slots + ' starting item slots</p><p>' + (F.debugMode(state)?'No materials or components':materials(hull.cost) + ' · ' + hull.parts + ' components') + ' · ' + durationText(logistics.jobDuration(state, 'shipyard', hull.time)) +
-      '</p><p>'+formatMorrows(fees.labor)+' labor'+(fees.license?' · '+formatMorrows(fees.license)+' blueprint license':'')+
-      '</p>' + reasonText(reason) + '</div>' + button('Build hull', 'base-hull', index, reason) + '</div>';
-  }).join('');
-  return '<div class="base-split">' + card('Garage', ships.length + ' / ' + (logistics.level(state, 'garage') ? 8 : 1) + ' ships in roster', rows) +
-    card('Shipyard', 'Build a hull for personal exploration or a trade route.', contracts) + '</div>';
+  return card('Garage', ships.length + ' / ' + (logistics.level(state, 'garage') ? 8 : 1) + ' ships in roster · Refit your ship from the Ship tab.', rows);
 }
 function baseRoutes() {
   const home = state.home;
@@ -1298,7 +1270,7 @@ function baseProgression() {
       '<div class="project-card"><strong>Stellar collector</strong><p>Collect power from a star to supply orbital industry. Planned cost 800 alloy, 450 crystal, and 120 exotics.</p></div>') + '</div>';
 }
 function renderHomebase() {
-  if (baseView === 'clan' && !state.clan) baseView = 'factory';
+  if (baseView === 'clan' && !state.clan || !['factory','fleet','routes','market','progression','clan'].includes(baseView)) baseView = 'factory';
   if (baseView === 'clan') return renderClanBase();
   const home = state.home;
   if (!home) {
@@ -1317,23 +1289,7 @@ function renderHomebase() {
     startYard();
     return;
   }
-  if (baseView === 'hangar' && $('hangar-canvas')?.isConnected && yard.structureKey === key) {
-    $('yard-head').innerHTML = yardHead();
-    const shipKey = state.activeShip + '/' + JSON.stringify(state.assembly || null);
-    if (hangar.key !== shipKey && hangar.viewer) { hangarReset(); hangar.viewer.selected = hangar.selected; hangar.viewer.set(hangar.draft, hangar.paint, { weapons: hangarWeapons() }); }
-    for (const b of document.querySelectorAll('#homebase .base-tabs button')) b.setAttribute('aria-pressed', String(b.dataset.value === baseView));
-    renderHangarPanels();
-    hangar.viewer?.start();
-    return;
-  }
   yard.structureKey = key;
-  if (baseView === 'hangar') {
-    yard.canvas = null;
-    $('homebase').innerHTML = '<div class="panel base-head yard-head" id="yard-head"></div>' + nav + renderHangar();
-    $('yard-head').innerHTML = yardHead();
-    mountHangar();
-    return;
-  }
   if (baseView !== 'factory') {
     yard.canvas = null;
     $('homebase').innerHTML = '<div class="panel base-head yard-head" id="yard-head"></div>' + nav +
@@ -1367,7 +1323,7 @@ function clanCommandFor(command) {
   return command;
 }
 function baseNav() {
-  const tabs = { factory: 'Colony', hangar: 'Hangar', fleet: 'Garage and shipyard', routes: 'Trade routes', market: 'Beacon market', progression: 'Progression' };
+  const tabs = { factory: 'Colony', fleet: 'Garage', routes: 'Trade routes', market: 'Beacon market', progression: 'Progression' };
   if (state.clan) tabs.clan = 'Clan base';
   return '<nav class="tabs base-tabs" aria-label="Homebase views">' + Object.entries(tabs).map(([id, name]) => button(name, 'base-tab', id, '', 'aria-pressed="' + (baseView === id) + '"')).join('') + '</nav>';
 }

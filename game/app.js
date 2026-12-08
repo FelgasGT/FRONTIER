@@ -3360,7 +3360,8 @@ function nextSystemMarkup(){
 function renderItinerary(star){
   const panel=$('itinerary');
   $('nav-chart-plans').innerHTML=button('Plan to','plan-mode','target','','class="nav-plan-target" aria-label="Plan to selected system"')+
-    button('Plan home','plan-mode','home',state.home?'':'Found a homebase first.','class="nav-plan-home"');
+    '<span class="nav-plan-right">'+button('Plan home','plan-mode','home',state.home?'':'Found a homebase first.','class="nav-plan-home"')+
+    '<button type="button" class="nav-chart-galaxy" data-view="atlas" aria-label="Open the galaxy map" title="Galaxy map">MAP</button></span>';
   const controls=itinerary?'<div class="actions">'+button('Clear path','clear-path','')+'</div>':'';
   itinerarySteps=null;
   if(!itinerary){panel.innerHTML='';return;}
@@ -3949,7 +3950,6 @@ function renderChart() {
 function shipArt() {
   const { ctx, width, height } = canvas('ship-art');
   const job = state.scoop;
-  const scale = Math.min(width / 440, height / 310) * (job ? .76 : 1);
   backdrop(ctx, width, height, 72, 'pathfinder');
   if (job) {
     const radius = Math.min(width * .26, height * .30);
@@ -3959,47 +3959,19 @@ function shipArt() {
     stream.addColorStop(1, '#87effa05');
     sketch(ctx, [[width*.494,height*.56],[width*.506,height*.56],[width*.565,height*.85],[width*.435,height*.85]], stream);
   }
-  if (globalThis.ShipMesh) {
-    const assembly=F.modules.assemblyOf(state), length=26+assembly.spine.length*14;
-    ShipMesh.drawIso(ctx, assembly, F.modules.paintOf(state), width/2, height*(job?.6:.66), Math.min(width*.45, height*.8)/length,
-      { yaw: Math.PI*.62, plume: 1, static: true, weapons: hangarWeapons() });
-    return;
-  }
-  ctx.translate(width / 2, height * (job ? .33 : .5));
-  ctx.scale(scale, scale);
-  ctx.lineWidth = 1.4;
-  function shape(points, fill, stroke) {
-    ctx.beginPath();
-    points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
-    ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = stroke; ctx.stroke();
-  }
-  shape([[-19,-45],[-83,29],[-105,86],[-33,64],[0,88],[33,64],[105,86],[83,29],[19,-45]], '#263858', '#728cb5');
-  shape([[0,-121],[-21,-77],[-36,35],[-20,83],[20,83],[36,35],[21,-77]], '#7d93b3', '#c1d6ec');
-  shape([[0,-77],[-13,-43],[-12,-15],[12,-15],[13,-43]], '#25306a', '#b7c9ff');
-  for (const side of [-1, 1]) {
-    const center = side * 49;
-    shape([[center - 10,11],[center + 10,11],[center + 15,64],[center - 15,64]], '#394e70', slot === 'power' ? '#ffc68c' : '#8aa4c7');
-  }
-  shape([[-16,41],[16,41],[22,90],[-22,90]], '#314669', slot === 'drive' ? '#ffc68c' : '#8aa4c7');
-  glow(ctx, 0, 96, 43 + state.drive * 4, '#78cfff75');
-  shape([[-16,82],[16,82],[12,95],[-12,95]], '#9bdfff', '#abd6ff');
-  for (const side of [-1, 1]) {
-    const center = side * 74;
-    shape([[center - 6,38],[center - 4,15],[center + 4,15],[center + 6,38]], '#485e80',
-      slot === 'weapon' ? '#ffc68c' : '#8aa4c7');
-  }
-  if (slot==='scoop'&&F.modules.stats(state).scoop!==null) {
-    shape([[-11,-80],[0,-107],[11,-80],[0,-86]],'#657b99','#ffc68c');
-  }
-  ctx.font = '14px system-ui';
-  ctx.fillStyle = '#dce7ff';
-  ctx.textAlign = 'center';
-  if (!job) ctx.fillText('PATHFINDER', 0, 130);
+  // The ship's overhead art, nose toward the planet below.
+  const art=new Image();
+  art.onload=()=>{
+    const h=Math.min(height*.5,180),w=h*art.naturalWidth/art.naturalHeight;
+    ctx.save();ctx.translate(width/2,height*(job?.32:.5));ctx.rotate(Math.PI);
+    ctx.shadowColor='#000';ctx.shadowBlur=16;ctx.drawImage(art,-w/2,-h/2,w,h);ctx.restore();
+  };
+  art.src=shipOverheadArt(state);
 }
 
 function renderShip() {
   const M=F.modules, fit=M.layout(state), stats=M.stats(state);
-  const activeName=state.home?.ships.find(ship=>ship.id===state.activeShip)?.name||'Pathfinder';
+  const activeName=shipDisplayName();
   const debug=F.debugMode(state);
   const availability=debug?'':logistics.fittingError(state);
   const canMove=!availability&&!state.scoop&&!state.battle;
@@ -4025,8 +3997,7 @@ function renderShip() {
   const equipment=bays.map(bay=>'<div class="ship-equipment-bay" data-bay="'+bay.kind+'" data-width="'+bay.width+'"><span title="'+equipmentLabels[bay.kind]+'">'+(bay.kind==='countermeasure'?'Counter':equipmentLabels[bay.kind])+
     '</span><div class="ship-equipment-cells" role="group" aria-label="'+equipmentLabels[bay.kind]+' bay" style="--bay-width:'+bay.width+'">'+
     Array.from({length:bay.width},(_,index)=>cell(bay.start+index,true,bay)).join('')+'</div></div>').join('');
-  const grid=Array.from({length:Math.ceil(stats.cells/4)},(_,row)=>'<div class="fit-segment"><div class="fit-segment-head"><b>Row '+(row+1)+'</b><span>'+
-    shipBayRowName(row)+'</span></div><div class="fit-grid">'+Array.from({length:4},(_,k)=>row*4+k<stats.cells?cell(row*4+k):'').join('')+'</div></div>').join('');
+  const grid=Array.from({length:Math.ceil(stats.cells/4)},(_,row)=>'<div class="fit-segment"><div class="fit-segment-head"><b>Row '+(row+1)+'</b></div><div class="fit-grid">'+Array.from({length:4},(_,k)=>row*4+k<stats.cells?cell(row*4+k):'').join('')+'</div></div>').join('');
   const legacyFit=fit.grid.filter(item=>item.at<M.cells
     ? M.covered(item).some(index=>index>=stats.cells)
     : !bays.some(bay=>bay.kind===item.kind&&M.covered(item).every(index=>index>=bay.start&&index<bay.start+bay.width))).map(item=>cell(item.at)).join('');
@@ -4078,12 +4049,9 @@ function renderShip() {
     (docked?button('Refuel','refuel','',state.fuel===F.capacity(state)?'Tank full.':''):'')+
     (rearmCost>0?button('Restock ammo · '+rearmCost+' alloy','base-rearm','',
       logistics.dockError(state)||(state.resources[0]<rearmCost?'Not enough homebase alloy.':'')):'')+
-    (state.home?button(docked?'Refit in hangar':'Hangar (land to refit)','ship-hangar',''):'');
+    '';
   const deckGrid=deckMode==='interior'?Array.from({length:stats.cells},(_,index)=>cell(index,true)).join(''):'';
-  const viewMarkup=deckMode==='assembly'
-    ? '<div class="bay-viewport"><canvas id="ship-3d" tabindex="0" aria-label="3D ship view. Drag or use the arrow keys to orbit, scroll to zoom, click a section to jump to its module row."></canvas>'+
-      '<div class="bay-tools">'+button(shipBay.explode?'Assemble':'Exploded view','ship-explode','','','aria-pressed="'+shipBay.explode+'"')+'</div></div>'
-    : shipDeck(deckGrid,Math.ceil(stats.cells/4),hardpoints(true),fit,equipment);
+  const viewMarkup=shipDeck(deckGrid,Math.ceil(stats.cells/4),hardpoints(true),fit,equipment);
   const selectedBay=M.equipmentBays(state).find(bay=>fitCell>=bay.start&&fitCell<bay.start+bay.width);
   const markedCell=selectedBay?equipmentLabels[selectedBay.kind]+' bay':'Cargo cell '+(targetCell+1);
   const fittingTarget=slot==='weapon'?'Selected hardpoint '+(fitPoint+1):
@@ -4094,7 +4062,7 @@ function renderShip() {
     shipDeckSwitch()+viewMarkup+
     shipBayStats(stats)+(padActions?'<div class="actions">'+padActions+'</div>':'')+
     (state.scoop?'<canvas id="ship-art" role="img" aria-label="'+activeName+' collecting fuel at '+state.scoop.name+'"></canvas>'+scoopPanel():'')+
-    shipBaySections()+cargo+'<h3>People aboard · '+F.peopleAboard(state)+'/'+stats.people+
+    cargo+'<h3>People aboard · '+F.peopleAboard(state)+'/'+stats.people+
     '</h3><p class="subtle">1 pilot</p>'+state.passengerGroups.map(group=>'<p class="detail-note">'+group.people+
       (group.people===1?' survivor':' survivors')+' · Drop off at '+group.name+' · '+group.ly.toFixed(1)+' ly from pickup</p>').join('')+
     '</div><div class="panel fits"><h2>Ship fitting</h2><p class="subtle">'+
@@ -4107,7 +4075,6 @@ function renderShip() {
     '<h3>Weapons</h3><div class="hardpoint-row">'+hardpoints()+'</div><div class="slot-picker fit-categories">'+Object.entries(M.categories).map(([id,name])=>
       button(name,'slot',id,'','aria-pressed="'+(!partSelected&&id===slot)+'"')).join('')+'</div>'+
     (partSelected?deckRefitPanel():'<p class="subtle">'+fittingTarget+'</p>'+controls+offers)+'</div></div>';
-  mountShipBay(stats);
   wireShipDeck();
   if(state.scoop)shipArt();
 }
@@ -4640,6 +4607,7 @@ function renderLibrary() {
     section('resources', 'Resources and upgrades', exotics) + '</div>';
 }
 
+let missionTab=null, profileTab='ranks';
 function renderMissions() {
   const claimed=state.missionClaims||[];
   const complete=F.campaignComplete(state);
@@ -4718,14 +4686,50 @@ function renderMissions() {
     '<span class="tutorial-mark" aria-hidden="true">'+(step.ok?'✓':i+1)+'</span><div><strong>'+step.title+'</strong>'+
     (step===current?'<p>'+step.hint+'</p><div class="actions">'+button(step.view==='homebase'?'Open homebase':'Open star chart','mission-go',step.view,'','class="primary"')+'</div>':'')+
     '</div></li>').join('')+'</ol>';
-  const schoolPanel='<section class="panel tutorial-panel" id="mission-sec-school"><div class="eyebrow">Flight school · '+school.progress+'/'+school.mission.goal+'</div>'+
+  const schoolPanel='<section class="panel tutorial-panel"><div class="eyebrow">Flight school · '+school.progress+'/'+school.mission.goal+'</div>'+
     '<h2>Learn the ropes</h2><p class="subtle">A short guided run through the basics. Steps tick off as you play, in any order.</p>'+checklist+
     '<div class="tutorial-reward"><span class="detail-note">Graduation reward · '+materials(school.mission.reward)+' to homebase</span>'+
     button('Claim reward','mission-claim','tutorial',school.reason,school.ready?'class="primary"':'')+'</div></section>';
   const anomalies=mirrorGoal||eaterGoal||ruinsGoal;
-  const ready=all.filter(entry=>entry.ready).length+(contract&&contract.progress>=(F.contracts.offers.find(o=>o.id===contract.id)?.goal??Infinity)?1:0);
+  const contractReady=contract&&contract.progress>=(F.contracts.offers.find(o=>o.id===contract.id)?.goal??Infinity);
+  const readyEntries=all.filter(entry=>entry.ready&&entry.mission.id!=='tutorial');
+  const ready=readyEntries.length+(school.ready?1:0)+(contractReady?1:0);
+  const status=complete?'Campaign goal complete':(claimed.includes('trade')||byId.trade.progress?'Supply line established':'Supply line pending')+
+    ' · '+(claimed.includes('vesper')||byId.vesper.progress>=2?'Vesper surveyed':'Vesper survey pending');
+  const group=(eyebrow,title,intro,body)=>'<section class="mission-group"><div class="mission-group-head"><div class="eyebrow">'+eyebrow+'</div><h2>'+title+'</h2>'+
+    (intro?'<p class="subtle">'+intro+'</p>':'')+'</div>'+body+'</section>';
+  const categories=[
+    ...(ready?[['ready','Ready to claim',String(ready)]]:[]),
+    ...(school.redeemed?[]:[['school','Flight school',school.progress+'/'+school.mission.goal]]),
+    ['campaign','Campaign',doneCount+'/'+campaign.length],
+    ['contracts','Contracts',contract?(contractReady?'ready':'1 active'):offers.length+' open'],
+    ['exploration','Exploration',anomalies?'goals · anomalies':'goals'],
+    ['story','Story','']];
+  if(!categories.some(([id])=>id===missionTab))missionTab=ready?'ready':school.redeemed?'campaign':'school';
+  const bodies={
+    ready:()=>group('Rewards waiting','Ready to claim','Everything you can claim right now, across every category.',
+      (school.ready?schoolPanel:'')+'<div class="mission-grid">'+readyEntries.map(card).join('')+'</div>'+(contractReady?board:'')),
+    school:()=>schoolPanel,
+    campaign:()=>group('Campaign · '+doneCount+'/'+campaign.length+' claimed','Reach Vesper','Establish a staffed supply line and survey your first system in Vesper. Rewards are delivered to homebase.',
+      '<p class="mission-status">'+status+'</p><div class="mission-total"><progress max="'+campaign.length+'" value="'+doneCount+'" aria-label="Campaign progress"></progress></div>'+campaignBody),
+    contracts:()=>group('Local work','Contracts','Pick up contracts at homebase. Claim general rewards here or collect delivery and rescue rewards at the turn-in.',board),
+    exploration:()=>group('Far reaches','Exploration','Long-range goals and anomalies you have logged.',
+      '<h3 class="mission-theme-title">Goals</h3><div class="mission-grid">'+coreGoal+'</div>'+
+      '<h3 class="mission-theme-title">Anomalies</h3>'+(anomalies?'<div class="mission-grid">'+mirrorGoal+eaterGoal+ruinsGoal+'</div>':
+        '<p class="subtle">No anomaly investigations logged yet. Strange readings will appear here.</p>')),
+    story:()=>'<section class="mission-group">'+FrontierDossiers.render(state,F.surveys(state).map(id=>worldStore.surveyed(state.seed,F.recordAt(state.seed,id))))+'</section>',
+  };
+  const nav='<nav class="tabs mission-tabs" aria-label="Mission categories">'+categories.map(([id,label,count])=>
+    button(label+(count?' <span class="mission-tab-count'+(id==='ready'?' ready':'')+'">'+count+'</span>':''),'mission-tab',id,'','aria-pressed="'+(missionTab===id)+'"')).join('')+'</nav>';
+  $('missions').innerHTML=nav+bodies[missionTab]()+
+    (school.redeemed&&missionTab==='campaign'?'<p class="subtle mission-footnote">Flight school complete.</p>':'');
+}
+
+// Pilot career ranks: one card per path with its level, progress and perks.
+function careerPanelMarkup() {
   const career=globalThis.FrontierCareer?.summary(state);
-  const careerPanel=career?'<section class="panel career-panel" id="mission-sec-career"><div class="career-head"><div><div class="eyebrow">Pilot career · rank '+career.rank+'</div>'+
+  if(!career)return '<p class="subtle">Career data is not available yet.</p>';
+  return '<section class="panel career-panel"><div class="career-head"><div><div class="eyebrow">Pilot career · rank '+career.rank+'</div>'+
     '<h2>'+portEscape(career.title)+'</h2><p class="subtle">Every path levels on its own. Each new level sends alloy, crystal and, from level 4, exotics to homebase stores.</p></div></div>'+
     '<div class="career-paths">'+career.paths.map(path=>'<article class="career-path" style="--path:'+path.color+'">'+
       '<header><span class="career-icon" aria-hidden="true">'+path.icon+'</span><div><strong>'+path.name+'</strong><small>'+path.title+'</small></div>'+
@@ -4736,27 +4740,31 @@ function renderMissions() {
       '<p class="career-info">'+path.info+'</p>'+
       (path.next===null?'':'<p class="career-reward">Next reward · '+materials(FrontierCareer.reward(path.level+1))+'</p>')+
       '<ul class="perk-list">'+(path.perks||[]).map(perk=>'<li class="perk'+(perk.unlocked&&perk.live?' on':'')+(perk.live?'':' soon')+'"><b>'+perk.name+'</b><small>Level '+perk.level+' · '+perk.info+
-        '</small></li>').join('')+'</ul></article>').join('')+'</div></section>':'';
-  const sections=[
-    ...(career?[['career','Career','rank '+career.rank]]:[]),
-    ...(school.redeemed?[]:[['school','Flight school',school.progress+'/'+school.mission.goal]]),
-    ['campaign','Campaign',doneCount+'/'+campaign.length],['contracts','Contracts',contract?'1 active':offers.length+' open'],
-    ['exploration','Exploration',anomalies?'goals + anomalies':'goals'],['story','Story','']];
-  const nav='<nav class="mission-nav" aria-label="Mission sections">'+(ready?'<span class="mission-ready-count">'+ready+' ready to claim</span>':'')+
-    sections.map(([id,label,count])=>'<button type="button" data-action="mission-jump" data-value="mission-sec-'+id+'">'+label+(count?' <span>'+count+'</span>':'')+'</button>').join('')+'</nav>';
-  const group=(id,eyebrow,title,intro,body)=>'<section class="mission-group" id="mission-sec-'+id+'"><div class="mission-group-head"><div class="eyebrow">'+eyebrow+'</div><h2>'+title+'</h2>'+
-    (intro?'<p class="subtle">'+intro+'</p>':'')+'</div>'+body+'</section>';
-  const status=complete?'Campaign goal complete':(claimed.includes('trade')||byId.trade.progress?'Supply line established':'Supply line pending')+
-    ' · '+(claimed.includes('vesper')||byId.vesper.progress>=2?'Vesper surveyed':'Vesper survey pending');
-  $('missions').innerHTML=nav+careerPanel+(school.redeemed?'':schoolPanel)+
-    group('campaign','Campaign · '+doneCount+'/'+campaign.length+' claimed','Reach Vesper','Establish a staffed supply line and survey your first system in Vesper. Rewards are delivered to homebase.',
-      '<p class="mission-status">'+status+'</p><div class="mission-total"><progress max="'+campaign.length+'" value="'+doneCount+'" aria-label="Campaign progress"></progress></div>'+campaignBody)+
-    group('contracts','Local work','Contracts','Pick up contracts at homebase. Claim general rewards here or collect delivery and rescue rewards at the turn-in.',board)+
-    group('exploration','Far reaches','Exploration','Long-range goals and anomalies you have logged.',
-      '<div class="mission-grid">'+coreGoal+mirrorGoal+eaterGoal+ruinsGoal+'</div>'+(anomalies?'':'<p class="subtle">No anomaly investigations logged yet. Strange readings will appear here.</p>'))+
-    '<section class="mission-group" id="mission-sec-story">'+FrontierDossiers.render(state,F.surveys(state).map(id=>worldStore.surveyed(state.seed,F.recordAt(state.seed,id))))+'</section>'+
-    (school.redeemed?'<p class="subtle mission-footnote">Flight school complete.</p>':'');
-}function render() {
+        '</small></li>').join('')+'</ul></article>').join('')+'</div></section>';
+}
+
+// Profile: ranks, social and exploration data as tabs. The social pane is mounted once and kept, so its forms survive re-renders.
+function renderProfile() {
+  const root=$('profile');
+  if(!$('profile-social')){
+    root.innerHTML='<nav class="tabs profile-tabs" aria-label="Profile sections"></nav>'+
+      '<div id="profile-ranks" class="profile-pane"></div><div id="profile-social" class="profile-pane"></div><div id="profile-exploration" class="profile-pane panel"></div>';
+  }
+  const tabs=[['ranks','Ranks'],['social','Social'],['exploration','Exploration data']];
+  root.querySelector('.profile-tabs').innerHTML=tabs.map(([id,label])=>button(label,'profile-tab',id,'','aria-pressed="'+(profileTab===id)+'"')).join('');
+  for(const [id] of tabs)$('profile-'+id).hidden=id!==profileTab;
+  if(profileTab==='ranks')$('profile-ranks').innerHTML=careerPanelMarkup();
+  if(profileTab==='social')FrontierSocial.mount($('profile-social'));
+  if(profileTab==='exploration'){
+    const pane=$('profile-exploration'), data=FrontierOnline.exploration?.();
+    pane.replaceChildren();
+    if(data)pane.append(FrontierOnline.explorationPanel(data));
+    else pane.innerHTML='<p class="subtle">Exploration data loads with your pilot profile. Survey a system to start your records.</p>';
+  }
+}
+
+function render() {
+  if(view==='social'){view='profile';profileTab='social';}
   if(state.interstice)view='chart';
   if (!serverReady) return;
   if (view !== 'chart'){stopOrbitalAudio();FlightAudio.stopSkim();}
@@ -4769,7 +4777,7 @@ function renderMissions() {
     (state.scoop ? '<span class="scoop-hud">' + fuelSymbol + ' <strong data-scoop-clock>' + scoopClock() + '</strong></span>' : '');
   renderPassengerHud();
   for (const tab of document.querySelectorAll('[data-view]')) tab.setAttribute('aria-pressed', String(tab.dataset.view === view));
-  for (const id of ['chart', 'atlas', 'ship', 'homebase','missions','journal','economy','library','catalogue','arena','social']) $(id).hidden = id !== view;
+  for (const id of ['chart', 'atlas', 'ship', 'homebase','missions','journal','economy','library','catalogue','arena','profile']) $(id).hidden = id !== view;
   if (view === 'chart') renderChart();
   if (view === 'ship') renderShip();
   if (view === 'homebase') renderHomebase();
@@ -4779,7 +4787,7 @@ function renderMissions() {
   if (view === 'economy') renderEconomy();
   if (view === 'catalogue') renderCatalogue();
   if (view === 'arena') ShipCombat.renderPractice($('arena'),state,combatScene());
-  if (view === 'social') FrontierSocial.mount($('social'));
+  if (view === 'profile') renderProfile();
   if (view === 'journal') {
     $('journal').innerHTML = '<div class="journal-inner"><h2>Flight log</h2><p class="subtle">' + F.surveys(state).length +
       ' systems scanned · ' + state.mined.length + ' salvage sites recovered · ' + (state.investigated || []).length + ' signals investigated</p><ul class="log">' +
@@ -5047,8 +5055,16 @@ document.addEventListener('click', async event => {
     window.scrollTo(0,0);
     return;
   }
-  if(action==='mission-jump'){
-    document.getElementById(value)?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
+  if(action==='mission-tab'){
+    missionTab=value;
+    renderMissions();
+    document.querySelector('#missions [data-action=mission-tab][aria-pressed=true]')?.focus({preventScroll:true});
+    return;
+  }
+  if(action==='profile-tab'){
+    profileTab=value;
+    renderProfile();
+    document.querySelector('#profile [data-action=profile-tab][aria-pressed=true]')?.focus({preventScroll:true});
     return;
   }
   if(action==='locate-exploration-goal'){
@@ -5171,11 +5187,8 @@ document.addEventListener('click', async event => {
     yardAction(action, value);
     if (!['yard-blueprint','yard-move'].includes(action))
       document.querySelector('#homebase [data-action='+action+'][data-value="'+value+'"]:not(:disabled)')?.focus({preventScroll:true});
-  } else if (['ship-explode','ship-hangar','ship-deck','ship-part-select','ship-part-fit'].includes(action)) {
+  } else if (['ship-deck','ship-part-select','ship-part-fit','ship-rename-open','ship-rename-cancel'].includes(action)) {
     shipBayAction(action,value);
-  } else if (action?.startsWith('hangar-')) {
-    hangarAction(action, value);
-    document.querySelector('#homebase [data-action='+action+'][data-value="'+value+'"]:not(:disabled)')?.focus({preventScroll:true});
   } else if (action === 'scoop-start') {
     await startCollection(value,target);
   } else if (action === 'scoop-cancel') {
@@ -5202,7 +5215,7 @@ new ResizeObserver(() => {
     systemArt(system, surveyed);
     const signs=surveyed&&system.id===state.location&&!flight?visibleOrbitalSignals(system):[];
     renderSurveyArt(system, signs);
-  } else if (view === 'ship') { if ($('ship-art')) shipArt(); shipBay.viewer?.draw(); }
+  } else if (view === 'ship') { if ($('ship-art')) shipArt(); }
   else if (view === 'homebase') baseArt();
   else if (view === 'atlas') galaxyArt();
 }).observe(document.querySelector('main'));

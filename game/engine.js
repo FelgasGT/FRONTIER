@@ -1343,7 +1343,7 @@
     let message, kind = 'flight', scanned;
     const fail = error => ({ error, state });
     if(next.interstice&&command.type!=='exit-interstice')return fail('Leave In-Between before taking another flight action.');
-    if (next.battle && !['retreat', 'debug-mode', 'debug-fuel', 'debug-jumps', 'bookmark-add', 'bookmark-remove'].includes(command.type)) {
+    if (next.battle && !['retreat', 'ship-rename', 'debug-mode', 'debug-fuel', 'debug-jumps', 'bookmark-add', 'bookmark-remove'].includes(command.type)) {
       return fail('Finish the engagement or disengage first.');
     }
     if (command.type.startsWith('base-')) {
@@ -1697,6 +1697,15 @@
         message = 'Tracked a ' + here.encounter.toLowerCase() + ' patrol at ' + here.name + '.';
         kind = 'combat';
         break;
+      case 'ship-rename': {
+        const name=String(command.name??'').trim().replace(/\s+/g,' ');
+        if(!/^[\p{L}\p{N} .'\-]{1,24}$/u.test(name))return fail('Ship names use 1–24 letters, digits, spaces, dots, dashes or apostrophes.');
+        const entry=next.home?.ships?.find(ship=>ship.id===next.activeShip);
+        if(entry)entry.name=name;
+        next.shipName=name;
+        message='Renamed the ship to '+name+'.';
+        break;
+      }
       case 'retreat':
         if (!next.battle) return fail('No active engagement.');
         next.hullHP=Math.max(1,next.battle.hull);

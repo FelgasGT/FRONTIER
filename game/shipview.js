@@ -1,7 +1,7 @@
 'use strict';
-// Ship bay: the active ship in 3D with its sections, systems and module rows. Rendered by renderShip() in app.js.
+// Ship bay: the active ship from above with its sections, systems and module rows. Rendered by renderShip() in app.js.
 
-const shipBay = { viewer: null, explode: false, camera: null, deck: 'interior', part: null };
+const shipBay = { deck: 'interior', part: null, renaming: false };
 const moduleArtCells = {
   drive:[0,1,2,3], power:[4,5,6], cargo:[7], scoop:[8,9,10], passenger:[11], shield:[12,13], survey:[14,15],
 };
@@ -26,14 +26,21 @@ function fittingModuleArt(kind,tier) {
     Math.floor(index/4)*100/3+'%"></span>';
 }
 
+function shipOverheadArt(subject) {
+  return pathfinderHulls[F.modules.assemblyOf(subject??state).engine]||pathfinderHulls.ion;
+}
+
+function shipDisplayName() {
+  return state.home?.ships?.find(ship=>ship.id===state.activeShip)?.name||state.shipName||logistics.hulls[state.hull??0]?.name||'Ship';
+}
+
 function shipDeckMode() {
-  return (state.hull??0)===0?shipBay.deck:'assembly';
+  return shipBay.deck==='exterior'?'exterior':'interior';
 }
 
 function shipDeckSwitch() {
-  if((state.hull??0)!==0)return '';
   return '<div class="ship-deck-switch" role="group" aria-label="Ship view">'+
-    [['interior','Interior'],['exterior','Exterior'],['assembly','3D Assembly']].map(([mode,label])=>
+    [['interior','Interior'],['exterior','Exterior']].map(([mode,label])=>
       button(label,'ship-deck',mode,'','aria-pressed="'+(shipDeckMode()===mode)+'"')).join('')+'</div>';
 }
 
@@ -56,9 +63,9 @@ function shipDeck(grid,rows,weapons,fit,equipment) {
   const engineSocket=button(engineArt+'<span class="ship-mount-label">'+engineName+'</span>','ship-part-select','engine','',
     'aria-pressed="'+(shipBay.part==='engine')+'" aria-label="Engine socket · '+engineName+'" title="'+engineName+'"');
   const antennae=scanner?'<div class="ship-antenna-farms survey-'+scanner.tier+'" aria-hidden="true"><i></i><i></i></div>':'';
-  return '<div class="ship-deck"><img class="ship-deck-hull" src="'+pathfinderHulls[assembly.engine]+'" alt="Pathfinder viewed from above" draggable="false">'+
+  return '<div class="ship-deck"><img class="ship-deck-hull" src="'+pathfinderHulls[assembly.engine]+'" alt="'+portEscape(shipDisplayName())+' viewed from above" draggable="false">'+
     antennae+
-    armorSlots+
+    (interior?armorSlots:'')+
     (interior
       ? '<div class="ship-deck-equipment">'+equipment+'</div>'+
         '<div class="ship-deck-grid" aria-label="Cargo and passenger grid" style="--deck-rows:'+rows+'"><span class="ship-deck-cargo-label">Cargo space</span>'+grid+'</div>'+
@@ -165,11 +172,6 @@ function shipBayStatus() {
   if (state.home && state.location === state.home.system) return ['flight', 'In orbit over homebase'];
   return ['flight', 'In flight' + (state.home ? ' · homebase on remote command' : '')];
 }
-function shipBayRowName(index) {
-  const M = F.modules, seg = M.assemblyOf(state).spine[index], P = M.shipParts;
-  if (!seg) return 'Row ' + (index + 1);
-  return [P.spine[seg.part]?.name, seg.radial !== 'none' ? P.radial[seg.radial]?.name : '', seg.hardpoint !== 'none' ? P.hardpoint[seg.hardpoint]?.name : ''].filter(Boolean).join(' · ');
-}
 function shipBayMeter(label, value, max, tone, note) {
   const pct = max ? Math.max(0, Math.min(100, value / max * 100)) : 0;
   return '<div class="bay-meter ' + tone + '"><div><span>' + label + '</span><strong>' + value + ' / ' + max + '</strong></div>' +
@@ -178,8 +180,12 @@ function shipBayMeter(label, value, max, tone, note) {
 }
 function shipBayHead(name, stats) {
   const M = F.modules, frame = logistics.hulls[state.hull ?? 0], paint = M.paintOf(state), [tone, text] = shipBayStatus();
-  return '<header class="bay-head"><div><div class="eyebrow">' + ['Small','Medium','Large'][frame.sizeClass-1] + ' frame · ' + frame.role + '</div><h2>' + name +
-    (paint.registry ? ' <span class="bay-registry">' + paint.registry + '</span>' : '') + '</h2></div>' +
+  const title = shipBay.renaming
+    ? '<form class="bay-rename" data-ship-rename><input id="ship-name-input" aria-label="Ship name" maxlength="24" autocomplete="off" value="' + name + '">' +
+      '<button type="submit">Save</button>' + button('Cancel', 'ship-rename-cancel', '', '', 'type="button"') + '</form>'
+    : '<h2>' + name + (paint.registry ? ' <span class="bay-registry">' + paint.registry + '</span>' : '') +
+      ' ' + button('Rename', 'ship-rename-open', '', '', 'class="bay-rename-open"') + '</h2>';
+  return '<header class="bay-head"><div><div class="eyebrow">' + ['Small','Medium','Large'][frame.sizeClass-1] + ' frame · ' + frame.role + '</div>' + title + '</div>' +
     '<span class="bay-status ' + tone + '">' + text + '</span></header>';
 }
 function shipBayStats(stats) {
@@ -197,65 +203,12 @@ function shipBayStats(stats) {
     shipBayMeter('Power', stats.draw, stats.supply, stats.draw > stats.supply ? 'bad' : 'power', stats.supply - stats.draw + ' spare') + '</div>' +
     '<dl class="bay-stats">' + grid.map(([k, v]) => '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>').join('') + '</dl>';
 }
-// Section list: bow, segments, engine, read from the bow forward like a spec sheet.
-function shipBaySections() {
-  const M = F.modules, a = M.assemblyOf(state), P = M.shipParts;
-  const row = (label, part, detail) => '<li><span>' + label + '</span><b>' + part + '</b>' + (detail ? '<small>' + detail + '</small>' : '') + '</li>';
-  return '<h3>Sections</h3><ol class="bay-sections">' + row('Bow', P.bow[a.bow]?.name || a.bow, P.bow[a.bow]?.info) +
-    a.spine.map((seg, i) => row('Row ' + (i + 1), shipBayRowName(i), rowModules(i))).join('') +
-    row('Engine', P.engine[a.engine]?.name || a.engine, P.engine[a.engine]?.info) + '</ol>';
-}
 // Weapon points mount on the ship's turret hardpoints (alternating), so name where each one sits.
 function shipBayMount(point) {
   return point===0?'Port shoulder':'Starboard shoulder';
 }
-function shipBayDamage(stats) {
-  const hurt = stats.hull ? 1 - state.hullHP / stats.hull : 0;
-  if (hurt < .05) return null;
-  const sections = F.modules.assemblyOf(state).spine.flatMap((_, i) => ['spine:' + i, 'radial:' + i, 'hardpoint:' + i]).concat(['bow', 'engine']);
-  return Object.fromEntries(sections.map(id => [id, hurt * .7]));
-}
-function mountShipBay(stats) {
-  const canvas = $('ship-3d');
-  const old = shipBay.viewer;
-  if (!canvas || !globalThis.ShipMesh) {
-    if(old){
-      shipBay.camera={yaw:old.yaw,pitch:old.pitch,zoom:old.zoom};
-      old.destroy();
-      shipBay.viewer=null;
-    }
-    return;
-  }
-  if (old?.canvas !== canvas) {
-    if (old) { shipBay.camera = { yaw: old.yaw, pitch: old.pitch, zoom: old.zoom }; old.destroy(); }
-    shipBay.viewer = ShipMesh.viewer(canvas, { onPick: shipBayPick });
-    if (shipBay.camera) Object.assign(shipBay.viewer, shipBay.camera);
-    shipBay.viewer.explode = shipBay.viewer.explodeTarget = shipBay.explode ? 1 : 0;
-  }
-  const labels = Object.fromEntries(F.modules.assemblyOf(state).spine.map((_, i) => ['spine:' + i, 'Row ' + (i + 1)]));
-  shipBay.viewer.set(F.modules.assemblyOf(state), F.modules.paintOf(state), { weapons: hangarWeapons(), labels, damage: shipBayDamage(stats) });
-  shipBay.viewer.start();
-}
-// Clicking the model jumps the fitting panel to that part of the ship.
-function shipBayPick(id) {
-  if (!id) return;
-  const [kind, index] = id.split(':');
-  if(kind==='weapon'){fitPoint=Number(index);slot='weapon';moving=null;shipBay.part=null;renderShip();return;}
-  if (kind === 'hardpoint') {
-    const seg = F.modules.assemblyOf(state).spine[Number(index)];
-    if (seg?.hardpoint === 'turret') { fitPoint = Number(index) % 2; slot = 'weapon'; moving = null; renderShip(); return; }
-  }
-  if (kind === 'spine' || kind === 'radial' || kind === 'hardpoint') {
-    fitCell = Number(index) * 4;
-    const item = F.modules.layout(state).grid.find(m => F.modules.covered(m).includes(fitCell));
-    if (item && moving === null) slot = item.kind;
-    else if (!item && moving === null) slot = 'cargo';
-    renderShip();
-    document.querySelector('[data-action=fit-select][data-value="' + fitCell + '"]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  }
-}
 function shipBayAction(action,value) {
-  if(action==='ship-deck'&&['interior','exterior','assembly'].includes(value)){
+  if(action==='ship-deck'&&['interior','exterior'].includes(value)){
     shipBay.deck=value;
     shipBay.part=null;
     renderShip();
@@ -273,12 +226,22 @@ function shipBayAction(action,value) {
     change({type:'base-refit',assembly:deckRefitCandidate(shipBay.part,value)});
     return;
   }
-  if (action === 'ship-explode') {
-    shipBay.explode = !shipBay.explode;
-    shipBay.viewer?.setExplode(shipBay.explode);
-    const toggle = document.querySelector('[data-action=ship-explode]');
-    if (toggle) { toggle.textContent = shipBay.explode ? 'Assemble' : 'Exploded view'; toggle.setAttribute('aria-pressed', String(shipBay.explode)); }
+  if(action==='ship-rename-open'||action==='ship-rename-cancel'){
+    shipBay.renaming=action==='ship-rename-open';
+    renderShip();
+    if(shipBay.renaming){const input=$('ship-name-input');input?.focus();input?.select();}
     return;
   }
-  if (action === 'ship-hangar') { baseView = 'hangar'; view = 'homebase'; render(); }
 }
+
+async function shipRenameSubmit() {
+  const name=$('ship-name-input')?.value.trim()??'';
+  if(!name||name===shipDisplayName()){shipBay.renaming=false;renderShip();return;}
+  if(await change({type:'ship-rename',name})){shipBay.renaming=false;renderShip();}
+}
+
+document.addEventListener('submit',event=>{
+  if(!event.target.matches?.('[data-ship-rename]'))return;
+  event.preventDefault();
+  shipRenameSubmit();
+});

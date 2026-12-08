@@ -35,7 +35,6 @@
       turrets:['power','shield'], shield:['power','turrets'], rig:['refinery','power','drill'], drill:['refinery','lab','rig'], atmos:['lab','power'] };
     const linkBonus = .12, maxLinks = 3;
     const colonyKit = [30,16,0];
-    const rockCandidates = [[0,0],[11,0],[0,8],[11,8],[10,1],[0,5],[11,6],[4,7],[3,8],[10,8],[11,3],[5,0]];
     const hulls = [
       { name:'Pathfinder',role:'Scout',cells:4,hull:40,slots:1,efficiency:1,time:360000,cost:[55,26,0],parts:1 },
       { name:'Courier',role:'Fast courier',cells:4,hull:34,slots:1,efficiency:1.35,time:600000,cost:[90,50,8],parts:2,range:4 },
@@ -160,11 +159,8 @@
       const baseline={dock:2,garage:3,factory:2,depot:2,shipyard:6,power:3,scanner:7,trade:4,refinery:3,lab:5,beacon:3,turrets:4,shield:5,rig:4,drill:6,atmos:7};
       return Math.round((baseline[id]+level(state,id)*3)*60000*(perk(state,'site-foreman')?.9:1));
     }
-    function rocks(state) {
-      if(!state.home)return [];
-      const key=state.seed+'/'+state.home.system+'/'+state.home.planet+'/plot-rocks';
-      return rockCandidates.filter((_,i)=>F.random(key+'/'+i)<.45);
-    }
+    // Bedrock outcrops are cleared from colony plots so every tile can be built on.
+    function rocks() { return []; }
     const rect = (id,[x,y]) => ({ id, x, y, w:footprints[id][0], h:footprints[id][1] });
     const overlaps = (a,b) => a.x<b.x+b.w && b.x<a.x+a.w && a.y<b.y+b.h && b.y<a.y+a.h;
     const touching = (a,b) => ((a.x+a.w===b.x||b.x+b.w===a.x) && a.y<b.y+b.h && b.y<a.y+a.h) ||
