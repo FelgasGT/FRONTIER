@@ -216,7 +216,7 @@ const ShipCombat = (() => {
       ...drive(fit.mass || 40, fit.thrust || 10, art.length || 104), mass: fit.mass || 40, thrust: fit.thrust || 10,
       hullMax: fit.hull, hull: clamp(hull, 1, fit.hull),
       armor: plating(F.modules.shipParts.armor, F.modules.armorOf(assembly)),
-      shield: fit.shield ? { max: fit.shield * 4, hp: fit.shield * 4, regen: fit.recharge * 2.2, arc: fit.shieldArc || 360, up: false, dir: 0, overload: 0, flash: 0, lastHit: -9 } : null,
+      shield: fit.shield ? { max: fit.shield * 4, hp: fit.shield * 4, regen: fit.recharge * 2.2, arc: fit.shieldArc || 360, up: true, dir: 0, overload: 0, flash: 0, lastHit: -9 } : null,
       counters: fit.countermeasures || {}, weapons, missileCooldown: 0,
       // Kinetic slugs and missiles come from the ship's magazines; practice runs start full and save nothing.
       ammo: practice ? F.modules.magazines(state) : F.modules.ammoOf(state), ammoMax: F.modules.magazines(state),
@@ -295,7 +295,8 @@ const ShipCombat = (() => {
     const p = local(c, x, y), w = widthOf(c);
     return (p.f / (c.L / 2)) ** 2 + (p.s / (w / 2)) ** 2 <= 1;
   }
-  const shieldRadius = c => Math.max(c.L, widthOf(c)) * .62;
+  // A directional shield projects further out than a bubble, so it stands clearly in front of the bow.
+  const shieldRadius = c => Math.max(c.L, widthOf(c)) * .62 * (c.shield && c.shield.arc < 360 ? 1.45 : 1);
   function shieldCovers(c, x, y) {
     const s = c.shield;
     if (!s || !s.up || s.overload > 0 || s.hp <= 0) return false;
@@ -1092,15 +1093,17 @@ const ShipCombat = (() => {
       ctx.globalCompositeOperation = 'lighter';
       const color = shieldRGB(s);
       // A thin rim and a narrow inner glow; hits flash it brighter rather than thicker.
-      ctx.lineWidth = 1 + s.flash * 1.2;
-      ctx.strokeStyle = 'rgba(' + color + ',' + (.3 + .5 * s.flash + .2 * k) + ')';
-      const half = s.arc >= 360 ? Math.PI : s.arc * Math.PI / 360;
-      const fill = ctx.createRadialGradient(0, 0, R * .84, 0, 0, R);
-      fill.addColorStop(0, 'rgba(' + color + ',0)'); fill.addColorStop(1, 'rgba(' + color + ',' + (.06 + .18 * s.flash) + ')');
+      const bubble = s.arc >= 360, half = bubble ? Math.PI : s.arc * Math.PI / 360;
+      // The directional arc is a narrow band out front, a little brighter than the bubble so it reads at a glance.
+      const inner = bubble ? .84 : .9, glow = bubble ? .06 : .14;
+      ctx.lineWidth = (bubble ? 1 : 1.6) + s.flash * 1.2;
+      ctx.strokeStyle = 'rgba(' + color + ',' + ((bubble ? .3 : .55) + .5 * s.flash + .2 * k) + ')';
+      const fill = ctx.createRadialGradient(0, 0, R * inner, 0, 0, R);
+      fill.addColorStop(0, 'rgba(' + color + ',0)'); fill.addColorStop(1, 'rgba(' + color + ',' + (glow + .18 * s.flash) + ')');
       ctx.fillStyle = fill;
       ctx.beginPath();
-      if (s.arc >= 360) ctx.arc(0, 0, R, 0, TAU);
-      else { ctx.moveTo(0, 0); ctx.arc(0, 0, R, s.dir - half, s.dir + half); ctx.closePath(); }
+      if (bubble) ctx.arc(0, 0, R, 0, TAU);
+      else { ctx.arc(0, 0, R, s.dir - half, s.dir + half); ctx.arc(0, 0, R * inner, s.dir + half, s.dir - half, true); ctx.closePath(); }
       ctx.fill();
       ctx.beginPath(); ctx.arc(0, 0, R, s.dir - half, s.dir + half); ctx.stroke();
       ctx.globalCompositeOperation = 'source-over';
