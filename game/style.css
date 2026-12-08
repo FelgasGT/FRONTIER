@@ -1107,6 +1107,23 @@ dialog.orbital-photo::backdrop { background:#03060e; }
 .sim-fit div,.sc-keys div { display:flex; justify-content:space-between; gap:.6rem; border-bottom:1px solid #22304a; padding-bottom:.2rem; }
 .sim-fit dt,.sc-keys dt { color:#9fb0c8; }
 .sim-fit dd,.sc-keys dd { margin:0; text-align:right; }
+.sim-grid h3 small { color:#8fa1b8; font-weight:400; font-size:.75rem; margin-left:.3rem; }
+.sim-grid section > h3:not(:first-child) { margin-top:1rem; }
+.sim-loadout { display:grid; gap:.4rem; font-size:.82rem; }
+.sim-loadout label { display:flex; justify-content:space-between; align-items:center; gap:.6rem; }
+.sim-loadout label span { color:#9fb0c8; }
+.sim-loadout select { min-width:0; max-width:62%; font:inherit; padding:.2rem .3rem; background:#0b1420; color:#dfe8f3; border:1px solid #35465b; border-radius:.3rem; }
+.sim-loadout input[type=range] { width:55%; }
+.sim-list { list-style:none; margin:0 0 .6rem; padding:0; display:grid; gap:.3rem; font-size:.82rem; }
+.sim-list li { display:flex; justify-content:space-between; align-items:center; gap:.6rem; border-bottom:1px solid #22304a; padding-bottom:.25rem; }
+.sim-list kbd { display:inline-block; min-width:1.3em; text-align:center; padding:0 .25rem; border:1px solid #4a5d78; border-radius:.25rem; color:#cfe0f5; font-size:.72rem; }
+.sim-mode { display:flex; }
+.sim-mode button { font-size:.74rem; padding:.18rem .5rem; border-radius:0; }
+.sim-mode button:first-child { border-radius:.3rem 0 0 .3rem; }
+.sim-mode button:last-child { border-radius:0 .3rem .3rem 0; }
+.sim-mode button[aria-pressed=true] { background:#2c4a3a; border-color:#8fe3a2; color:#eafff0; }
+.sim-key { min-width:5.5rem; font-size:.78rem; padding:.18rem .5rem; font-family:ui-monospace,monospace; }
+.sim-key[aria-pressed=true] { background:#4a3a1c; border-color:#e8c27a; color:#ffe9c0; }
 .sc-keys dt { font:600 .78rem ui-monospace,monospace; color:#ffd59a; }
 
 /* Top-down real-time combat */

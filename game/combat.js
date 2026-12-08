@@ -1,5 +1,5 @@
 'use strict';
-// Real-time combat seen from above. W/S thrust, A/D turn, Q/E strafe; weapons are turrets that track the pointer
+// Real-time combat seen from above. W/S thrust, A/D turn, Q/E strafe by default (rebindable); weapons are turrets that track the pointer
 // through 360°. Each side of a hull carries its own armor, so hits strip that side before they reach the hull.
 // A real engagement sends one `combat-resolve` command when it ends; practice runs send nothing.
 const ShipCombat = (() => {
@@ -79,6 +79,28 @@ const ShipCombat = (() => {
   };
   // Weapon mounts on the Pathfinder art, as fractions of the image (matches the ship bay's exterior view).
   const MOUNTS = [[.325, .19], [.675, .19]];
+  // Turrets are the same physical size on every hull (sized on the Pathfinder), so the hull art is drawn at a
+  // common scale: escorts and capital ships come out far longer than the Pathfinder. Handling still uses the
+  // fitting's nominal length, so this changes looks and hit area, not turn rate.
+  const TURRET_SIZE = 28;
+  const COMBAT_LENGTH = { vanguard: 200, 'bulk-hauler': 300, bastion: 300 };
+
+  // ---------- Player settings: key bindings, weapon fire modes and the simulator loadout ----------
+  const SETTINGS_KEY = 'frontier-combat-settings';
+  const ACTIONS = [['thrust', 'Thrust', 'w'], ['reverse', 'Reverse', 's'], ['left', 'Turn left', 'a'], ['right', 'Turn right', 'd'],
+    ['strafeLeft', 'Strafe left', 'q'], ['strafeRight', 'Strafe right', 'e'], ['shield', 'Raise or lower shields', 'f'],
+    ['autofire', 'Autofire all weapons', 'v'], ['missile', 'Launch missile', ' '], ['jump', 'Spool jump drive', 'j']];
+  const DEFAULT_KEYS = Object.fromEntries(ACTIONS.map(([id, , key]) => [id, key]));
+  function settings() {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') || {}; } catch {}
+    return { keys: { ...DEFAULT_KEYS, ...(saved.keys || {}) }, fire: saved.fire || {}, loadout: saved.loadout || null };
+  }
+  function saveSettings(next) {
+    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(next)); } catch {}
+  }
+  const keyLabel = key => key === ' ' ? 'Space' : key.length === 1 ? key.toUpperCase() : key[0].toUpperCase() + key.slice(1);
+  const weaponKey = (state, kind, point) => (globalThis.Frontier.logistics.hulls[state.hull ?? 0]?.id || 'ship') + '/' + kind + '/' + point;
 
   function grime(ctx, w, h, seed = 1, amount = .18) {
     let s = seed * 9301 + 49297;
@@ -174,15 +196,16 @@ const ShipCombat = (() => {
     const fit = F.modules.stats(state), assembly = F.modules.assemblyOf(state);
     const art = fittingHullArt(state) || HULL_ART[assembly.engine] || HULL_ART.ion;
     const hull = practice ? fit.hull : (state.battle?.hull ?? state.hullHP ?? fit.hull);
+    const prefs = settings();
     const weapons = F.modules.mountedWeapons(state).map(({kind,tier,point,weapon:w}) => {
       const fixed=kind==='largeWeapon';
       const gun=fixed?{...LARGE_GUNS[tier],charge:w.charge,rounds:w.rounds}:w.miningYield?MINING_LASER:GUNS[w.type];
       const mount=fixed?art.underslung[point]:(art.shoulders||MOUNTS)[point];
       return { tier,fixed,mining:Boolean(w.miningYield),name:w.name,type:w.type,gun,power:w.power*(F.career?.has(state,'weapons-tuning')?1.1:1),
-        mount,angle:0,cooldown:rand(0,.2),flash:0 };
+        mount,angle:0,cooldown:rand(0,.2),flash:0,key:weaponKey(state,kind,point),auto:prefs.fire[weaponKey(state,kind,point)]==='auto' };
     });
     return {
-      side: 'player', name: logisticsName(state), L: art.length||104, art, img: image(art.src),
+      side: 'player', name: logisticsName(state), L: COMBAT_LENGTH[art.id] || art.length || 104, art, img: image(art.src),
       x: 0, y: 260, vx: 0, vy: 0, a: -Math.PI / 2, va: 0,
       ...drive(fit.mass || 40, fit.thrust || 10, art.length || 104), mass: fit.mass || 40, thrust: fit.thrust || 10,
       hullMax: fit.hull, hull: clamp(hull, 1, fit.hull),
@@ -285,7 +308,7 @@ const ShipCombat = (() => {
       options, practice: Boolean(options.practice), t: 0, last: performance.now(), frame: 0, paused: false, ended: null, ending: 0,
       player: playerCraft(options.state, options.practice), enemy: enemyCraft(kind),
       shots: [], missiles: [], particles: [], texts: [], keys: new Set(), pointer: { x: 0, y: 0, sx: 0, sy: 0, down: false },
-      zoom: 1, shake: 0, absorbed: 0, autofire: false, spool: 0, spooling: false, hintUntil: 14, respawn: 0,
+      zoom: 1, shake: 0, absorbed: 0, autofire: false, spool: 0, spooling: false, hintUntil: 14, respawn: 0, binds: settings().keys,
       dummyLog: [],
     };
     mount();
@@ -301,7 +324,7 @@ const ShipCombat = (() => {
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-modal', 'true');
     root.setAttribute('aria-label', 'Engagement with ' + g.enemy.name);
-    root.innerHTML = '<canvas class="sc-view" tabindex="0" aria-label="Top-down combat view. W and S thrust, A and D turn, Q and E strafe. Aim with the pointer and hold to fire."></canvas>' +
+    root.innerHTML = '<canvas class="sc-view" tabindex="0" aria-label="Top-down combat view. Default keys: W and S thrust, A and D turn, Q and E strafe. Aim with the pointer and hold to fire."></canvas>' +
       '<div class="sc-controls"><button type="button" data-sc="autofire" aria-pressed="false">Autofire <kbd>V</kbd></button>' +
       (g.practice ? '' : '<button type="button" data-sc="disengage" aria-pressed="false">Disengage <kbd>J</kbd></button>') +
       '<button type="button" data-sc="pause">' + (g.practice ? 'Menu' : 'Pause') + ' <kbd>Esc</kbd></button></div>' +
@@ -347,16 +370,18 @@ const ShipCombat = (() => {
       if (!g) return;
       const key = event.key.toLowerCase();
       if (event.type === 'keyup') { g.keys.delete(key); return; }
-      if (['w', 'a', 's', 'd', 'q', 'e', ' ', 'tab'].includes(key)) event.preventDefault();
+      const action = Object.keys(g.binds).find(id => g.binds[id] === key);
+      if (action || key === 'tab' || /^[1-9]$/.test(key)) event.preventDefault();
       if (g.ended && g.ending >= 1.6 && (key === 'enter' || key === 'escape')) { event.preventDefault(); finish(); return; }
       if (key === 'escape') { event.preventDefault(); togglePause(); return; }
       if (g.paused || g.ended) return;
       g.keys.add(key);
       if (event.repeat) return;
-      if (key === 'f') toggleShield();
-      else if (key === 'v') toggleAutofire();
-      else if (key === ' ') fireMissile(g.player, g.enemy);
-      else if (key === 'j' && !g.practice) toggleSpool();
+      if (action === 'shield') toggleShield();
+      else if (action === 'autofire') toggleAutofire();
+      else if (action === 'missile') fireMissile(g.player, g.enemy);
+      else if (action === 'jump' && !g.practice) toggleSpool();
+      else if (!action && /^[1-9]$/.test(key)) toggleWeaponMode(Number(key) - 1);
     };
     addEventListener('keydown', g.onKey);
     addEventListener('keyup', g.onKey);
@@ -419,6 +444,17 @@ const ShipCombat = (() => {
     say(g.autofire ? 'Autofire on: turrets track the target.' : 'Autofire off: turrets follow your aim.');
     syncButtons();
   }
+  // Number keys switch one weapon between manual (fires while you hold the mouse) and auto (fires on its own at the
+  // target whenever it is in range). The choice is remembered per hull and mount.
+  function toggleWeaponMode(index) {
+    const w = g.player.weapons[index];
+    if (!w) return;
+    w.auto = !w.auto;
+    const prefs = settings();
+    if (w.auto) prefs.fire[w.key] = 'auto'; else delete prefs.fire[w.key];
+    saveSettings(prefs);
+    say(w.name + ' set to ' + (w.auto ? 'auto: fires at the target on its own.' : 'manual: fires while you hold the mouse.'));
+  }
   function toggleSpool() {
     if (g.ended) return;
     g.spooling = !g.spooling;
@@ -439,11 +475,17 @@ const ShipCombat = (() => {
       panel.querySelector('button').focus();
     } else { panel.hidden = true; g.last = performance.now(); g.dom.canvas.focus({ preventScroll: true }); }
   }
+  function controlsRows(binds, opts = {}) {
+    const k = id => keyLabel(binds[id]);
+    return [[k('thrust') + ' / ' + k('reverse'), 'Thrust / reverse'], [k('left') + ' / ' + k('right'), 'Turn'], [k('strafeLeft') + ' / ' + k('strafeRight'), 'Strafe'],
+      ['Mouse', 'Aim turrets · hold to fire manual weapons'], ['Right click · ' + k('shield'), 'Raise or lower shields'],
+      ...(opts.fixed ? [['Fixed weapons', 'Aim with the bow']] : []), ...(opts.missile !== false ? [[k('missile'), 'Launch missile']] : []),
+      ['1–9', 'Switch a weapon between manual and auto'], [k('autofire'), 'Autofire all weapons'], ['Wheel', 'Zoom'],
+      ...(opts.jump !== false ? [[k('jump'), 'Spool jump drive to disengage']] : [])];
+  }
   function controlsHelp() {
-    return '<dl class="sc-keys">' + [['W / S', 'Thrust / reverse'], ['A / D', 'Turn'], ['Q / E', 'Strafe'], ['Mouse', 'Aim turrets · hold to fire'],
-      ['Right click · F', 'Raise or lower shields'], ...(g.player.weapons.some(w=>w.fixed)?[['Fixed weapons','Aim with the bow']]:[]), ...(g.player.weapons.some(w => w.type === 'Missile') ? [['Space', 'Launch missile']] : []),
-      ['V', 'Autofire on the target'], ['Wheel', 'Zoom']]
-      .concat(g.practice ? [] : [['J', 'Spool jump drive to disengage']]).map(([k, v]) => '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>').join('') + '</dl>';
+    return '<dl class="sc-keys">' + controlsRows(g.binds, { fixed: g.player.weapons.some(w => w.fixed), missile: g.player.weapons.some(w => w.type === 'Missile'), jump: !g.practice })
+      .map(([k, v]) => '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>').join('') + '</dl>';
   }
 
   // ---------- Simulation ----------
@@ -458,10 +500,10 @@ const ShipCombat = (() => {
   function step(dt) {
     const p = g.player, e = g.enemy;
     if (!g.ended) {
-      const k = g.keys;
-      p.input.thrust = (k.has('w') ? 1 : 0) - (k.has('s') ? 1 : 0);
-      p.input.turn = (k.has('d') ? 1 : 0) - (k.has('a') ? 1 : 0);
-      p.input.strafe = (k.has('e') ? 1 : 0) - (k.has('q') ? 1 : 0);
+      const k = g.keys, b = g.binds;
+      p.input.thrust = (k.has(b.thrust) ? 1 : 0) - (k.has(b.reverse) ? 1 : 0);
+      p.input.turn = (k.has(b.right) ? 1 : 0) - (k.has(b.left) ? 1 : 0);
+      p.input.strafe = (k.has(b.strafeRight) ? 1 : 0) - (k.has(b.strafeLeft) ? 1 : 0);
     } else p.input = { thrust: 0, strafe: 0, turn: 0 };
     g.aim = screenToWorld(g.pointer.sx, g.pointer.sy);
     if (e.hull > 0) think(e, p, dt);
@@ -581,13 +623,14 @@ const ShipCombat = (() => {
     for (const w of p.weapons) {
       const base = artPoint(p, w.mount[0], w.mount[1]);
       const gun = w.gun;
-      const aim = g.autofire && target ? lead(base, target, gun.speed * (gun.missile ? 1.6 : 1)) : gun.ram&&target?target:g.aim;
+      const auto = g.autofire || w.auto;
+      const aim = auto && target ? lead(base, target, gun.speed * (gun.missile ? 1.6 : 1)) : gun.ram&&target?target:g.aim;
       const want = Math.atan2(aim.y - base.y, aim.x - base.x) - p.a;
       if(!w.fixed)w.angle=toward(w.angle,wrap(want),5*dt);
       w.cooldown -= dt; w.flash = Math.max(0, w.flash - dt * 6);
       const inRange=target&&Math.hypot(target.x-base.x,target.y-base.y)<gun.range+(gun.ram?target.L*.5:0);
-      const trigger=g.autofire?inRange:g.pointer.down&&(!gun.ram||inRange);
-      const requiresAlignment=!w.fixed||g.autofire||gun.ram;
+      const trigger=auto?inRange:g.pointer.down&&(!gun.ram||inRange);
+      const requiresAlignment=!w.fixed||auto||gun.ram;
       if(!trigger||w.cooldown>0||requiresAlignment&&Math.abs(wrap(want-w.angle))>(gun.ram ? .26 : .14))continue;
       if (!feed(p, w)) continue;
       const dir = p.a + w.angle;
@@ -856,7 +899,8 @@ const ShipCombat = (() => {
 
   // ---------- Drawing ----------
   function camera() {
-    const p = g.player, scale = Math.min(g.w, g.h) / 640 * g.zoom;
+    // Bigger hulls pull the camera back so a capital ship still leaves room to fight.
+    const p = g.player, scale = Math.min(g.w, g.h) / 640 * g.zoom * clamp(Math.sqrt(104 / p.L), .5, 1);
     const px = (g.pointer.sx - g.w / 2) / scale, py = (g.pointer.sy - g.h / 2) / scale;
     const cx = p.x + clamp(px, -400, 400) * .25, cy = p.y + clamp(py, -400, 400) * .25;
     g.cam = g.cam ? { x: g.cam.x + (cx - g.cam.x) * .12, y: g.cam.y + (cy - g.cam.y) * .12, scale } : { x: cx, y: cy, scale };
@@ -1015,7 +1059,7 @@ const ShipCombat = (() => {
   }
   function turret(ctx, c, weapon, w) {
     const base = artPoint(c, weapon.mount[0], weapon.mount[1]);
-    const size = w * .44;
+    const size = TURRET_SIZE;
     ctx.save();
     ctx.translate(base.x - c.x, base.y - c.y);
     ctx.rotate(c.a + weapon.angle + Math.PI / 2);
@@ -1087,11 +1131,12 @@ const ShipCombat = (() => {
     ctx.fillText('Capacitor ' + Math.floor(cap.hp) + '/' + cap.max, bx, py + 56);
     bar(ctx, bx, py + 60, bw, 6, cap.hp / cap.max, '#e8d36a');
     let wy = py + 82;
-    for (const weapon of p.weapons) {
+    for (const [index, weapon] of p.weapons.entries()) {
       const stocked = !weapon.gun.charge&&weapon.type in p.ammoMax;
       const empty = stocked ? p.ammo[weapon.type]<(weapon.gun.rounds??1) : weapon.starved;
       ctx.fillStyle = empty ? '#ff8a6a' : '#c9d4e4';
-      ctx.fillText(weapon.name + (stocked ? ' · ' + p.ammo[weapon.type] + '/' + p.ammoMax[weapon.type] : weapon.gun.charge ? ' · ' + weapon.gun.charge + ' charge' : ''), bx, wy);
+      ctx.fillText((index < 9 ? index + 1 + ' ' : '') + weapon.name + (stocked ? ' · ' + p.ammo[weapon.type] + '/' + p.ammoMax[weapon.type] : weapon.gun.charge ? ' · ' + weapon.gun.charge + ' charge' : ''), bx, wy);
+      if (weapon.auto || g.autofire) { ctx.fillStyle = '#8fe3a2'; ctx.fillText('AUTO', bx + bw - 76, wy); }
       bar(ctx, bx + bw - 40, wy - 8, 40, 5, 1 - clamp(weapon.cooldown * weapon.gun.rate, 0, 1), '#9ad0a0');
       wy += 18;
     }
@@ -1146,44 +1191,150 @@ const ShipCombat = (() => {
     if (g.t < g.hintUntil && !g.ended) {
       ctx.globalAlpha = clamp(g.hintUntil - g.t, 0, 1) * .9;
       ctx.font = '12px system-ui,sans-serif'; ctx.fillStyle = '#c9d4e4';
-      ctx.fillText('W/S thrust · A/D turn · Q/E strafe · aim with the mouse, hold to fire · right click or F shields' +
-        (p.weapons.some(x => x.type === 'Missile') ? ' · Space missile' : '') + ' · V autofire', w / 2, h - (small ? 150 : 20));
+      const k = id => keyLabel(g.binds[id]), align = ctx.textAlign;
+      ctx.textAlign = 'right';
+      ctx.fillText(k('thrust') + '/' + k('reverse') + ' thrust · ' + k('left') + '/' + k('right') + ' turn · ' + k('strafeLeft') + '/' + k('strafeRight') + ' strafe · ' +
+        k('shield') + ' shields', w - 14, h - 52);
+      ctx.fillText('Hold the mouse to fire manual weapons · 1–9 switch a weapon to auto' +
+        (p.weapons.some(x => x.type === 'Missile') ? ' · ' + k('missile') + ' missile' : '') + ' · ' + k('autofire') + ' autofire all', w - 14, h - 34);
+      ctx.textAlign = align;
       ctx.globalAlpha = 1;
     }
   }
 
   // ---------- Simulator view ----------
+  // The simulator can fly any hull with any weapons, armor and ballast. That loadout lives only in this browser and
+  // never touches the real ship. Fire modes and key bindings set here also apply to real fights.
+  const sim = { args: null, binding: null, onBind: null };
+  function loadoutFrom(state) {
+    const F = globalThis.Frontier, assembly = F.modules.assemblyOf(state), fit = F.modules.layout(state);
+    return { hull: state.hull ?? 0, engine: assembly.engine, armor: { ...F.modules.armorOf(assembly) },
+      weapons: [...fit.weapons], large: [...F.modules.largeWeaponSlots(state, fit)], ballast: 0 };
+  }
+  function simSubject(state, loadout) {
+    if (!loadout) return state;
+    const F = globalThis.Frontier, s = structuredClone(state);
+    if (loadout.hull !== (s.hull ?? 0) || !F.logistics.hulls[s.hull ?? 0]) {
+      s.hull = loadout.hull; s.assembly = F.modules.presetAssembly(loadout.hull); s.layout = null;
+    }
+    s.assembly = { ...structuredClone(F.modules.assemblyOf(s)), engine: loadout.engine };
+    s.assembly.armor = { ...F.modules.armorOf(s.assembly), ...loadout.armor };
+    F.modules.sync(s);
+    const fit = structuredClone(F.modules.layout(s)), large = F.logistics.hulls[s.hull].largeHardpoints || 0;
+    fit.weapons = fit.weapons.map((_, i) => loadout.weapons[i] ?? null);
+    fit.largeWeapons = Array.from({ length: large }, (_, i) => loadout.large[i] ?? null);
+    s.layout = fit;
+    s.cargo = { materials: [loadout.ballast || 0, 0, 0], items: {} };
+    delete s.ammo;
+    F.modules.sync(s);
+    return s;
+  }
   function renderPractice(root, state, scene) {
-    const F = globalThis.Frontier;
-    const fit = F.modules.stats(state), armor = F.modules.armorOf(F.modules.assemblyOf(state)), parts = F.modules.shipParts.armor;
-    const mounted = F.modules.mountedWeapons(state), weapons = mounted.map(({weapon})=>weapon.name);
-    const hullLength = (globalThis.fittingHullArt?.(state) || {}).length || 104, handling = drive(fit.mass || 40, fit.thrust || 10, hullLength);
-    root.innerHTML = '<header class="sim-header"><div><h2>Combat simulator</h2><p>Fly your fitted ship in real time. Nothing you do here is saved.</p></div></header>' +
+    sim.args = { root, state, scene };
+    const F = globalThis.Frontier, prefs = settings(), loadout = prefs.loadout;
+    const subject = simSubject(state, loadout);
+    const fit = F.modules.stats(subject), armor = F.modules.armorOf(F.modules.assemblyOf(subject)), parts = F.modules.shipParts.armor;
+    const mounted = F.modules.mountedWeapons(subject);
+    const hullLength = (globalThis.fittingHullArt?.(subject) || {}).length || 104, handling = drive(fit.mass || 40, fit.thrust || 10, hullLength);
+    const L = loadout || loadoutFrom(state), hulls = F.logistics.hulls, specs = F.modules.specs;
+    const select = (field, value, options, label) => '<label><span>' + label + '</span><select data-load="' + field + '">' +
+      options.map(([v, text]) => '<option value="' + v + '"' + (String(v) === String(value) ? ' selected' : '') + '>' + text + '</option>').join('') + '</select></label>';
+    const weaponOptions = list => [['', 'Empty'], ...list.map((w, i) => [i, w.name])];
+    const shoulders = F.modules.layout(subject).weapons.length, large = hulls[L.hull].largeHardpoints || 0;
+    const editor = '<div class="sim-loadout">' +
+      select('hull', L.hull, hulls.map((h, i) => [i, h.name + ' · ' + h.role]), 'Hull') +
+      select('engine', L.engine, Object.entries(F.modules.shipParts.engine).map(([id, part]) => [id, part.name]), 'Engine') +
+      Array.from({ length: shoulders }, (_, i) => select('weapons.' + i, L.weapons[i] ?? '', weaponOptions(specs.weapon), (i ? 'Starboard' : 'Port') + ' turret')).join('') +
+      Array.from({ length: large }, (_, i) => select('large.' + i, L.large[i] ?? '', weaponOptions(specs.largeWeapon), 'Forward mount ' + (i + 1))).join('') +
+      FACINGS.map(f => select('armor.' + f, armor[f], Object.entries(parts).map(([id, part]) => [id, part.name]), FACING_NAMES[f] + ' plating')).join('') +
+      '<label><span>Cargo ballast · <b>' + (L.ballast || 0) + ' t</b></span><input type="range" min="0" max="200" step="10" value="' + (L.ballast || 0) + '" data-load="ballast"></label>' +
+      '</div><div class="actions">' + (loadout ? '<button type="button" data-sim-reset="loadout">Back to my ship</button>' : '<span class="subtle">Showing your current ship. Change anything to try another loadout.</span>') + '</div>';
+    const fireRows = mounted.length ? mounted.map(({ kind, point, weapon }, i) => {
+      const key = weaponKey(subject, kind, point), auto = prefs.fire[key] === 'auto';
+      return '<li><span><kbd>' + (i + 1) + '</kbd> ' + weapon.name + '</span><span class="sim-mode" role="group" aria-label="' + weapon.name + ' fire mode">' +
+        '<button type="button" data-fire="' + key + '" data-mode="manual" aria-pressed="' + !auto + '">Manual</button>' +
+        '<button type="button" data-fire="' + key + '" data-mode="auto" aria-pressed="' + auto + '">Auto</button></span></li>';
+    }).join('') : '<li class="subtle">No weapons fitted.</li>';
+    const keyRows = ACTIONS.map(([id, label]) => '<li><span>' + label + '</span><button type="button" class="sim-key" data-bind="' + id + '" aria-pressed="' + (sim.binding === id) + '">' +
+      (sim.binding === id ? 'Press a key…' : keyLabel(prefs.keys[id])) + '</button></li>').join('');
+    root.innerHTML = '<header class="sim-header"><div><h2>Combat simulator</h2><p>Fly any hull and loadout in real time. Nothing you do here changes your ship.</p></div></header>' +
       '<div class="sim-grid"><section><h3>Exercises</h3><div class="sim-launch">' +
       '<button type="button" class="primary" data-sim="dummy">Target dummy</button>' +
       '<button type="button" data-sim="Pirate">Spar: Iron Reaver raider</button>' +
       '<button type="button" data-sim="Alien">Spar: Thresher bioship</button></div>' +
       '<p class="subtle">The dummy has heavy plating at the front, standard on the starboard side and light plating on the port side and rear. ' +
-      'Kinetic rounds tear through plating, disruptors strip shields, and missiles hit bare hull hardest.</p></section>' +
-      '<section><h3>Your loadout</h3><dl class="sim-fit">' +
+      'Kinetic rounds tear through plating, disruptors strip shields, and missiles hit bare hull hardest.</p>' +
+      '<h3>Loadout <small>practice only</small></h3>' + editor + '</section>' +
+      '<section><h3>' + (loadout ? 'Practice loadout' : 'Your loadout') + '</h3><dl class="sim-fit">' +
+      '<div><dt>Frame</dt><dd>' + hulls[subject.hull].name + '</dd></div>' +
       '<div><dt>Hull</dt><dd>' + fit.hull + '</dd></div>' +
       '<div><dt>Shield</dt><dd>' + (fit.shield ? fit.shield * 4 + (fit.shieldArc < 360 ? ' · ' + fit.shieldArc + '° arc' : ' · bubble') : 'None') + '</dd></div>' +
-      FACINGS.map(f => '<div><dt>' + FACING_NAMES[f] + ' plating</dt><dd>' + (parts[armor[f]]?.name || armor[f]) + '</dd></div>').join('') +
-      '<div><dt>Weapons</dt><dd>' + (weapons.join(', ') || 'None') + '</dd></div>' +
-      Object.entries(F.modules.magazines(state)).map(([type, max]) => '<div><dt>' + (type === 'Missile' ? 'Missiles' : 'Rail slugs') + '</dt><dd>' +
-        F.modules.ammoOf(state)[type] + ' / ' + max + ' (full in practice)</dd></div>').join('') +
+      '<div><dt>Weapons</dt><dd>' + (mounted.map(m => m.weapon.name).join(', ') || 'None') + '</dd></div>' +
+      Object.entries(F.modules.magazines(subject)).map(([type, max]) => '<div><dt>' + (type === 'Missile' ? 'Missiles' : 'Rail slugs') + '</dt><dd>' + max + ' (full in practice)</dd></div>').join('') +
       '<div><dt>Capacitor</dt><dd>' + Math.max(24, (fit.supply || 6) * 8) + ' · recharges ' + (2 + (fit.supply || 6) * 1.3).toFixed(1) + '/s</dd></div>' +
-      '<div><dt>Mass · thrust</dt><dd>' + Math.round(fit.mass) + ' t · ' + fit.thrust + ' (' + Math.round(drive(fit.mass || 40, fit.thrust || 10, hullLength).accel) + ' m/s²)</dd></div>' +
+      '<div><dt>Mass · thrust</dt><dd>' + Math.round(fit.mass) + ' t · ' + fit.thrust + ' (' + Math.round(handling.accel) + ' m/s²)</dd></div>' +
       '<div><dt>Weight class</dt><dd>' + weightClass(fit.mass || 40) + ' · ' + (fit.thrust / (fit.mass || 40)).toFixed(2) + ' thrust/t</dd></div>' +
       '<div><dt>Top speed · turn</dt><dd>' + Math.round(handling.top) + ' m/s · ' + Math.round(handling.turn * 57.3) + '°/s</dd></div></dl>' +
-      '<p class="subtle">Mass is everything: cargo, armor and large guns slow acceleration, top speed and turning. Long hulls turn slower still. Heavy ships hit harder when they ram and shrug off kinetic hits that knock light ships around.</p></section>' +
-      '<section><h3>Controls</h3><dl class="sc-keys">' + [['W / S', 'Thrust / reverse'], ['A / D', 'Turn'], ['Q / E', 'Strafe'], ['Mouse', 'Aim turrets · hold to fire'],
-        ['Right click · F', 'Raise or lower shields'], ...(mounted.some(w=>w.kind==='largeWeapon')?[['Fixed weapons','Aim with the bow']]:[]), ['Space', 'Launch missile (missile rack)'], ['V', 'Autofire on the target'], ['Wheel', 'Zoom'], ['J', 'Spool jump drive (real fights)']]
-        .map(([k, v]) => '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>').join('') + '</dl></section></div>';
+      '<p class="subtle">Mass is everything: cargo, armor and large guns slow acceleration, top speed and turning. Long hulls turn slower still. Heavy ships hit harder when they ram and shrug off kinetic hits that knock light ships around.</p>' +
+      '<h3>Fire modes</h3><p class="subtle">Manual weapons fire while you hold the mouse. Auto weapons pick off the target on their own whenever it is in range. Number keys switch them mid-fight.</p>' +
+      '<ul class="sim-list">' + fireRows + '</ul></section>' +
+      '<section><h3>Key bindings</h3><p class="subtle">Click an action, then press its new key. Esc cancels. These apply to real fights too.</p>' +
+      '<ul class="sim-list">' + keyRows + '</ul><div class="actions"><button type="button" data-sim-reset="keys">Reset keys</button></div>' +
+      '<dl class="sc-keys"><div><dt>Mouse</dt><dd>Aim · hold to fire manual weapons</dd></div><div><dt>Right click</dt><dd>Shields</dd></div>' +
+      '<div><dt>1–9</dt><dd>Switch a weapon between manual and auto</dd></div><div><dt>Wheel</dt><dd>Zoom</dd></div><div><dt>Esc</dt><dd>Pause</dd></div></dl></section></div>';
+    const rerender = () => renderPractice(root, state, scene);
+    const store = mutate => { const next = settings(); next.loadout = mutate(structuredClone(next.loadout || loadoutFrom(state))); saveSettings(next); rerender(); };
     root.querySelectorAll('[data-sim]').forEach(button => button.onclick = () => {
       const kind = button.dataset.sim;
-      open({ state, scene, practice: kind === 'dummy' ? 'dummy' : 'spar', enemy: kind === 'dummy' ? null : kind });
+      open({ state: simSubject(state, settings().loadout), scene, practice: kind === 'dummy' ? 'dummy' : 'spar', enemy: kind === 'dummy' ? null : kind });
     });
+    root.querySelectorAll('[data-load]').forEach(input => input.onchange = () => store(next => {
+      const [field, sub] = input.dataset.load.split('.'), raw = input.value;
+      if (field === 'hull') {
+        // A new frame starts from its own preset armor; turret picks carry over, forward mounts fill as far as they fit.
+        const hull = Number(raw), fresh = simSubject(state, { ...next, hull, armor: {} });
+        return { ...loadoutFrom(fresh), ballast: next.ballast };
+      }
+      if (field === 'engine') next.engine = raw;
+      if (field === 'ballast') next.ballast = Number(raw);
+      if (field === 'armor') next.armor[sub] = raw;
+      if (field === 'weapons' || field === 'large') next[field][Number(sub)] = raw === '' ? null : Number(raw);
+      return next;
+    }));
+    root.querySelectorAll('[data-fire]').forEach(button => button.onclick = () => {
+      const next = settings();
+      if (button.dataset.mode === 'auto') next.fire[button.dataset.fire] = 'auto'; else delete next.fire[button.dataset.fire];
+      saveSettings(next); rerender();
+    });
+    root.querySelectorAll('[data-sim-reset]').forEach(button => button.onclick = () => {
+      const next = settings();
+      if (button.dataset.simReset === 'keys') next.keys = { ...DEFAULT_KEYS }; else next.loadout = null;
+      saveSettings(next); sim.binding = null; rerender();
+    });
+    root.querySelectorAll('[data-bind]').forEach(button => button.onclick = () => {
+      sim.binding = sim.binding === button.dataset.bind ? null : button.dataset.bind;
+      rerender();
+      root.querySelector('[data-bind="' + sim.binding + '"]')?.focus();
+    });
+    if (sim.onBind) removeEventListener('keydown', sim.onBind, true);
+    sim.onBind = null;
+    if (sim.binding) {
+      sim.onBind = event => {
+        if (!sim.binding || g) return;
+        event.preventDefault(); event.stopPropagation();
+        const key = event.key.toLowerCase(), action = sim.binding;
+        removeEventListener('keydown', sim.onBind, true); sim.onBind = null; sim.binding = null;
+        if (key !== 'escape' && !/^[1-9]$/.test(key) && !['tab', 'enter'].includes(key)) {
+          const next = settings(), clash = Object.keys(next.keys).find(id => id !== action && next.keys[id] === key);
+          if (clash) next.keys[clash] = next.keys[action];   // swap, so no action is left unbound
+          next.keys[action] = key;
+          saveSettings(next);
+        }
+        rerender();
+        root.querySelector('[data-bind="' + action + '"]')?.focus();
+      };
+      addEventListener('keydown', sim.onBind, true);
+    }
   }
 
   return { open, close, renderPractice, get active() { return Boolean(g); } };
