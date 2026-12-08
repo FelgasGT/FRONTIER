@@ -15,7 +15,7 @@
       ],
       shield:[
         { name:'Shield Generator',size:1,draw:2,shield:12,recharge:3,cost:[24,14,2] },
-        { name:'Reinforced Shield',size:1,draw:3,shield:20,recharge:5,cost:[52,30,7] },
+        { name:'Reinforced Shield',size:2,draw:3,shield:20,recharge:5,cost:[52,30,7] },
         { name:'Directional Shield',size:1,draw:1,shield:18,recharge:4,arc:120,cost:[24,14,2] },
         { name:'Reinforced Directional Shield',size:1,draw:2,shield:28,recharge:6,arc:120,cost:[52,30,7] },
       ],
@@ -63,6 +63,11 @@
         armored:{ name:'Armored segment', cells:4, mass:10, hull:16, cost:[44,20,2], yard:2, info:'Double-skinned row of module cells.' },
         freight:{ name:'Freight segment', cells:4, mass:8, hull:5, slots:1, cost:[36,14,1], yard:1, info:'Module row plus an item hold.' },
       },
+      armor: {
+        light:{name:'Light plating',mass:4,hull:5,cost:[14,6,0],yard:1},
+        standard:{name:'Standard plating',mass:6,hull:8,cost:[18,8,0],yard:1},
+        heavy:{name:'Heavy plating',mass:10,hull:16,cost:[44,20,2],yard:2},
+      },
       radial: {
         none:{ name:'Bare', mass:0, cost:[0,0,0], yard:0, info:'Nothing mounted.' },
         'stub-wings':{ name:'Stub wings', mass:2, thrust:2, cost:[10,4,0], yard:0, info:'Control surfaces. Better agility.' },
@@ -104,6 +109,8 @@
     const defaultPaint = { primary:'#c4c8cd', secondary:'#5a8cc0', trim:'#2b2f35', pattern:'stripe', emblem:'star', wear:1, glow:'#7fc8ff', lights:'#ff4a3a', registry:'' };
     const hexColor = /^#[0-9a-f]{6}$/;
     const presetAssembly = frame => structuredClone(frames[frame]?.preset ?? frames[0].preset);
+    const armorFacings=['front','left','right','rear'];
+    const armorOf=assembly=>Object.fromEntries(armorFacings.map(facing=>[facing,assembly.armor?.[facing]??'standard']));
     function assemblyOf(subject) {
       const frame = subject.hull ?? 0;
       const own = subject.assembly;
@@ -112,6 +119,7 @@
     function assemblyParts(assembly) {
       const list = [['bow',assembly.bow],['engine',assembly.engine]];
       for (const segment of assembly.spine) list.push(['spine',segment.part],['radial',segment.radial],['hardpoint',segment.hardpoint]);
+      for (const armor of Object.values(armorOf(assembly))) list.push(['armor',armor]);
       return list;
     }
     function contribution(assembly) {
@@ -119,6 +127,11 @@
       for (const [kind,id] of assemblyParts(assembly)) {
         const part = shipParts[kind]?.[id];
         if (!part) continue;
+        if(kind==='armor'){
+          total.mass+=part.mass-shipParts.armor.standard.mass;
+          total.hull+=part.hull-shipParts.armor.standard.hull;
+          continue;
+        }
         for (const key of Object.keys(total)) total[key] += part[key] || 0;
       }
       return total;
@@ -143,6 +156,7 @@
       if (!candidate || typeof candidate !== 'object' || !Array.isArray(candidate.spine)) return 'Send a complete assembly.';
       if (!shipParts.bow[candidate.bow]) return 'Choose a bow section.';
       if (!shipParts.engine[candidate.engine]) return 'Choose an engine block.';
+      if(Object.values(armorOf(candidate)).some(id=>!Object.hasOwn(shipParts.armor,id)))return 'Choose valid hull armor for each facing.';
       const [min,max] = frame.segments;
       if (candidate.spine.length < min || candidate.spine.length > max) return 'This frame takes ' + (min === max ? min : min + '–' + max) + ' spine segments.';
       for (const segment of candidate.spine) {
@@ -156,14 +170,19 @@
     function refitQuote(state, candidate) {
       const issue = assemblyError(state, candidate);
       if (issue) return { error:issue };
-      const clean = { bow:candidate.bow, engine:candidate.engine, spine:candidate.spine.map(({part,radial,hardpoint}) => ({part,radial,hardpoint})) };
-      const before = partKeys(assemblyOf(state)), after = partKeys(clean);
+      const current=assemblyOf(state);
+      const currentArmor=armorOf(current);
+      const clean = { bow:candidate.bow, engine:candidate.engine, spine:candidate.spine.map(({part,radial,hardpoint}) => ({part,radial,hardpoint})),
+        armor:armorOf(candidate.armor===undefined?current:candidate) };
+      const before = partKeys(current), after = partKeys(clean);
       const spare = { ...(state.home?.shipParts || {}) };
       const debug=F.debugMode(state);
       const pool = [...before];
       const added = [];
       for (const key of after) { const at = pool.indexOf(key); if (at >= 0) pool.splice(at, 1); else added.push(key); }
-      if (!added.length && !pool.length) return { error:'That is the current layout.' };
+      if (!added.length && !pool.length&&clean.bow===current.bow&&clean.engine===current.engine&&
+        clean.spine.length===current.spine.length&&clean.spine.every((row,i)=>['part','radial','hardpoint'].every(key=>row[key]===current.spine[i][key]))&&
+        armorFacings.every(facing=>clean.armor[facing]===currentArmor[facing]))return { error:'That is the current layout.' };
       let cost = [0,0,0];
       const yard = F.logistics.level(state,'shipyard');
       const fromStock = [];
@@ -207,8 +226,10 @@
       }
       return { paint:next };
     }
+    const reinforcedShield=item=>item.kind==='shield'&&item.tier===1;
+    const smallFrame=subject=>(subject.hull??0)<2;
     function covered(item) {
-      const width=item.debugCompact||item.kind==='scoop'&&item.tier===2&&item.legacyFootprint===true?1:spec(item).size;
+      const width=item.debugCompact||item.legacyShieldFootprint||item.kind==='scoop'&&item.tier===2&&item.legacyFootprint===true?1:spec(item).size;
       if (!Number.isInteger(item.at)||item.at<0||item.at>=cells||item.at%4+width>4) return [];
       return Array.from({length:width},(_,i)=>item.at+i);
     }
@@ -228,7 +249,12 @@
       return {grid,weapons};
     }
     function layout(subject) {
-      const current = subject.layout || legacy(subject);
+      let current = subject.layout || legacy(subject);
+      // Existing one-cell shields keep working until replaced, or moved to an available two-cell bay.
+      if(current.grid.some(item=>reinforcedShield(item)&&!item.fullShieldBay&&!item.legacyShieldFootprint)){
+        current={...current,grid:current.grid.map(item=>reinforcedShield(item)&&!item.fullShieldBay?
+          {...item,legacyShieldFootprint:true}:item)};
+      }
       const tap = current.grid.find(item => item.kind==='scoop' && item.tier===2);
       if (!tap || tap.debugCompact || tap.legacyFootprint === true) return current;
       const limit = hullSpec(subject).cells;
@@ -265,7 +291,7 @@
         ammo:hardware.reduce((sum,weapon)=>sum+weapon.ammo,0), scoop:grid.find(item=>item.kind==='scoop')?.tier??null,
         shield:shieldValue,recharge:shield?spec(shield).recharge:0,shieldArc:shield?(spec(shield).arc??360):0,
         survey:array?array.tier+1:0,
-        cells:shape.cells,hull:shape.hull,mass:shape.mass,thrust:shape.thrust,agility:shape.agility,efficiency:shape.efficiency,people:6+passengerBays*50 };
+        cells:shape.cells,hull:shape.hull,hullArmor:armorOf(assemblyOf(subject)),mass:shape.mass,thrust:shape.thrust,agility:shape.agility,efficiency:shape.efficiency,people:6+passengerBays*50 };
     }
     const stats=calculateShipStats;
     const shieldCovers=(arc,alignment)=>arc>0&&(arc>=360||alignment>=Math.cos(arc*Math.PI/360));
@@ -371,6 +397,15 @@
         }
       }
       if(debugWeapons.some(Boolean))candidate.debugWeapons=debugWeapons;
+      if(placed&&reinforcedShield(placed)){
+        if(smallFrame(state)&&!placed.legacyShieldFootprint)return {error:'Small hulls take one-cell shields only.'};
+        if(!smallFrame(state)){
+          if(!Number.isInteger(placed.at)||placed.at<0||placed.at%4===3||placed.at+1>=hullSpec(state).cells)
+            return {error:'The Reinforced Shield needs two adjacent cells in the same row.'};
+          delete placed.legacyShieldFootprint;
+          placed.fullShieldBay=true;
+        }
+      }
       // Workshop perk: drives and weapons cost 15% less to fabricate.
       if(F.career?.has(state,'workshop')&&(type==='module-mount'||target?.startsWith?.('drive/')))cost=cost.map(n=>Math.ceil(n*.85));
       if(debug){
@@ -415,7 +450,7 @@
       return {message:result.name+'.'+(state.fuel<priorFuel?' Fuel adjusted to the new tank capacity.':'')};
     }
     return {categories,cells,specs,blueprints,covered,layout,stats,calculateShipStats,shieldCovers,hasTag,sync,quote,apply,
-      shipParts,frames,paintPatterns,emblems,defaultPaint,presetAssembly,assemblyOf,assemblyParts,hullSpec,paintOf,paintUnlocked,assemblyError,refitQuote,paintQuote};
+      shipParts,frames,armorFacings,armorOf,paintPatterns,emblems,defaultPaint,presetAssembly,assemblyOf,assemblyParts,hullSpec,paintOf,paintUnlocked,assemblyError,refitQuote,paintQuote};
   }
   if (typeof module==='object') module.exports=attach;
   else root.Frontier.modules=attach(root.Frontier);

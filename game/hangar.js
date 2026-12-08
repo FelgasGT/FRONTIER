@@ -5,7 +5,8 @@ const hangar = { viewer: null, draft: null, paint: null, selected: null, explode
 const HANGAR_KINDS = { bow: 'Bow', spine: 'Spine segment', radial: 'Radial pair', hardpoint: 'Dorsal hardpoint', engine: 'Engine block' };
 const sameJSON = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function hangarClean(assembly) {
-  return { bow: assembly.bow, engine: assembly.engine, spine: assembly.spine.map(({ part, radial, hardpoint }) => ({ part, radial, hardpoint })) };
+  return { bow: assembly.bow, engine: assembly.engine, spine: assembly.spine.map(({ part, radial, hardpoint }) => ({ part, radial, hardpoint })),
+    armor:F.modules.armorOf(assembly) };
 }
 function hangarReset() {
   const M = F.modules;

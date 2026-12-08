@@ -506,6 +506,12 @@
           }
           saveLayout(state);
           pay(state,buildCost(state,target));
+          if(F.debugMode(state)){
+            const placed=layout(state);
+            home.buildings[target]=tier;
+            saveLayout(state,at?[...placed,{id:target,x:at[0],y:at[1]}]:placed);
+            return done('Completed '+buildings[target].name+' level '+tier+'.');
+          }
           home.jobs.construction={recipe:'building',id:target,level:tier,...(at?{at}:{}),endsAt:now+constructionTime(state,target)};
           return done('Started construction on '+buildings[target].name+' level '+tier+'.');
         }

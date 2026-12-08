@@ -4032,7 +4032,7 @@ function renderShip() {
       slot==='drive'?[item.range+' ly base range',item.draw+' power',item.size+'×1']:
       slot==='cargo'?['2×1','+4 item slots','+50% base material capacity',...(debug?[]:['1 ship component'])] :
       slot==='passenger'?['2×1','1 power','+50 seats']:
-      slot==='shield'?['1×1',item.arc?'120° forward arc':'360° full coverage',item.draw+' power',item.shield+' shield',item.recharge+' recharge']:
+      slot==='shield'?[item.size+'×1',item.arc?'120° forward arc':'360° full coverage',item.draw+' power',item.shield+' shield',item.recharge+' recharge']:
       slot==='survey'?['1×1',item.draw+' power','+'+(tier+1)*6+' ly Spectral Survey','Less nebula interference']:
       [item.footprint.join('×'),item.draw+' power',...Object.entries(item.harvestRates).map(([kind,rate])=>F.harvestProfiles[kind].name+' '+(F.harvestProfiles[kind].fuelPerMinute*rate)+' fuel/min baseline')];
     return '<div class="module">'+fittingModuleArt(slot,tier)+'<div class="module-description"><h3>'+item.name+'</h3><p>'+fields.join(' · ')+'</p>'+
@@ -4067,7 +4067,7 @@ function renderShip() {
     moving!==null?'Select an open cell to move the module.':
     selectedModule?M.specs[selectedModule.kind][selectedModule.tier].name+' · Cell '+(selectedModule.at+1):
     'Selected cell '+(fitCell+1);
-  const partSelected=deckMode==='interior'&&shipBay.part;
+  const partSelected=shipBay.part;
   $('ship').innerHTML='<div class="fitting ship-bay"><div class="panel ship-stage">'+shipBayHead(portEscape(activeName),stats)+
     shipDeckSwitch()+viewMarkup+
     shipBayStats(stats)+(padActions?'<div class="actions">'+padActions+'</div>':'')+
@@ -4080,6 +4080,7 @@ function renderShip() {
     stats.draw+'/'+stats.supply+' power</strong><span>'+fit.grid.flatMap(M.covered).length+'/'+stats.cells+' grid cells'+
     (stats.shield?' · '+stats.shield+' shields':'')+'</span></div><p class="subtle">'+stats.capabilities.join(' · ')+'</p>'+
     (deckMode==='interior'?'':'<div class="fit-rows">'+grid+'</div>')+
+    (deckMode==='interior'?'':hullArmorControls())+
     '<h3>Weapons</h3><div class="hardpoint-row">'+hardpoints()+'</div><div class="slot-picker fit-categories">'+Object.entries(M.categories).map(([id,name])=>
       button(name,'slot',id,'','aria-pressed="'+(!partSelected&&id===slot)+'"')).join('')+'</div>'+
     (partSelected?deckRefitPanel():'<p class="subtle">'+fittingTarget+'</p>'+controls+offers)+'</div></div>';

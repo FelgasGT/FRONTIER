@@ -1295,14 +1295,14 @@ dialog.orbital-photo::backdrop { background:#03060e; }
   border-radius:4px;background:#1a252de8;pointer-events:auto;
 }
 .ship-deck-mounts .fitting-module-art{width:100%}
-.ship-armor-rail{
-  position:absolute;top:31%;height:34%;width:7%;
-  display:grid;grid-auto-rows:minmax(0,1fr);gap:4px;
-}
-.ship-armor-rail.port{left:13.9%}
-.ship-armor-rail.starboard{right:13.9%}
-.ship-armor-rail button{position:relative;padding:0;min-width:0;border:1px solid #76909a70;background:#14202980;border-radius:4px}
-.ship-armor-rail button[aria-pressed=true],
+.ship-armor-slot{position:absolute;top:31%;height:32%;width:7%}
+.ship-armor-slot.left{left:13.9%}
+.ship-armor-slot.right{right:13.9%}
+.ship-armor-slot.front,.ship-armor-slot.rear{left:37%;width:26%;height:4.7%}
+.ship-armor-slot.front{top:7.8%}
+.ship-armor-slot.rear{top:64.5%}
+.ship-armor-slot button{width:100%;height:100%;position:relative;padding:0;min-width:0;border:1px solid #76909a70;background:#14202980;border-radius:4px}
+.ship-armor-slot button[aria-pressed=true],
 .ship-engine-sockets button[aria-pressed=true],
 .ship-shield-socket button[aria-pressed=true]{border-color:var(--amber);box-shadow:0 0 7px #d1a96a80}
 .ship-armor-plate{
@@ -1312,12 +1312,12 @@ dialog.orbital-photo::backdrop { background:#03060e; }
   border-radius:3px;
   box-shadow:inset 0 2px 3px #a0aaad50,inset 0 -3px 4px #0e161c,0 2px 4px #020508a0;
 }
-.ship-armor-rail button .ship-armor-plate{position:absolute;inset:4px 2px}
+.ship-armor-slot .ship-armor-plate{position:absolute;inset:3px 2px}
 .ship-armor-plate.light,.ship-armor-plate.freight{
   border-color:#998259a0;
   background:repeating-linear-gradient(135deg,#806d4d 0 6px,#4b4640 6px 12px);
 }
-.ship-armor-plate.armored{
+.ship-armor-plate.heavy,.ship-armor-plate.armored{
   border-color:#95b3c9;
   background:repeating-linear-gradient(165deg,#596f80 0 8px,#233541 8px 11px,#7890a0 11px 15px);
 }

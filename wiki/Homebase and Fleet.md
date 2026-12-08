@@ -9,14 +9,14 @@ Ship power and base power are separate. A second ship needs its own viable modul
 
 On Beta, the Pathfinder has an overhead **Exterior** and a matching **Interior** fitting view. Select an installed block to inspect it. Drag a block to a compatible open position, or choose **Move module** and select a highlighted cell. The two weapon hardpoints flank the interior. Use **3D Assembly** to inspect the assembled hull and its exterior parts.
 
-The Pathfinder's edge armor comes in Light, Standard, and Heavy plate sets. One set covers both edges of a row and contributes 5, 8, or 16 hull at 4, 6, or 10 tonnes respectively. The two aft sockets share an engine block. Armor and engine refits require a docked ship and a Shipyard. The shield shortcut opens the generator fitting, which uses one core cell. **Exterior** shows the mounted weapons, scanner, and engine equipment.
+Hull armor has four independent slots for the front, left, right, and back. Light plating contributes 5 hull at 4 t, Standard 8 hull at 6 t, and Heavy 16 hull at 10 t. The two aft sockets share an engine block. Armor and engine refits require a docked ship and a Shipyard. **Exterior** shows the mounted weapons, scanner, and engine equipment.
 
 Trade infrastructure lets you put a fitted ship to work. A home trade route reserves a berth. Use the actual ship's range and cargo capacity when planning it. Check the job's route and status before refitting or reassigning a dispatched ship.
 
 Find friend requests and clan controls in **Social**. Personal homebase and clan-base views serve different crews and facilities.
 
-Full shields cover 360°. Directional shields cover a 120° forward arc. They absorb more damage and recharge faster for less power, but a shot outside the arc goes directly to the hull. Watch for the **Exposed** warning during engine maneuvers or retreat.
+Full shields cover 360°. Directional shields cover a 120° forward arc. They absorb more damage and recharge faster for less power, but a shot outside the arc goes directly to the hull. The Reinforced Shield uses two adjacent cells and requires a larger frame. Existing one-cell installations keep their old footprint until replaced or, on a larger frame, moved.
 
-Debug fitting ignores power and equipment limits. Occupied cells can be replaced, and wide parts can fit into a single edge cell. Homebase construction, fabrication, hull builds, and refits are free in debug. Physical space, active queues, and the relevant facilities still apply.
+Debug fitting ignores power and equipment-count limits. Occupied cells can be replaced. The Reinforced Shield still requires a larger frame and two adjacent cells. Homebase buildings and upgrades finish immediately in debug. Construction, fabrication, hull builds, and refits are free. Physical space, active queues, and the relevant facilities still apply.
 
 [[Ships and Economy]] · [[Home]]

@@ -1072,6 +1072,7 @@ function recipeRows(lane) {
       button('Queue', 'base-produce', id, reason) + '</div>';
   }).join('');
 }
+const buildingTiming = id => F.debugMode(state)?'Instant':durationText(logistics.constructionTime(state,id));
 function facilityPanel(id) {
   const spec = logistics.buildings[id], tier = logistics.level(state, id), home = state.home;
   const construction = home.jobs.construction;
@@ -1103,7 +1104,7 @@ function facilityPanel(id) {
     body = '<p class="trade-rate">' + grid.draw + ' / ' + grid.supply + ' grid power in use</p>';
   }
   const upgrade = tier < spec.max && !building ? '<div class="yard-upgrade"><p class="detail-note">' + (tier ? (id === 'trade' ? 'Add berth' : 'Upgrade to level ' + (tier + 1)) : 'Build') + ' · ' +
-    materials(logistics.buildCost(state, id)) + ' · ' + durationText(logistics.constructionTime(state, id)) + '</p><div class="actions">' +
+    materials(logistics.buildCost(state, id)) + ' · ' + buildingTiming(id) + '</p><div class="actions">' +
     button(id === 'trade' ? 'Build berth' : 'Upgrade', 'base-build', id, issue) + '</div>' + reasonText(issue) + '</div>' : '';
   return '<header class="yard-title"><span class="yard-swatch" style="background:' + equipmentPaint[id] + '"></span><div><h3>' + spec.name + '</h3><p class="subtle">' +
     (building && !tier ? 'Under construction' : id === 'trade' ? tier + ' berth' + (tier === 1 ? '' : 's') : 'Level ' + tier + ' of ' + spec.max) + ' · ' + fw + '×' + fh + ' plot' +
@@ -1119,7 +1120,7 @@ function blueprintPanel() {
       const [w, h] = logistics.footprints[id];
       return '<button type="button" class="yard-blueprint" data-action="yard-blueprint" data-value="' + id + '"' + (reason ? ' aria-describedby="why-' + id + '"' : '') + '>' +
         '<span class="yard-swatch" style="background:' + equipmentPaint[id] + '"></span><span><b>' + spec.name + '</b><small>' + w + '×' + h + ' · ' + materials(logistics.buildCost(state, id)) +
-        ' · ' + durationText(logistics.constructionTime(state, id)) + (spec.power ? ' · ' + spec.power + ' power' : '') + '</small>' +
+        ' · ' + buildingTiming(id) + (spec.power ? ' · ' + spec.power + ' power' : '') + '</small>' +
         (reason ? '<small class="yard-why" id="why-' + id + '">' + reason + '</small>' : '') + '</span></button>';
     }).join('') + '</div>' : '<p class="subtle">Every facility is built.</p>') +
     '<div class="actions">' + button('Close blueprints', 'yard-close', '') + '</div>';
@@ -1127,7 +1128,7 @@ function blueprintPanel() {
 function placementPanel() {
   const { kind, id } = yard.mode, spec = logistics.buildings[id], [w, h] = logistics.footprints[id];
   return '<header class="yard-title"><span class="yard-swatch" style="background:' + equipmentPaint[id] + '"></span><div><h3>' + (kind === 'build' ? 'Place ' : 'Move ') + spec.name +
-    '</h3><p class="subtle">' + w + '×' + h + ' footprint' + (kind === 'build' ? ' · ' + materials(logistics.buildCost(state, id)) + ' · ' + durationText(logistics.constructionTime(state, id)) : '') +
+    '</h3><p class="subtle">' + w + '×' + h + ' footprint' + (kind === 'build' ? ' · ' + materials(logistics.buildCost(state, id)) + ' · ' + buildingTiming(id) : '') +
     '</p></div></header><p>Click open ground on the plot. Green means the spot is clear. Touching partners link up: ' +
     (logistics.synergies[id] || []).map(other => logistics.buildings[other].name).join(', ') + '.</p>' +
     '<p class="yard-keys subtle">Keyboard: focus the plot, use the arrow keys, then press Enter. Esc cancels.</p>' +
