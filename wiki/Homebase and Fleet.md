@@ -13,7 +13,7 @@ Jump drives, power cells, scoops, shields, and survey arrays use individual equi
 
 Small ships have a one-cell jump bay, medium ships have two cells, and large ships have three. The two-cell Slipstream Drive has a base range of 125 ly. Jumps beyond the 100 ly chart reveal radius are possible to already surveyed or classified systems. On a ship with multiple drives, the strongest drive sets base range and each secondary drive adds 35% of its own rated range, rounded to the nearest light-year. Every fitted drive draws power.
 
-Hull armor has four independent slots for the front, left, right, and back. Light plating contributes 5 hull at 4 t, Standard 8 hull at 6 t, and Heavy 16 hull at 10 t. The two aft sockets share an engine block. Armor and engine refits require a docked ship and a Shipyard. On the Pathfinder, a different engine block changes the complete overhead hull and a fitted survey array shows as side-mounted antenna farms.
+Hull armor has four independent slots for the front, left, right, and back. Light plating contributes 5 hull at 4 t, Standard 8 hull at 6 t, and Heavy 16 hull at 10 t. Each ship has a single engine block. Armor and engine refits require a docked ship and Shipyard during normal play. The Pathfinder, Vanguard, Bulk Hauler, and Bastion swap their complete overhead art when the engine changes. Fitted survey arrays show as side-mounted antenna farms.
 
 Trade infrastructure lets you put a fitted ship to work. A home trade route reserves a berth. Use the actual ship's range and cargo capacity when planning it. Check the job's route and status before refitting or reassigning a dispatched ship.
 
@@ -21,7 +21,7 @@ Find friend requests and clan controls in **Social**. Personal homebase and clan
 
 Full shields cover 360°. Directional shields cover a 120° forward arc. They absorb more damage and recharge faster for less power, but a shot outside the arc goes directly to the hull. The Reinforced Shield uses two adjacent cells and requires a larger frame. Existing one-cell installations keep their old footprint until replaced or, on a larger frame, moved.
 
-Debug fitting ignores power and equipment-count limits. Occupied cells can be replaced. The Reinforced Shield still requires a larger frame and two adjacent cells. Homebase buildings and upgrades finish immediately in debug. Construction, fabrication, hull builds, and refits are free. Physical space, active queues, and the relevant facilities still apply.
+Debug fitting ignores power and equipment-count limits. Occupied cells can be replaced. The Reinforced Shield still requires a larger frame and two adjacent cells. Homebase buildings and upgrades finish immediately in debug. Construction, fabrication, hull builds, and refits are free. In the Ship panel, select any hull directly to board it. The game preserves the fittings, cargo, and ammunition of the ship you leave behind.
 
 Cargo and passenger modules fit any ship with enough adjacent cells in the same row, including in debug mode. Small ships have four cargo cells, medium ships can have eight, and large ships can have twelve. Where possible, existing bays move into the smaller deck. Any remaining overflow appears under **Legacy fittings** and keeps working until moved or removed. Each unit of material, commodity, or item cargo adds one tonne to loaded mass and reduces agility.
 
@@ -42,5 +42,16 @@ Cargo and passenger modules fit any ship with enough adjacent cells in the same 
 | Kestrel Missile Rack | Guided burst damage. Adds three missiles per engagement | Requires a lock and reserves two ammo slots. Weak against shields |
 
 The dedicated countermeasures bay fits a **Chaff Dispenser** for 25% less kinetic damage, a **Phase Jammer** for 35% less disruption damage, or a **Point-Defense Grid** for 50% less missile damage. Reductions apply to matching incoming attacks before shields. Multiple modules targeting the same damage type cap at 60%. These values are provisional.
+
+### Large weapons
+
+The Vanguard has one fixed forward mount. The Bastion has two. Both mount beneath the bow and aim with the ship. The Bulk Hauler uses three cargo rows and carries standard weapons only. The Bastion trades one cargo row for combat fittings and heavier armor.
+
+| Weapon | Mass | Fitting power | Cost per shot |
+| --- | --- | --- | --- |
+| Rail Gun | 16 t | 5 | 4 slugs, 4 cargo slots reserved for ammunition |
+| Concentrated Laser | 13 t | 9 | 30 capacitor charge |
+| Chain Bumper | 19 t | 6 | 18 capacitor charge, near contact |
+| Scattergun | 14 t | 4 | 3 slugs, 3 cargo slots reserved for ammunition |
 
 [[Ships and Economy]] · [[Home]]

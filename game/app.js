@@ -3972,6 +3972,7 @@ function shipArt() {
 
 function renderShip() {
   const M=F.modules, fit=M.layout(state), stats=M.stats(state);
+  if(slot==='largeWeapon'&&!M.largeWeaponSlots(state,fit).length){slot='weapon';fitPoint=0;}
   const activeName=shipDisplayName();
   const debug=F.debugMode(state);
   const availability=debug?'':logistics.fittingError(state);
@@ -4002,20 +4003,28 @@ function renderShip() {
   const legacyFit=fit.grid.filter(item=>item.at<M.cells
     ? M.covered(item).some(index=>index>=stats.cells)
     : !bays.some(bay=>bay.kind===item.kind&&M.covered(item).every(index=>index>=bay.start&&index<bay.start+bay.width))).map(item=>cell(item.at)).join('');
-  const hardpoints=(deck=false)=>fit.weapons.map((tier,point)=>{
-    const label=tier===null?'Empty':F.weapons[tier].name;
-    const art=tier===null?'<span>+</span>':fittingModuleArt('weapon',tier);
-    const details='<small>Weapon point '+(point+1)+' · '+shipBayMount(point)+'</small><b>'+label+'</b>';
-    return button(deck?art+'<span class="ship-mount-label">'+label+'</span>':art+details,'fit-point',point,'','class="hardpoint" aria-pressed="'+
-      (slot==='weapon'&&fitPoint===point)+'" title="Weapon '+(point+1)+' · '+label+'" aria-label="Weapon '+(point+1)+' · '+label+'"');
+  const hullArt=fittingHullArt(state);
+  const largeMounts=M.largeWeaponSlots(state,fit);
+  const weaponSelected=slot==='weapon'||slot==='largeWeapon';
+  const selectedPoint=slot==='largeWeapon'?'large/'+fitPoint:String(fitPoint);
+  const hardpoints=(deck=false,kind='weapon')=>(kind==='weapon'?fit.weapons:largeMounts).map((tier,point)=>{
+    const large=kind==='largeWeapon';
+    const target=large?'large/'+point:String(point);
+    const label=tier===null?(large?'Large '+(point+1):'Empty'):M.specs[kind][tier].name;
+    const art=tier===null?'<span>+</span>':fittingModuleArt(kind,tier);
+    const location=large?'Forward mount '+(point+1):shipBayMount(point);
+    const details='<small>'+location+'</small><b>'+label+'</b>';
+    const position=deck&&hullArt?' style="'+shipMountPosition(large?[hullArt.underslung[point][0],.115]:hullArt.shoulders[point])+'"':'';
+    return button(deck?art+'<span class="ship-mount-label">'+label+'</span>':art+details,'fit-point',target,'','class="hardpoint'+(large?' large-hardpoint':'')+'"'+position+' aria-pressed="'+
+      (slot===kind&&fitPoint===point)+'" title="'+location+' · '+label+'" aria-label="'+location+' · '+label+'"');
   }).join('');
-  const mounted=fit.weapons[fitPoint];
+  const mounted=(slot==='largeWeapon'?largeMounts:fit.weapons)[fitPoint]??null;
   const offers=M.specs[slot].map((item,tier)=>{
-    const target=slot==='weapon'?String(fitPoint):slot+'/'+targetCell;
-    const type=slot==='weapon'?'module-mount':'module-install';
+    const target=weaponSelected?selectedPoint:slot+'/'+targetCell;
+    const type=weaponSelected?'module-mount':'module-install';
     const quote=M.quote(state,{type,target,tier});
     const stored=state.home?.moduleStock?.[slot+'/'+tier]||0;
-    const fields=slot==='weapon'?[item.type,item.draw+' power',...(item.ammo?[item.ammo+' ammo slot'+(item.ammo===1?'':'s')]:[])]:
+    const fields=weaponSelected?[item.type,item.draw+' power',...(item.mass?[item.mass+' t','Fixed forward']:[]),...(item.ammo?[item.ammo+' ammo slot'+(item.ammo===1?'':'s')]:[])]:
       slot==='power'?[item.output+' power',item.capacity+' fuel as sole cell']:
       slot==='drive'?[item.range+' ly base range',item.draw+' power',item.size+'×1']:
       slot==='cargo'?[item.size+'×1',item.mass+' t','+'+item.itemSlots+' item slots','+'+Math.round(item.materialBonus*100)+'% base material capacity',...(debug?[]:['1 ship component'])] :
@@ -4025,14 +4034,14 @@ function renderShip() {
       slot==='countermeasure'?['1×1',item.draw+' power','−'+Math.round(item.reduction*100)+'% '+item.counters.toLowerCase()+' damage']:
       [item.footprint.join('×'),item.draw+' power',...Object.entries(item.harvestRates).map(([kind,rate])=>F.harvestProfiles[kind].name+' '+(F.harvestProfiles[kind].fuelPerMinute*rate)+' fuel/min baseline')];
     return '<div class="module">'+fittingModuleArt(slot,tier)+'<div class="module-description"><h3>'+item.name+'</h3><p>'+fields.join(' · ')+'</p>'+
-      (slot==='weapon'?'<p>'+item.strengths+' '+item.weaknesses+'</p>':'')+
+      (weaponSelected?'<p>'+item.strengths+' '+item.weaknesses+'</p>':'')+
       (debug?'':stored?'<p>'+stored+' in home storage</p>':item.cost.some(Boolean)?'<p>'+materials(item.cost)+'</p>':'')+reasonText(quote.error)+'</div>'+
-      button(slot==='weapon'?'Mount':'Install',type,target,quote.error,'data-tier="'+tier+'"')+'</div>';
+      button(weaponSelected?'Mount':'Install',type,target,quote.error,'data-tier="'+tier+'"')+'</div>';
   }).join('');
   const moveTarget=moving===null?'':moving+'/'+targetCell;
   const moveIssue=moving===null?'':M.quote(state,{type:'module-move',target:moveTarget}).error;
-  const controls=slot==='weapon'&&mounted!==null?'<div class="actions">'+
-    button('Unmount','module-unmount',fitPoint,M.quote(state,{type:'module-unmount',target:fitPoint}).error)+'</div>':
+  const controls=weaponSelected&&mounted!==null?'<div class="actions">'+
+    button('Unmount','module-unmount',selectedPoint,M.quote(state,{type:'module-unmount',target:selectedPoint}).error)+'</div>':
     moving!==null?'<div class="actions">'+button('Place module here','module-move',moveTarget,moveIssue)+button('Cancel move','fit-cancel','')+
       '</div>'+reasonText(moveIssue):
     selectedModule?'<div class="actions">'+button('Move module','fit-move',selectedModule.at,availability|| (state.scoop?'Finish fuel collection before refitting.':''))+
@@ -4052,15 +4061,16 @@ function renderShip() {
       logistics.dockError(state)||(state.resources[0]<rearmCost?'Not enough homebase alloy.':'')):'')+
     '';
   const deckGrid=deckMode==='interior'?Array.from({length:stats.cells},(_,index)=>cell(index,true)).join(''):'';
-  const viewMarkup=shipDeck(deckGrid,Math.ceil(stats.cells/4),hardpoints(true),fit,equipment);
+  const viewMarkup=shipDeck(deckGrid,Math.ceil(stats.cells/4),hardpoints(true)+hardpoints(true,'largeWeapon'),fit,equipment);
   const selectedBay=M.equipmentBays(state).find(bay=>fitCell>=bay.start&&fitCell<bay.start+bay.width);
   const markedCell=selectedBay?equipmentLabels[selectedBay.kind]+' bay':'Cargo cell '+(targetCell+1);
-  const fittingTarget=slot==='weapon'?'Selected hardpoint '+(fitPoint+1):
+  const fittingTarget=weaponSelected?(slot==='largeWeapon'?'Forward mount ':'Selected hardpoint ')+(fitPoint+1):
     moving!==null?'Select an open cell to move the module.':
     selectedModule?M.specs[selectedModule.kind][selectedModule.tier].name+' · '+markedCell:markedCell;
   const partSelected=shipBay.part;
   $('ship').innerHTML='<div class="fitting ship-bay"><div class="panel ship-stage">'+shipBayHead(portEscape(activeName),stats)+
-    shipDeckSwitch()+viewMarkup+
+    (debug?'<div class="slot-picker debug-hull-picker" role="group" aria-label="Debug ship selection">'+logistics.hulls.map((frame,index)=>
+      button(frame.name,'debug-ship-select',index,index===state.hull?'Already flying this hull.':'','aria-pressed="'+(index===state.hull)+'"')).join('')+'</div>':'')+shipDeckSwitch()+viewMarkup+
     shipBayStats(stats)+(padActions?'<div class="actions">'+padActions+'</div>':'')+
     (state.scoop?'<canvas id="ship-art" role="img" aria-label="'+activeName+' collecting fuel at '+state.scoop.name+'"></canvas>'+scoopPanel():'')+
     cargo+'<h3>People aboard · '+F.peopleAboard(state)+'/'+stats.people+
@@ -4073,7 +4083,9 @@ function renderShip() {
     (deckMode==='interior'?'':'<h3>Equipment bays</h3><div class="ship-equipment-panel">'+equipment+'</div><h3>Cargo space</h3><div class="fit-rows">'+grid+'</div>')+
     (legacyFit?'<h3>Legacy fittings</h3><p class="subtle">Move these modules into available cargo or equipment cells, or remove them.</p><div class="fit-grid legacy-fitting-list">'+legacyFit+'</div>':'')+
     (deckMode==='interior'?'':hullArmorControls())+
-    '<h3>Weapons</h3><div class="hardpoint-row">'+hardpoints()+'</div><div class="slot-picker fit-categories">'+Object.entries(M.categories).map(([id,name])=>
+    '<h3>Weapons</h3><div class="hardpoint-row">'+hardpoints()+'</div>'+
+    (largeMounts.length?'<h3>Large weapons</h3><div class="hardpoint-row">'+hardpoints(false,'largeWeapon')+'</div>':'')+
+    '<div class="slot-picker fit-categories">'+Object.entries(M.categories).filter(([id])=>id!=='largeWeapon'||largeMounts.length).map(([id,name])=>
       button(name,'slot',id,'','aria-pressed="'+(!partSelected&&id===slot)+'"')).join('')+'</div>'+
     (partSelected?deckRefitPanel():'<p class="subtle">'+fittingTarget+'</p>'+controls+offers)+'</div></div>';
   wireShipDeck();
@@ -5132,11 +5144,17 @@ document.addEventListener('click', async event => {
     (document.getElementById('node-' + value) || $('systems-toggle')).focus({ preventScroll: true });
   } else if (action === 'fitting') {
     view = 'ship'; render();
+  } else if (action === 'debug-ship-select') {
+    if(await change({type:'base-debug-ship',tier:Number(value)})){
+      shipBay.part=null;slot='drive';fitCell=F.modules.equipmentBays(state)[0].start;fitPoint=0;moving=null;
+      renderShip();
+    }
   } else if (action === 'slot') {
     shipBay.part=null;
     slot = value;
     moving=null;
-    if(slot!=='weapon'){
+    if(slot==='largeWeapon')fitPoint=Math.min(fitPoint,F.modules.largeWeaponSlots(state).length-1);
+    if(slot!=='weapon'&&slot!=='largeWeapon'){
       const M=F.modules, layout=M.layout(state), occupied=new Set(layout.grid.flatMap(M.covered));
       const installed=layout.grid.find(item=>item.kind===slot);
       const bay=M.equipmentBays(state).find(entry=>entry.kind===slot);
@@ -5155,7 +5173,10 @@ document.addEventListener('click', async event => {
     document.querySelector('[data-action=slot][data-value=' + value + ']').focus();
   } else if (['fit-select','fit-point','fit-move','fit-cancel'].includes(action)) {
     shipBay.part=null;
-    if(action==='fit-point'){fitPoint=Number(value);slot='weapon';moving=null;}
+    if(action==='fit-point'){
+      slot=String(value).startsWith('large/')?'largeWeapon':'weapon';
+      fitPoint=Number(slot==='largeWeapon'?value.slice(6):value);moving=null;
+    }
     if(action==='fit-select'){
       fitCell=fittingTileCell(target,event.detail>0?event.clientX:undefined);
       if(moving!==null&&!F.modules.quote(state,{type:'module-move',target:moving+'/'+fitCell}).error){

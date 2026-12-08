@@ -1,6 +1,6 @@
 (function (root) {
   function attach(F) {
-    const categories = { cargo:'Cargo', drive:'Jump drive', power:'Power Cell', weapon:'Weaponry', scoop:'Scoop', shield:'Shield Generator', survey:'Survey Array', passenger:'Passenger Bay', countermeasure:'Countermeasures' };
+    const categories = { cargo:'Cargo', drive:'Jump drive', power:'Power Cell', weapon:'Weaponry', largeWeapon:'Large weapons', scoop:'Scoop', shield:'Shield Generator', survey:'Survey Array', passenger:'Passenger Bay', countermeasure:'Countermeasures' };
     const cells = 12;
     const equipmentKinds=['drive','power','scoop','shield','survey','countermeasure'];
     const equipmentWidths=[[1,2,2,1,1,1],[2,3,2,2,1,1],[3,4,2,2,2,2]];
@@ -40,21 +40,31 @@
         {name:'Phase Jammer',size:1,draw:1,counters:'Disruption',reduction:.35,cost:[24,16,2]},
         {name:'Point-Defense Grid',size:1,draw:2,counters:'Missile',reduction:.5,cost:[42,20,4]},
       ],
+      largeWeapon:[
+        {name:'Rail Gun',type:'Kinetic',power:34,draw:5,mass:16,ammo:4,magazine:24,rounds:4,cost:[75,39,10],
+          strengths:'Long-range armor penetration.',weaknesses:'Slow reload and four slugs per shot.'},
+        {name:'Concentrated Laser',type:'Energy',power:34,draw:9,mass:13,ammo:0,charge:30,cost:[64,50,12],
+          strengths:'A precise forward lance with no ammunition hold.',weaknesses:'Consumes 30 capacitor charge per pulse.'},
+        {name:'Chain Bumper',type:'Kinetic',power:36,draw:6,mass:19,ammo:0,charge:18,cost:[56,33,8],
+          strengths:'A powered, chain-driven ram that tears through plating up close.',weaknesses:'You need to bring the bow almost into contact. Uses 18 capacitor charge.'},
+        {name:'Scattergun',type:'Kinetic',power:28,draw:4,mass:14,ammo:3,magazine:24,rounds:3,cost:[59,35,7],
+          strengths:'Eight heavy pellets punish wide targets at short range.',weaknesses:'Wide spread and three slugs per shot.'},
+      ],
       weapon:F.weapons.map((weapon,tier)=>({...weapon,cost:tier?weapon.cost:[8,4,0],draw:weapon.type==='Kinetic'?0:weapon.type==='Energy'?1:2,
         ammo:weapon.type==='Missile'?2:weapon.type==='Kinetic'?1:0,magazine:weapon.type==='Missile'?6:weapon.type==='Kinetic'?24:0})),
     };
     const identifiers={drive:['survey-drive','veil-drive','halo-drive','slipstream-drive'],power:['scout-cell','reserve-cell','deep-storage'],cargo:['cargo-rack','compact-cargo-bay','freight-bay','bulk-cargo-hold'],passenger:['passenger-bay','compact-passenger-bay','passenger-cabin','passenger-deck'],scoop:['field_skimmer','corona_siphon','abyssal_tap'],shield:['shield-generator','reinforced-shield','directional-shield','reinforced-directional-shield'],survey:['survey-array','longwave-survey-array'],countermeasure:['chaff-dispenser','phase-jammer','point-defense-grid']};
     const categoryTags={drive:['jump_drive'],power:['power_supply','fuel_storage'],cargo:['cargo_storage'],passenger:['passenger_transport'],shield:['shield_generator'],survey:['survey_array','deep_scan']};
     for(const [category,list] of Object.entries(specs))list.forEach((definition,index)=>{
-      definition.id=identifiers[category]?.[index]||'weapon-'+index;
+      definition.id=identifiers[category]?.[index]||(category==='largeWeapon'?'large-weapon-':'weapon-')+index;
       definition.category=category;definition.tier=index+1;
-      definition.tags=category==='weapon'?['weapon_'+definition.type.toLowerCase()]:[...(categoryTags[category]||[])];
+      definition.tags=['weapon','largeWeapon'].includes(category)?['weapon_'+definition.type.toLowerCase()]:[...(categoryTags[category]||[])];
       if (category==='scoop') {
         const harvestTags={gas_giant_skim:'scoop_gas',main_sequence_siphon:'scoop_cool_star',dead_star_core_siphon:'scoop_dead_star',singularity_tap:'scoop_singularity'};
         definition.tags=Object.keys(definition.harvestRates).map(rate=>harvestTags[rate]);
         definition.powerDraw=definition.draw;
       }
-      definition.footprint=category==='weapon'?null:[definition.size,1];
+      definition.footprint=['weapon','largeWeapon'].includes(category)?null:[definition.size,1];
     });
     const blueprints=Object.fromEntries(Object.values(specs).flat().map(definition=>[
       definition.id,definition.category==='scoop'?{...definition,size:definition.footprint}:definition
@@ -64,7 +74,7 @@
 
     // ---------- Modular hull assembly ----------
     // A ship is a bow, a spine of 1–3 segments (each a row of four module cells, with a mirrored radial pair and
-    // a dorsal hardpoint), and an engine block. The four hulls built at the shipyard are frame classes; each starts
+    // a dorsal hardpoint), and an engine block. The hulls built at the shipyard are frame classes; each starts
     // as a preset assembly whose derived stats equal the original hull exactly, and parts change stats by deltas.
     // `yard` is the shipyard level a part needs before it can be fitted.
     const shipParts = {
@@ -110,6 +120,7 @@
       { segments:[1,2], preset:{ bow:'scout-nose', spine:[{part:'frame',radial:'stub-wings',hardpoint:'mast'},{part:'frame',radial:'drop-tanks',hardpoint:'none'}], engine:'racer' } },
       { segments:[2,3], preset:{ bow:'freight-bow', spine:[{part:'freight',radial:'cargo-pods',hardpoint:'mast'},{part:'frame',radial:'none',hardpoint:'none'},{part:'frame',radial:'none',hardpoint:'turret'}], engine:'heavy' } },
       { segments:[2,3], preset:{ bow:'armored-prow', spine:[{part:'armored',radial:'sponsons',hardpoint:'turret'},{part:'armored',radial:'none',hardpoint:'turret'},{part:'frame',radial:'stub-wings',hardpoint:'mast'}], engine:'heavy' } },
+      { segments:[2,3], preset:{ bow:'armored-prow', spine:[{part:'armored',radial:'sponsons',hardpoint:'turret'},{part:'armored',radial:'sponsons',hardpoint:'turret'}], engine:'heavy', armor:{ front:'heavy',right:'heavy',rear:'standard',left:'heavy' } } },
     ];
     const paintPatterns = {
       solid:{ name:'Solid', unlock:null }, split:{ name:'Two-tone split', unlock:null }, stripe:{ name:'Racing stripe', unlock:null },
@@ -346,7 +357,7 @@
       const boostRange=driveTiers.slice(1).reduce((sum,tier)=>sum+Math.round(F.drives[tier].range*.35),0);
       const power=grid.filter(item=>item.kind==='power');
       const supply=power.reduce((sum,item)=>sum+spec(item).output,0);
-      const hardware=weapons.filter(tier=>tier!==null).map(tier=>specs.weapon[tier]);
+      const hardware=mountedWeapons(subject,proposed).map(({weapon})=>weapon);
       const draw=grid.reduce((sum,item)=>sum+(spec(item).draw||0),0)+hardware.reduce((sum,weapon)=>sum+weapon.draw,0);
       const cargo=grid.filter(item=>item.kind==='cargo').map(spec);
       const passengerBays=grid.filter(item=>item.kind==='passenger').map(spec);
@@ -355,7 +366,7 @@
       const hold=subject.cargo;
       const cargoMass=[...(hold?.materials??[]),...Object.values(hold?.items??{}),...Object.values(hold?.goods??{})]
         .reduce((sum,quantity)=>sum+(Number.isFinite(quantity)?Math.max(0,quantity):0),0);
-      const mass=shape.mass+bayMass+cargoMass;
+      const mass=shape.mass+bayMass+cargoMass+hardware.reduce((sum,item)=>sum+(item.mass??0),0);
       const hullSlots=shape.slots;
       const bonus=(hullSlots-1)*.5+cargo.reduce((sum,item)=>sum+item.materialBonus,0);
       const shield=grid.find(item=>item.kind==='shield');
@@ -382,10 +393,17 @@
     const stats=calculateShipStats;
     // Kinetic slugs and missiles are carried between fights and restocked at homebase or a port. A type the ship has
     // never tracked counts as full, so a newly fitted launcher arrives loaded.
+    function largeWeaponSlots(subject,proposed=layout(subject)) {
+      const count=F.logistics.hulls[subject.hull??0].largeHardpoints;
+      return Array.from({length:count},(_,index)=>proposed.largeWeapons?.[index]??null);
+    }
+    function mountedWeapons(subject,proposed=layout(subject)) {
+      return [['weapon',proposed.weapons],['largeWeapon',largeWeaponSlots(subject,proposed)]]
+        .flatMap(([kind,tiers])=>tiers.flatMap((tier,point)=>specs[kind][tier]?[{kind,tier,point,weapon:specs[kind][tier]}]:[]));
+    }
     function magazines(subject,proposed=layout(subject)){
       const capacity={};
-      for(const tier of proposed.weapons){
-        const weapon=tier===null||tier===undefined?null:specs.weapon[tier];
+      for(const {weapon} of mountedWeapons(subject,proposed)){
         if(weapon?.magazine)capacity[weapon.type]=(capacity[weapon.type]??0)+weapon.magazine;
       }
       return capacity;
@@ -440,31 +458,37 @@
       if (unlocked || state.scoop) return {error:unlocked||'Finish fuel collection before refitting.'};
       const { type,target,tier }=command;
       const current=layout(state);
-      const candidate={grid:current.grid.map(item=>({...item})),weapons:[...current.weapons],equipmentLayout:true,cargoDeckLayout:true};
-      const debugWeapons=[...(current.debugWeapons??[false,false])];
+      const candidate={...current,grid:current.grid.map(item=>({...item})),weapons:[...current.weapons],largeWeapons:largeWeaponSlots(state,current),equipmentLayout:true,cargoDeckLayout:true};
       let cost=[0,0,0], part=null, stored=null, name, placed;
       const returned=[];
       const key=(kind,tier)=>kind+'/'+tier;
       const stock=state.home?.moduleStock??{};
       if(type==='module-mount'||type==='module-unmount'){
-        const point=Number(target);
-        if(![0,1].includes(point))return {error:'Choose a weapon hardpoint.'};
+        const large=String(target).startsWith('large/');
+        const point=large?Number(target.slice(6)):Number(target);
+        const kind=large?'largeWeapon':'weapon';
+        const mounted=large?candidate.largeWeapons:candidate.weapons;
+        const debugKey=large?'debugLargeWeapons':'debugWeapons';
+        const debugWeapons=[...(current[debugKey]??[])];
+        if(!Number.isInteger(point)||point<0||point>=mounted.length)return {error:'Choose an available weapon hardpoint.'};
         if(type==='module-unmount'){
-          if(candidate.weapons[point]===null)return {error:'Hardpoint is empty.'};
-          if(!debugWeapons[point])returned.push(key('weapon',candidate.weapons[point]));
-          candidate.weapons[point]=null;
+          if(mounted[point]===null)return {error:'Hardpoint is empty.'};
+          if(!debugWeapons[point])returned.push(key(kind,mounted[point]));
+          mounted[point]=null;
           debugWeapons[point]=false;
           name='Cleared weapon hardpoint';
         } else {
-          const weapon=specs.weapon[tier];
-          if(!weapon||candidate.weapons[point]===tier)return {error:'Choose a different weapon.'};
-          if(!debug&&tier>0&&!state.fabricatedDrives.includes(1))return {error:'Fabricate the Veil Drive first.'};
-          if(candidate.weapons[point]!==null&&!debugWeapons[point])returned.push(key('weapon',candidate.weapons[point]));
-          candidate.weapons[point]=tier;
+          const weapon=specs[kind][tier];
+          if(!weapon||mounted[point]===tier)return {error:'Choose a different weapon.'};
+          if(!debug&&!large&&tier>0&&!state.fabricatedDrives.includes(1))return {error:'Fabricate the Veil Drive first.'};
+          if(!debug&&large&&F.logistics.level(state,'shipyard')<2)return {error:'Large weapons require a level 2 Shipyard.'};
+          if(mounted[point]!==null&&!debugWeapons[point])returned.push(key(kind,mounted[point]));
+          mounted[point]=tier;
           debugWeapons[point]=debug;
           cost=weapon.cost;name='Mounted '+weapon.name;
-          if(stock[key('weapon',tier)]>0)stored=key('weapon',tier);
+          if(stock[key(kind,tier)]>0)stored=key(kind,tier);
         }
+        if(debugWeapons.some(Boolean))candidate[debugKey]=debugWeapons;else delete candidate[debugKey];
       } else if(type==='module-remove'){
         const item=candidate.grid.find(item=>item.at===Number(target));
         if(!item)return {error:'Choose an installed module.'};
@@ -480,7 +504,7 @@
       } else {
         const [kind,cell]=target.split('/');
         const item={kind,tier,at:Number(cell)};
-        if(!specs[kind]?.[tier]||kind==='weapon')return {error:'Choose a grid module.'};
+        if(!specs[kind]?.[tier]||kind==='weapon'||kind==='largeWeapon')return {error:'Choose a grid module.'};
         const itemSpec=spec(item);
         let existing=candidate.grid.find(x=>x.at===item.at&&x.kind===kind);
         if(!debug&&['scoop','shield','survey'].includes(kind)) existing=candidate.grid.find(x=>x.kind===kind);
@@ -503,7 +527,6 @@
           if(tier>1)part='modules';
         }
       }
-      if(debugWeapons.some(Boolean))candidate.debugWeapons=debugWeapons;
       if(placed&&reinforcedShield(placed)){
         if(equipmentBays(state).find(bay=>bay.kind==='shield').width>=spec(placed).size){
           delete placed.legacyShieldFootprint;
@@ -562,7 +585,7 @@
       state.fuel=Math.min(state.fuel,current.fuel);
       return {message:result.name+'.'+(state.fuel<priorFuel?' Fuel adjusted to the new tank capacity.':'')};
     }
-    return {categories,cells,specs,blueprints,covered,equipmentBays,layout,stats,magazines,ammoOf,rearmNeed,calculateShipStats,shieldCovers,hasTag,sync,quote,apply,
+    return {categories,cells,specs,blueprints,covered,equipmentBays,layout,stats,largeWeaponSlots,mountedWeapons,magazines,ammoOf,rearmNeed,calculateShipStats,shieldCovers,hasTag,sync,quote,apply,
       shipParts,frames,armorFacings,armorOf,paintPatterns,emblems,defaultPaint,presetAssembly,assemblyOf,assemblyParts,hullSpec,paintOf,paintUnlocked,assemblyError,refitQuote,paintQuote};
   }
   if (typeof module==='object') module.exports=attach;

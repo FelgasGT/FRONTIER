@@ -40,9 +40,10 @@
       { name:'Courier',role:'Fast courier',cells:4,hull:34,slots:1,efficiency:1.35,time:600000,cost:[90,50,8],parts:2,range:4 },
       { name:'Bulk Hauler',role:'Freighter',cells:12,hull:44,slots:3,efficiency:1.1,time:1080000,cost:[155,90,18],parts:3,range:-2 },
       { name:'Vanguard',role:'Combat escort',cells:8,hull:60,slots:1,efficiency:.85,time:1200000,cost:[170,90,24],parts:3,shield:4 },
+      { name:'Bastion',role:'Battleship',cells:8,hull:104,slots:2,efficiency:.65,time:1800000,cost:[295,180,52],parts:5,shield:12,range:-4 },
     ];
-    const hullIds=['pathfinder','courier','bulk-hauler','vanguard'];
-    hulls.forEach((hull,index)=>Object.assign(hull,{id:hullIds[index],sizeClass:[1,1,3,2][index],tier:index<2?1:2,shipyardLevelReq:index<2?1:2,hardpoints:2,grid:{rows:hull.cells/4,cols:4},tags:[index===1?'fast_courier':index===2?'bulk_freighter':index===3?'combat_hull':'exploration_hull']}));
+    const hullIds=['pathfinder','courier','bulk-hauler','vanguard','bastion'];
+    hulls.forEach((hull,index)=>Object.assign(hull,{id:hullIds[index],sizeClass:[1,1,3,2,3][index],tier:index===4?3:index<2?1:2,shipyardLevelReq:index===4?3:index<2?1:2,hardpoints:2,largeHardpoints:[0,0,0,1,2][index],grid:{rows:hull.cells/4,cols:4},tags:[index===1?'fast_courier':index===2?'bulk_freighter':index>=3?'combat_hull':'exploration_hull']}));
     const recipes = {
       tools: { lane: 'factory', name: 'Tool kit', cost: [12,0,0], time: 120000, item: 'tools' },
       parts: { lane: 'factory', name: 'Ship components', cost: [18,8,0], time: 180000, item: 'parts' },
@@ -322,8 +323,7 @@
         } else if (job.recipe === 'hull') {
           const hull = hulls[job.index];
           home.serial++;
-          home.ships.push({ id: 'P-' + String(home.serial).padStart(2,'0'), name: hull.name + ' ' + home.serial,
-            hull: job.index, hullHP:hull.hull, drive: 0, tank: 0, weapon: 0, cargoTier: 0, fuel: 42 });
+          home.ships.push(newShip('P-'+String(home.serial).padStart(2,'0'),job.index,hull.name+' '+home.serial));
         } else {
           const recipe = recipes[job.recipe];
           if (recipe.item) {
@@ -357,11 +357,74 @@
       const record = F.originFor(state);
       return F.generateSystem(state.seed,record).planets.find(planet => planet.name === name && F.landableBody(planet.type));
     }
+    function refit(state,command,paid) {
+      const quote=F.modules.refitQuote(state,command.assembly);
+      if(quote.error)return {error:quote.error};
+      const before=F.modules.stats(state).hull;
+      if(paid){
+        pay(state,quote.cost);
+        const stock=state.home.shipParts??={};
+        for(const key of quote.fromStock)if(!--stock[key])delete stock[key];
+        for(const key of quote.removed)stock[key]=(stock[key]||0)+1;
+      }
+      state.assembly={...quote.assembly,...(state.assembly?.paint?{paint:state.assembly.paint}:{})};
+      const after=F.modules.stats(state).hull;
+      state.hullHP=Math.max(1,Math.min(after,state.hullHP+Math.max(0,after-before)));
+      return {message:'Refitted the hull'+(paid&&quote.removed.length?'. Removed sections are stored at the shipyard':'')+'.'};
+    }
+    const carriedShipFields=['hull','drive','tank','weapon','cargoTier','fuel','cargo','layout','assembly','hullHP','passengerGroups','ammo','shipName'];
+    function newShip(id,tier,name=hulls[tier].name) {
+      const ship={id,name,hull:tier,hullHP:hulls[tier].hull,drive:0,tank:0,weapon:0,cargoTier:0,fuel:42};
+      if(hulls[tier].sizeClass===1)return ship;
+      ship.assembly=F.modules.presetAssembly(tier);
+      ship.assembly.engine='ion';
+      ship.hullHP=F.modules.hullSpec(ship).hull;
+      const fit=F.modules.layout(ship);
+      const power=F.modules.equipmentBays(ship).find(bay=>bay.kind==='power').start;
+      fit.grid.push({kind:'power',tier:1,at:power+1},{kind:'cargo',tier:tier===2?3:1,at:0});
+      if(tier===4)fit.grid.push({kind:'power',tier:1,at:power+2});
+      ship.layout=fit;
+      ship.fuel=F.modules.stats(ship).fuel;
+      return ship;
+    }
+    function board(state,ships,ship) {
+      const current=ships.find(item=>item.id===state.activeShip);
+      for(const field of carriedShipFields) {
+        if(current)current[field]=state[field];
+        if(ship[field]===undefined)delete state[field];else state[field]=ship[field];
+      }
+      state.activeShip=ship.id;
+      state.cargo??={ materials:[0,0,0],items:{} };
+      state.passengerGroups??=[];
+      const fit=F.modules.sync(state);
+      state.hullHP??=fit.hull;
+      delete ship.cargo;
+      return {message:'Boarded '+ship.name+'.'};
+    }
     function handle(state,command,now) {
       const { type, target, tier } = command;
       const home = state.home;
       const fail = error => ({ error });
       const done = message => ({ message });
+      if(type==='base-debug-ship'){
+        if(!F.debugMode(state))return fail('Enable debug mode to select any hull.');
+        if(!Number.isInteger(tier)||!hulls[tier])return fail('Choose a ship hull.');
+        if(state.scoop||state.portDock)return fail('Finish fuel collection or depart the port before switching ships.');
+        if(tier===state.hull)return fail('Already flying this hull.');
+        const reserved=new Set([...(home?.routes??[]).flatMap(route=>route.ships),...(state.freightRuns??[]).map(run=>run.ship)]);
+        const ships=home?.ships??(state.debugHangar??=[newShip(state.activeShip,state.hull,state.shipName||hulls[state.hull].name)]);
+        let ship=ships.find(item=>item.hull===tier&&!reserved.has(item.id));
+        if(!ship){
+          const id=home?'P-'+String(++home.serial).padStart(2,'0'):'Debug-'+hulls[tier].id;
+          ship=newShip(id,tier);
+          ships.push(ship);
+        }
+        return board(state,ships,ship);
+      }
+      if(type==='base-refit'&&F.debugMode(state)){
+        if(state.scoop)return fail('Finish fuel collection before refitting.');
+        return refit(state,command,false);
+      }
       if (type === 'base-found') {
         if (home) return fail('A homebase is already founded.');
         const planet = planetAt(state,target);
@@ -370,8 +433,8 @@
         state.home = { system: state.location, planet: planet.name, world: planet.type, docked: true,
           buildings: { dock: 1 }, stock: {}, jobs: {}, serial: 1, routes: [], research: [],
           owner: 'local', groupId: null,
-          ships: [{ id: state.activeShip, name: 'Pathfinder', hull: state.hull, drive: state.drive, weapon: state.weapon,
-            tank: state.tank, cargoTier: state.cargoTier, fuel: state.fuel }] };
+          ships: state.debugHangar??[newShip(state.activeShip,state.hull,state.shipName||hulls[state.hull].name)] };
+        delete state.debugHangar;
         saveLayout(state);
         state.resources = state.resources.map((amount,i) => amount + colonyKit[i]);
         return done('Founded homebase on ' + planet.name + '. The colony kit adds ' + colonyKit[0] + ' alloy and ' + colonyKit[1] + ' crystal.');
@@ -550,34 +613,11 @@
         case 'base-select': {
           const ship=home.ships.find(item=>item.id===target);
           if (!ship || ship.id===state.activeShip || home.routes.some(route=>route.ships.includes(target))) return fail('Choose an available garage ship.');
-          const old=home.ships.find(item=>item.id===state.activeShip);
-          Object.assign(old,{ hull:state.hull,drive:state.drive,tank:state.tank,weapon:state.weapon,cargoTier:state.cargoTier,
-            fuel:state.fuel,cargo:state.cargo,layout:state.layout,assembly:state.assembly,hullHP:state.hullHP,passengerGroups:state.passengerGroups });
-          for (const key of ['hull','drive','tank','weapon','cargoTier','fuel']) state[key]=ship[key];
-          state.activeShip=ship.id;
-          state.cargo=ship.cargo || { materials:[0,0,0],items:{} };
-          state.layout=ship.layout||null;
-          if(ship.assembly)state.assembly=ship.assembly;else delete state.assembly;
-          state.passengerGroups=ship.passengerGroups||[];
-          F.modules.sync(state);
-          state.hullHP=ship.hullHP??F.modules.stats(state).hull;
-          delete ship.cargo;
-          return done('Boarded ' + ship.name + '.');
+          return board(state,home.ships,ship);
         }
         case 'base-refit': {
           if(!level(state,'shipyard'))return fail('Build a Shipyard to refit hull sections.');
-          const quote=F.modules.refitQuote(state,command.assembly);
-          if(quote.error)return fail(quote.error);
-          const before=F.modules.stats(state).hull;
-          pay(state,quote.cost);
-          home.shipParts??={};
-          for(const key of quote.fromStock)home.shipParts[key]--;
-          for(const key of quote.removed)home.shipParts[key]=(home.shipParts[key]||0)+1;
-          for(const key of Object.keys(home.shipParts))if(!home.shipParts[key])delete home.shipParts[key];
-          state.assembly={...quote.assembly,...(state.assembly?.paint?{paint:state.assembly.paint}:{})};
-          const after=F.modules.stats(state).hull;
-          state.hullHP=Math.max(1,Math.min(after,state.hullHP+Math.max(0,after-before)));
-          return done('Refitted the hull'+(quote.removed.length?'. Removed sections are stored at the shipyard':'')+'.');
+          return refit(state,command,true);
         }
         case 'base-paint': {
           const quote=F.modules.paintQuote(state,command.paint);

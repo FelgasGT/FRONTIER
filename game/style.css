@@ -1275,6 +1275,7 @@ dialog.orbital-photo::backdrop { background:#03060e; }
 }
 .fitting-equipment-art{background-image:url("fitting-equipment.webp");background-size:300% 200%}
 .fitting-defense-art{background-image:url("fitting-countermeasures.webp");background-size:200% 200%}
+.fitting-large-weapons-art{background-image:url("fitting-large-weapons.webp");background-size:200% 200%}
 .shield-directional-art{filter:hue-rotate(70deg);clip-path:polygon(5% 0,95% 0,100% 72%,72% 100%,28% 100%,0 72%)}
 .storage-art-1{filter:saturate(.7) brightness(.9)}
 .storage-art-2{filter:hue-rotate(20deg) contrast(1.12)}
@@ -1363,6 +1364,32 @@ dialog.orbital-photo::backdrop { background:#03060e; }
 .ship-exterior-weapon .fitting-module-art{width:100%}
 .ship-exterior-weapons{inset:14% 25% auto;pointer-events:none}
 .ship-exterior-weapon{width:30%;filter:drop-shadow(0 4px 3px #000b)}
+.debug-hull-picker{margin-block:.45rem}
+.ship-deck[data-frame]{width:min(100%,520px);margin-top:1.55rem}
+.ship-deck[data-frame] .ship-deck-hull{position:relative}
+.ship-deck[data-frame] .ship-deck-grid{inset:50% 24% auto;height:calc(var(--deck-rows) * 8%)}
+.ship-deck[data-frame] .ship-deck-equipment{inset:29% 21% auto}
+.ship-deck[data-frame="vanguard"] .ship-deck-equipment{inset:39% 25% auto}
+.ship-deck[data-frame="vanguard"] .ship-deck-grid{inset:59% 25% auto}
+.ship-deck[data-frame="vanguard"] .ship-armor-slot.left,
+.ship-deck[data-frame="vanguard"] .ship-armor-slot.right{top:44%;width:8%}
+.ship-deck[data-frame="vanguard"] .ship-armor-slot.left{left:15%}
+.ship-deck[data-frame="vanguard"] .ship-armor-slot.right{right:15%}
+.ship-deck[data-frame] .ship-deck-mounts,.ship-deck[data-frame] .ship-exterior-weapons{inset:0;display:block}
+.ship-deck[data-frame] .ship-deck-mounts .hardpoint,
+.ship-deck[data-frame] .ship-exterior-weapon{
+  position:absolute;top:var(--mount-y);left:var(--mount-x);transform:translate(-50%,-50%);width:11%;
+}
+.ship-deck[data-frame] .ship-armor-slot.front{top:17%;width:7%}
+.ship-deck[data-frame] .ship-armor-slot.rear{top:75%;width:7%}
+.ship-deck[data-frame] .ship-engine-sockets{inset:84% 14% auto}
+.ship-deck[data-frame] .ship-engine-sockets button{width:16%}
+.ship-deck .hardpoint.large-hardpoint{border-color:#b59667;background:#272119ef}
+.ship-deck[data-frame] .ship-exterior-weapon.underslung{width:17%;transform:translate(-50%,-61%);pointer-events:none}
+.ship-deck[data-frame="bastion"] .ship-deck-equipment{inset:31% 24% auto}
+.ship-deck[data-frame="bastion"] .ship-deck-grid{inset:54% 26% auto}
+.ship-deck[data-frame="bulk-hauler"] .ship-deck-equipment{inset:25% 24% auto}
+.ship-deck[data-frame="bulk-hauler"] .ship-deck-grid{inset:45% 23% auto}
 .ship-bay .hardpoint-row .fitting-module-art{width:2.1rem;float:right}
 .ship-bay .module-description{flex:1;min-width:0}
 .ship-bay .ship-stage #ship-3d{display:block;width:100%;height:340px;cursor:grab;touch-action:none}

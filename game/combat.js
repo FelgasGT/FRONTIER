@@ -27,6 +27,13 @@ const ShipCombat = (() => {
     Missile: { rate: .55, speed: 260, range: 1500, damage: p => p * 1.6, color: '#ffb36b', missile: true },
   };
 
+  const LARGE_GUNS=[
+    {rate:.32,speed:2100,range:1580,spread:.004,damage:p=>p*1.55,color:'#ffdb9d',width:4.7,length:64},
+    {rate:.85,speed:2800,range:1080,spread:0,damage:p=>p*1.05,color:'#86f8ff',width:5.1,length:115},
+    {rate:.68,speed:860,range:34,spread:0,damage:p=>p*1.75,color:'#ffb75d',width:12,length:12,ram:true},
+    {rate:.65,speed:820,range:385,spread:.26,pellets:8,damage:p=>p*.23,color:'#ffbc79',width:2.8,length:16},
+  ];
+
   // ---------- Sound ----------
   const Sound = (() => {
     let ctx = null, out = null;
@@ -163,17 +170,17 @@ const ShipCombat = (() => {
   function playerCraft(state, practice) {
     const F = globalThis.Frontier;
     const fit = F.modules.stats(state), assembly = F.modules.assemblyOf(state);
-    const art = HULL_ART[assembly.engine] || HULL_ART.ion;
-    const tiers = F.modules.layout(state).weapons;
+    const art = fittingHullArt(state) || HULL_ART[assembly.engine] || HULL_ART.ion;
     const hull = practice ? fit.hull : (state.battle?.hull ?? state.hullHP ?? fit.hull);
-    const weapons = tiers.map((tier, slot) => {
-      if (tier === null || tier === undefined) return null;
-      const w = F.weapons[tier], gun = GUNS[w.type] || GUNS.Energy;
-      return { slot, tier, name: w.name, type: w.type, gun, power: w.power * (F.career?.has(state, 'weapons-tuning') ? 1.1 : 1),
-        mount: MOUNTS[slot % MOUNTS.length], angle: 0, cooldown: rand(0, .2), flash: 0 };
-    }).filter(Boolean);
+    const weapons = F.modules.mountedWeapons(state).map(({kind,tier,point,weapon:w}) => {
+      const fixed=kind==='largeWeapon';
+      const gun=fixed?{...LARGE_GUNS[tier],charge:w.charge,rounds:w.rounds}:GUNS[w.type];
+      const mount=fixed?art.underslung[point]:(art.shoulders||MOUNTS)[point];
+      return { tier,fixed,name:w.name,type:w.type,gun,power:w.power*(F.career?.has(state,'weapons-tuning')?1.1:1),
+        mount,angle:0,cooldown:rand(0,.2),flash:0 };
+    });
     return {
-      side: 'player', name: logisticsName(state), L: 104, art, img: image(art.src),
+      side: 'player', name: logisticsName(state), L: art.length||104, art, img: image(art.src),
       x: 0, y: 260, vx: 0, vy: 0, a: -Math.PI / 2, va: 0,
       ...drive(fit.mass || 40, fit.thrust || 10), mass: fit.mass || 40, thrust: fit.thrust || 10,
       hullMax: fit.hull, hull: clamp(hull, 1, fit.hull),
@@ -417,7 +424,7 @@ const ShipCombat = (() => {
   }
   function controlsHelp() {
     return '<dl class="sc-keys">' + [['W / S', 'Thrust / reverse'], ['A / D', 'Turn'], ['Q / E', 'Strafe'], ['Mouse', 'Aim turrets · hold to fire'],
-      ['Right click · F', 'Raise or lower shields'], ...(g.player.weapons.some(w => w.type === 'Missile') ? [['Space', 'Launch missile']] : []),
+      ['Right click · F', 'Raise or lower shields'], ...(g.player.weapons.some(w=>w.fixed)?[['Fixed weapons','Aim with the bow']]:[]), ...(g.player.weapons.some(w => w.type === 'Missile') ? [['Space', 'Launch missile']] : []),
       ['V', 'Autofire on the target'], ['Wheel', 'Zoom']]
       .concat(g.practice ? [] : [['J', 'Spool jump drive to disengage']]).map(([k, v]) => '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>').join('') + '</dl>';
   }
@@ -543,13 +550,14 @@ const ShipCombat = (() => {
     for (const w of p.weapons) {
       const base = artPoint(p, w.mount[0], w.mount[1]);
       const gun = w.gun;
-      const aim = g.autofire && target ? lead(base, target, gun.speed * (gun.missile ? 1.6 : 1)) : g.aim;
+      const aim = g.autofire && target ? lead(base, target, gun.speed * (gun.missile ? 1.6 : 1)) : gun.ram&&target?target:g.aim;
       const want = Math.atan2(aim.y - base.y, aim.x - base.x) - p.a;
-      w.angle = toward(w.angle, wrap(want), 5 * dt);
+      if(!w.fixed)w.angle=toward(w.angle,wrap(want),5*dt);
       w.cooldown -= dt; w.flash = Math.max(0, w.flash - dt * 6);
-      const inRange = target && Math.hypot(target.x - base.x, target.y - base.y) < gun.range;
-      const trigger = g.autofire ? inRange : g.pointer.down;
-      if (!trigger || w.cooldown > 0 || Math.abs(wrap(want - w.angle)) > .14) continue;
+      const inRange=target&&Math.hypot(target.x-base.x,target.y-base.y)<gun.range+(gun.ram?target.L*.5:0);
+      const trigger=g.autofire?inRange:g.pointer.down&&(!gun.ram||inRange);
+      const requiresAlignment=!w.fixed||g.autofire||gun.ram;
+      if(!trigger||w.cooldown>0||requiresAlignment&&Math.abs(wrap(want-w.angle))>(gun.ram ? .26 : .14))continue;
       if (!feed(p, w)) continue;
       const dir = p.a + w.angle;
       w.cooldown = 1 / gun.rate;
@@ -561,7 +569,8 @@ const ShipCombat = (() => {
         g.shots.push({ owner: 'player', x: muzzle.x, y: muzzle.y, vx: Math.cos(a) * gun.speed + p.vx, vy: Math.sin(a) * gun.speed + p.vy,
           life: gun.range / gun.speed, damage: gun.damage(w.power), type: w.type, color: gun.color, width: gun.width, length: gun.length });
       }
-      if (w.type === 'Kinetic') { Sound.noise(.18, 1400, .16); Sound.tone(220, 60, .14, 'sawtooth', .05); }
+      if(gun.ram){Sound.noise(.29,430,.24);Sound.tone(120,38,.22,'sawtooth',.09);}
+      else if (w.type === 'Kinetic') { Sound.noise(w.fixed ? .28 : .18, w.fixed ? 850 : 1400, .16); Sound.tone(220, 60, .14, 'sawtooth', .05); }
       else if (w.type === 'Disruption') Sound.tone(900, 300, .12, 'sine', .05);
       else Sound.tone(1300, 700, .05, 'square', .025);
     }
@@ -575,8 +584,9 @@ const ShipCombat = (() => {
       return true;
     }
     if (w.type in p.ammoMax) {
-      if ((p.ammo[w.type] ?? 0) <= 0) { if (!w.dry) { w.dry = true; say(w.name + ' is out of ammunition.'); } return false; }
-      p.ammo[w.type]--;
+      const rounds=gun.rounds??1;
+      if ((p.ammo[w.type] ?? 0) < rounds) { if (!w.dry) { w.dry = true; say(w.name + ' is out of ammunition.'); } return false; }
+      p.ammo[w.type]-=rounds;
     }
     return true;
   }
@@ -896,6 +906,14 @@ const ShipCombat = (() => {
     ctx.beginPath(); ctx.ellipse(6, 8, w * .5, c.L * .5, 0, 0, TAU); ctx.fill(); ctx.globalAlpha = 1;
     if (c.side === 'player') {
       if (c.input.thrust > 0 || c.input.strafe) flames(ctx, c, w);
+      for(const weapon of c.weapons??[]){
+        if(!weapon.fixed)continue;
+        const atlas=image('fitting-large-weapons.webp');
+        if(!ready(atlas))continue;
+        const cw=atlas.naturalWidth/2,ch=atlas.naturalHeight/2,size=w*.19;
+        const x=(weapon.mount[0]-.5)*w,y=(weapon.mount[1]-.5)*c.L;
+        ctx.drawImage(atlas,weapon.tier%2*cw,Math.floor(weapon.tier/2)*ch,cw,ch,x-size/2,y-size*.66,size,size);
+      }
       if (ready(c.img)) ctx.drawImage(c.img, -w / 2, -c.L / 2, w, c.L);
       else { ctx.fillStyle = '#555'; ctx.fillRect(-w / 2, -c.L / 2, w, c.L); }
     } else {
@@ -915,7 +933,15 @@ const ShipCombat = (() => {
       ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
     }
     ctx.restore();
-    if (c.side === 'player') for (const weapon of c.weapons) turret(ctx, c, weapon, w);
+    if(c.side==='player')for(const weapon of c.weapons){
+      if(!weapon.fixed)turret(ctx,c,weapon,w);
+      else if(weapon.flash>0){
+        const tip=artPoint(c,weapon.mount[0],weapon.mount[1]-.055);
+        ctx.globalAlpha=weapon.flash;
+        disc(ctx,tip.x-c.x,tip.y-c.y,3.8,weapon.gun.color);
+        ctx.globalAlpha=1;
+      }
+    }
     // Shield: a bubble, or an arc that follows the aim.
     const s = c.shield;
     if (s && s.up && s.overload <= 0 && s.hp > 0) {
@@ -1023,8 +1049,8 @@ const ShipCombat = (() => {
     bar(ctx, bx, py + 60, bw, 6, cap.hp / cap.max, '#e8d36a');
     let wy = py + 82;
     for (const weapon of p.weapons) {
-      const stocked = weapon.type in p.ammoMax;
-      const empty = stocked ? !p.ammo[weapon.type] : weapon.starved;
+      const stocked = !weapon.gun.charge&&weapon.type in p.ammoMax;
+      const empty = stocked ? p.ammo[weapon.type]<(weapon.gun.rounds??1) : weapon.starved;
       ctx.fillStyle = empty ? '#ff8a6a' : '#c9d4e4';
       ctx.fillText(weapon.name + (stocked ? ' · ' + p.ammo[weapon.type] + '/' + p.ammoMax[weapon.type] : weapon.gun.charge ? ' · ' + weapon.gun.charge + ' charge' : ''), bx, wy);
       bar(ctx, bx + bw - 40, wy - 8, 40, 5, 1 - clamp(weapon.cooldown * weapon.gun.rate, 0, 1), '#9ad0a0');
@@ -1091,7 +1117,7 @@ const ShipCombat = (() => {
   function renderPractice(root, state, scene) {
     const F = globalThis.Frontier;
     const fit = F.modules.stats(state), armor = F.modules.armorOf(F.modules.assemblyOf(state)), parts = F.modules.shipParts.armor;
-    const weapons = F.modules.layout(state).weapons.filter(t => t !== null && t !== undefined).map(t => F.weapons[t].name);
+    const weapons = F.modules.mountedWeapons(state).map(({weapon})=>weapon.name);
     root.innerHTML = '<header class="sim-header"><div><h2>Combat simulator</h2><p>Fly your fitted ship in real time. Nothing you do here is saved.</p></div></header>' +
       '<div class="sim-grid"><section><h3>Exercises</h3><div class="sim-launch">' +
       '<button type="button" class="primary" data-sim="dummy">Target dummy</button>' +
@@ -1110,7 +1136,7 @@ const ShipCombat = (() => {
       '<div><dt>Mass · thrust</dt><dd>' + Math.round(fit.mass) + ' t · ' + fit.thrust + ' (' + Math.round(drive(fit.mass || 40, fit.thrust || 10).accel) + ' m/s²)</dd></div></dl>' +
       '<p class="subtle">Cargo adds mass: a full hold accelerates and turns slower.</p></section>' +
       '<section><h3>Controls</h3><dl class="sc-keys">' + [['W / S', 'Thrust / reverse'], ['A / D', 'Turn'], ['Q / E', 'Strafe'], ['Mouse', 'Aim turrets · hold to fire'],
-        ['Right click · F', 'Raise or lower shields'], ['Space', 'Launch missile (missile rack)'], ['V', 'Autofire on the target'], ['Wheel', 'Zoom'], ['J', 'Spool jump drive (real fights)']]
+        ['Right click · F', 'Raise or lower shields'], ...(g.player.weapons.some(w=>w.fixed)?[['Fixed weapons','Aim with the bow']]:[]), ['Space', 'Launch missile (missile rack)'], ['V', 'Autofire on the target'], ['Wheel', 'Zoom'], ['J', 'Spool jump drive (real fights)']]
         .map(([k, v]) => '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>').join('') + '</dl></section></div>';
     root.querySelectorAll('[data-sim]').forEach(button => button.onclick = () => {
       const kind = button.dataset.sim;
