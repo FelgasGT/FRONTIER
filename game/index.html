@@ -8,7 +8,7 @@
 <title>FRONTIER | Flight console</title>
 <link rel="icon" href="icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css?v=169">
+<link rel="stylesheet" href="style.css?v=170">
 <link rel="stylesheet" href="cockpit-layouts.css?v=1">
 <script src="engine.js?v=83" defer></script>
 <script src="logistics.js?v=34" defer></script>
@@ -32,10 +32,10 @@
 <script src="social.js?v=3" defer></script>
 <script src="career.js?v=4" defer></script>
 <script src="cockpit-layouts.js?v=1" defer></script>
-<script src="app.js?v=291" defer></script>
+<script src="app.js?v=292" defer></script>
 </head>
 <body>
-<header class="top">
+<header class="top" id="flight-header">
   <div class="brand"><span class="brand-mark" aria-hidden="true">✦</span><div><strong>FRONTIER</strong><small>Flight console</small></div></div>
   <div class="telemetry" id="telemetry"></div>
   <div class="top-controls">
@@ -54,10 +54,11 @@
 <div id="passenger-notice" class="passenger-notice" role="status" aria-live="polite" hidden></div>
 <main hidden>
   <div class="heading">
-
+    <div id="sidebar-brand"></div>
     <nav class="tabs" aria-label="Console views">
       <button data-view="chart" aria-pressed="true">Star chart</button><button data-view="atlas" aria-pressed="false">Galaxy map</button><button data-view="ship" aria-pressed="false">Ship</button><button data-view="homebase" aria-pressed="false">Homebase</button><button data-view="missions" aria-pressed="false">Missions</button><button data-view="journal" aria-pressed="false">Flight log</button><button data-view="economy" aria-pressed="false">Economy</button><button data-view="library" aria-pressed="false">Library</button><button data-view="catalogue" aria-pressed="false">Catalogue</button><button data-view="arena" aria-pressed="false">Combat simulator</button><button data-view="profile" aria-pressed="false">Profile</button><button id="systems-toggle" type="button" aria-haspopup="dialog" aria-controls="bookmarks-dialog"><span aria-hidden="true"></span>Bookmarks</button>
     </nav>
+    <div id="sidebar-status"></div>
   </div>
   <section id="chart" class="view chart-layout" data-mobile-pane="chart">
     <div class="mobile-chart-switch" role="group" aria-label="Flight view">

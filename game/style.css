@@ -287,6 +287,7 @@
 .telemetry-readout,#telemetry-passengers { display:inline-flex; align-items:center; gap:.22rem; white-space:nowrap; }
 #telemetry-passengers { gap:.58rem; }
 .telemetry-icon { font-size:1.05rem; line-height:1; color:#b9c9de; }
+.telemetry-label { display:none; }
 .telemetry-alloy .telemetry-icon { color:#e7ad78; }
 .telemetry-crystal .telemetry-icon { color:#7ee1ed; }
 .telemetry-exotics .telemetry-icon { color:#d5a5ff; }
@@ -636,6 +637,13 @@ body:has(.orbital-photo) { overflow:hidden; }
   transform-origin:left; transform:rotate(var(--leader-angle)); pointer-events:none;
 }
 .orbital-designation:hover,.orbital-designation:focus-visible { color:#ffd598; }
+.orbital-designation-group { display:inline-flex; align-items:center; gap:2px; padding:0; }
+.orbital-designation-group button {
+  min-height:0; padding:.12rem .2rem; border:0; border-radius:3px;
+  background:none; color:inherit; font:inherit; text-shadow:inherit;
+}
+.orbital-designation-group .orbital-label-contact { color:#9fe7fb; font-size:.8rem; }
+.orbital-designation-group button:hover,.orbital-designation-group button:focus-visible { color:#ffe2a1; }
 .debug-catalogue { margin: .75rem 0 1.25rem; padding: .8rem; }
 .debug-catalogue summary { cursor: pointer; font-weight: 650; }
 .debug-catalogue-layout { display: grid; grid-template-columns: minmax(13rem, 17rem) minmax(0, 1fr); gap: 1rem; margin-top: .8rem; }
@@ -775,12 +783,12 @@ dialog.orbital-photo::backdrop { background:#03060e; }
 @media(min-width:681px) {
   main:not([hidden]) {
     display:grid; grid-template-columns:clamp(7.7rem,11vw,10rem) minmax(0,1fr);
-    gap:0 clamp(.55rem,1.3vw,1.15rem); align-items:start; padding-top:.9rem;
+    gap:0 clamp(.55rem,1.3vw,1.15rem); align-items:start; padding-top:0;
   }
   main > .view,main > #feedback { grid-column:2; min-width:0; }
   main > .heading {
-    grid-column:1; grid-row:1 / span 2; position:sticky; top:.75rem;
-    display:block; margin:0;
+    grid-column:1; grid-row:1 / span 2; position:sticky; top:0;
+    display:block; margin:0; max-height:100dvh; overflow-y:auto; scrollbar-width:thin;
   }
   .heading .tabs {
     display:flex; flex-direction:column; gap:.3rem; padding:.45rem;
@@ -800,6 +808,31 @@ dialog.orbital-photo::backdrop { background:#03060e; }
   }
   .heading #systems-toggle { margin-top:.16rem; border-top-color:#344252; }
   .heading #systems-toggle svg { display:block; width:.9rem; height:.9rem; }
+  #sidebar-brand:not(:empty) { padding:.28rem .3rem .55rem; }
+  #sidebar-brand .brand { gap:.4rem; }
+  #sidebar-brand .brand-mark { font-size:1.45rem; }
+  #sidebar-brand .brand strong { font-size:clamp(.65rem,1.05vw,.98rem); letter-spacing:.15em; }
+  #sidebar-brand .brand small { display:none; }
+  #sidebar-status:not(:empty) { display:grid; gap:.4rem; padding:.5rem .3rem; }
+  #sidebar-status :is(.telemetry,#telemetry-passengers,.passenger-destinations,.top-controls) {
+    display:grid; justify-content:stretch; align-self:stretch; gap:.24rem; width:100%;
+  }
+  #sidebar-status .telemetry-readout {
+    display:grid; grid-template-columns:1rem minmax(0,1fr) auto; gap:.25rem;
+    min-width:0; padding:.14rem .15rem; font-size:.7rem;
+  }
+  #sidebar-status .telemetry-label { display:block; }
+  #sidebar-status .telemetry strong { margin:0; font-variant-numeric:tabular-nums; }
+  #sidebar-status .telemetry button,
+  #sidebar-status .top-controls :is(button,select) {
+    min-width:0; max-width:100%; min-height:1.8rem; padding:.28rem .36rem;
+    white-space:normal; text-align:left; font-size:.7rem;
+  }
+  #sidebar-status .top-controls select { text-overflow:ellipsis; }
+  #sidebar-status .economy-wallet { justify-self:stretch; }
+  #chart .system-inspection .system-art:not(.orbital-photo) > #system-art {
+    height:clamp(650px,calc(100dvh - 26px),1280px);
+  }
 }
 .system-inspection .system-art { border-top:0; }
 .system-art > .orbital-photo-open {
