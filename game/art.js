@@ -30,7 +30,9 @@ function paintStellarCorona(ctx,x,y,radius,type) {
 const stellarSurfaces = new Map();
 function stellarSurface(id,type) {
   if (!hasStellarSurface(type)) return null;
-  const cached=stellarSurfaces.get(id);
+  // Keyed by type too: the debug catalogue reuses one id for every type at a seed.
+  const cacheKey=id+'|'+type;
+  const cached=stellarSurfaces.get(cacheKey);
   if(cached)return cached;
   const preview=id==='0:0:393340:1';
   const bands=Array.from({length:12},(_,i)=>({
@@ -64,7 +66,7 @@ function stellarSurface(id,type) {
     });
   }
   if(stellarSurfaces.size>=8)stellarSurfaces.delete(stellarSurfaces.keys().next().value);
-  stellarSurfaces.set(id,surface);
+  stellarSurfaces.set(cacheKey,surface);
   return surface;
 }
 
@@ -2377,50 +2379,6 @@ function paintCoreInfall(ctx,span,time,phase,{span:beamSpan=span*.27,widthScale=
   ctx.restore();
 }
 
-// The dense star cluster around a galactic core, with a faint warm bulge.
-function paintNuclearCluster(ctx,span,time,id){
-  const bulge=ctx.createRadialGradient(0,0,span*.2,0,0,span*2.2);
-  bulge.addColorStop(0,'#ffe2b830');bulge.addColorStop(.4,'#c9b6ff12');bulge.addColorStop(1,'#c9b6ff00');
-  disc(ctx,0,0,span*2.2,bulge);
-  for(let i=0;i<320;i++){
-    const roll=key=>F.random(id+'/nuclear-cluster/'+i+'/'+key);
-    const distance=span*(.3+2.2*roll('d')**2.2);
-    const angle=roll('a')*Math.PI*2+time*.05*(span/distance)**1.5;
-    ctx.globalAlpha=(.2+.55*roll('b')**2)*Math.min(1,span*.7/distance+.2);
-    disc(ctx,Math.cos(angle)*distance,Math.sin(angle)*distance*.72,.25+roll('s')**3*.9,roll('c')<.25?'#ffe0b8':'#e6ecff');
-  }
-  ctx.globalAlpha=1;
-}
-
-// Relativistic beaming on the approaching side, orbiting hot spots and a thin photon ring.
-function paintSupermassiveHighlights(ctx,span,time,id){
-  ctx.save();
-  ctx.globalCompositeOperation='lighter';
-  const beam=ctx.createRadialGradient(-span*.45,span*.03,0,-span*.45,span*.03,span*.55);
-  beam.addColorStop(0,'#fff2d699');beam.addColorStop(.45,'#ffc27a40');beam.addColorStop(1,'#ff8a3a00');
-  ctx.fillStyle=beam;
-  ctx.beginPath();ctx.ellipse(-span*.45,span*.03,span*.55,span*.12,0,0,Math.PI*2);ctx.fill();
-  for(let i=0;i<7;i++){
-    const roll=key=>F.random(id+'/hotspot/'+i+'/'+key);
-    const orbit=span*(.3+roll('r')*.55);
-    const angle=roll('a')*Math.PI*2+time*.9*(span*.3/orbit)**1.5;
-    if(Math.sin(angle)<0)continue;
-    const hx=-Math.cos(angle)*orbit,hy=Math.sin(angle)*orbit*(.04+.105*(orbit/span));
-    ctx.globalAlpha=Math.cos(angle)>0?.9:.35;
-    const spot=ctx.createRadialGradient(hx,hy,0,hx,hy,span*.045);
-    spot.addColorStop(0,'#fffaf0');spot.addColorStop(.35,'#ffd08a88');spot.addColorStop(1,'#ff8a3a00');
-    ctx.fillStyle=spot;
-    ctx.beginPath();ctx.ellipse(hx,hy,span*.045,span*.018,0,0,Math.PI*2);ctx.fill();
-  }
-  ctx.globalAlpha=.7+.2*Math.sin(time*3);
-  ctx.strokeStyle='#fff4dc';
-  ctx.lineWidth=Math.max(.6,span*.004);
-  ctx.shadowColor='#ffcf8a';
-  ctx.shadowBlur=span*.03;
-  ctx.beginPath();ctx.arc(0,0,span*.226,Math.PI*1.04,Math.PI*1.96);ctx.stroke();
-  ctx.restore();
-}
-
 function compactMotionSpan(type,mode,maxRadius,id) {
   if(id==='0:0:520:0')return maxRadius;
   return Math.min(maxRadius,type==='Supermassive black hole'?178:mode==='disk'?110:mode==='polar'?130:75);
@@ -2433,11 +2391,9 @@ function paintCompactMotion(ctx, x, y, type, id, time, maxRadius, active = true,
   const color=palette?.core??F.classes[type];
   const phase = F.random(id + '/compact-motion') * Math.PI * 2;
   const span = compactMotionSpan(type,mode,maxRadius,id);
-  const supermassive=type==='Supermassive black hole';
 
   ctx.save();
   ctx.translate(x,y);
-  if(supermassive)paintNuclearCluster(ctx,span,time||0,id);
   if (mode === 'disk') {
     active=active&&type!=='Black hole';
     const palette=diskPalette??accretionDiskPalette(type,id);
@@ -2461,10 +2417,7 @@ function paintCompactMotion(ctx, x, y, type, id, time, maxRadius, active = true,
           ctx.restore();
         }
       },diskFrontOpacity);
-    } else if (active) {
-      paintAccretionDisk(ctx,span,time,phase,palette,undefined,diskFrontOpacity);
-      if(supermassive)paintSupermassiveHighlights(ctx,span,time||0,id);
-    }
+    } else if (active) paintAccretionDisk(ctx,span,time,phase,palette,undefined,diskFrontOpacity);
     if(id==='0:0:520:0'&&showCoreCompanion)paintCoreInfall(ctx,span,time,phase,coreBeam);
     if(!active){
       disc(ctx,0,0,span*.16,'#020309');
