@@ -49,16 +49,19 @@
           strengths:'A powered, chain-driven ram that tears through plating up close.',weaknesses:'You need to bring the bow almost into contact. Uses 18 capacitor charge.'},
         {name:'Scattergun',type:'Kinetic',power:28,draw:4,mass:14,ammo:3,magazine:24,rounds:3,cost:[59,35,7],
           strengths:'Eight heavy pellets punish wide targets at short range.',weaknesses:'Wide spread and three slugs per shot.'},
+        {name:'Large Mining Drill',type:'Kinetic',power:15,draw:6,mass:18,ammo:0,charge:14,miningYield:4,cost:[54,31,6],
+          strengths:'Recovers four extra units from each mineral pocket.',weaknesses:'Heavy and power-hungry. Only reaches targets at near-contact range.'},
       ],
-      weapon:F.weapons.map((weapon,tier)=>({...weapon,cost:tier?weapon.cost:[8,4,0],draw:weapon.type==='Kinetic'?0:weapon.type==='Energy'?1:2,
+      weapon:F.weapons.map((weapon,tier)=>({...weapon,cost:tier?weapon.cost:[8,4,0],draw:weapon.draw??(weapon.type==='Kinetic'?0:weapon.type==='Energy'?1:2),
         ammo:weapon.type==='Missile'?2:weapon.type==='Kinetic'?1:0,magazine:weapon.type==='Missile'?6:weapon.type==='Kinetic'?24:0})),
     };
-    const identifiers={drive:['survey-drive','veil-drive','halo-drive','slipstream-drive'],power:['scout-cell','reserve-cell','deep-storage'],cargo:['cargo-rack','compact-cargo-bay','freight-bay','bulk-cargo-hold'],passenger:['passenger-bay','compact-passenger-bay','passenger-cabin','passenger-deck'],scoop:['field_skimmer','corona_siphon','abyssal_tap'],shield:['shield-generator','reinforced-shield','directional-shield','reinforced-directional-shield'],survey:['survey-array','longwave-survey-array'],countermeasure:['chaff-dispenser','phase-jammer','point-defense-grid']};
+    const identifiers={weapon:['weapon-0','weapon-1','weapon-2','weapon-3','mining-laser'],largeWeapon:['large-weapon-0','large-weapon-1','large-weapon-2','large-weapon-3','large-mining-drill'],drive:['survey-drive','veil-drive','halo-drive','slipstream-drive'],power:['scout-cell','reserve-cell','deep-storage'],cargo:['cargo-rack','compact-cargo-bay','freight-bay','bulk-cargo-hold'],passenger:['passenger-bay','compact-passenger-bay','passenger-cabin','passenger-deck'],scoop:['field_skimmer','corona_siphon','abyssal_tap'],shield:['shield-generator','reinforced-shield','directional-shield','reinforced-directional-shield'],survey:['survey-array','longwave-survey-array'],countermeasure:['chaff-dispenser','phase-jammer','point-defense-grid']};
     const categoryTags={drive:['jump_drive'],power:['power_supply','fuel_storage'],cargo:['cargo_storage'],passenger:['passenger_transport'],shield:['shield_generator'],survey:['survey_array','deep_scan']};
     for(const [category,list] of Object.entries(specs))list.forEach((definition,index)=>{
       definition.id=identifiers[category]?.[index]||(category==='largeWeapon'?'large-weapon-':'weapon-')+index;
       definition.category=category;definition.tier=index+1;
       definition.tags=['weapon','largeWeapon'].includes(category)?['weapon_'+definition.type.toLowerCase()]:[...(categoryTags[category]||[])];
+      if(definition.miningYield)definition.tags.push('mining');
       if (category==='scoop') {
         const harvestTags={gas_giant_skim:'scoop_gas',main_sequence_siphon:'scoop_cool_star',dead_star_core_siphon:'scoop_dead_star',singularity_tap:'scoop_singularity'};
         definition.tags=Object.keys(definition.harvestRates).map(rate=>harvestTags[rate]);
@@ -69,7 +72,7 @@
     const blueprints=Object.fromEntries(Object.values(specs).flat().map(definition=>[
       definition.id,definition.category==='scoop'?{...definition,size:definition.footprint}:definition
     ]));
-    const tagLabels={scoop_gas:'Gas skimming',scoop_cool_star:'Corona tapping',scoop_dead_star:'Core siphoning',scoop_singularity:'Singularity tapping',survey_array:'Enhanced surveys',shield_generator:'Shields',passenger_transport:'Passenger transport'};
+    const tagLabels={scoop_gas:'Gas skimming',scoop_cool_star:'Corona tapping',scoop_dead_star:'Core siphoning',scoop_singularity:'Singularity tapping',survey_array:'Enhanced surveys',shield_generator:'Shields',passenger_transport:'Passenger transport',mining:'Mining equipment'};
     const spec = item => specs[item.kind][item.tier];
 
     // ---------- Modular hull assembly ----------
@@ -397,9 +400,13 @@
       const count=F.logistics.hulls[subject.hull??0].largeHardpoints;
       return Array.from({length:count},(_,index)=>proposed.largeWeapons?.[index]??null);
     }
+    const miningHardpoint=subject=>Boolean(F.logistics.hulls[subject.hull??0].miningHardpoints);
     function mountedWeapons(subject,proposed=layout(subject)) {
       return [['weapon',proposed.weapons],['largeWeapon',largeWeaponSlots(subject,proposed)]]
         .flatMap(([kind,tiers])=>tiers.flatMap((tier,point)=>specs[kind][tier]?[{kind,tier,point,weapon:specs[kind][tier]}]:[]));
+    }
+    function miningTool(subject) {
+      return mountedWeapons(subject).reduce((best,{weapon})=>weapon.miningYield>(best?.miningYield??0)?weapon:best,null);
     }
     function magazines(subject,proposed=layout(subject)){
       const capacity={};
@@ -480,7 +487,8 @@
         } else {
           const weapon=specs[kind][tier];
           if(!weapon||mounted[point]===tier)return {error:'Choose a different weapon.'};
-          if(!debug&&!large&&tier>0&&!state.fabricatedDrives.includes(1))return {error:'Fabricate the Veil Drive first.'};
+          if(large&&miningHardpoint(state)&&!weapon.miningYield)return {error:'This mount only takes mining equipment.'};
+          if(!debug&&!large&&tier>0&&!weapon.miningYield&&!state.fabricatedDrives.includes(1))return {error:'Fabricate the Veil Drive first.'};
           if(!debug&&large&&F.logistics.level(state,'shipyard')<2)return {error:'Large weapons require a level 2 Shipyard.'};
           if(mounted[point]!==null&&!debugWeapons[point])returned.push(key(kind,mounted[point]));
           mounted[point]=tier;
@@ -585,7 +593,7 @@
       state.fuel=Math.min(state.fuel,current.fuel);
       return {message:result.name+'.'+(state.fuel<priorFuel?' Fuel adjusted to the new tank capacity.':'')};
     }
-    return {categories,cells,specs,blueprints,covered,equipmentBays,layout,stats,largeWeaponSlots,mountedWeapons,magazines,ammoOf,rearmNeed,calculateShipStats,shieldCovers,hasTag,sync,quote,apply,
+    return {categories,cells,specs,blueprints,covered,equipmentBays,layout,stats,largeWeaponSlots,mountedWeapons,miningTool,miningHardpoint,magazines,ammoOf,rearmNeed,calculateShipStats,shieldCovers,hasTag,sync,quote,apply,
       shipParts,frames,armorFacings,armorOf,paintPatterns,emblems,defaultPaint,presetAssembly,assemblyOf,assemblyParts,hullSpec,paintOf,paintUnlocked,assemblyError,refitQuote,paintQuote};
   }
   if (typeof module==='object') module.exports=attach;

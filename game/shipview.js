@@ -12,7 +12,7 @@ const deckEngines = ['ion','racer','heavy'];
 const hullEngineArt={ion:'standard',racer:'compact',heavy:'heavy'};
 const fittedHullGeometry={
   vanguard:{shoulders:[[.32,.333],[.68,.333]],underslung:[[.5,.056]],thrusters:[.32,.68],nozzleY:{ion:.936,racer:.855,heavy:.925},length:137},
-  'bulk-hauler':{shoulders:[[.27,.152],[.73,.152]],underslung:[],thrusters:[.27,.42,.58,.73],nozzleY:{ion:.968,racer:.889,heavy:.976},length:172},
+  'bulk-hauler':{shoulders:[[.27,.152],[.73,.152]],underslung:[[.5,.052]],thrusters:[.27,.42,.58,.73],nozzleY:{ion:.968,racer:.889,heavy:.976},length:172},
   bastion:{shoulders:[[.31,.255],[.69,.255]],underslung:[[.402,.058],[.598,.058]],thrusters:[.33,.5,.67],nozzleY:{ion:.964,racer:.885,heavy:.977},length:169},
 };
 function fittingHullArt(subject) {
@@ -28,6 +28,7 @@ function shipMountPosition(point) {
 }
 
 function fittingModuleArt(kind,tier) {
+  if(F.modules.specs[kind]?.[tier]?.miningYield)return '<span class="fitting-module-art fitting-mining-art" aria-hidden="true" style="--art-x:'+(kind==='largeWeapon'?100:0)+'%"></span>';
   if(kind==='largeWeapon')return '<span class="fitting-module-art fitting-large-weapons-art" aria-hidden="true" style="--art-x:'+(tier%2)*100+'%;--art-y:'+Math.floor(tier/2)*100+'%"></span>';
   if(kind==='countermeasure'||kind==='weapon'&&tier===3){
     const index=kind==='weapon'?0:tier+1;
@@ -84,16 +85,17 @@ function shipDeck(grid,rows,weapons,fit,equipment) {
     'aria-pressed="'+(shipBay.part==='engine')+'" aria-label="Engine socket · '+engineName+'" title="'+engineName+'"');
   const antennae=scanner?'<div class="ship-antenna-farms survey-'+scanner.tier+'" aria-hidden="true"><i></i><i></i></div>':'';
   const exteriorMount=(kind,tier,point)=>'<span class="ship-exterior-weapon '+(kind==='largeWeapon'?'underslung':'')+'"'+(point?' style="'+shipMountPosition(point)+'"':'')+'>'+(tier===null?'':fittingModuleArt(kind,tier))+'</span>';
-  const underslung=!interior&&hull?F.modules.largeWeaponSlots(state,fit).map((tier,point)=>exteriorMount('largeWeapon',tier,hull.underslung[point])).join(''):'';
-  return '<div class="ship-deck"'+(hull?' data-frame="'+hull.id+'"':'')+'>'+underslung+'<img class="ship-deck-hull" src="'+shipOverheadArt(state)+'" alt="'+portEscape(shipDisplayName())+' viewed from above" draggable="false">'+
+  const underslung=hull?F.modules.largeWeaponSlots(state,fit).map((tier,point)=>exteriorMount('largeWeapon',tier,hull.underslung[point])).join(''):'';
+  return '<div class="ship-deck"'+(hull?' data-frame="'+hull.id+'"':'')+' data-deck="'+shipDeckMode()+'">'+underslung+'<img class="ship-deck-hull" src="'+shipOverheadArt(state)+'" alt="'+portEscape(shipDisplayName())+' viewed from above" draggable="false">'+
     antennae+
+    '<div class="ship-exterior-weapons">'+fit.weapons.map((tier,point)=>exteriorMount('weapon',tier,hull?.shoulders[point])).join('')+'</div>'+
     (interior?armorSlots:'')+
     (interior
       ? '<div class="ship-deck-equipment">'+equipment+'</div>'+
         '<div class="ship-deck-grid" aria-label="Cargo and passenger grid" style="--deck-rows:'+rows+'"><span class="ship-deck-cargo-label">Cargo space</span>'+grid+'</div>'+
         '<div class="ship-deck-mounts" aria-label="Weapon hardpoints">'+weapons+'</div>'+
         '<div class="ship-engine-sockets" aria-label="Engine block">'+engineSocket+'</div>'
-      : '<div class="ship-exterior-weapons">'+fit.weapons.map((tier,point)=>exteriorMount('weapon',tier,hull?.shoulders[point])).join('')+'</div>')+'</div>';
+      : '')+'</div>';
 }
 
 function deckRefitCandidate(selection,id) {

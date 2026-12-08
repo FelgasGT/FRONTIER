@@ -43,7 +43,7 @@
       { name:'Bastion',role:'Battleship',cells:8,hull:104,slots:2,efficiency:.65,time:1800000,cost:[295,180,52],parts:5,shield:12,range:-4 },
     ];
     const hullIds=['pathfinder','courier','bulk-hauler','vanguard','bastion'];
-    hulls.forEach((hull,index)=>Object.assign(hull,{id:hullIds[index],sizeClass:[1,1,3,2,3][index],tier:index===4?3:index<2?1:2,shipyardLevelReq:index===4?3:index<2?1:2,hardpoints:2,largeHardpoints:[0,0,0,1,2][index],grid:{rows:hull.cells/4,cols:4},tags:[index===1?'fast_courier':index===2?'bulk_freighter':index>=3?'combat_hull':'exploration_hull']}));
+    hulls.forEach((hull,index)=>Object.assign(hull,{id:hullIds[index],sizeClass:[1,1,3,2,3][index],tier:index===4?3:index<2?1:2,shipyardLevelReq:index===4?3:index<2?1:2,hardpoints:2,largeHardpoints:[0,0,1,1,2][index],miningHardpoints:index===2?1:0,grid:{rows:hull.cells/4,cols:4},tags:[index===1?'fast_courier':index===2?'bulk_freighter':index>=3?'combat_hull':'exploration_hull']}));
     const recipes = {
       tools: { lane: 'factory', name: 'Tool kit', cost: [12,0,0], time: 120000, item: 'tools' },
       parts: { lane: 'factory', name: 'Ship components', cost: [18,8,0], time: 180000, item: 'parts' },

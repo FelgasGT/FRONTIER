@@ -117,6 +117,8 @@
       strengths:'Strips shields quickly with a spread of ion pulses.', weaknesses:'Spread makes it less precise. Weak against armor and hull.' },
     { name: 'Kestrel Missile Rack', type: 'Missile', power: 18, cost: [28, 16, 3], missiles: 3,
       strengths:'Guided burst damage against exposed hull. Adds three missiles per engagement.', weaknesses:'Needs target lock and ammo space. Shields and point defense blunt it.' },
+    { name:'Mining Laser',type:'Energy',power:5,draw:2,mass:3,miningYield:2,cost:[16,9,1],
+      strengths:'Recovers two extra units from each mineral pocket.',weaknesses:'Short-range cutting beam with low combat damage.' },
   ];
   const factions = ['Patrolled space', 'Pirate territory', 'Alien territory', 'Contested space'];
   const opponents = {

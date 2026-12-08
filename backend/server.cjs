@@ -145,13 +145,23 @@ const Rings=require('./game/rings.js')(F);
 function ringExtraction(state,star,command,now){
  if(state.scoop||state.battle||state.interstice||state.portDock||state.home?.docked||!F.surveys(state).includes(star.id))
   return {error:'Survey the system and return to flight before extracting.'};
- const index=Number(command.index);
- if(!Number.isInteger(index)||index<0||index>=star.planets.length)return {error:'Select a planetary ring.'};
- const planet=star.planets[index];
- const kind=Rings.visiblePlanetRings(planet.rings,planet.name,planet.type);
- if(!kind)return {error:'This planet has no prospectable rings.'};
- const id=star.id+'/ring-body-'+index;
- const bands=Rings.ringBandLayout(kind,planet.name,planet.type).flatMap(band=>Rings.ringScanBands(id,band.material));
+ const tool=F.modules.miningTool(state);
+ let id,materials;
+ if(command.target==='belt'){
+  if(Rings.withRareStellarDisk(star).disk!=='asteroid-belt')return {error:'This system has no prospectable asteroid belt.'};
+  if(!tool)return {error:'Fit a Mining Laser or Large Mining Drill first.'};
+  id=star.id+'/ring-disk';
+  materials=['Rocky'];
+ }else{
+  const index=Number(command.index);
+  if(!Number.isInteger(index)||index<0||index>=star.planets.length)return {error:'Select a planetary ring.'};
+  const planet=star.planets[index];
+  const kind=Rings.visiblePlanetRings(planet.rings,planet.name,planet.type);
+  if(!kind)return {error:'This planet has no prospectable rings.'};
+  id=star.id+'/ring-body-'+index;
+  materials=Rings.ringBandLayout(kind,planet.name,planet.type).map(band=>band.material);
+ }
+ const bands=materials.flatMap(material=>Rings.ringScanBands(id,material));
  const hit=Number.isFinite(command.frequency)&&bands.find(band=>band.concentration>0&&Math.abs(command.frequency-band.center)<=1.6);
  if(!hit)return {error:'Tune to a mineral peak before extracting.'};
  const item=Ports.goods.find(g=>g.name===hit.mineral);
@@ -159,7 +169,7 @@ function ringExtraction(state,star,command,now){
  if((state.ringExtraction?.[key]??0)>now)return {error:'This pocket is depleted. Look for another seam.'};
  const free=Math.max(0,Ports.freightLimit(state)-Ports.freightUsed(state));
  const yieldUnits=Math.max(1,Math.floor(hit.concentration*6));
- const count=Math.min(Math.floor(free/item.volume),(Career.has(state,'rich-veins')?Math.ceil(yieldUnits*1.15):yieldUnits)+(Career.has(state,'clean-cuts')?1:0));
+ const count=Math.min(Math.floor(free/item.volume),(Career.has(state,'rich-veins')?Math.ceil(yieldUnits*1.15):yieldUnits)+(Career.has(state,'clean-cuts')?1:0)+(tool?.miningYield??0));
  if(!count)return {error:'Your freight hold is full.'};
  const next=structuredClone(state);
  F.logistics.init(next);

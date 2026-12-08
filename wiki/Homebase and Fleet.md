@@ -45,7 +45,7 @@ The dedicated countermeasures bay fits a **Chaff Dispenser** for 25% less kineti
 
 ### Large weapons
 
-The Vanguard has one fixed forward mount. The Bastion has two. Both mount beneath the bow and aim with the ship. The Bulk Hauler uses three cargo rows and carries standard weapons only. The Bastion trades one cargo row for combat fittings and heavier armor.
+The Vanguard has one fixed forward mount. The Bastion has two. Both mount beneath the bow and aim with the ship. The Bulk Hauler uses three cargo rows and has a dedicated large mining mount alongside its standard weapon mounts. The Bastion trades one cargo row for combat fittings and heavier armor.
 
 | Weapon | Mass | Fitting power | Cost per shot |
 | --- | --- | --- | --- |
@@ -53,5 +53,9 @@ The Vanguard has one fixed forward mount. The Bastion has two. Both mount beneat
 | Concentrated Laser | 13 t | 9 | 30 capacitor charge |
 | Chain Bumper | 19 t | 6 | 18 capacitor charge, near contact |
 | Scattergun | 14 t | 4 | 3 slugs, 3 cargo slots reserved for ammunition |
+
+### Mining fittings
+
+The **Mining Laser** fits a standard weapon mount and recovers two extra units from a mineral pocket. The **Large Mining Drill** fits a large mount and recovers four extra units. The Bulk Hauler's large mount accepts mining equipment only. Planetary rings can still be extracted with standard equipment. Circumstellar asteroid belts require a fitted mining tool. When several tools are fitted, extraction uses the strongest bonus and stays within available freight capacity.
 
 [[Ships and Economy]] · [[Home]]

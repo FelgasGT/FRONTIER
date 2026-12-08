@@ -27,11 +27,13 @@ const ShipCombat = (() => {
     Missile: { rate: .55, speed: 260, range: 1500, damage: p => p * 1.6, color: '#ffb36b', missile: true },
   };
 
+  const MINING_LASER={rate:2.5,speed:870,range:340,spread:.012,damage:p=>p*.42,charge:4.5,color:'#ffdb78',width:2.6,length:24};
   const LARGE_GUNS=[
     {rate:.32,speed:2100,range:1580,spread:.004,damage:p=>p*1.55,color:'#ffdb9d',width:4.7,length:64},
     {rate:.85,speed:2800,range:1080,spread:0,damage:p=>p*1.05,color:'#86f8ff',width:5.1,length:115},
     {rate:.68,speed:860,range:34,spread:0,damage:p=>p*1.75,color:'#ffb75d',width:12,length:12,ram:true},
     {rate:.65,speed:820,range:385,spread:.26,pellets:8,damage:p=>p*.23,color:'#ffbc79',width:2.8,length:16},
+    {rate:.55,speed:690,range:27,spread:0,damage:p=>p*.75,color:'#ffdc73',width:8,length:11,ram:true},
   ];
 
   // ---------- Sound ----------
@@ -174,9 +176,9 @@ const ShipCombat = (() => {
     const hull = practice ? fit.hull : (state.battle?.hull ?? state.hullHP ?? fit.hull);
     const weapons = F.modules.mountedWeapons(state).map(({kind,tier,point,weapon:w}) => {
       const fixed=kind==='largeWeapon';
-      const gun=fixed?{...LARGE_GUNS[tier],charge:w.charge,rounds:w.rounds}:GUNS[w.type];
+      const gun=fixed?{...LARGE_GUNS[tier],charge:w.charge,rounds:w.rounds}:w.miningYield?MINING_LASER:GUNS[w.type];
       const mount=fixed?art.underslung[point]:(art.shoulders||MOUNTS)[point];
-      return { tier,fixed,name:w.name,type:w.type,gun,power:w.power*(F.career?.has(state,'weapons-tuning')?1.1:1),
+      return { tier,fixed,mining:Boolean(w.miningYield),name:w.name,type:w.type,gun,power:w.power*(F.career?.has(state,'weapons-tuning')?1.1:1),
         mount,angle:0,cooldown:rand(0,.2),flash:0 };
     });
     return {
@@ -944,11 +946,12 @@ const ShipCombat = (() => {
       if (c.input.thrust > 0 || c.input.strafe) flames(ctx, c, w);
       for(const weapon of c.weapons??[]){
         if(!weapon.fixed)continue;
-        const atlas=image('fitting-large-weapons.webp');
+        const atlas=image(weapon.mining?'fitting-mining.webp':'fitting-large-weapons.webp');
         if(!ready(atlas))continue;
-        const cw=atlas.naturalWidth/2,ch=atlas.naturalHeight/2,size=w*.19;
+        const cw=atlas.naturalWidth/2,ch=atlas.naturalHeight/(weapon.mining?1:2),size=w*.19;
         const x=(weapon.mount[0]-.5)*w,y=(weapon.mount[1]-.5)*c.L;
-        ctx.drawImage(atlas,weapon.tier%2*cw,Math.floor(weapon.tier/2)*ch,cw,ch,x-size/2,y-size*.66,size,size);
+        const col=weapon.mining?1:weapon.tier%2,row=weapon.mining?0:Math.floor(weapon.tier/2);
+        ctx.drawImage(atlas,col*cw,row*ch,cw,ch,x-size/2,y-size*.66,size,size);
       }
       if (ready(c.img)) ctx.drawImage(c.img, -w / 2, -c.L / 2, w, c.L);
       else { ctx.fillStyle = '#555'; ctx.fillRect(-w / 2, -c.L / 2, w, c.L); }
@@ -1017,10 +1020,10 @@ const ShipCombat = (() => {
     ctx.translate(base.x - c.x, base.y - c.y);
     ctx.rotate(c.a + weapon.angle + Math.PI / 2);
     const missile = weapon.type === 'Missile';
-    const img = image(missile ? 'fitting-countermeasures.webp' : 'fitting-equipment.webp');
+    const img=image(weapon.mining?'fitting-mining.webp':missile?'fitting-countermeasures.webp':'fitting-equipment.webp');
     if (ready(img)) {
-      const cols = missile ? 2 : 3, rows = 2, cw = img.naturalWidth / cols, ch = img.naturalHeight / rows;
-      const col = missile ? 0 : weapon.tier;
+      const cols = missile||weapon.mining ? 2 : 3, rows = weapon.mining?1:2, cw = img.naturalWidth / cols, ch = img.naturalHeight / rows;
+      const col = missile||weapon.mining ? 0 : weapon.tier;
       ctx.drawImage(img, col * cw, 0, cw, ch, -size / 2, -size * .62, size, size);
     } else { ctx.fillStyle = '#888'; ctx.fillRect(-3, -size * .5, 6, size * .6); }
     if (weapon.flash > 0) {

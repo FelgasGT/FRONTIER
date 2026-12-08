@@ -1780,17 +1780,7 @@ function displayFlightMessage(message){
   return typeof message==='string'?message.replace(/ · Black hole\.$/,' · Inactive black hole.').replace(/(?<=\d )cr\b/g,'Mr'):message;
 }
 
-function withRareStellarDisk(star) {
-  const ageFactor={Protostar:.20,'Blue giant':.075,'Yellow dwarf':.035,'Orange giant':.025,'Red dwarf':.025,'White dwarf':.01}[star.type]??0;
-  if(star.diskRadiusAu)return star;
-  const beltChance={'Yellow dwarf':.10,'Red dwarf':.07,'Orange giant':.055,'Blue giant':.045,'White dwarf':.045}[star.type]??0;
-  if(!star.disk&&F.random(star.id+'/circumstellar-asteroids')<beltChance){
-    return {...star,disk:'asteroid-belt',diskRadiusAu:Math.round(9+F.random(star.id+'/asteroid-belt-radius')**2*71)};
-  }
-  if(F.random(star.id+'/wide-stellar-disk')>=ageFactor)return star;
-  const diskRadiusAu=Math.round(36+F.random(star.id+'/wide-disk-radius')**2*440);
-  return {...star,disk:'extended',diskRadiusAu};
-}
+const {withRareStellarDisk}=FrontierRings;
 
 function cockpitConsole(name,content,controls={}) {
   const attributes=' id="orbit-cockpit"';
@@ -1951,6 +1941,10 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,planetAlerts,si
   const object=orbitalFocus?.id===star.id?[...stars,...bodies,...rings].find(body=>body.key===orbitalFocus.key):null;
   if(collection&&(!object||object.material))return collectionView(systemReadout(!object));
   if(object?.material){
+    const miningTool=F.modules.miningTool(state);
+    const local=star.id===state.location;
+    const mineableBelt=object.parentKey==='disk'&&star.disk==='asteroid-belt';
+    const extract=(object.planet||mineableBelt)&&local;
     const scan='<div class="orbital-picture-controls"><button type="button" data-orbital="'+(orbitalFocus.returnKey??object.parentKey)+'">Back</button></div>'+
       '<div class="orbital-object-detail ring-scanner spectrum-drag">'+
       '<div class="ring-scanner-heading"><h3 tabindex="-1">'+object.name+'</h3>'+
@@ -1958,7 +1952,8 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,planetAlerts,si
       '<label class="ring-frequency-label" for="ring-frequency">Receiver band <output id="ring-tuning-readout" for="ring-frequency">0.0</output></label>'+
       '<canvas class="ring-spectrum" id="ring-spectrum" width="640" height="58" role="img" aria-label="Spectrum peaks represent material concentrations"></canvas>'+
       '<div class="ring-frequency-track"><input id="ring-frequency" type="range" min="0" max="100" step="0.1" value="0"></div>'+
-      (object.planet&&star.id===state.location?'<button id="ring-extract" type="button" disabled>Extract mineral</button>':'')+'</div>';
+      (extract?'<div class="ring-extraction-controls">'+(mineableBelt&&!miningTool?'<small>Fit a Mining Laser or Large Mining Drill to mine this belt.</small>':
+        '<button id="ring-extract" type="button" disabled>Extract mineral</button>'+(miningTool?'<small>'+miningTool.name+' · +'+miningTool.miningYield+' units per pocket</small>':''))+'</div>':'')+'</div>';
     return '<section class="orbital-focus">'+canvas.replace('</canvas>','</canvas>'+systemReadout()+scan)+'</section>';
   }
   if(object){
@@ -2246,7 +2241,8 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
     const camera=object.planet?planetRingCamera(width,height,object.planet):null;
     const stellarDisk=object.parentKey==='disk';
     const extractor=$('ring-extract');
-    if(extractor)extractor.onclick=()=>change({type:'ring-extract',index:Number(object.parentKey.split('-')[1]),frequency:Number(slider.value)});
+    if(extractor)extractor.onclick=()=>change({type:'ring-extract',
+      ...(stellarDisk?{target:'belt'}:{index:Number(object.parentKey.split('-')[1])}),frequency:Number(slider.value)});
     const asteroidBelt=stellarDisk&&star.disk==='asteroid-belt';
     const populations=camera?camera.bands.map((band,index)=>({
       band,material:band.material,fragments:ringScanFragments(ringId+'/'+index,band.material,true),
@@ -4010,16 +4006,19 @@ function renderShip() {
   const hardpoints=(deck=false,kind='weapon')=>(kind==='weapon'?fit.weapons:largeMounts).map((tier,point)=>{
     const large=kind==='largeWeapon';
     const target=large?'large/'+point:String(point);
-    const label=tier===null?(large?'Large '+(point+1):'Empty'):M.specs[kind][tier].name;
+    const label=tier===null?'Empty':M.specs[kind][tier].name;
     const art=tier===null?'<span>+</span>':fittingModuleArt(kind,tier);
+    const boxName=large?(M.miningHardpoint(state)?'Mining mount':'Large '+(point+1)):'Weapon '+(point+1);
     const location=large?'Forward mount '+(point+1):shipBayMount(point);
-    const details='<small>'+location+'</small><b>'+label+'</b>';
-    const position=deck&&hullArt?' style="'+shipMountPosition(large?[hullArt.underslung[point][0],.115]:hullArt.shoulders[point])+'"':'';
-    return button(deck?art+'<span class="ship-mount-label">'+label+'</span>':art+details,'fit-point',target,'','class="hardpoint'+(large?' large-hardpoint':'')+'"'+position+' aria-pressed="'+
-      (slot===kind&&fitPoint===point)+'" title="'+location+' · '+label+'" aria-label="'+location+' · '+label+'"');
+    const details='<small>'+boxName+' · '+location+'</small><b>'+label+'</b>';
+    const anchor=hullArt&&(large?[hullArt.underslung[point][0],.12]:[hullArt.shoulders[point][0],hullArt.shoulders[point][1]+(hullArt.id==='bulk-hauler'?.045:.018)]);
+    const position=deck&&anchor?' style="'+shipMountPosition(anchor)+'"':'';
+    return button(deck?'<span class="ship-mount-label">'+boxName+'</span>'+art+(tier===null?'':'<span class="ship-mounted-name">'+label+'</span>'):art+details,'fit-point',target,'','class="hardpoint'+(large?' large-hardpoint':'')+'"'+position+' aria-pressed="'+
+      (slot===kind&&fitPoint===point)+'" title="'+boxName+' · '+location+' · '+label+'" aria-label="'+boxName+' · '+location+' · '+label+'"');
   }).join('');
   const mounted=(slot==='largeWeapon'?largeMounts:fit.weapons)[fitPoint]??null;
   const offers=M.specs[slot].map((item,tier)=>{
+    if(slot==='largeWeapon'&&M.miningHardpoint(state)&&!item.miningYield)return '';
     const target=weaponSelected?selectedPoint:slot+'/'+targetCell;
     const type=weaponSelected?'module-mount':'module-install';
     const quote=M.quote(state,{type,target,tier});
@@ -4084,9 +4083,9 @@ function renderShip() {
     (legacyFit?'<h3>Legacy fittings</h3><p class="subtle">Move these modules into available cargo or equipment cells, or remove them.</p><div class="fit-grid legacy-fitting-list">'+legacyFit+'</div>':'')+
     (deckMode==='interior'?'':hullArmorControls())+
     '<h3>Weapons</h3><div class="hardpoint-row">'+hardpoints()+'</div>'+
-    (largeMounts.length?'<h3>Large weapons</h3><div class="hardpoint-row">'+hardpoints(false,'largeWeapon')+'</div>':'')+
+    (largeMounts.length?'<h3>'+(M.miningHardpoint(state)?'Large mining mount':'Large weapons')+'</h3><div class="hardpoint-row">'+hardpoints(false,'largeWeapon')+'</div>':'')+
     '<div class="slot-picker fit-categories">'+Object.entries(M.categories).filter(([id])=>id!=='largeWeapon'||largeMounts.length).map(([id,name])=>
-      button(name,'slot',id,'','aria-pressed="'+(!partSelected&&id===slot)+'"')).join('')+'</div>'+
+      button(id==='largeWeapon'&&M.miningHardpoint(state)?'Large mining':name,'slot',id,'','aria-pressed="'+(!partSelected&&id===slot)+'"')).join('')+'</div>'+
     (partSelected?deckRefitPanel():'<p class="subtle">'+fittingTarget+'</p>'+controls+offers)+'</div></div>';
   wireShipDeck();
   if(state.scoop)shipArt();
