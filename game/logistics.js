@@ -37,10 +37,10 @@
     const colonyKit = [30,16,0];
     const rockCandidates = [[0,0],[11,0],[0,8],[11,8],[10,1],[0,5],[11,6],[4,7],[3,8],[10,8],[11,3],[5,0]];
     const hulls = [
-      { name:'Pathfinder',role:'Scout',cells:8,hull:40,slots:1,efficiency:1,time:360000,cost:[55,26,0],parts:1 },
-      { name:'Courier',role:'Fast courier',cells:8,hull:34,slots:1,efficiency:1.35,time:600000,cost:[90,50,8],parts:2,range:4 },
+      { name:'Pathfinder',role:'Scout',cells:4,hull:40,slots:1,efficiency:1,time:360000,cost:[55,26,0],parts:1 },
+      { name:'Courier',role:'Fast courier',cells:4,hull:34,slots:1,efficiency:1.35,time:600000,cost:[90,50,8],parts:2,range:4 },
       { name:'Bulk Hauler',role:'Freighter',cells:12,hull:44,slots:3,efficiency:1.1,time:1080000,cost:[155,90,18],parts:3,range:-2 },
-      { name:'Vanguard',role:'Combat escort',cells:12,hull:60,slots:1,efficiency:.85,time:1200000,cost:[170,90,24],parts:3,shield:4 },
+      { name:'Vanguard',role:'Combat escort',cells:8,hull:60,slots:1,efficiency:.85,time:1200000,cost:[170,90,24],parts:3,shield:4 },
     ];
     const hullIds=['pathfinder','courier','bulk-hauler','vanguard'];
     hulls.forEach((hull,index)=>Object.assign(hull,{id:hullIds[index],sizeClass:[1,1,3,2][index],tier:index<2?1:2,shipyardLevelReq:index<2?1:2,hardpoints:2,grid:{rows:hull.cells/4,cols:4},tags:[index===1?'fast_courier':index===2?'bulk_freighter':index===3?'combat_hull':'exploration_hull']}));

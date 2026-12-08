@@ -6,16 +6,16 @@
     const equipmentWidths=[[2,2,2,1,1],[2,3,2,2,1],[2,4,2,2,2]];
     const specs = {
       cargo:[
-        {name:'Cargo rack',size:2,draw:0,itemSlots:4,materialBonus:.5,cost:[30,14,0]},
-        {name:'Compact Cargo Bay',size:1,draw:0,itemSlots:2,materialBonus:.25,cost:[16,7,0]},
-        {name:'Freight Bay',size:3,minFrame:2,draw:0,itemSlots:7,materialBonus:.85,cost:[52,25,2]},
-        {name:'Bulk Cargo Hold',size:4,minFrame:3,draw:0,itemSlots:10,materialBonus:1.25,cost:[80,40,5]},
+        {name:'Cargo rack',size:2,draw:0,mass:4,itemSlots:40,materialBonus:.5,cost:[30,14,0]},
+        {name:'Compact Cargo Bay',size:1,draw:0,mass:2,itemSlots:20,materialBonus:.25,cost:[16,7,0]},
+        {name:'Freight Bay',size:3,draw:0,mass:6,itemSlots:70,materialBonus:.85,cost:[52,25,2]},
+        {name:'Bulk Cargo Hold',size:4,draw:0,mass:9,itemSlots:100,materialBonus:1.25,cost:[80,40,5]},
       ],
       passenger:[
-        {name:'Passenger Bay',size:2,draw:1,seats:50,cost:[34,18,0]},
-        {name:'Compact Passenger Bay',size:1,draw:1,seats:20,cost:[18,9,0]},
-        {name:'Passenger Cabin',size:3,minFrame:2,draw:2,seats:80,cost:[58,32,2]},
-        {name:'Passenger Deck',size:4,minFrame:3,draw:3,seats:120,cost:[92,52,6]},
+        {name:'Passenger Bay',size:2,draw:1,mass:6,seats:50,cost:[34,18,0]},
+        {name:'Compact Passenger Bay',size:1,draw:1,mass:3,seats:20,cost:[18,9,0]},
+        {name:'Passenger Cabin',size:3,draw:2,mass:9,seats:80,cost:[58,32,2]},
+        {name:'Passenger Deck',size:4,draw:3,mass:13,seats:120,cost:[92,52,6]},
       ],
       drive:F.drives.map((drive,tier)=>({ ...drive,size:tier===3?2:1,draw:[2,4,6,9][tier] })),
       power:F.tanks.map((tank,tier)=>({ ...tank,size:1,output:[6,9,13][tier],cost:tier?tank.cost:[18,8,0] })),
@@ -155,7 +155,7 @@
       const own = contribution(assemblyOf(subject)), preset = presetTotals[frame];
       const delta = key => own[key] - preset[key];
       return { ...base, frame,
-        cells:Math.min(cells, own.cells), hull:Math.max(10, base.hull + delta('hull')), slots:Math.max(1, base.slots + delta('slots')),
+        cells:Math.min(base.cells, own.cells), hull:Math.max(10, base.hull + delta('hull')), slots:Math.max(1, base.slots + delta('slots')),
         shield:Math.max(0, (base.shield || 0) + delta('shield')), efficiency:Math.round((base.efficiency + delta('efficiency')) * 100) / 100,
         range:(base.range || 0) + delta('range') + Math.round((preset.mass - own.mass) / 10),
         mass:own.mass, thrust:own.thrust, agility:Math.round(own.thrust / own.mass * 100) / 100 };
@@ -207,7 +207,7 @@
       const subject = { ...state, assembly:{ ...clean, paint:assemblyOf(state).paint } };
       const next = hullSpec(subject);
       const fit = layout(state);
-      if (fit.grid.some(item => item.at<cells&&covered(item).some(cell => cell >= next.cells))) return { error:'Remove modules from the last cargo row before dropping that segment.' };
+      if (fit.grid.some(item => !item.legacyCargo&&item.at<cells&&covered(item).some(cell => cell >= next.cells))) return { error:'Remove modules from the last cargo row before dropping that segment.' };
       const stats = calculateShipStats(subject, fit);
       if (F.logistics.used(state) + stats.ammo > stats.slots) return { error:'Unload items before removing item space.' };
       if (state.cargo?.materials.some((amount,i) => amount > stats.limits[i])) return { error:'Unload materials before shrinking their holds.' };
@@ -239,7 +239,6 @@
       return { paint:next };
     }
     const reinforcedShield=item=>item.kind==='shield'&&item.tier===1;
-    const smallFrame=subject=>(subject.hull??0)<2;
     function equipmentBays(subject) {
       const size=F.logistics.hulls[subject.hull??0].sizeClass;
       return equipmentKinds.map((kind,index)=>({kind,start:cells+index*4,width:equipmentWidths[size-1][index]}));
@@ -288,7 +287,7 @@
         current={...current,grid:current.grid.map(item=>reinforcedShield(item)&&!item.fullShieldBay?
           {...item,legacyShieldFootprint:true}:item)};
       }
-      if(current.equipmentLayout)return current;
+      if(current.equipmentLayout)return fitCargoDeck(subject,current);
       const bays=new Map(equipmentBays(subject).map(bay=>[bay.kind,bay]));
       const next=new Map();
       const grid=current.grid.map(item=>{
@@ -310,7 +309,25 @@
         // Keep pre-existing equipment that exceeds the new capacity in its original cell until moved.
         return {...item,legacySocket:true};
       });
-      return {...current,grid,equipmentLayout:true};
+      return fitCargoDeck(subject,{...current,grid,equipmentLayout:true});
+    }
+    function fitCargoDeck(subject,current){
+      if(current.cargoDeckLayout)return current;
+      const limit=hullSpec(subject).cells;
+      const overflow=item=>item.at<cells&&covered(item).some(at=>at>=limit);
+      const occupied=new Set(current.grid.filter(item=>!overflow(item)).flatMap(covered));
+      const grid=current.grid.map(item=>{
+        if(!overflow(item))return item;
+        const range=Array.from({length:limit},(_,at)=>at).find(at=>{
+          const tiles=covered({...item,at});
+          return tiles.length&&tiles.every(tile=>tile<limit&&!occupied.has(tile));
+        });
+        if(range===undefined)return {...item,legacyCargo:true};
+        const moved={...item,at:range};
+        for(const at of covered(moved))occupied.add(at);
+        return moved;
+      });
+      return {...current,grid,cargoDeckLayout:true};
     }
     function calculateShipStats(subject, proposed=layout(subject)) {
       const {grid,weapons}=proposed;
@@ -322,6 +339,11 @@
       const cargo=grid.filter(item=>item.kind==='cargo').map(spec);
       const passengerBays=grid.filter(item=>item.kind==='passenger').map(spec);
       const shape=hullSpec(subject);
+      const bayMass=[...cargo,...passengerBays].reduce((sum,item)=>sum+item.mass,0);
+      const hold=subject.cargo;
+      const cargoMass=[...(hold?.materials??[]),...Object.values(hold?.items??{}),...Object.values(hold?.goods??{})]
+        .reduce((sum,quantity)=>sum+(Number.isFinite(quantity)?Math.max(0,quantity):0),0);
+      const mass=shape.mass+bayMass+cargoMass;
       const hullSlots=shape.slots;
       const bonus=(hullSlots-1)*.5+cargo.reduce((sum,item)=>sum+item.materialBonus,0);
       const shield=grid.find(item=>item.kind==='shield');
@@ -338,7 +360,8 @@
         ammo:hardware.reduce((sum,weapon)=>sum+weapon.ammo,0), scoop:grid.find(item=>item.kind==='scoop')?.tier??null,
         shield:shieldValue,recharge:shield?spec(shield).recharge:0,shieldArc:shield?(spec(shield).arc??360):0,
         survey:array?array.tier+1:0,
-        cells:shape.cells,hull:shape.hull,hullArmor:armorOf(assemblyOf(subject)),mass:shape.mass,thrust:shape.thrust,agility:shape.agility,efficiency:shape.efficiency,people:6+passengerBays.reduce((sum,item)=>sum+item.seats,0) };
+        cells:shape.cells,hull:shape.hull,hullArmor:armorOf(assemblyOf(subject)),mass,bayMass,cargoMass,thrust:shape.thrust,
+        agility:Math.round(shape.thrust/mass*100)/100,efficiency:shape.efficiency,people:6+passengerBays.reduce((sum,item)=>sum+item.seats,0) };
     }
     const stats=calculateShipStats;
     const shieldCovers=(arc,alignment)=>arc>0&&(arc>=360||alignment>=Math.cos(arc*Math.PI/360));
@@ -361,7 +384,7 @@
       if (grid.filter(x=>x.kind==='survey').length>1) return 'Only one survey array can be installed.';
       const tiles=grid.flatMap(covered);
       const limit=hullSpec(state).cells;
-      if (grid.some(item=>!covered(item).length||item.at<cells&&covered(item).some(cell=>cell>=limit))) return 'That module extends past the edge of the grid.';
+      if (grid.some(item=>!covered(item).length||!item.legacyCargo&&item.at<cells&&covered(item).some(cell=>cell>=limit))) return 'That module extends past the edge of the grid.';
       if (new Set(tiles).size!==tiles.length) return 'Those grid cells are already occupied.';
       const next=stats(state,candidate);
       if (next.draw>next.supply) return 'Needs '+next.draw+' power. Installed cells provide '+next.supply+'.';
@@ -381,7 +404,7 @@
       if (unlocked || state.scoop) return {error:unlocked||'Finish fuel collection before refitting.'};
       const { type,target,tier }=command;
       const current=layout(state);
-      const candidate={grid:current.grid.map(item=>({...item})),weapons:[...current.weapons],equipmentLayout:true};
+      const candidate={grid:current.grid.map(item=>({...item})),weapons:[...current.weapons],equipmentLayout:true,cargoDeckLayout:true};
       const debugWeapons=[...(current.debugWeapons??[false,false])];
       let cost=[0,0,0], part=null, stored=null, name, placed;
       const returned=[];
@@ -416,7 +439,7 @@
         const [from,to]=target.split('/').map(Number);
         const item=candidate.grid.find(item=>item.at===from);
         if(!item||from===to)return {error:'Choose a new cell for this module.'};
-        item.at=to;delete item.legacyFootprint;delete item.debugCompact;delete item.legacySocket;
+        item.at=to;delete item.legacyFootprint;delete item.debugCompact;delete item.legacySocket;delete item.legacyCargo;
         placed=item;name='Moved '+spec(item).name;
       } else {
         const [kind,cell]=target.split('/');
@@ -445,11 +468,8 @@
         }
       }
       if(debugWeapons.some(Boolean))candidate.debugWeapons=debugWeapons;
-      if(placed&&spec(placed).minFrame>F.logistics.hulls[state.hull??0].sizeClass)
-        return {error:spec(placed).minFrame===3?'Requires a large frame.':'Requires a medium or large frame.'};
       if(placed&&reinforcedShield(placed)){
-        if(smallFrame(state)&&!placed.legacyShieldFootprint)return {error:'Small hulls take one-cell shields only.'};
-        if(!smallFrame(state)){
+        if(equipmentBays(state).find(bay=>bay.kind==='shield').width>=spec(placed).size){
           delete placed.legacyShieldFootprint;
           placed.fullShieldBay=true;
         }

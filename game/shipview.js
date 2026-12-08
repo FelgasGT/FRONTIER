@@ -182,7 +182,7 @@ function shipBayStats(stats) {
   const hullNote = state.hullHP < stats.hull ? (logistics.docked(state) ? 'Repair on the pad' : 'Repair at homebase or a port') : 'Hull intact';
   const grid = [['Jump range', stats.range + ' ly'], ['Mass', (stats.mass ?? '–') + ' t'], ['Thrust', stats.thrust ?? '–'],
     ['Agility', stats.agility ?? '–'], ['Shield', stats.shield || 'None'], ['Item slots', logistics.occupied(state) + ' / ' + stats.slots],
-    ['Route yield', (stats.efficiency ?? 1) + '×'], ['Seats', F.peopleAboard(state) + ' / ' + stats.people]];
+    ['Cargo mass', stats.cargoMass + ' t'], ['Bay mass', stats.bayMass + ' t'], ['Route yield', (stats.efficiency ?? 1) + '×'], ['Seats', F.peopleAboard(state) + ' / ' + stats.people]];
   return '<div class="bay-meters">' + shipBayMeter('Hull', state.hullHP, stats.hull, state.hullHP < stats.hull * .4 ? 'bad' : 'hull', hullNote) +
     shipBayMeter('Fuel', state.fuel, stats.fuel, state.fuel < stats.fuel * .25 ? 'bad' : 'fuel', fuelNote) +
     shipBayMeter('Power', stats.draw, stats.supply, stats.draw > stats.supply ? 'bad' : 'power', stats.supply - stats.draw + ' spare') + '</div>' +
@@ -198,9 +198,7 @@ function shipBaySections() {
 }
 // Weapon points mount on the ship's turret hardpoints (alternating), so name where each one sits.
 function shipBayMount(point) {
-  const a = F.modules.assemblyOf(state);
-  const rows = a.spine.map((seg, i) => seg.hardpoint === 'turret' && i % 2 === point ? i + 1 : null).filter(Boolean);
-  return rows.length ? 'Turret on row ' + rows.join(', ') : 'Internal mount';
+  return point===0?'Port shoulder':'Starboard shoulder';
 }
 function shipBayDamage(stats) {
   const hurt = stats.hull ? 1 - state.hullHP / stats.hull : 0;
@@ -233,6 +231,7 @@ function mountShipBay(stats) {
 function shipBayPick(id) {
   if (!id) return;
   const [kind, index] = id.split(':');
+  if(kind==='weapon'){fitPoint=Number(index);slot='weapon';moving=null;shipBay.part=null;renderShip();return;}
   if (kind === 'hardpoint') {
     const seg = F.modules.assemblyOf(state).spine[Number(index)];
     if (seg?.hardpoint === 'turret') { fitPoint = Number(index) % 2; slot = 'weapon'; moving = null; renderShip(); return; }

@@ -4016,6 +4016,7 @@ function renderShip() {
     Array.from({length:bay.width},(_,index)=>cell(bay.start+index,true,bay)).join('')+'</div></div>').join('');
   const grid=Array.from({length:Math.ceil(stats.cells/4)},(_,row)=>'<div class="fit-segment"><div class="fit-segment-head"><b>Row '+(row+1)+'</b><span>'+
     shipBayRowName(row)+'</span></div><div class="fit-grid">'+Array.from({length:4},(_,k)=>row*4+k<stats.cells?cell(row*4+k):'').join('')+'</div></div>').join('');
+  const legacyFit=fit.grid.filter(item=>item.at<M.cells&&M.covered(item).some(index=>index>=stats.cells)).map(item=>cell(item.at)).join('');
   const hardpoints=(deck=false)=>fit.weapons.map((tier,point)=>{
     const label=tier===null?'Empty':F.weapons[tier].name;
     const art=tier===null?'<span>+</span>':fittingModuleArt('weapon',tier);
@@ -4032,8 +4033,8 @@ function renderShip() {
     const fields=slot==='weapon'?[item.type,item.draw?item.draw+' power':'1 item slot for ammo']:
       slot==='power'?[item.output+' power',item.capacity+' fuel as sole cell']:
       slot==='drive'?[item.range+' ly base range',item.draw+' power',item.size+'×1']:
-      slot==='cargo'?[item.size+'×1','+'+item.itemSlots+' item slots','+'+Math.round(item.materialBonus*100)+'% base material capacity',...(debug?[]:['1 ship component'])] :
-      slot==='passenger'?[item.size+'×1',item.draw+' power','+'+item.seats+' seats']:
+      slot==='cargo'?[item.size+'×1',item.mass+' t','+'+item.itemSlots+' item slots','+'+Math.round(item.materialBonus*100)+'% base material capacity',...(debug?[]:['1 ship component'])] :
+      slot==='passenger'?[item.size+'×1',item.mass+' t',item.draw+' power','+'+item.seats+' seats']:
       slot==='shield'?[item.size+'×1',item.arc?'120° forward arc':'360° full coverage',item.draw+' power',item.shield+' shield',item.recharge+' recharge']:
       slot==='survey'?['1×1',item.draw+' power','+'+(tier+1)*6+' ly Spectral Survey','Less nebula interference']:
       [item.footprint.join('×'),item.draw+' power',...Object.entries(item.harvestRates).map(([kind,rate])=>F.harvestProfiles[kind].name+' '+(F.harvestProfiles[kind].fuelPerMinute*rate)+' fuel/min baseline')];
@@ -4080,9 +4081,10 @@ function renderShip() {
       (group.people===1?' survivor':' survivors')+' · Drop off at '+group.name+' · '+group.ly.toFixed(1)+' ly from pickup</p>').join('')+
     '</div><div class="panel fits"><h2>Ship fitting</h2><p class="subtle">'+
     (debug?'Debug fitting enabled.':docked?'Landed at homebase. Fittings can be changed.':'Land at homebase to change fittings.')+'</p><div class="power-readout"><strong>'+
-    stats.draw+'/'+stats.supply+' power</strong><span>'+fit.grid.flatMap(M.covered).filter(index=>index<M.cells).length+'/'+stats.cells+' cargo cells'+
+    stats.draw+'/'+stats.supply+' power</strong><span>'+fit.grid.flatMap(M.covered).filter(index=>index<stats.cells).length+'/'+stats.cells+' cargo cells'+
     (stats.shield?' · '+stats.shield+' shields':'')+'</span></div><p class="subtle">'+stats.capabilities.join(' · ')+'</p>'+
     (deckMode==='interior'?'':'<h3>Equipment bays</h3><div class="ship-equipment-panel">'+equipment+'</div><h3>Cargo space</h3><div class="fit-rows">'+grid+'</div>')+
+    (legacyFit?'<h3>Legacy fittings</h3><p class="subtle">Move these modules into available cargo or equipment cells, or remove them.</p><div class="fit-grid legacy-fitting-list">'+legacyFit+'</div>':'')+
     (deckMode==='interior'?'':hullArmorControls())+
     '<h3>Weapons</h3><div class="hardpoint-row">'+hardpoints()+'</div><div class="slot-picker fit-categories">'+Object.entries(M.categories).map(([id,name])=>
       button(name,'slot',id,'','aria-pressed="'+(!partSelected&&id===slot)+'"')).join('')+'</div>'+

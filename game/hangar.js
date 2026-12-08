@@ -135,7 +135,7 @@ function mountHangar() {
   if (!canvas) return;
   if (hangar.viewer?.canvas !== canvas) {
     hangar.viewer?.destroy();
-    hangar.viewer = ShipMesh.viewer(canvas, { onPick: id => { hangar.selected = id; if (hangar.tab !== 'build') hangar.tab = 'build'; renderHangarPanels(); } });
+    hangar.viewer = ShipMesh.viewer(canvas, { onPick: id => { hangar.selected = id?.startsWith('weapon:')?'bow':id; if (hangar.tab !== 'build') hangar.tab = 'build'; renderHangarPanels(); } });
     hangar.viewer.editing = true;
     hangar.viewer.explode = hangar.viewer.explodeTarget = hangar.explode ? 1 : 0;
   }

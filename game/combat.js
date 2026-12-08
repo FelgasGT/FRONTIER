@@ -152,7 +152,7 @@ const CockpitCombat = (() => {
   ].map(p => ({ emblem: 'fang', glow: '#ff8a3a', lights: '#ff3a2a', registry: '', ...p }));
   function buildRaiderFromParts(cls, paint) {
     const SCALE = 1.8;
-    const src = ShipMesh.build(cls.assembly, { weapons: ['#ff6a3a', '#ff6a3a'] });
+    const src = ShipMesh.build(cls.assembly, { dorsalWeapons: ['#ff6a3a', '#ff6a3a'] });
     const midZ = (src.bounds.min[2] + src.bounds.max[2]) / 2;
     const at = v => [v[0] * SCALE, v[1] * SCALE, (v[2] - midZ) * SCALE];
     const turretAt = cls.assembly.spine.findIndex(s => s.hardpoint === 'turret');
@@ -376,7 +376,7 @@ const CockpitCombat = (() => {
       const weights = list.map(([, kind, id]) => Math.max(3, parts[kind][id].hull || parts[kind][id].mass || 3));
       const total = weights.reduce((a, b) => a + b, 0);
       sections = list.map(([id, kind, part, name], i) => ({ id, kind, part, name, weight: weights[i], max: Math.max(4, hullMax * weights[i] / total), dmg: 0, broken: false }));
-      model = ShipMesh.build(assembly, { weapons: hardpoints.map(h => h.type) });
+      model = ShipMesh.build(assembly, { weapons: Object.fromEntries(hardpoints.map(h => [h.slot,h.type])) });
     }
     return {
       sections, model, paint, agility, evadeMul: 1, damageMul: globalThis.FrontierCareer?.has(state, 'weapons-tuning') ? 1.1 : 1,

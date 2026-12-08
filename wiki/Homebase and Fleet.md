@@ -7,7 +7,7 @@
 
 Ship power and base power are separate. A second ship needs its own viable module fit. The Pathfinder is a general-purpose hull, the Courier favors range, the Bulk Hauler favors cargo, and the Vanguard favors combat.
 
-On Beta, the Pathfinder has an overhead **Exterior** and a matching **Interior** fitting view. Select an installed block to inspect it. Drag a block to a compatible open position, or choose **Move module** and select a highlighted cell. The two weapon hardpoints flank the interior. Use **3D Assembly** to inspect the assembled hull and its exterior parts.
+On Beta, the Pathfinder has an overhead **Exterior** and a matching **Interior** fitting view. Select an installed block to inspect it. Drag a block to a compatible open position, or choose **Move module** and select a highlighted cell. The two weapon hardpoints sit on the forward shoulders. Use **3D Assembly** to inspect the hull and the models of the fitted weapons.
 
 Jump drives, power cells, scoops, shields, and survey arrays use individual equipment bays. Larger frames support more reactor cells and larger shield bays. The central cargo grid is for cargo and passenger modules. An older fit that has more equipment than its new bay can hold keeps its extra equipment installed until you refit it.
 
@@ -21,13 +21,13 @@ Full shields cover 360°. Directional shields cover a 120° forward arc. They ab
 
 Debug fitting ignores power and equipment-count limits. Occupied cells can be replaced. The Reinforced Shield still requires a larger frame and two adjacent cells. Homebase buildings and upgrades finish immediately in debug. Construction, fabrication, hull builds, and refits are free. Physical space, active queues, and the relevant facilities still apply.
 
-Cargo and passenger modules occupy adjacent cells in the same row, including in debug mode. Pathfinder and Courier are Small, Vanguard is Medium, and Bulk Hauler is Large.
+Cargo and passenger modules fit any ship with enough adjacent cells in the same row, including in debug mode. Small ships have four cargo cells, medium ships can have eight, and large ships can have twelve. Where possible, existing bays move into the smaller deck. Any remaining overflow appears under **Legacy fittings** and keeps working until moved or removed. Each unit of material, commodity, or item cargo adds one tonne to loaded mass and reduces agility.
 
-| Footprint | Minimum frame | Cargo capacity | Passenger seats |
+| Footprint | Cargo capacity | Passenger seats | Cargo bay / passenger bay empty mass |
 | --- | --- | --- | --- |
-| 1×1 | Small | +2 item slots, +25% base material capacity | +20 |
-| 2×1 | Small | +4 item slots, +50% base material capacity | +50 |
-| 3×1 | Medium | +7 item slots, +85% base material capacity | +80 |
-| 4×1 | Large | +10 item slots, +125% base material capacity | +120 |
+| 1×1 | +20 item slots, +25% base material capacity | +20 | 2 / 3 t |
+| 2×1 | +40 item slots, +50% base material capacity | +50 | 4 / 6 t |
+| 3×1 | +70 item slots, +85% base material capacity | +80 | 6 / 9 t |
+| 4×1 | +100 item slots, +125% base material capacity | +120 | 9 / 13 t |
 
 [[Ships and Economy]] · [[Home]]

@@ -142,14 +142,15 @@ const ShipMesh = (() => {
       }
     }
   }
-  function buildHardpoint(m, id, z, sec, top, weapon) {
+  function buildHardpoint(m, id, z, sec, top, dorsalWeapon) {
     const P = { section: sec };
     if (id === 'turret') {
       loft(m, [{ z: z - 2.5, w: 2.8, h: .9, y: top + .9 }, { z: z + 2.5, w: 2.8, h: .9, y: top + .9 }], PROFILE.oct, { ...P, role: 'metal' });
-      box(m, [0, top + 2.6, z], [2, .9, 2], { ...P, role: 'trim' });
-      const tint = weapon === 'Kinetic' ? '#b48a50' : weapon === 'Disruption' ? '#9a7fd8' : '#7fc8ff';
-      for (const x of [-.8, .8]) box(m, [x, top + 2.7, z + 4], [.35, .35, 3], { ...P, role: 'metal' });
-      box(m, [0, top + 2.7, z + 7.2], [1.3, .4, .25], { ...P, role: 'glass', glow: tint });
+      if(dorsalWeapon){
+        box(m,[0,top+2.6,z],[2,.9,2],{...P,role:'trim'});
+        for(const x of [-.8,.8])box(m,[x,top+2.7,z+4],[.35,.35,3],{...P,role:'metal'});
+        box(m,[0,top+2.7,z+7.2],[1.3,.4,.25],{...P,role:'glass',glow:dorsalWeapon});
+      }else box(m, [0, top + 2.0, z], [2, .35, 2], { ...P, role: 'trim' });
     } else if (id === 'mast') {
       box(m, [0, top + 4, z - 3], [.3, 4, .3], { ...P, role: 'metal' });
       box(m, [0, top + 6.5, z - 3], [1.6, .2, .2], { ...P, role: 'metal' });
@@ -162,6 +163,30 @@ const ShipMesh = (() => {
       const rings = [];
       for (let i = 0; i <= 4; i++) { const phi = i / 4 * Math.PI; rings.push({ z: z - 1.8 * Math.cos(phi), w: 1.8 * Math.sin(phi), h: 1.8 * Math.sin(phi), y: top + 3.2 }); }
       loft(m, rings, circle(8), { ...P, role: 'glass', glow: '#7affd2' }, false);
+    }
+  }
+  function buildWeapon(m,type,x,y,z,section) {
+    const metal={section,role:'metal'}, dark={section,role:'trim'};
+    tube(m,z-1.6,z+1.6,1.7,.65,x,y-.45,PROFILE.oct,metal,1);
+    if(type==='Kinetic'){
+      box(m,[x,y+.42,z+.3],[1.35,.72,1.8],dark);
+      for(const rail of [-.62,.62]){
+        box(m,[x+rail,y+.4,z+3.4],[.29,.35,3.8],metal);
+        box(m,[x+rail,y+.78,z+3.4],[.1,.08,3.25],{section,role:'metal',tint:'#a47847'});
+      }
+      for(const brace of [1.8,5.4])box(m,[x,y+.21,z+brace],[1,.2,.3],dark);
+    }else if(type==='Disruption'){
+      tube(m,z-.6,z+2,1.63,1.18,x,y+.55,PROFILE.oct,dark,2,t=>.7+.3*t);
+      tube(m,z+1.85,z+2.2,1.04,.78,x,y+.55,circle(10),{section,role:'glass',glow:'#ba8dff'},1);
+      for(const side of [-1,1])box(m,[x+side*1.35,y+.5,z+2.4],[.25,.25,1.45],metal);
+      box(m,[x,y+1.57,z+2.25],[.22,.19,1.55],metal);
+    }else{
+      box(m,[x,y+.4,z+.1],[1.46,.75,1.5],dark);
+      for(const rail of [-.93,0,.93]){
+        const reach=rail===0?2.45:1.75;
+        box(m,[x+rail,y+.55,z+reach/2],[.35,.4,reach/2],metal);
+        box(m,[x+rail,y+.55,z+reach],[.23,.25,.13],{section,role:'glass',glow:type.startsWith('#')?type:'#64dfff'});
+      }
     }
   }
   function buildEngine(m, id, z, sec) {
@@ -217,13 +242,21 @@ const ShipMesh = (() => {
       sections.push({ id: 'radial:' + i, kind: 'radial', part: segment.radial, z: z + dz, index: i });
       sockets.push({ id: 'radial:' + i, kind: 'radial', index: i, empty: segment.radial === 'none', pos: [wide + 4 + explode * 9, -1, z + dz], mirror: [-(wide + 4 + explode * 9), -1, z + dz] });
       mark = m.faces.length;
-      if (shown(order++, count)) { buildHardpoint(m, segment.hardpoint, z, 'hardpoint:' + i, top, opts.weapons?.[i % 2]); offset(mark, dz); for (let k = mark; k < m.faces.length; k++) { const f = m.faces[k]; f.pts = f.pts.map(p => [p[0], p[1] + explode * 8, p[2]]); f.c = centroid(f.pts); } }
+      if (shown(order++, count)) { buildHardpoint(m, segment.hardpoint, z, 'hardpoint:' + i, top, opts.dorsalWeapons?.[i % 2]); offset(mark, dz); for (let k = mark; k < m.faces.length; k++) { const f = m.faces[k]; f.pts = f.pts.map(p => [p[0], p[1] + explode * 8, p[2]]); f.c = centroid(f.pts); } }
       sections.push({ id: 'hardpoint:' + i, kind: 'hardpoint', part: segment.hardpoint, z: z + dz, index: i });
       sockets.push({ id: 'hardpoint:' + i, kind: 'hardpoint', index: i, empty: segment.hardpoint === 'none', pos: [0, top + 2 + explode * 8, z + dz] });
     });
     mark = m.faces.length;
     const bowDz = explode * 14;
-    if (shown(order++, count)) { buildBow(m, assembly.bow, L.bowZ, 'bow'); offset(mark, bowDz); }
+    if (shown(order++, count)) {
+      buildBow(m, assembly.bow, L.bowZ, 'bow');
+      offset(mark, bowDz);
+      const shoulder=assembly.bow==='armored-prow'?6:4.7;
+      for(let index=0;index<2;index++){
+        const weapon=opts.weapons?.[index];
+        if(weapon)buildWeapon(m,weapon,(index===0?-1:1)*shoulder,4.7,L.bowZ+bowDz+2,'weapon:'+index);
+      }
+    }
     sections.push({ id: 'bow', kind: 'bow', part: assembly.bow, z: L.bowZ + BOW / 2 + bowDz });
     sockets.push({ id: 'spine:add', kind: 'spine-add', pos: [0, -6, L.engineZ + ENGINE / 2 + engineDz + 1] });
     const bounds = m.faces.reduce((b, f) => { for (const p of f.pts) for (let i = 0; i < 3; i++) { b.min[i] = Math.min(b.min[i], p[i]); b.max[i] = Math.max(b.max[i], p[i]); } return b; },
