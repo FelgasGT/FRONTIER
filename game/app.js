@@ -1346,20 +1346,23 @@ const cockpitMapMedia=matchMedia('(min-width:960px)');
 let cockpitNavOpen=false,cockpitNavPinned=false,cockpitNavTimer;
 const boundCockpitNavs=new WeakSet();
 
-// ---------- Claude UI cockpit (optional style; the classic cockpit stays the default) ----------
-const cockpitStyleKey='frontier.cockpit-style';
-let cockpitStyle=localStorage.getItem(cockpitStyleKey)==='claude'?'claude':'classic';
+// ---------- Cockpit layouts ----------
+let cockpitLayout=cockpitLayouts.saved();
 let claudeNotifyOpen=false,claudeOpenUnread=0;
-const claudeCockpit=()=>cockpitStyle==='claude';
-function applyCockpitStyle(){
-  document.documentElement.dataset.cockpit=cockpitStyle;
-  const toggle=$('cockpit-style-toggle');
-  if(toggle){
-    toggle.textContent=claudeCockpit()?'Claude UI':'Classic cockpit';
-    toggle.setAttribute('aria-pressed',String(claudeCockpit()));
-  }
-}
-applyCockpitStyle();
+const claudeCockpit=()=>cockpitLayout!=='classic';
+const panoramicCockpit=()=>cockpitLayout.startsWith('panoramic');
+const cockpitPicker=$('cockpit-layout-select');
+cockpitLayouts.apply(cockpitLayout);
+cockpitPicker.value=cockpitLayout;
+cockpitPicker.addEventListener('change',()=>{
+  cockpitLayout=cockpitPicker.value;
+  cockpitLayouts.save(cockpitLayout);
+  clearTimeout(cockpitNavTimer);
+  claudeNotifyOpen=false;
+  cockpitNavOpen=cockpitNavPinned=false;
+  cockpitLayouts.apply(cockpitLayout);
+  if(serverReady&&view==='chart')renderChart();
+});
 function claudeStripReadings(){
   const capacity=F.capacity(state),fuel=shownFuel();
   const hull=F.modules.stats(state).hull,hp=Math.max(0,Math.round(state.hullHP??hull));
@@ -1894,7 +1897,8 @@ function updateCockpitFuel(now){
 function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,planetAlerts,signalLayer,remoteSurvey,planetOps=new Map()) {
   if(surveyed)star=withRareStellarDisk(star);
   if(orbitalPhoto?.id===star.id)return '<dialog class="system-art orbital-photo" aria-label="Orbital photograph. Press Escape or double-tap the scene to exit.">'+
-    '<canvas id="system-art" role="img" aria-label="Orbital photograph" tabindex="0"></canvas></dialog>';
+    '<canvas id="system-art" role="img" aria-label="Orbital photograph" tabindex="0"></canvas>'+
+    (panoramicCockpit()?'<button type="button" class="panoramic-photo-close" data-photo-close aria-label="Exit camera mode" title="Exit camera mode (Esc)">×</button>':'')+'</dialog>';
   const distanceLy=quote?.ly??(flight?.system.id===star.id?flight.ly:null);
   const distance=Number.isFinite(distanceLy)?' – '+Number(distanceLy.toFixed(1))+' LY':'';
   const {sector}=F.address(star.id);
@@ -3890,6 +3894,10 @@ function renderChart() {
       document.querySelector('[data-scoop-camera]')?.focus({preventScroll:true});
       return;
     }
+    if(event.target.closest('[data-photo-close]')){
+      closeOrbitalPhoto();
+      return;
+    }
     if(event.target.closest('[data-photo-open]')){
       orbitalPhoto={id:star.id,focus:orbitalFocus};
       renderChart();
@@ -4977,15 +4985,6 @@ document.addEventListener('click', async event => {
     syncSkimAudio();
     renderSoundControl();
     if(view==='chart'&&(orbitalFocus||scoopScene(selected)))renderChart();
-    return;
-  }
-  if (target.id === 'cockpit-style-toggle') {
-    cockpitStyle = claudeCockpit() ? 'classic' : 'claude';
-    localStorage.setItem(cockpitStyleKey, cockpitStyle);
-    claudeNotifyOpen = false;
-    cockpitNavOpen = cockpitNavPinned = false;
-    applyCockpitStyle();
-    render();
     return;
   }
   if (target.hasAttribute('data-claude-notify')) {

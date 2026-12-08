@@ -1,0 +1,921 @@
+/* ---------- Panoramic Deck Cockpit Layout + 3 Color Variants (Original, Green, Blue) ---------- */
+/* The instrument styles are scoped to Panoramic Deck. */
+
+#cockpit-layout-select {
+  font: inherit;
+  font-size: .84rem;
+  color: var(--ink);
+  background: #171f32;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: .45rem .65rem;
+  cursor: pointer;
+}
+#cockpit-layout-select:hover { border-color: var(--amber); }
+#cockpit-layout-select:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+html[data-cockpit=claude] #cockpit-layout-select { border-color: #8fe3cf; color: #dffef6; }
+html[data-cockpit=claude][data-cockpit-layout=panoramic] #cockpit-layout-select { border-color: #9e8458; color: #ffe5b8; background: #1c1f19; }
+html[data-cockpit=claude][data-cockpit-layout=panoramic-green] #cockpit-layout-select { border-color: #589c74; color: #d2ffe2; background: #141f18; }
+html[data-cockpit=claude][data-cockpit-layout=panoramic-blue] #cockpit-layout-select { border-color: #5c87b8; color: #d6eeff; background: #141c28; }
+
+/* ============================================================================
+   PANORAMIC DECK — THEME TOKENS (Original · Green · Blue)
+   ============================================================================ */
+
+/* Variant 1: Original (Olive-Gunmetal · Brass · Amber Phosphor CRT) */
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] {
+  --pan-top: 52px;
+  --pan-metal:
+    repeating-linear-gradient(0deg, rgba(255, 240, 210, 0.03) 0 1px, transparent 1px 4px),
+    linear-gradient(180deg, #3c3f34 0%, #2a2d25 14%, #1d201a 72%, #131511 100%);
+  --pan-crt: linear-gradient(175deg, #1b1710 0%, #120f0a 65%, #0c0a07 100%);
+  --pan-well: #110f0b;
+  --pan-scope-well: #0d0e0a;
+  --pan-canvas-well: #090806;
+  --pan-panel-bg: #14120d;
+  --pan-bezel: #1f221b;
+  --pan-bezel-tight: #1c1f19;
+  --pan-bezel-outer: #2e3128;
+  --pan-bezel-line: #0c0d0a;
+  --pan-bezel-ring: #141612;
+  --pan-scope-ring: radial-gradient(circle, #35372d 0 64%, #191b16 100%);
+  --pan-trim: #9e8458;
+  --pan-trim-soft: rgba(158, 132, 88, 0.38);
+  --pan-trim-track: rgba(158, 132, 88, 0.22);
+  --pan-trim-sheen: rgba(255, 226, 173, 0.2);
+  --pan-accent: #ffcf75;
+  --pan-accent-glow: rgba(255, 207, 117, 0.55);
+  --pan-crt-glow: rgba(244, 184, 96, 0.08);
+  --pan-heading: #ffe5b8;
+  --pan-ink: #f4dfc0;
+  --pan-notify-ink: #ffdaa0;
+  --pan-muted: #d6b27c;
+  --pan-label-ink: #c4b08e;
+  --pan-row-stripe: rgba(186, 146, 86, 0.12);
+  --pan-unread-bg: rgba(186, 134, 62, 0.18);
+  --pan-unread-ink: #fff2dc;
+  --pan-key-bg: linear-gradient(#383b31, #22251e);
+  --pan-key-ink: #969283;
+  --pan-key-ready-bg: linear-gradient(#464839, #2b2e24);
+  --pan-key-ready-ink: #fff0d2;
+  --pan-key-hover-bg: linear-gradient(#545643, #35382c);
+  --pan-key-border: #0d0e0b;
+  --pan-key-shadow: #0a0b09;
+  --pan-btn-bg: linear-gradient(180deg, rgba(44, 47, 38, 0.94), rgba(24, 26, 20, 0.96));
+  --pan-btn-hover: linear-gradient(180deg, #4b4e3d, #2d3025);
+  --pan-btn-dis-border: #3f4236;
+  --pan-btn-dis-bg: linear-gradient(#2d3027, #1c1e18);
+  --pan-btn-dis-ink: #827d6e;
+  --pan-cta-bg: linear-gradient(#e08e35, #bd6a1b 60%, #965010);
+  --pan-cta-border: #ffd89b;
+  --pan-cta-ink: #171006;
+  --pan-chip-bg: #c79345;
+  --pan-chip-hover: #ebb052;
+  --pan-chip-border: #f5cf89;
+  --pan-chip-ink: #171006;
+  --pan-slider: #ebb052;
+  --pan-thumb-bg: linear-gradient(180deg, #f3be61, #c6862e);
+  --pan-thumb-border: #ffe7b8;
+  --pan-prog-fill: linear-gradient(90deg, #c17e27, #ffcf75);
+  --pan-bar-bg: rgba(235, 176, 82, 0.55);
+  --pan-scale-cool: #e5a86b;
+  --pan-scale-hot: #ffecd0;
+}
+
+/* Variant 2: Green (Anodized Pine-Slate · Brushed Emerald · Phosphor Green CRT) */
+html[data-cockpit=claude][data-cockpit-layout=panoramic-green] {
+  --pan-metal:
+    repeating-linear-gradient(0deg, rgba(200, 255, 224, 0.028) 0 1px, transparent 1px 4px),
+    linear-gradient(180deg, #2b3a31 0%, #1f2b24 14%, #151e19 72%, #0e1511 100%);
+  --pan-crt: linear-gradient(175deg, #0d1c14 0%, #08130d 65%, #050b08 100%);
+  --pan-well: #09130e;
+  --pan-scope-well: #070f0b;
+  --pan-canvas-well: #050a07;
+  --pan-panel-bg: #0b1610;
+  --pan-bezel: #17221c;
+  --pan-bezel-tight: #131d17;
+  --pan-bezel-outer: #25342b;
+  --pan-bezel-line: #070d09;
+  --pan-bezel-ring: #0d1510;
+  --pan-scope-ring: radial-gradient(circle, #26362d 0 64%, #121b16 100%);
+  --pan-trim: #589c74;
+  --pan-trim-soft: rgba(88, 156, 116, 0.4);
+  --pan-trim-track: rgba(88, 156, 116, 0.22);
+  --pan-trim-sheen: rgba(178, 255, 210, 0.18);
+  --pan-accent: #7df2a8;
+  --pan-accent-glow: rgba(125, 242, 168, 0.52);
+  --pan-crt-glow: rgba(104, 232, 152, 0.08);
+  --pan-heading: #d4ffe4;
+  --pan-ink: #c6edd5;
+  --pan-notify-ink: #b8f7cf;
+  --pan-muted: #84c49c;
+  --pan-label-ink: #80b895;
+  --pan-row-stripe: rgba(88, 176, 122, 0.13);
+  --pan-unread-bg: rgba(74, 168, 112, 0.2);
+  --pan-unread-ink: #e5ffef;
+  --pan-key-bg: linear-gradient(#28382f, #18231d);
+  --pan-key-ink: #7f9487;
+  --pan-key-ready-bg: linear-gradient(#33493c, #1f2f26);
+  --pan-key-ready-ink: #dcffe9;
+  --pan-key-hover-bg: linear-gradient(#3e5949, #273c30);
+  --pan-key-border: #080f0b;
+  --pan-key-shadow: #060b08;
+  --pan-btn-bg: linear-gradient(180deg, rgba(35, 50, 41, 0.94), rgba(18, 28, 22, 0.96));
+  --pan-btn-hover: linear-gradient(180deg, #3b5546, #22342a);
+  --pan-btn-dis-border: #2c3d33;
+  --pan-btn-dis-bg: linear-gradient(#202d25, #141c17);
+  --pan-btn-dis-ink: #6a7e72;
+  --pan-cta-bg: linear-gradient(#42be78, #289257 60%, #1d6d41);
+  --pan-cta-border: #a8f9c8;
+  --pan-cta-ink: #04170c;
+  --pan-chip-bg: #3aa86a;
+  --pan-chip-hover: #58cf8b;
+  --pan-chip-border: #a8f9c8;
+  --pan-chip-ink: #04170c;
+  --pan-slider: #6be49a;
+  --pan-thumb-bg: linear-gradient(180deg, #7df2a8, #36a364);
+  --pan-thumb-border: #d6ffe6;
+  --pan-prog-fill: linear-gradient(90deg, #2e9a5c, #7df2a8);
+  --pan-bar-bg: rgba(107, 228, 154, 0.55);
+  --pan-scale-cool: #7ad49f;
+  --pan-scale-hot: #e0ffec;
+}
+
+/* Variant 3: Blue (Aerospace Slate-Steel · Brushed Cobalt · Aviator Blue CRT) */
+html[data-cockpit=claude][data-cockpit-layout=panoramic-blue] {
+  --pan-metal:
+    repeating-linear-gradient(0deg, rgba(205, 232, 255, 0.028) 0 1px, transparent 1px 4px),
+    linear-gradient(180deg, #2d3747 0%, #202836 14%, #151b26 72%, #0e131b 100%);
+  --pan-crt: linear-gradient(175deg, #0d1724 0%, #08101a 65%, #050a11 100%);
+  --pan-well: #09111c;
+  --pan-scope-well: #070d16;
+  --pan-canvas-well: #050910;
+  --pan-panel-bg: #0b131f;
+  --pan-bezel: #18202e;
+  --pan-bezel-tight: #141b27;
+  --pan-bezel-outer: #263245;
+  --pan-bezel-line: #070b11;
+  --pan-bezel-ring: #0e141e;
+  --pan-scope-ring: radial-gradient(circle, #273345 0 64%, #131924 100%);
+  --pan-trim: #5c87b8;
+  --pan-trim-soft: rgba(92, 135, 184, 0.42);
+  --pan-trim-track: rgba(92, 135, 184, 0.24);
+  --pan-trim-sheen: rgba(182, 222, 255, 0.2);
+  --pan-accent: #76c8ff;
+  --pan-accent-glow: rgba(118, 200, 255, 0.55);
+  --pan-crt-glow: rgba(102, 184, 255, 0.09);
+  --pan-heading: #d8efff;
+  --pan-ink: #c9e0f5;
+  --pan-notify-ink: #b9e1ff;
+  --pan-muted: #8ab4db;
+  --pan-label-ink: #84a8cc;
+  --pan-row-stripe: rgba(92, 146, 208, 0.14);
+  --pan-unread-bg: rgba(78, 138, 208, 0.22);
+  --pan-unread-ink: #e8f5ff;
+  --pan-key-bg: linear-gradient(#293447, #19212e);
+  --pan-key-ink: #808fa3;
+  --pan-key-ready-bg: linear-gradient(#34445c, #202c3e);
+  --pan-key-ready-ink: #dff0ff;
+  --pan-key-hover-bg: linear-gradient(#405470, #28384f);
+  --pan-key-border: #080c12;
+  --pan-key-shadow: #06090e;
+  --pan-btn-bg: linear-gradient(180deg, rgba(36, 47, 64, 0.94), rgba(19, 25, 36, 0.96));
+  --pan-btn-hover: linear-gradient(180deg, #3d516e, #243146);
+  --pan-btn-dis-border: #2c384a;
+  --pan-btn-dis-bg: linear-gradient(#202938, #141a24);
+  --pan-btn-dis-ink: #6c7b90;
+  --pan-cta-bg: linear-gradient(#469ae8, #2874c0 60%, #1c5691);
+  --pan-cta-border: #aadeff;
+  --pan-cta-ink: #04101e;
+  --pan-chip-bg: #3d8dd9;
+  --pan-chip-hover: #5cb0ff;
+  --pan-chip-border: #aadeff;
+  --pan-chip-ink: #04101e;
+  --pan-slider: #6ec2ff;
+  --pan-thumb-bg: linear-gradient(180deg, #7ccaff, #3882c8);
+  --pan-thumb-border: #d8f0ff;
+  --pan-prog-fill: linear-gradient(90deg, #2e7cc9, #76c8ff);
+  --pan-bar-bg: rgba(110, 194, 255, 0.55);
+  --pan-scale-cool: #88b8e6;
+  --pan-scale-hot: #e3f4ff;
+}
+
+/* ============================================================================
+   PANORAMIC DECK — SHARED LAYOUT & INSTRUMENT GEOMETRY
+   ============================================================================ */
+
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art {
+  --pan-h: clamp(148px, 27%, 224px);
+  --pan-scope-pct: clamp(172px, 34%, 272px);
+}
+
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbit-cockpit {
+  --pan-h: clamp(148px, 27cqh, 224px);
+  --pan-scope: clamp(172px, 34cqh, 272px);
+  --pan-right: clamp(290px, 31cqw, 430px);
+  --pan-label: clamp(132px, 13cqw, 188px);
+}
+
+/* Matte industrial overhead brow + lower horizon glare-shield */
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-frame { filter: none; }
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-frame i { background: var(--pan-metal); }
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-rail {
+  inset: 0 0 auto;
+  height: var(--pan-top);
+  border-bottom: 1.5px solid var(--pan-trim);
+  box-shadow: inset 0 -1px 0 var(--pan-trim-sheen), 0 4px 18px rgba(0, 0, 0, 0.55);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-corner,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-console { display: none; }
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-dash {
+  height: var(--pan-h);
+  clip-path: polygon(0 12px, 18px 0, calc(100% - 18px) 0, 100% 12px, 100% 100%, 0 100%);
+  border-top: 2px solid var(--pan-trim);
+  box-shadow: inset 0 2px 0 var(--pan-trim-sheen), 0 -8px 24px rgba(0, 0, 0, 0.65);
+}
+
+/* Overhead Brow Left: Horizontal 4-Column Fuel/Hull/Heat/Hold */
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-strips {
+  top: 7px;
+  bottom: auto;
+  left: 14px;
+  right: auto;
+  width: clamp(290px, 46cqw, 560px);
+  height: 38px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding: 4px 10px;
+  border: 1px solid var(--pan-trim);
+  border-radius: 4px;
+  background: var(--pan-crt);
+  box-shadow: 0 0 0 2px var(--pan-bezel-tight), inset 0 0 16px var(--pan-crt-glow);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-strip {
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  gap: 2px 4px;
+  align-items: center;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-strip span {
+  font-size: .56rem;
+  color: var(--pan-label-ink);
+  grid-column: 1;
+  grid-row: 1;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-strip output {
+  font-size: .62rem;
+  min-width: 0;
+  grid-column: 2;
+  grid-row: 1;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-strip b {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  height: 4px;
+  border-radius: 2px;
+  -webkit-mask: none;
+  mask: none;
+  background: var(--pan-trim-track);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-strip i { border-radius: 2px; }
+
+/* Overhead Brow Right: Alerts Annunciator + Camera Mode Button */
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-notify-wrap {
+  top: 9px;
+  left: auto;
+  right: 14px;
+  transform: none;
+  width: clamp(210px, 34cqw, 420px);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art:has(> .orbital-photo-open) .claude-notify-wrap {
+  right: 60px;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art > .orbital-photo-open {
+  position: absolute;
+  top: 9px;
+  right: 14px;
+  z-index: 6;
+  width: 38px;
+  height: 34px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--pan-trim);
+  border-radius: 4px;
+  background: var(--pan-crt);
+  color: var(--pan-heading);
+  box-shadow: 0 0 0 2px var(--pan-bezel-tight), inset 0 0 14px var(--pan-crt-glow);
+  cursor: pointer;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art > .orbital-photo-open::before {
+  inset: 9px 7px 8px 7px;
+  border: 1.5px solid currentColor;
+  border-radius: 3px;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art > .orbital-photo-open::after {
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid currentColor;
+  box-shadow: 0 -7.5px 0 -2px currentColor;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art > .orbital-photo-open:hover,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art > .orbital-photo-open:focus-visible {
+  border-color: var(--pan-accent);
+  background: var(--pan-key-ready-bg);
+  color: #fff;
+}
+
+/* Camera Mode (Orbital Photo) Top-Right Exit X Button */
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] dialog.orbital-photo .panoramic-photo-close {
+  position: absolute;
+  top: max(14px, env(safe-area-inset-top));
+  right: max(16px, env(safe-area-inset-right));
+  z-index: 10;
+  width: 38px;
+  height: 38px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid var(--pan-trim);
+  border-radius: 5px;
+  background: var(--pan-btn-bg);
+  color: var(--pan-heading);
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 0 0 3px var(--pan-bezel-ring), 0 6px 18px rgba(0, 0, 0, 0.7);
+  cursor: pointer;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] dialog.orbital-photo .panoramic-photo-close:hover,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] dialog.orbital-photo .panoramic-photo-close:focus-visible {
+  border-color: var(--pan-accent);
+  background: var(--pan-btn-hover);
+  color: #fff;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-notify {
+  height: 34px;
+  border: 1px solid var(--pan-trim);
+  border-radius: 4px;
+  background: var(--pan-crt);
+  color: var(--pan-notify-ink);
+  box-shadow: 0 0 0 2px var(--pan-bezel-tight), inset 0 0 16px var(--pan-crt-glow);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-bell { color: var(--pan-accent); }
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-notify.claude-raid {
+  border-color: #ff6a4a;
+  color: #ffb8a8;
+  box-shadow: 0 0 0 2px var(--pan-bezel-tight), 0 0 14px rgba(255, 90, 74, 0.55);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-caret { color: var(--pan-muted); }
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-notify-panel {
+  left: auto;
+  right: 0;
+  transform: none;
+  width: 100%;
+  border: 1px solid var(--pan-trim);
+  border-radius: 5px;
+  background: var(--pan-panel-bg);
+  color: var(--pan-ink);
+  box-shadow: 0 0 0 4px var(--pan-bezel), 0 14px 30px rgba(0, 0, 0, 0.75);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-notify-panel header {
+  border-bottom-color: var(--pan-trim-soft);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-notify-panel header span {
+  color: var(--pan-accent);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-notify-panel li.unread {
+  background: var(--pan-unread-bg);
+  color: var(--pan-unread-ink);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-log-link,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-alert-open {
+  color: var(--pan-accent);
+}
+
+/* Unified Back / Orbital Plane Controls — Perched directly above the lower console's left edge */
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-picture-controls,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-picture-controls:has(> [data-orbital=overview]):not(:has(> :not([data-orbital]))) {
+  display: flex !important;
+  position: absolute !important;
+  top: auto !important;
+  bottom: calc(var(--pan-h) + 10px) !important;
+  left: 16px !important;
+  right: 16px !important;
+  z-index: 6;
+  justify-content: flex-start;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  pointer-events: none;
+}
+/* When the enlarged round nav scope is docked on the bottom-left (e.g. scooping from overview), start right above the readout's left edge */
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art:has(.cockpit-nav-unit) .orbital-picture-controls {
+  left: calc(var(--pan-scope-pct) + 32px) !important;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-picture-controls > [data-orbital=overview],
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-picture-controls:has(> [data-orbital=overview]) > [data-orbital^=body-] {
+  display: inline-flex !important;
+  align-items: center;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-picture-controls button {
+  pointer-events: auto;
+  min-height: 30px;
+  padding: .28rem .72rem;
+  border: 1px solid var(--pan-trim);
+  border-radius: 4px;
+  background: var(--pan-btn-bg);
+  color: var(--pan-heading);
+  font-size: .74rem;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  box-shadow: 0 0 0 2px var(--pan-bezel-ring), 0 4px 12px rgba(0, 0, 0, 0.55);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-picture-controls button:hover,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-picture-controls button:focus-visible {
+  background: var(--pan-btn-hover);
+  border-color: var(--pan-accent);
+  color: #fff;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-picture-controls > :is(#orbital-mute, .scoop-stop, [data-action="port-contact"]) {
+  margin-left: auto;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-picture-controls > :is(#orbital-mute, .scoop-stop, [data-action="port-contact"]) ~ :is(#orbital-mute, .scoop-stop, [data-action="port-contact"]) {
+  margin-left: 0;
+}
+/* Hide duplicate back/overview actions inside the readout */
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbit-cockpit .cockpit-readout .cockpit-screen-actions {
+  display: none !important;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-photo-back {
+  top: max(12px, env(safe-area-inset-top));
+  left: max(14px, env(safe-area-inset-left));
+  border: 1px solid var(--pan-trim);
+  border-radius: 4px;
+  background: var(--pan-btn-bg);
+  color: var(--pan-heading);
+}
+
+/* Bottom-Left Helm: Larger Hooded Round Radar Star Chart Binnacle */
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .cockpit-map-layout .orbit-cockpit .cockpit-nav-unit {
+  inset: auto auto 10px 14px !important;
+  width: var(--pan-scope) !important;
+  height: var(--pan-scope) !important;
+  z-index: 3;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbit-cockpit .cockpit-nav-carriage {
+  border-radius: 50%;
+  background: var(--pan-scope-ring);
+  box-shadow: 0 0 0 3px var(--pan-bezel-ring), 0 0 0 5px var(--pan-bezel-outer), 0 10px 26px rgba(0, 0, 0, 0.7), inset 0 0 0 2px var(--pan-trim);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbit-cockpit .cockpit-nav-slot {
+  inset: 8px !important;
+  border-radius: 50% !important;
+  clip-path: circle(50%) !important;
+  background: var(--pan-scope-well);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .cockpit-map-layout .orbit-cockpit .cockpit-nav-map {
+  right: -6px;
+  bottom: 0;
+  border: 1px solid var(--pan-chip-border);
+  border-radius: 3px;
+  background: var(--pan-chip-bg);
+  color: var(--pan-chip-ink);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.75);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .cockpit-map-layout .orbit-cockpit .cockpit-nav-map:hover {
+  background: var(--pan-chip-hover);
+  color: var(--pan-chip-ink);
+}
+
+/* Bottom-Center: Wide Phosphor CRT Readout Screen */
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbit-cockpit .cockpit-readout,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .cockpit-map-layout .orbit-cockpit:has(.cockpit-nav-unit) .cockpit-readout {
+  inset: auto calc(var(--pan-right) + 26px) 12px calc(var(--pan-scope) + 32px) !important;
+  width: auto !important;
+  height: calc(var(--pan-h) - 24px) !important;
+  border: 1.5px solid var(--pan-trim);
+  border-radius: 5px;
+  background: var(--pan-crt);
+  box-shadow: 0 0 0 4px var(--pan-bezel), 0 0 0 5px var(--pan-bezel-line), inset 0 0 28px var(--pan-crt-glow);
+  color: var(--pan-ink);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] #chart:not(.cockpit-map-layout) .orbit-cockpit .cockpit-readout,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbit-cockpit:not(:has(.cockpit-nav-unit)) .cockpit-readout {
+  inset: auto calc(var(--pan-right) + 26px) 12px 16px !important;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbit-cockpit .cockpit-readout h3 { color: var(--pan-heading); }
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbit-cockpit .cockpit-readout dt { color: var(--pan-muted); }
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbit-cockpit .cockpit-readout dt span { color: var(--pan-accent); }
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbit-cockpit .cockpit-readout dd { color: var(--pan-ink); }
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbit-cockpit .cockpit-readout .orbital-body-stats div:nth-child(odd) {
+  background: var(--pan-row-stripe);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbit-cockpit .cockpit-planet-ops {
+  border-top-color: var(--pan-trim-soft);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbit-cockpit .cockpit-planet-ops :is(button, .button) {
+  border-color: var(--pan-trim);
+  border-radius: 3px;
+  background: var(--pan-key-bg);
+  color: var(--pan-heading);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbit-cockpit .cockpit-planet-ops button:not(:disabled):hover {
+  border-color: var(--pan-accent);
+  background: var(--pan-key-hover-bg);
+  color: #fff;
+}
+
+/* Bottom-Right Helm Lower: 3×2 Industrial Rocker Keys (upper bay stays open for future buttons) */
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-buttons {
+  right: calc(var(--pan-label) + 26px);
+  bottom: 12px;
+  width: calc(var(--pan-right) - var(--pan-label) - 12px);
+  height: clamp(54px, calc(var(--pan-h) - 102px), 84px);
+  min-height: 46px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: 1fr 1fr;
+  gap: 4px;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-key,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-key:is([data-claude-proxy=ports], [data-claude-proxy=home]) {
+  display: flex;
+  justify-content: center;
+  padding: 0 .25rem;
+  border: 1px solid var(--pan-key-border);
+  border-radius: 3px;
+  background: var(--pan-key-bg);
+  color: var(--pan-key-ink);
+  box-shadow: inset 0 1px 0 var(--pan-trim-sheen), 0 2px 0 var(--pan-key-shadow);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-key.ready {
+  color: var(--pan-key-ready-ink);
+  background: var(--pan-key-ready-bg);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-key.ready:hover {
+  background: var(--pan-key-hover-bg);
+}
+
+/* Bottom-Far-Right: Full-Height Guarded System Plate & Jump Switch */
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbit-cockpit .cockpit-system-label {
+  inset: auto 14px 12px auto !important;
+  width: var(--pan-label) !important;
+  height: calc(var(--pan-h) - 24px) !important;
+  padding: 8px 9px !important;
+  border: 1.5px solid var(--pan-trim);
+  border-radius: 4px;
+  background: var(--pan-well);
+  box-shadow: 0 0 0 3px var(--pan-bezel);
+  gap: 4px;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbit-cockpit .cockpit-system-label:has(.cockpit-jump) :is(.cockpit-system-status, .cockpit-system-region) {
+  display: block;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbit-cockpit .cockpit-system-label .cockpit-system-name {
+  color: var(--pan-heading);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbit-cockpit .cockpit-system-label .cockpit-system-status,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbit-cockpit .cockpit-system-label .cockpit-system-region {
+  color: var(--pan-muted);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbit-cockpit .cockpit-system-label .cockpit-jump {
+  max-height: 44px;
+  border-radius: 3px !important;
+  background: var(--pan-cta-bg) !important;
+  border: 1px solid var(--pan-cta-border) !important;
+  color: var(--pan-cta-ink) !important;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbit-cockpit .cockpit-next-system > button:first-child {
+  border-color: var(--pan-trim-soft);
+  background: var(--pan-row-stripe);
+  color: var(--pan-heading);
+}
+
+/* ============================================================================
+   PANORAMIC DECK SURVEY INSTRUMENTS: Ring Scanning, Spectrum Survey, Spectral Survey
+   ============================================================================ */
+
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art:has(> .orbit-cockpit) > :is(.orbital-tuning, .orbital-spectral, .ring-scanner) {
+  bottom: calc(var(--pan-h) + 14px) !important;
+  z-index: 4;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art:has(> .orbit-cockpit) > .orbital-spectral:not(:has(.mass-stage)) {
+  top: auto !important;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art:has(> .orbit-cockpit) > .orbital-first-found {
+  bottom: calc(var(--pan-h) + 10px);
+}
+
+/* 1) Ring Scanning (.ring-scanner) — keeps clear room on the left for the Back button */
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-object-detail.ring-scanner,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-object-detail.ring-scanner.spectrum-drag {
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(42rem, calc(100% - 196px));
+  padding: .55rem .85rem .5rem;
+  border: 1.5px solid var(--pan-trim);
+  border-radius: 5px;
+  background: var(--pan-crt);
+  color: var(--pan-ink);
+  box-shadow: 0 0 0 4px var(--pan-bezel), 0 0 0 5px var(--pan-bezel-line), 0 12px 28px rgba(0, 0, 0, 0.72), inset 0 0 26px var(--pan-crt-glow);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .ring-scanner .ring-scanner-heading h3 {
+  color: var(--pan-heading);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .ring-scanner .ring-scanner-heading small {
+  color: var(--pan-accent);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .ring-scanner .ring-frequency-label {
+  color: var(--pan-muted);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .ring-scanner .ring-frequency-label output {
+  color: var(--pan-accent);
+  font-weight: 700;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art .ring-scanner canvas.ring-spectrum {
+  background: var(--pan-canvas-well);
+  border: 1px solid var(--pan-trim-soft);
+  border-radius: 3px;
+  box-shadow: inset 0 0 14px rgba(0, 0, 0, 0.75);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .ring-scanner .ring-frequency-track {
+  background: repeating-linear-gradient(90deg, var(--pan-trim-soft) 0 1px, transparent 1px 5%) center bottom / calc(100% - 14px) .3rem no-repeat;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .ring-scanner .ring-frequency-track input::-webkit-slider-runnable-track {
+  height: 4px;
+  background: var(--pan-trim-soft);
+  border-radius: 2px;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .ring-scanner .ring-frequency-track input::-webkit-slider-thumb {
+  width: 10px;
+  height: 22px;
+  margin-top: -9px;
+  border: 1px solid var(--pan-thumb-border);
+  border-radius: 2px;
+  background: var(--pan-thumb-bg);
+  box-shadow: 0 0 10px var(--pan-accent-glow);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .ring-scanner .ring-frequency-track input::-moz-range-track {
+  height: 4px;
+  background: var(--pan-trim-soft);
+  border-radius: 2px;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .ring-scanner .ring-frequency-track input::-moz-range-thumb {
+  width: 10px;
+  height: 20px;
+  border: 1px solid var(--pan-thumb-border);
+  border-radius: 2px;
+  background: var(--pan-thumb-bg);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .ring-scanner #ring-extract {
+  margin-top: .3rem;
+  border: 1px solid var(--pan-cta-border);
+  border-radius: 3px;
+  background: var(--pan-cta-bg);
+  color: var(--pan-cta-ink);
+  font-weight: 800;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .ring-scanner #ring-extract:disabled {
+  border-color: var(--pan-btn-dis-border);
+  background: var(--pan-btn-dis-bg);
+  color: var(--pan-btn-dis-ink);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .ring-switcher {
+  border-bottom-color: var(--pan-trim-soft);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .ring-switcher button {
+  color: var(--pan-label-ink);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .ring-switcher button[aria-pressed=true] {
+  border-bottom-color: var(--pan-accent);
+  color: var(--pan-heading);
+}
+
+/* 2) Spectrum Survey (.orbital-tuning / .scan-console.spectrum-track) */
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-tuning {
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  width: min(44rem, calc(100% - 28px));
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-tuning .scan-console,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-tuning .spectrum-drag {
+  padding: .55rem .85rem .5rem;
+  border: 1.5px solid var(--pan-trim);
+  border-radius: 5px;
+  background: var(--pan-crt);
+  color: var(--pan-ink);
+  box-shadow: 0 0 0 4px var(--pan-bezel), 0 0 0 5px var(--pan-bezel-line), 0 12px 28px rgba(0, 0, 0, 0.72), inset 0 0 26px var(--pan-crt-glow);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-tuning .scan-head h3 {
+  color: var(--pan-heading);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-tuning .scan-head strong,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-tuning [data-scan-pass] {
+  color: var(--pan-accent);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-tuning #spectrum-scope {
+  border: 1px solid var(--pan-trim-soft);
+  border-radius: 3px;
+  background: var(--pan-canvas-well);
+  box-shadow: inset 0 0 14px rgba(0, 0, 0, 0.75);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-tuning input.spectrum-slider {
+  accent-color: var(--pan-slider);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-tuning .spectrum-progress {
+  height: 5px;
+  background: var(--pan-trim-track);
+  border-radius: 2px;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-tuning .spectrum-progress i {
+  background: var(--pan-prog-fill);
+  box-shadow: 0 0 8px var(--pan-accent-glow);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-tuning .spectrum-bars {
+  border-bottom-color: var(--pan-trim-soft);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-tuning .spectrum-bars [data-scan-bars] i {
+  background: var(--pan-bar-bg);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-tuning .spectrum-bars.holding::after {
+  background: var(--pan-accent);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-tuning .scan-status {
+  color: var(--pan-muted);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .scan-console.claude-scan-start {
+  animation: pan-scan-start 1.1s ease-out;
+}
+@keyframes pan-scan-start {
+  0% { box-shadow: 0 0 0 4px var(--pan-bezel), 0 0 0 6px var(--pan-accent), 0 0 26px var(--pan-accent-glow); }
+  100% { box-shadow: 0 0 0 4px var(--pan-bezel), 0 0 0 5px var(--pan-bezel-line), 0 12px 28px rgba(0, 0, 0, 0.72); }
+}
+
+/* 3) Spectral Survey (.orbital-spectral / .spectral-instrument / .mass-stage) */
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral:has(.spectral-instrument),
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral:has(.scan-console) {
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  width: min(44rem, calc(100% - 28px));
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .spectral-entry {
+  padding: .45rem 1rem;
+  border: 1.5px solid var(--pan-trim);
+  border-radius: 4px;
+  background: var(--pan-crt);
+  color: var(--pan-heading);
+  box-shadow: 0 0 0 3px var(--pan-bezel), 0 8px 22px rgba(0, 0, 0, 0.65);
+  text-shadow: 0 0 10px var(--pan-accent-glow);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .spectral-entry:hover {
+  border-color: var(--pan-accent);
+  background: var(--pan-bezel);
+  color: #fff;
+  text-decoration: none;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .spectral-instrument,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .scan-console {
+  padding: .55rem .85rem .5rem;
+  border: 1.5px solid var(--pan-trim);
+  border-radius: 5px;
+  background: var(--pan-crt);
+  color: var(--pan-ink);
+  box-shadow: 0 0 0 4px var(--pan-bezel), 0 0 0 5px var(--pan-bezel-line), 0 12px 28px rgba(0, 0, 0, 0.72), inset 0 0 26px var(--pan-crt-glow);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .spectral-instrument h3 {
+  color: var(--pan-heading);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .spectral-strength {
+  color: var(--pan-accent);
+  font-weight: 700;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .spectral-text-control {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0 .35rem;
+  border: 1px solid var(--pan-trim-soft);
+  border-radius: 3px;
+  background: var(--pan-key-bg);
+  color: var(--pan-heading);
+  line-height: 1;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .spectral-text-control:not(:disabled):hover {
+  border-color: var(--pan-accent);
+  background: var(--pan-key-hover-bg);
+  color: #fff;
+  text-decoration: none;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art .spectral-instrument canvas.remote-spectrum {
+  background: var(--pan-canvas-well);
+  border: 1px solid var(--pan-trim-soft);
+  border-radius: 3px;
+  box-shadow: inset 0 0 14px rgba(0, 0, 0, 0.75);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .spectral-temperature-scale,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .spectral-mass-scale {
+  color: var(--pan-muted);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .spectral-temperature-scale span:first-child { color: var(--pan-scale-cool); }
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .spectral-temperature-scale span:last-child { color: var(--pan-scale-hot); }
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .spectral-instrument input[type=range] {
+  accent-color: var(--pan-slider);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .spectral-instrument progress.spectral-lock {
+  accent-color: var(--pan-slider);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .reference-grid button {
+  border: 1px solid var(--pan-trim-soft);
+  border-radius: 3px;
+  background: var(--pan-key-bg);
+  color: var(--pan-heading);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .reference-grid button:hover {
+  border-color: var(--pan-accent);
+  background: var(--pan-key-hover-bg);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art:has(> .orbit-cockpit) > .orbital-spectral:has(.mass-stage) {
+  top: calc(var(--pan-top) + 12px) !important;
+  right: 14px !important;
+  bottom: calc(var(--pan-h) + 14px) !important;
+  left: auto !important;
+  transform: none !important;
+  width: clamp(10.5rem, 25%, 16rem);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral:has(.mass-stage) .spectral-instrument {
+  background: var(--pan-crt);
+}
+
+/* Responsive adjustments */
+@container flight-cockpit (max-width: 1120px) {
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbit-cockpit > * {
+    --pan-scope: clamp(148px, 31cqh, 214px);
+    --pan-right: clamp(220px, 34cqw, 300px);
+    --pan-label: clamp(114px, 15cqw, 150px);
+  }
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-strips {
+    width: calc(52% - 18px);
+  }
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-notify-wrap {
+    width: calc(48% - 20px);
+  }
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art:has(> .orbital-photo-open) .claude-notify-wrap {
+    width: calc(48% - 66px);
+  }
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-buttons {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-key:is([data-claude-proxy=ports], [data-claude-proxy=home]) {
+    display: none;
+  }
+}
+@container flight-cockpit (max-width: 740px) {
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbit-cockpit > * {
+    --pan-h: clamp(128px, 28cqh, 172px);
+    --pan-scope: clamp(126px, 28cqh, 168px);
+    --pan-right: clamp(134px, 30cqw, 175px);
+    --pan-label: var(--pan-right);
+  }
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-strips {
+    width: calc(100% - 28px);
+  }
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art:has(> .orbital-photo-open) .claude-strips {
+    width: calc(100% - 74px);
+  }
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-notify-wrap,
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art:has(> .orbital-photo-open) .claude-notify-wrap {
+    top: calc(var(--pan-top) + 8px);
+    right: 12px;
+    width: clamp(180px, 48cqw, 260px);
+  }
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-buttons { display: none; }
+}
+@media (max-width: 760px) {
+  #cockpit-layout-select {
+    min-width: 0;
+    max-width: 42vw;
+    font-size: .73rem;
+    padding: .3rem .4rem;
+  }
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-object-detail.ring-scanner,
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-object-detail.ring-scanner.spectrum-drag {
+    width: calc(100% - 24px);
+  }
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art:has(.ring-scanner) .orbital-picture-controls {
+    bottom: auto !important;
+    top: calc(var(--pan-top) + 10px) !important;
+  }
+}
