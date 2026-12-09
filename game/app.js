@@ -3104,7 +3104,7 @@ function systemArt(star, surveyed) {
       const draw = time => {
         if(stellarLayer){
           for(const body of bodies){
-            const period=52+body.index*7;
+            const period=260+body.index*35;
             const angle=body.planet.phase+time*(2*Math.PI/period);
             body.px=Math.cos(angle)*body.orbit;
             body.py=Math.sin(angle)*body.orbit*.31;
