@@ -11,6 +11,7 @@ let selected = state.location;
 let mirrorArrival=null;
 let orbitalFocus = null;
 let orbitalPhoto = null;
+let planetListSystem=null,planetListObserver=null;
 let cockpitStarIndex=0;
 let scoopCamera=false;
 let scoopDescent=null;
@@ -467,13 +468,52 @@ function acceptServer(data) {
   F.preserveEarthlikeCatalog(data.world?.preservedEarthlikeSystems ?? []);
   systemNames=new Map((data.systemNames||[]).map(entry=>[entry.id,entry]));
   if (serverReady) announceRescue(state, data.state);
+  const wasActive=serverPollingActive(state);
   state=data.state;serverRevision=data.revision;
+  if(serverReady&&wasActive!==serverPollingActive(state))scheduleServerPoll();
   if (passengerLock && !passengerNavigation(state).some(stop=>stop.id===passengerLock)) {
     if (selected === passengerLock) selected = state.location;
     passengerLock = null;
   }
   worldStore.hydrate(state.seed,data.systems);saveFlight();
 }
+const passiveChartFields=new Set(['credits','resources','log','portMarket','marketPrices']);
+
+function chartStateChanged(before,after,continuing) {
+  for(const name of new Set([...Object.keys(before),...Object.keys(after)])){
+    if(passiveChartFields.has(name)||(continuing&&name==='fuel'))continue;
+    let oldValue=before[name],newValue=after[name];
+    if(name==='cargo'&&!orbitalSignal){
+      oldValue=oldValue?.items;
+      newValue=newValue?.items;
+    }
+    if(name==='home'){
+      const structural=home=>home&&({...home,routes:home.routes?.map(({updatedAt,buffer,...route})=>route)});
+      oldValue=structural(oldValue);
+      newValue=structural(newValue);
+    }
+    if(JSON.stringify(oldValue)!==JSON.stringify(newValue))return true;
+  }
+  return false;
+}
+
+const serverPollingActive=flightState=>Boolean(flightState.scoop||flightState.freightRuns?.length||Object.keys(flightState.home?.jobs??{}).length);
+let serverPollTimer;
+function scheduleServerPoll() {
+  clearTimeout(serverPollTimer);
+  if(!serverReady||document.hidden)return;
+  const active=serverPollingActive(state);
+  serverPollTimer=setTimeout(async()=>{
+    await refreshServer();
+    scheduleServerPoll();
+  },active?5000:20000);
+}
+document.addEventListener('visibilitychange',()=>{
+  scheduleServerPoll();
+  if(!document.hidden)refreshServer();
+});
+window.addEventListener('focus',()=>{if(!document.hidden)refreshServer();});
+
 async function refreshServer() {
   if(!serverReady||commandBusy||refreshing||puzzle)return;
   refreshing=true;
@@ -481,8 +521,10 @@ async function refreshServer() {
     const data=await FrontierOnline.refresh();
     const continuing=state.scoop&&state.scoop.startedAt===data.state.scoop?.startedAt;
     const displayed=continuing?{...state,fuel:data.state.fuel}:state;
-    const changed=JSON.stringify(displayed)!==JSON.stringify(data.state) ||
-      JSON.stringify([...systemNames.values()])!==JSON.stringify(data.systemNames||[]);
+    const namesChanged=JSON.stringify([...systemNames.values()])!==JSON.stringify(data.systemNames||[]);
+    const changed=namesChanged||JSON.stringify(displayed)!==JSON.stringify(data.state);
+    const redraw=namesChanged||(changed&&(view!=='chart'||chartStateChanged(state,data.state,continuing)));
+    const notifyChanged=JSON.stringify(state.log)!==JSON.stringify(data.state.log);
     const collection=state.scoop;
     const beforeArrival={location:state.location,interstice:state.interstice,sighting:state.mirrorSighting};
     acceptServer(data);
@@ -491,8 +533,17 @@ async function refreshServer() {
       finishScoopCamera(collection);
       if(data.message)$('feedback').textContent=data.message;
     }
-    if(changed)render();
-    else if(view==='chart')showDiscoveryCredit(selected);
+    if(redraw)render();
+    else if(view==='chart'){
+      if(changed){
+        renderFlightReadouts();
+        updateCockpitFuel(harvestNow());
+      }
+      if(notifyChanged&&!claudeNotifyOpen){
+        for(const wrap of document.querySelectorAll('.claude-notify-wrap'))wrap.outerHTML=claudeNotifyMarkup();
+      }
+      showDiscoveryCredit(selected);
+    }
   }
   catch(e){$('save-status').textContent=e.status===401?'Session expired · reload to sign in':'Server unavailable · actions require connection';}
   finally{refreshing=false;}
@@ -853,6 +904,10 @@ let mapDrag=null;
 let mapFrame=0;
 let suppressMapClick=false;
 const fogLayer=document.createElement('canvas');
+let chartViewportCache=null;
+const chartNodeElements=new Map();
+const chartNodeTemplate=document.createElement('template');
+let chartIntersticePin=null;
 const baseChartScale=(width,height)=>Math.min(width/72,height/60);
 function chartScale(width,height){return baseChartScale(width,height)*mapZoom;}
 function chartZoomFloor(){
@@ -1033,12 +1088,16 @@ function paintChartCloud(ctx,patch,x,y,scale){
   ctx.font='600 12px system-ui';ctx.textAlign='center';ctx.fillStyle='#ffe0cf';
   ctx.fillText(patch.name,x(patch),y(patch)-radius*.55);
 }
-let chartOriginsState,chartOrigins;
+let chartOriginsState,chartOrigins,chartTopology;
 const navPosition=()=>state.interstice??F.worldPoint(F.originFor(state));
 function chartExploredOrigins(){
   if(chartOriginsState!==state){
-    chartOrigins=F.exploredOrigins(state);
-    if(state.interstice)chartOrigins=[...chartOrigins,state.interstice];
+    const topology=JSON.stringify([state.seed,state.galaxy,state.sector,state.interstice?.x,state.interstice?.y,state.visited]);
+    if(chartTopology!==topology){
+      chartTopology=topology;
+      chartOrigins=F.exploredOrigins(state);
+      if(state.interstice)chartOrigins=[...chartOrigins,state.interstice];
+    }
     chartOriginsState=state;
   }
   return chartOrigins;
@@ -1061,6 +1120,34 @@ function moveMap(center){
   mapCenter=clampMapToExplored(center,origins.length?origins:[F.worldPoint(F.originFor(state))]);
   if(!mapFrame)mapFrame=requestAnimationFrame(()=>{mapFrame=0;if(view==='chart')renderMap();});
 }
+function chartMapViewport(center,width,height,scale,origins) {
+  const prior=chartViewportCache;
+  const padX=Math.ceil(width*.30),padY=Math.ceil(height*.30);
+  if(prior?.origins===origins&&prior.width===width&&prior.height===height&&prior.scale===scale&&
+      Math.abs(center.x-prior.center.x)*scale<=padX&&Math.abs(center.y-prior.center.y)*scale<=padY)return prior;
+  fogLayer.width=Math.ceil(width)+2*padX;
+  fogLayer.height=Math.ceil(height)+2*padY;
+  const radius=Math.hypot(fogLayer.width,fogLayer.height)/2/scale+3;
+  const reveals=origins.filter(point=>F.distance(point,center)<=radius+F.revealRange);
+  const candidates=F.visibleCatalog(state,center,radius,reveals).map(star=>({star,point:F.worldPoint(star)}));
+  const fog=fogLayer.getContext('2d');
+  const r=F.revealRange*scale;
+  fog.fillStyle='#050914e0';
+  fog.fillRect(0,0,fogLayer.width,fogLayer.height);
+  fog.globalCompositeOperation='destination-out';
+  fog.beginPath();
+  for(const point of reveals){
+    const x=width/2+padX+(point.x-center.x)*scale;
+    const y=height/2+padY+(point.y-center.y)*scale;
+    fog.moveTo(x+r,y);
+    fog.arc(x,y,r,0,Math.PI*2);
+  }
+  fog.fill();
+  fog.globalCompositeOperation='source-over';
+  chartViewportCache={origins,width,height,scale,center:{...center},padX,padY,candidates};
+  return chartViewportCache;
+}
+
 function renderMap(){
   const surface=canvas('map-art');
   if(!surface)return;
@@ -1072,17 +1159,12 @@ function renderMap(){
   const scale=baseChartScale(width,height)*(flight?.zoom ?? mapZoom);
   const x=point=>width/2+(point.x-center.x)*scale;
   const y=point=>height/2+(point.y-center.y)*scale;
-  const radius=Math.hypot(width,height)/2/scale+3;
-  const origins=chartExploredOrigins().filter(point=>F.distance(point,center)<=radius+F.revealRange);
-  if(!origins.length)origins.push(origin);
-  const viewport=F.visibleCatalog(state,center,radius,origins).filter(star=>{
-    const point=F.worldPoint(star);
-    return origins.some(center=>F.distance(center,point)<=F.revealRange)&&
-      x(point)>-16&&x(point)<width+16&&y(point)>-16&&y(point)<height+16;
-  });
+  const explored=chartExploredOrigins();
+  const cached=chartMapViewport(center,width,height,scale,explored.length?explored:[origin]);
+  const viewport=cached.candidates.filter(({point})=>x(point)>-16&&x(point)<width+16&&y(point)>-16&&y(point)<height+16);
   backdrop(ctx,width,height,265,[state.seed,state.galaxy,state.sector].join('/'));
   const clouds = new Map();
-  const cells = new Set(viewport.map(star => F.address(star.id).cell));
+  const cells = new Set(viewport.map(({star}) => F.address(star.id).cell));
   for (const cell of cells) {
     const cloud = F.nebulaPatch(state.seed, state.galaxy, state.sector, cell);
     if (cloud) clouds.set(cloud.name, cloud);
@@ -1093,20 +1175,7 @@ function renderMap(){
   for(let a=mod(x({x:0}),grid);a<width;a+=grid){ctx.moveTo(a,0);ctx.lineTo(a,height);}
   for(let a=mod(y({y:0}),grid);a<height;a+=grid){ctx.moveTo(0,a);ctx.lineTo(width,a);}
   ctx.stroke();
-  // Clip fog on a separate layer so the stars and grid stay intact.
-  if(fogLayer.width!==Math.ceil(width)||fogLayer.height!==Math.ceil(height)){
-    fogLayer.width=Math.ceil(width);fogLayer.height=Math.ceil(height);
-  }
-  const fog=fogLayer.getContext('2d');
-  fog.clearRect(0,0,width,height);
-  fog.fillStyle='#050914e0';fog.fillRect(0,0,width,height);
-  fog.globalCompositeOperation='destination-out';
-  fog.fillStyle='#fff';
-  for(const point of origins){
-    fog.beginPath();fog.arc(x(point),y(point),F.revealRange*scale,0,Math.PI*2);fog.fill();
-  }
-  fog.globalCompositeOperation='source-over';
-  ctx.drawImage(fogLayer,0,0,width,height);
+  ctx.drawImage(fogLayer,(cached.center.x-center.x)*scale-cached.padX,(cached.center.y-center.y)*scale-cached.padY);
   const nodes = $('nodes');
   nodes.hidden = Boolean(flight);
   if(flight){
@@ -1116,8 +1185,7 @@ function renderMap(){
       if(flight.phase==='transit'||flight.phase==='arrival')paintJumpWake(overlay.ctx,flight,x,y);
       if(flight.phase!=='arrival')paintJumpShip(overlay,flight);
     }
-    for(const star of viewport) {
-      const point=F.worldPoint(star);
+    for(const {star,point} of viewport) {
       disc(ctx,x(point),y(point),2,surveyedAt(star.id)?F.classes[star.type]:'#a8b8d5');
     }
     return;
@@ -1178,19 +1246,50 @@ function renderMap(){
   }
   ctx.restore();
   const rescueStops = new Set(passengerNavigation(state).map(stop=>stop.id));
-  $('nodes').innerHTML=viewport.map(node=>{
-    const point=F.worldPoint(node),seen=surveyedAt(node.id),classified=state.deepScans?.[node.id];
+  const visible=new Set();
+  for(const {star:node,point} of viewport){
+    visible.add(node.id);
+    const seen=surveyedAt(node.id),classified=state.deepScans?.[node.id];
     const selectedNode=node.id===selected,isHere=!midpoint&&!flight&&node.id===here.id,isHome=state.home?.system===node.id;
     const distant=F.distance(origin,point)>32;
     const disk=seen&&F.stellarDisk(state.seed,node);
     const flags=(rescueStops.has(node.id)?'rescue-stop ':'')+(seen?'seen ':classified?'classified ':'')+(isHere?'here ':'')+(distant?'distant ':'')+(selectedNode?'selected ':'')+((node.coolRemnant||['Brown dwarf','Rogue system'].includes(node.type))?'dim-primary':(['Red supergiant','Blue supergiant','Pulsar','Quasar'].includes(node.type)?'bright-primary':''));
-    return button('<i></i>'+(rescueStops.has(node.id)?'<span class="rescue-map-mark" aria-hidden="true">+</span>':'')+(isHome?'<span class="map-home" aria-hidden="true">⌂</span>':'')+
+    const markup=button('<i></i>'+(rescueStops.has(node.id)?'<span class="rescue-map-mark" aria-hidden="true">+</span>':'')+(isHome?'<span class="map-home" aria-hidden="true">⌂</span>':'')+
       (disk?'<span class="map-disk" aria-hidden="true"></span>':'')+
       '<span class="node-label">'+systemName(node)+'</span>','select',node.id,'',
       'id="node-'+node.id+'" class="node '+flags+'" aria-pressed="'+selectedNode+'" aria-label="'+systemName(node)+
-      (isHome?', homebase system':'')+(rescueStops.has(node.id)?', survivor drop-off':'')+'"'+' style="left:'+x(point)+'px;top:'+y(point)+'px;--star:'+
-      (seen?F.classes[node.type]:'#9faecc')+'"');
-  }).join('')+(midpoint?'<span class="interstice-map-pin" style="left:'+x(midpoint)+'px;top:'+y(midpoint)+'px" aria-label="Current position: In-Between">◇<small>In-Between</small></span>':'');
+      (isHome?', homebase system':'')+(rescueStops.has(node.id)?', survivor drop-off':'')+'" style="--star:'+(seen?F.classes[node.type]:'#9faecc')+'"');
+    let entry=chartNodeElements.get(node.id);
+    if(entry?.markup!==markup){
+      chartNodeTemplate.innerHTML=markup;
+      const element=chartNodeTemplate.content.firstElementChild;
+      if(entry)entry.element.replaceWith(element);else nodes.append(element);
+      entry={element,markup};
+      chartNodeElements.set(node.id,entry);
+    }
+    entry.element.style.left=x(point)+'px';
+    entry.element.style.top=y(point)+'px';
+  }
+  for(const [id,entry] of chartNodeElements){
+    if(visible.has(id))continue;
+    entry.element.remove();
+    chartNodeElements.delete(id);
+  }
+  if(midpoint){
+    if(!chartIntersticePin){
+      const pin=document.createElement('span');
+      pin.className='interstice-map-pin';
+      pin.setAttribute('aria-label','Current position: In-Between');
+      pin.innerHTML='◇<small>In-Between</small>';
+      nodes.append(pin);
+      chartIntersticePin=pin;
+    }
+    chartIntersticePin.style.left=x(midpoint)+'px';
+    chartIntersticePin.style.top=y(midpoint)+'px';
+  }else if(chartIntersticePin){
+    chartIntersticePin.remove();
+    chartIntersticePin=null;
+  }
 }
 const bookmarkDialog=$('bookmarks-dialog');
 let bookmarkEditId=null, bookmarkDragId=null, bookmarkOrder=[];
@@ -1388,9 +1487,11 @@ function updateClaudeStrips(){
   const r=claudeStripReadings();
   for(const strip of document.querySelectorAll('.claude-strip')){
     const [value,text]=r[strip.dataset.strip];
-    strip.querySelector('i').style.width=Math.min(100,100*value)+'%';
-    strip.querySelector('b').setAttribute('aria-valuenow',Math.round(100*Math.min(1,value)));
-    strip.querySelector('output').textContent=text;
+    const fill=strip.querySelector('i'),meter=strip.querySelector('b'),output=strip.querySelector('output');
+    const width=Math.min(100,100*value)+'%',reading=String(Math.round(100*Math.min(1,value)));
+    if(fill.style.width!==width)fill.style.width=width;
+    if(meter.getAttribute('aria-valuenow')!==reading)meter.setAttribute('aria-valuenow',reading);
+    if(output.textContent!==text)output.textContent=text;
   }
 }
 // Flight buttons forward to the controls the chart already renders, so game rules stay in one place.
@@ -1415,8 +1516,8 @@ const claudeProxies={
   ports:{label:'Ports',find:()=>document.querySelector('#chart [data-action="port-contact"]:not(:disabled)'),go:el=>{el.scrollIntoView({block:'center',behavior:'smooth'});el.focus({preventScroll:true});}},
   home:{label:'Home',find:()=>document.querySelector('#chart [data-action="plan-mode"][data-value="home"]:not(:disabled)')},
 };
-function claudeButtonsMarkup(){
-  return '<div class="claude-buttons" role="group" aria-label="Flight controls">'+Object.entries(claudeProxies).map(([key,{label}])=>
+function claudeButtonsMarkup(orbit){
+  return '<div class="claude-buttons" role="group" aria-label="Flight controls">'+orbit+Object.entries(claudeProxies).map(([key,{label}])=>
     '<button type="button" class="claude-key" data-claude-proxy="'+key+'"><i aria-hidden="true"></i>'+label+'</button>').join('')+'</div>';
 }
 function syncClaudeCockpit(){
@@ -1516,11 +1617,11 @@ document.addEventListener('keydown',event=>{
   setClaudeNotify(false);
   document.querySelector('[data-claude-notify]')?.focus({preventScroll:true});
 });
-function claudeCockpitMarkup(){
+function claudeCockpitMarkup(orbit){
   if(!claudeCockpit())return '';
   setTimeout(refreshClaudeSocial);
   return '<div class="claude-frame" aria-hidden="true"><i class="claude-rail"></i><i class="claude-corner claude-corner-left"></i><i class="claude-corner claude-corner-right"></i>'+
-    '<i class="claude-dash"></i><i class="claude-console"></i></div>'+claudeNotifyMarkup()+claudeStripsMarkup()+claudeButtonsMarkup();
+    '<i class="claude-dash"></i><i class="claude-console"></i></div>'+claudeNotifyMarkup()+claudeStripsMarkup()+claudeButtonsMarkup(orbit);
 }
 
 function bindCockpitNav(nav){
@@ -1794,7 +1895,8 @@ function cockpitConsole(name,content,controls={}) {
   const status=controls.status?'<small class="cockpit-system-status">'+controls.status+'</small>':'';
   const region=controls.region?'<small class="cockpit-system-region">'+controls.region+'</small>':'';
   const frameClass=controls.fitted?'orbit-cockpit cockpit-nav-frame':'orbit-cockpit';
-  const console='<div class="'+frameClass+'"'+attributes+'>'+claudeCockpitMarkup()+cockpitStatusMarkup()+cockpitFuelMarkup(controls.fuelCost)+'<div class="cockpit-console-base">'+
+  const orbit=controls.orbitList?planetListButton(controls.orbitList):'';
+  const console='<div class="'+frameClass+'"'+attributes+'>'+claudeCockpitMarkup(orbit)+(orbit?planetListButton(controls.orbitList,true):'')+cockpitStatusMarkup()+cockpitFuelMarkup(controls.fuelCost)+'<div class="cockpit-console-base">'+
     '<div class="cockpit-frame-art" aria-hidden="true"><i></i><i></i><i></i></div>'+
     '<aside class="cockpit-screen cockpit-readout" aria-label="Cockpit readout">'+content+'</aside>'+
     '<div class="cockpit-system-label">'+status+
@@ -1902,6 +2004,45 @@ function systemOrbitalAngle(star) {
   return Math.min(orbitalPlaneAngle(star.id),maxDegrees*Math.PI/180);
 }
 
+function planetListButton(system,fallback=false){
+  return '<button type="button" class="claude-key ready orbit-list-toggle'+(fallback?' orbit-list-fallback':'')+
+    '" data-planet-list-toggle aria-label="Orbit planet list" aria-controls="orbit-planet-list" aria-expanded="'+
+    (planetListSystem===system)+'"><i aria-hidden="true"></i>Orbit</button>';
+}
+
+function planetListMarkup(star){
+  return '<aside class="orbit-planet-list" id="orbit-planet-list" aria-label="Planets"'+(planetListSystem!==star.id?' hidden':'')+
+    '><header><h3>Planets</h3><button type="button" data-planet-list-close aria-label="Close planet list">×</button></header>'+
+    '<ol>'+star.planets.map((planet,index)=>{
+      const name=planet.name.startsWith(star.name+' ')?systemName(star)+planet.name.slice(star.name.length):planet.name;
+      return '<li><button type="button" data-orbital="body-'+index+'"><canvas class="orbit-planet-thumb" width="72" height="56" aria-hidden="true" data-planet-thumb="'+index+'"></canvas>'+
+        '<span><strong>'+portEscape(name)+'</strong><small>'+portEscape(oceanDisplayType(planet.type,planet.name))+'</small></span></button></li>';
+    }).join('')+'</ol></aside>';
+}
+
+function paintPlanetList(star){
+  planetListObserver?.disconnect();
+  planetListObserver=null;
+  const panel=$('orbit-planet-list');
+  if(!panel||panel.hidden)return;
+  const observer=new IntersectionObserver(entries=>{
+    if(planetListObserver!==observer)return;
+    for(const entry of entries){
+      if(!entry.isIntersecting)continue;
+      const thumbnail=entry.target;
+      const planet=star.planets[Number(thumbnail.dataset.planetThumb)];
+      const rings=visiblePlanetRings(planet.rings,planet.name,planet.type);
+      paintBody(thumbnail.getContext('2d'),36,28,rings?15:23,planet.type,planet.name,rings);
+      thumbnail.dataset.painted='true';
+      observer.unobserve(thumbnail);
+    }
+  },{root:panel.querySelector('ol'),rootMargin:'52px'});
+  planetListObserver=observer;
+  for(const thumbnail of panel.querySelectorAll('[data-planet-thumb]')){
+    if(!thumbnail.dataset.painted)planetListObserver.observe(thumbnail);
+  }
+}
+
 function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,remoteSurvey,planetOps,planetContacts) {
   if(surveyed)star=withRareStellarDisk(star);
   if(orbitalPhoto?.id===star.id)return '<dialog class="system-art orbital-photo" aria-label="Orbital photograph. Press Escape or double-tap the scene to exit.">'+
@@ -1927,7 +2068,8 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
   const collectionView=cockpit=>'<div class="system-art scoop-camera"><canvas id="system-art" role="img" aria-label="Fuel collection flight"></canvas>'+cockpit+
     '<div class="orbital-picture-controls scoop-flight-controls"><button type="button" data-scoop-camera="off">Back to Orbit</button>'+
     (scoopExit?'':stopCollectionButton(F.giantBody(collection.type)?'Stop skimming':'Stop collection','class="scoop-stop"'))+'</div>'+coreTuningMarkup(collection)+'</div>';
-  const cockpitControls={...cockpitContext,bookmark,jump:quote&&known?button('JUMP','jump',star.id,state.battle?'Finish the engagement first.':quote.error,
+  const orbitList=surveyed&&!collection&&star.planets.length?star.id:null;
+  const cockpitControls={...cockpitContext,orbitList,bookmark,jump:quote&&known?button('JUMP','jump',star.id,state.battle?'Finish the engagement first.':quote.error,
     'class="cockpit-jump" aria-label="Jump to selected system"'):''};
   const systemReadout=(nav=false)=>cockpitConsole(systemName(star),orbitalStats([
     '<div class="system-owner-row" hidden><dt><span aria-hidden="true">⌂</span> Owned by</dt><dd id="system-owners" data-system="'+star.id+'"></dd></div>',
@@ -1937,7 +2079,8 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
     surveyed&&star.disk&&orbitalStat('⊚','Disk',star.diskRadiusAu&&star.type==='Protostar'?'Protoplanetary':star.disk==='asteroid-belt'?'Asteroid belt':'Debris'),
   ]) + (!orbitalFocus&&surveyed?'<small id="system-discovery" data-system="'+star.id+'" hidden></small>':''),{...cockpitControls,nav});
   const canvas='<div class="system-art"><canvas id="system-art" role="img" aria-label="Orbital view"></canvas>'+
-    (surveyed?'<button type="button" class="orbital-photo-open" data-photo-open title="Orbital photo" aria-label="Orbital photo"></button>':'')+'</div>';
+    (surveyed?'<button type="button" class="orbital-photo-open" data-photo-open title="Orbital photo" aria-label="Orbital photo"></button>':'')+
+    (orbitList?planetListMarkup(star):'')+'</div>';
   if(!surveyed){
     if(collection)return collectionView(systemReadout());
     const scan=surveyConsole?'<div class="orbital-tuning">'+surveyConsole+'</div>':
@@ -2334,7 +2477,7 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
     else animate(art,draw);
     return;
   }
-  if(compactMode==='disk')bendBlackHoleLight(ctx,x,y,r*1.22,type);
+  if(compactMode==='disk')bendBlackHoleLight(ctx,x,y,r*1.22,type,state.seed+'/'+star.id);
   if(compactMode){
     const active=star.type==='Binary black hole'||object.key!=='primary'||blackHoleActive(star);
     const draw=time=>{
@@ -2674,6 +2817,7 @@ function systemArt(star, surveyed) {
   const companionRadius=companionPlaneRadius*companionScale;
   const formulaOne=star.id===formulaOneId;
   const enlargePlanets=formulaOne&&formulaOnePlanetsLarge&&star.companions.length>0;
+  const smallestPlanet=enlargePlanets?Math.min(...star.planets.map(planet=>planet.diameterKm??12742)):1;
   const planetClarity=approach?.phase==='transit'?.62+.38*easeJump(Math.max(0,(approach.progress-.68)/.32)):1;
   // Planets stay dark until the system's own spectrum tuning, including after a remote Spectral Survey.
   const bodyReveal=surveyed?1:tuning?.bodyReveal??0;
@@ -2681,7 +2825,7 @@ function systemArt(star, surveyed) {
   const compactFraming=(supermassive ? 1 : Math.min(1,framing/2.5))*(star.compactScale ?? 1);
   if (size===1 && compactMode==='disk') {
     const lensRadius=Math.min(width*.43,height*(supermassive?.40:.32))*Math.max(.7,compactFraming)*visualSize;
-    bendBlackHoleLight(ctx,x,y,lensRadius,star.type);
+    bendBlackHoleLight(ctx,x,y,lensRadius,star.type,state.seed+'/'+star.id);
   }
   const diskSpan=compactMotionSpan(star.type,compactMode,compactArtRadius(star.type,width,height),star.id);
   const horizonFraction=star.type==='Binary black hole'?.117:blackHoleActive(star)?.22:.16;
@@ -2713,7 +2857,7 @@ function systemArt(star, surveyed) {
       const normalRadius=F.giantBody(planet.type)?5:3.4;
       const diameter=planet.diameterKm??12742;
       const radius=enlargePlanets
-        ? companionPlaneRadius*Math.max(.26,Math.min(.40,.34*(diameter/20000)**.1))
+        ? starRadius*.05*Math.min(1.48,(diameter/smallestPlanet)**.09)
         : compactMode==='disk'
         ? Math.min(normalRadius,Math.max(.85/framing,horizonRadius*Math.min(.52,(diameter/horizonDiameter)**.42)))
         : solarDiameters>=20
@@ -3899,6 +4043,18 @@ function renderChart() {
       document.querySelector('[data-scoop-camera]')?.focus({preventScroll:true});
       return;
     }
+    const orbitToggle=event.target.closest('[data-planet-list-toggle]');
+    if(orbitToggle||event.target.closest('[data-planet-list-close]')){
+      const panel=$('orbit-planet-list');
+      if(!panel)return;
+      const open=Boolean(orbitToggle)&&panel.hidden;
+      planetListSystem=open?star.id:null;
+      panel.hidden=!open;
+      for(const control of $('inspect').querySelectorAll('[data-planet-list-toggle]'))control.setAttribute('aria-expanded',String(open));
+      paintPlanetList(star);
+      if(!open&&!orbitToggle)[...$('inspect').querySelectorAll('[data-planet-list-toggle]')].find(button=>button.offsetWidth)?.focus({preventScroll:true});
+      return;
+    }
     if(event.target.closest('[data-photo-close]')){
       closeOrbitalPhoto();
       return;
@@ -3923,6 +4079,7 @@ function renderChart() {
     if(!control)return;
     selectOrbitalObject({...star,previousOrbitalKey:orbitalFocus?.key},control.dataset.orbital);
   };
+  paintPlanetList(star);
   showDiscoveryCredit(star.id);
   wireSpectrum(star);
   wireRemoteSurvey(star);
@@ -4809,14 +4966,23 @@ function render() {
   if (!serverReady) return;
   if (view !== 'chart'){stopOrbitalAudio();FlightAudio.stopSkim();}
 
+  renderFlightReadouts();
+  for (const tab of document.querySelectorAll('[data-view]')) tab.setAttribute('aria-pressed', String(tab.dataset.view === view));
+  for (const id of ['chart', 'atlas', 'ship', 'homebase','missions','journal','economy','library','catalogue','arena','profile']) $(id).hidden = id !== view;
+  renderActiveView();
+}
+
+function renderFlightReadouts(){
   const holdLimits = logistics.holdLimits(state);
   $('telemetry').innerHTML = F.resources.map((name,i)=>telemetryReadout(['alloy','crystal','exotics'][i],name,state.cargo.materials[i]+'/'+holdLimits[i])).join('')+
     '<button type="button" class="economy-wallet" data-view="economy" title="Morrows">'+formatMorrows(FrontierPorts.wallet(state))+'</button>'+
     '<span id="telemetry-passengers"></span>'+
     (state.scoop ? '<span class="scoop-hud">' + fuelSymbol + ' <strong data-scoop-clock>' + scoopClock() + '</strong></span>' : '');
   renderPassengerHud();
-  for (const tab of document.querySelectorAll('[data-view]')) tab.setAttribute('aria-pressed', String(tab.dataset.view === view));
-  for (const id of ['chart', 'atlas', 'ship', 'homebase','missions','journal','economy','library','catalogue','arena','profile']) $(id).hidden = id !== view;
+  $('telemetry').querySelector('[data-view="economy"]').setAttribute('aria-pressed', String(view==='economy'));
+}
+
+function renderActiveView(){
   if (view === 'chart') renderChart();
   if (view === 'ship') renderShip();
   if (view === 'homebase') renderHomebase();
@@ -5335,7 +5501,7 @@ window.addEventListener('beforeinstallprompt', event => {
     main.hidden=false;
     placeFlightHeader();
     render();
-    setInterval(refreshServer,5000);
+    scheduleServerPoll();
   }catch(error){
     serverReady=false;
     main.hidden=true;

@@ -2031,13 +2031,19 @@ function paintPolarBeamSample(ctx,pulsar,inclination,tilt,orientation,spin,span,
   ctx.restore();
 }
 
-function bendBlackHoleLight(ctx,x,y,radius,type) {
+let lensedBackdrop=null;
+function bendBlackHoleLight(ctx,x,y,radius,type,skyKey) {
   const scale=ctx.getTransform().a;
   const centerX=Math.round(x*scale),centerY=Math.round(y*scale);
   const reach=Math.floor(Math.min(radius*1.35*scale,centerX,centerY,ctx.canvas.width-centerX,ctx.canvas.height-centerY));
   if (reach<4) return;
   const size=reach*2;
   const left=centerX-reach,top=centerY-reach;
+  const key=skyKey?[skyKey,ctx.canvas.width,ctx.canvas.height,type,left,top,reach].join('/'):null;
+  if(key&&lensedBackdrop?.key===key){
+    ctx.putImageData(lensedBackdrop.image,left,top);
+    return;
+  }
   const background=ctx.getImageData(left,top,size,size);
   const lensed=ctx.createImageData(size,size);
   lensed.data.set(background.data);
@@ -2060,6 +2066,7 @@ function bendBlackHoleLight(ctx,x,y,radius,type) {
       lensed.data[out+channel]=top*(1-fy)+bottom*fy;
     }
   }
+  if(key)lensedBackdrop={key,image:lensed};
   ctx.putImageData(lensed,left,top);
 }
 
@@ -2307,6 +2314,25 @@ function paintAccretionDisk(ctx,span,time,phase,palette,paintShadows,frontOpacit
   ctx.globalAlpha=1;
 }
 
+let coreDiskTexture=null;
+function paintCachedCoreDisk(ctx,span,phase,palette,frontOpacity) {
+  const scale=Math.hypot(ctx.getTransform().a,ctx.getTransform().b);
+  const textureScale=Math.min(scale,1000/(span*2.35));
+  const key=[span,textureScale,phase,frontOpacity,...palette].join('/');
+  if(coreDiskTexture?.key!==key){
+    const image=document.createElement('canvas');
+    image.width=Math.ceil(span*2.35*textureScale);
+    image.height=Math.ceil(span*2.15*textureScale);
+    const paint=image.getContext('2d');
+    paint.translate(image.width/2,image.height/2);
+    paint.scale(textureScale,textureScale);
+    paintAccretionDisk(paint,span,0,phase,palette,undefined,frontOpacity);
+    coreDiskTexture={key,image,width:image.width/textureScale,height:image.height/textureScale};
+  }
+  const {image,width,height}=coreDiskTexture;
+  ctx.drawImage(image,-width/2,-height/2,width,height);
+}
+
 function paintMagnetarJets(ctx,span,time,phase,color) {
   const spin=phase+time*8.4;
   ctx.save();
@@ -2512,7 +2538,8 @@ function paintCompactMotion(ctx, x, y, type, id, time, maxRadius, active = true,
         }
       },diskFrontOpacity);
     } else if (active) {
-      paintAccretionDisk(ctx,span,time,phase,palette,undefined,diskFrontOpacity);
+      if(id==='0:0:520:0')paintCachedCoreDisk(ctx,span,phase,palette,diskFrontOpacity);
+      else paintAccretionDisk(ctx,span,time,phase,palette,undefined,diskFrontOpacity);
       if(type==='Supermassive black hole')paintSupermassiveHighlights(ctx,span,time||0,id);
       else if(type==='Quasar')paintQuasarHighlights(ctx,span,time||0,phase);
     }

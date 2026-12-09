@@ -555,6 +555,7 @@ html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-key.ready {
   color: var(--pan-key-ready-ink);
   background: var(--pan-key-ready-bg);
 }
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-key.orbit-list-toggle { min-height:28px; }
 html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-key.ready:hover {
   background: var(--pan-key-hover-bg);
 }
