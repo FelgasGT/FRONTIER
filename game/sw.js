@@ -1,4 +1,4 @@
-const cacheName = 'frontier-shell-dir-shield-v1';
+const cacheName = 'frontier-shell-orbit-performance-v1';
 const shell = ['./index.html', './style.css?v=171', './cockpit-layouts.css?v=2', './engine.js?v=83', './logistics.js?v=34', './modules.js?v=24',
   './contracts.js?v=10','./planner.js?v=6','./world-store.js?v=2','./rings.js?v=2','./art.js?v=155',
   './shipview.js?v=14', './clanbase.js?v=7', './base.js?v=32', './online.js?v=10', './dossiers.js?v=1', './audio.js?v=27', './comets.js?v=1', './catalogue.js?v=14', './combat.js?v=19', './ports.js?v=9', './oddities.js?v=9', './social.js?v=3', './career.js?v=4', './cockpit-layouts.js?v=1', './app.js?v=293', './manifest.webmanifest', './fitting-pathfinder-relief.webp', './fitting-pathfinder-racer.webp', './fitting-pathfinder-heavy.webp', './fitting-survey-farms.webp', './fitting-components.webp', './fitting-equipment.webp', './fitting-countermeasures.webp',
