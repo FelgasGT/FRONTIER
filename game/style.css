@@ -1361,7 +1361,7 @@ dialog.orbital-photo::backdrop { background:#03060e; }
 .fitting-defense-art{background-image:url("fitting-countermeasures.webp");background-size:200% 200%}
 .fitting-large-weapons-art{background-image:url("fitting-large-weapons.webp");background-size:200% 200%}
 .fitting-mining-art{background:url("fitting-mining.webp") var(--art-x) 0 / 200% 100% no-repeat}
-.fitting-module-art.fitting-preview-icon{background:none;filter:drop-shadow(0 2px 3px #0009)}
+.fitting-module-art.fitting-hardware-art{background:none;object-fit:contain;filter:drop-shadow(0 2px 3px #0009)}
 .shield-directional-art{filter:hue-rotate(70deg);clip-path:polygon(5% 0,95% 0,100% 72%,72% 100%,28% 100%,0 72%)}
 .storage-art-1{filter:saturate(.7) brightness(.9)}
 .storage-art-2{filter:hue-rotate(20deg) contrast(1.12)}
@@ -1460,6 +1460,9 @@ dialog.orbital-photo::backdrop { background:#03060e; }
 }
 .ship-antenna-farms i:first-child{transform:scaleX(-1)}
 .ship-antenna-farms.survey-1 i{width:32%;background-position:100% 50%}
+.ship-antenna-farms.ship-mining-sensors{inset:33% 5% auto}
+.ship-antenna-farms.ship-mining-sensors i{width:23%;background:var(--sensor-art) center / contain no-repeat}
+.ship-deck[data-frame="vanguard"] .ship-mining-sensors{top:40%}
 .ship-exterior-weapon .fitting-module-art{width:100%}
 .ship-exterior-weapons{inset:14% 25% auto;pointer-events:none}
 .ship-exterior-weapon{width:30%;filter:drop-shadow(0 4px 3px #000b)}

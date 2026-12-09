@@ -258,7 +258,7 @@ const ShipCombat = (() => {
     const art = fittingHullArt(state) || HULL_ART[assembly.engine] || HULL_ART.ion;
     const hull = practice ? fit.hull : (state.battle?.hull ?? state.hullHP ?? fit.hull);
     const prefs = settings();
-    const weapons = F.modules.mountedWeapons(state).map(({kind,tier,point,weapon:w}) => {
+    const weapons = F.modules.mountedWeapons(state).filter(({weapon})=>!weapon.fittingOnly).map(({kind,tier,point,weapon:w}) => {
       const fixed=kind==='largeWeapon';
       const gun=fixed?{...LARGE_GUNS[tier],charge:w.charge,rounds:w.rounds}:w.miningYield?MINING_LASER:GUNS[w.type];
       const mount=fixed?art.underslung[point]:(art.shoulders||MOUNTS)[point];
@@ -1499,12 +1499,12 @@ const ShipCombat = (() => {
     const F = globalThis.Frontier, prefs = settings(), loadout = prefs.loadout;
     const subject = simSubject(state, loadout);
     const fit = F.modules.stats(subject), armor = F.modules.armorOf(F.modules.assemblyOf(subject)), parts = F.modules.shipParts.armor;
-    const mounted = F.modules.mountedWeapons(subject);
+    const mounted = F.modules.mountedWeapons(subject).filter(({weapon})=>!weapon.fittingOnly);
     const hullLength = (globalThis.fittingHullArt?.(subject) || {}).length || 104, handling = drive(fit.mass || 40, fit.thrust || 10, hullLength);
     const L = loadout || loadoutFrom(state), hulls = F.logistics.hulls, specs = F.modules.specs;
     const select = (field, value, options, label) => '<label><span>' + label + '</span><select data-load="' + field + '">' +
       options.map(([v, text]) => '<option value="' + v + '"' + (String(v) === String(value) ? ' selected' : '') + '>' + text + '</option>').join('') + '</select></label>';
-    const weaponOptions = list => [['', 'Empty'], ...list.map((w, i) => [i, w.name])];
+    const weaponOptions = list => [['', 'Empty'], ...list.flatMap((w,i)=>w.fittingOnly?[]:[[i,w.name]])];
     const shoulders = F.modules.layout(subject).weapons.length, large = hulls[L.hull].largeHardpoints || 0;
     const editor = '<div class="sim-loadout">' +
       select('hull', L.hull, hulls.map((h, i) => [i, h.name + ' · ' + h.role]), 'Hull') +

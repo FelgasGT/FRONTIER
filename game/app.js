@@ -4271,7 +4271,7 @@ function renderShip() {
   }).join('');
   const mounted=(slot==='largeWeapon'?largeMounts:fit.weapons)[fitPoint]??null;
   const offers=M.specs[slot].map((item,tier)=>{
-    if(slot==='largeWeapon'&&M.miningHardpoint(state)&&!item.miningYield)return '';
+    if(slot==='largeWeapon'&&M.miningHardpoint(state)&&!item.miningYield&&!item.miningHardware)return '';
     const target=weaponSelected?selectedPoint:slot+'/'+targetCell;
     const type=weaponSelected?'module-mount':'module-install';
     const quote=M.quote(state,{type,target,tier});
@@ -4282,11 +4282,11 @@ function renderShip() {
       slot==='cargo'?[item.size+'×1',item.mass+' t','+'+item.itemSlots+' item slots','+'+Math.round(item.materialBonus*100)+'% base material capacity',...(debug?[]:['1 ship component'])] :
       slot==='passenger'?[item.size+'×1',item.mass+' t',item.draw+' power','+'+item.seats+' seats']:
       slot==='shield'?[item.size+'×1',item.arc?'120° forward arc':'360° full coverage',item.draw+' power',item.shield+' shield',item.recharge+' recharge']:
-      slot==='survey'?['1×1',item.draw+' power','+'+(tier+1)*6+' ly Spectral Survey','Less nebula interference']:
+      slot==='survey'?['1×1',item.draw+' power',...(item.surveyLevel===0?['Mining survey']:['+'+(tier+1)*6+' ly Spectral Survey','Less nebula interference'])]:
       slot==='countermeasure'?['1×1',item.draw+' power','−'+Math.round(item.reduction*100)+'% '+item.counters.toLowerCase()+' damage']:
       [item.footprint.join('×'),item.draw+' power',...Object.entries(item.harvestRates).map(([kind,rate])=>F.harvestProfiles[kind].name+' '+(F.harvestProfiles[kind].fuelPerMinute*rate)+' fuel/min baseline')];
     return '<div class="module">'+fittingModuleArt(slot,tier)+'<div class="module-description"><h3>'+item.name+'</h3><p>'+fields.join(' · ')+'</p>'+
-      (weaponSelected?'<p>'+item.strengths+' '+item.weaknesses+'</p>':'')+
+      (item.description?'<p>'+item.description+'</p>':weaponSelected?'<p>'+item.strengths+' '+item.weaknesses+'</p>':'')+
       (debug?'':stored?'<p>'+stored+' in home storage</p>':item.cost.some(Boolean)?'<p>'+materials(item.cost)+'</p>':'')+reasonText(quote.error)+'</div>'+
       button(weaponSelected?'Mount':'Install',type,target,quote.error,'data-tier="'+tier+'"')+'</div>';
   }).join('');
@@ -4339,7 +4339,7 @@ function renderShip() {
     (largeMounts.length?'<h3>'+(M.miningHardpoint(state)?'Large mining mount':'Large weapons')+'</h3><div class="hardpoint-row">'+hardpoints(false,'largeWeapon')+'</div>':'')+
     '<div class="slot-picker fit-categories">'+Object.entries(M.categories).filter(([id])=>id!=='largeWeapon'||largeMounts.length).map(([id,name])=>
       button(id==='largeWeapon'&&M.miningHardpoint(state)?'Large mining':name,'slot',id,'','aria-pressed="'+(!partSelected&&id===slot)+'"')).join('')+'</div>'+
-    (partSelected?deckRefitPanel():'<p class="subtle">'+fittingTarget+'</p>'+controls+offers+fittingPreview(slot))+'</div></div>';
+    (partSelected?deckRefitPanel():'<p class="subtle">'+fittingTarget+'</p>'+controls+offers)+'</div></div>';
   wireShipDeck();
   if(state.scoop)shipArt();
 }

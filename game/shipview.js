@@ -28,6 +28,8 @@ function shipMountPosition(point) {
 }
 
 function fittingModuleArt(kind,tier) {
+  const art=F.modules.specs[kind]?.[tier]?.art;
+  if(art)return '<img class="fitting-module-art fitting-hardware-art" src="'+art+'" alt="" draggable="false">';
   if(F.modules.specs[kind]?.[tier]?.miningYield)return '<span class="fitting-module-art fitting-mining-art" aria-hidden="true" style="--art-x:'+(kind==='largeWeapon'?100:0)+'%"></span>';
   if(kind==='largeWeapon')return '<span class="fitting-module-art fitting-large-weapons-art" aria-hidden="true" style="--art-x:'+(tier%2)*100+'%;--art-y:'+Math.floor(tier/2)*100+'%"></span>';
   if(kind==='countermeasure'||kind==='weapon'&&tier===3){
@@ -43,37 +45,6 @@ function fittingModuleArt(kind,tier) {
   const index=moduleArtCells[kind][storage?0:directional?tier-2:tier];
   return '<span class="fitting-module-art'+(directional?' shield-directional-art':'')+(storage?' storage-art-'+tier:'')+'" aria-hidden="true" style="--art-x:'+(index%4)*100/3+'%;--art-y:'+
     Math.floor(index/4)*100/3+'%"></span>';
-}
-
-const fittingPreviews = {
-  survey: {
-    name: 'Prospector',
-    description: 'Mining survey bay that scans individual rocks and reveals the minerals inside before you extract them.',
-    icon: '<path d="M22 30h20l5 8v13l-6 5H23l-6-5V38z" fill="#394951" stroke="#8b9b9e" stroke-width="2"/>'+
-      '<path d="M23 39h18v10H23z" fill="#11222b" stroke="#5d7780"/>'+
-      '<path d="M26 46l3-4 3 2 4-4 2 4" fill="none" stroke="#74e8c5" stroke-width="2"/>'+
-      '<path d="M15 17l26-5c0 11-7 19-16 20-5-2-8-7-10-15z" fill="#738991" stroke="#b6cecf" stroke-width="2"/>'+
-      '<path d="M20 22l20-8m-9 13 9-13" fill="none" stroke="#374b55" stroke-width="2"/>'+
-      '<path d="M45 8c5 2 8 5 10 10m-9-3c2 1 4 3 5 5" fill="none" stroke="#74e8c5" stroke-width="2" stroke-linecap="round"/>',
-  },
-  largeWeapon: {
-    name: 'Seismic Charge',
-    description: 'Large mining hardpoint designed to fracture dense asteroids and open hard rock deposits. It could also double as a short-range breaching weapon.',
-    icon: '<path d="M14 37 31 16l17 14-17 21-12 3-10-8z" fill="#35414b" stroke="#87969c" stroke-width="2"/>'+
-      '<path d="M30 22l7-10 5-2 12 10v5l-8 9z" fill="#98704d" stroke="#d4ae7c" stroke-width="2"/>'+
-      '<path d="M40 11l-2 5 13 11m-17-5 12 10m-27 4 13 10" fill="none" stroke="#473727" stroke-width="2"/>'+
-      '<path d="M21 34l3-4 13 11-3 4z" fill="#e1ae55"/>'+
-      '<path d="M12 43l9 8m-11-3 8 7" fill="none" stroke="#a9bec3" stroke-width="2"/>'+
-      '<path d="M53 8l-1 5m6 0-5 3" fill="none" stroke="#ffce76" stroke-width="2" stroke-linecap="round"/>',
-  },
-};
-
-function fittingPreview(kind) {
-  const preview=fittingPreviews[kind];
-  if(!preview)return '';
-  return '<div class="module"><svg class="fitting-module-art fitting-preview-icon" viewBox="0 0 64 64" aria-hidden="true">'+
-    preview.icon+'</svg><div class="module-description"><h3>'+preview.name+'</h3><p>'+
-    preview.description+'</p><p>Preview · fitting unavailable</p></div></div>';
 }
 
 function shipOverheadArt(subject) {
@@ -114,7 +85,10 @@ function shipDeck(grid,rows,weapons,fit,equipment) {
   const engineName=F.modules.shipParts.engine[assembly.engine].name;
   const engineSocket=button(engineArt+'<span class="ship-mount-label">'+engineName+'</span>','ship-part-select','engine','',
     'aria-pressed="'+(shipBay.part==='engine')+'" aria-label="Engine socket · '+engineName+'" title="'+engineName+'"');
-  const antennae=scanner?'<div class="ship-antenna-farms survey-'+scanner.tier+'" aria-hidden="true"><i></i><i></i></div>':'';
+  const surveyArt=scanner&&F.modules.specs.survey[scanner.tier].art;
+  const antennae=scanner?'<div class="ship-antenna-farms survey-'+scanner.tier+(surveyArt?' ship-mining-sensors':'')+
+    '" aria-hidden="true"><i'+(surveyArt?' style="--sensor-art:url('+surveyArt+')"':'')+'></i><i'+
+    (surveyArt?' style="--sensor-art:url('+surveyArt+')"':'')+'></i></div>':'';
   const exteriorMount=(kind,tier,point)=>'<span class="ship-exterior-weapon '+(kind==='largeWeapon'?'underslung':'')+'"'+(point?' style="'+shipMountPosition(point)+'"':'')+'>'+(tier===null?'':fittingModuleArt(kind,tier))+'</span>';
   const underslung=hull?F.modules.largeWeaponSlots(state,fit).map((tier,point)=>exteriorMount('largeWeapon',tier,hull.underslung[point])).join(''):'';
   return '<div class="ship-deck"'+(hull?' data-frame="'+hull.id+'"':'')+' data-deck="'+shipDeckMode()+'">'+underslung+'<img class="ship-deck-hull" src="'+shipOverheadArt(state)+'" alt="'+portEscape(shipDisplayName())+' viewed from above" draggable="false">'+

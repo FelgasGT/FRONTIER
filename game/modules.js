@@ -34,6 +34,8 @@
       survey:[
         { name:'Survey Array',size:1,draw:2,cost:[24,16,1] },
         { name:'Longwave Survey Array',size:1,draw:3,cost:[44,28,5] },
+        { name:'Prospector',size:1,draw:1,surveyLevel:0,cost:[26,18,2],art:'fitting-prospector.webp',
+          description:'Mining survey bay designed to scan individual rocks and reveal their mineral contents before extraction.' },
       ],
       countermeasure:[
         {name:'Chaff Dispenser',size:1,draw:0,counters:'Kinetic',reduction:.25,cost:[20,8,0]},
@@ -51,17 +53,20 @@
           strengths:'Eight heavy pellets punish wide targets at short range.',weaknesses:'Wide spread and three slugs per shot.'},
         {name:'Large Mining Drill',type:'Kinetic',power:15,draw:6,mass:18,ammo:0,charge:14,miningYield:4,cost:[54,31,6],
           strengths:'Recovers four extra units from each mineral pocket.',weaknesses:'Heavy and power-hungry. Only reaches targets at near-contact range.'},
+        {name:'Seismic Charge',type:'Mining',power:0,draw:3,mass:16,ammo:0,cost:[48,26,4],miningHardware:true,fittingOnly:true,art:'fitting-seismic-charge.webp',
+          description:'A large mining mount designed to fracture dense asteroids and open hard rock deposits. It could also double as a close-range breaching weapon.'},
       ],
       weapon:F.weapons.map((weapon,tier)=>({...weapon,cost:tier?weapon.cost:[8,4,0],draw:weapon.draw??(weapon.type==='Kinetic'?0:weapon.type==='Energy'?1:2),
         ammo:weapon.type==='Missile'?2:weapon.type==='Kinetic'?1:0,magazine:weapon.type==='Missile'?6:weapon.type==='Kinetic'?24:0})),
     };
-    const identifiers={weapon:['weapon-0','weapon-1','weapon-2','weapon-3','mining-laser'],largeWeapon:['large-weapon-0','large-weapon-1','large-weapon-2','large-weapon-3','large-mining-drill'],drive:['survey-drive','veil-drive','halo-drive','slipstream-drive'],power:['scout-cell','reserve-cell','deep-storage'],cargo:['cargo-rack','compact-cargo-bay','freight-bay','bulk-cargo-hold'],passenger:['passenger-bay','compact-passenger-bay','passenger-cabin','passenger-deck'],scoop:['field_skimmer','corona_siphon','abyssal_tap'],shield:['shield-generator','reinforced-shield','directional-shield','reinforced-directional-shield'],survey:['survey-array','longwave-survey-array'],countermeasure:['chaff-dispenser','phase-jammer','point-defense-grid']};
+    const identifiers={weapon:['weapon-0','weapon-1','weapon-2','weapon-3','mining-laser'],largeWeapon:['large-weapon-0','large-weapon-1','large-weapon-2','large-weapon-3','large-mining-drill','seismic-charge'],drive:['survey-drive','veil-drive','halo-drive','slipstream-drive'],power:['scout-cell','reserve-cell','deep-storage'],cargo:['cargo-rack','compact-cargo-bay','freight-bay','bulk-cargo-hold'],passenger:['passenger-bay','compact-passenger-bay','passenger-cabin','passenger-deck'],scoop:['field_skimmer','corona_siphon','abyssal_tap'],shield:['shield-generator','reinforced-shield','directional-shield','reinforced-directional-shield'],survey:['survey-array','longwave-survey-array','prospector'],countermeasure:['chaff-dispenser','phase-jammer','point-defense-grid']};
     const categoryTags={drive:['jump_drive'],power:['power_supply','fuel_storage'],cargo:['cargo_storage'],passenger:['passenger_transport'],shield:['shield_generator'],survey:['survey_array','deep_scan']};
     for(const [category,list] of Object.entries(specs))list.forEach((definition,index)=>{
       definition.id=identifiers[category]?.[index]||(category==='largeWeapon'?'large-weapon-':'weapon-')+index;
       definition.category=category;definition.tier=index+1;
       definition.tags=['weapon','largeWeapon'].includes(category)?['weapon_'+definition.type.toLowerCase()]:[...(categoryTags[category]||[])];
-      if(definition.miningYield)definition.tags.push('mining');
+      if(definition.miningYield||definition.miningHardware)definition.tags.push('mining');
+      if(definition.id==='prospector')definition.tags=['mining'];
       if (category==='scoop') {
         const harvestTags={gas_giant_skim:'scoop_gas',main_sequence_siphon:'scoop_cool_star',dead_star_core_siphon:'scoop_dead_star',singularity_tap:'scoop_singularity'};
         definition.tags=Object.keys(definition.harvestRates).map(rate=>harvestTags[rate]);
@@ -389,7 +394,7 @@
         ammo:hardware.reduce((sum,weapon)=>sum+weapon.ammo,0), missiles:hardware.reduce((sum,weapon)=>sum+(weapon.missiles??0),0),
         countermeasures, boostRange, scoop:grid.find(item=>item.kind==='scoop')?.tier??null,
         shield:shieldValue,recharge:shield?spec(shield).recharge:0,shieldArc:shield?(spec(shield).arc??360):0,
-        survey:array?array.tier+1:0,
+        survey:array?(spec(array).surveyLevel??array.tier+1):0,
         cells:shape.cells,hull:shape.hull,hullArmor:armorOf(assemblyOf(subject)),mass,bayMass,cargoMass,thrust:shape.thrust,
         agility:Math.round(shape.thrust/mass*100)/100,efficiency:shape.efficiency,people:6+passengerBays.reduce((sum,item)=>sum+item.seats,0) };
     }
@@ -487,7 +492,7 @@
         } else {
           const weapon=specs[kind][tier];
           if(!weapon||mounted[point]===tier)return {error:'Choose a different weapon.'};
-          if(large&&miningHardpoint(state)&&!weapon.miningYield)return {error:'This mount only takes mining equipment.'};
+          if(large&&miningHardpoint(state)&&!weapon.miningYield&&!weapon.miningHardware)return {error:'This mount only takes mining equipment.'};
           if(!debug&&!large&&tier>0&&!weapon.miningYield&&!state.fabricatedDrives.includes(1))return {error:'Fabricate the Veil Drive first.'};
           if(!debug&&large&&F.logistics.level(state,'shipyard')<2)return {error:'Large weapons require a level 2 Shipyard.'};
           if(mounted[point]!==null&&!debugWeapons[point])returned.push(key(kind,mounted[point]));
