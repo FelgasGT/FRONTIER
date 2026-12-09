@@ -2857,7 +2857,7 @@ function systemArt(star, surveyed) {
       const normalRadius=F.giantBody(planet.type)?5:3.4;
       const diameter=planet.diameterKm??12742;
       const radius=enlargePlanets
-        ? starRadius*.05*Math.min(1.48,(diameter/smallestPlanet)**.09)
+        ? (starRadius/15)*Math.min(1.48,(diameter/smallestPlanet)**.09)
         : compactMode==='disk'
         ? Math.min(normalRadius,Math.max(.85/framing,horizonRadius*Math.min(.52,(diameter/horizonDiameter)**.42)))
         : solarDiameters>=20
