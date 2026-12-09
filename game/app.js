@@ -4339,7 +4339,7 @@ function renderShip() {
     (largeMounts.length?'<h3>'+(M.miningHardpoint(state)?'Large mining mount':'Large weapons')+'</h3><div class="hardpoint-row">'+hardpoints(false,'largeWeapon')+'</div>':'')+
     '<div class="slot-picker fit-categories">'+Object.entries(M.categories).filter(([id])=>id!=='largeWeapon'||largeMounts.length).map(([id,name])=>
       button(id==='largeWeapon'&&M.miningHardpoint(state)?'Large mining':name,'slot',id,'','aria-pressed="'+(!partSelected&&id===slot)+'"')).join('')+'</div>'+
-    (partSelected?deckRefitPanel():'<p class="subtle">'+fittingTarget+'</p>'+controls+offers)+'</div></div>';
+    (partSelected?deckRefitPanel():'<p class="subtle">'+fittingTarget+'</p>'+controls+offers+fittingPreview(slot))+'</div></div>';
   wireShipDeck();
   if(state.scoop)shipArt();
 }

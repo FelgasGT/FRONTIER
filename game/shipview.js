@@ -45,6 +45,37 @@ function fittingModuleArt(kind,tier) {
     Math.floor(index/4)*100/3+'%"></span>';
 }
 
+const fittingPreviews = {
+  survey: {
+    name: 'Prospector',
+    description: 'Mining survey bay that scans individual rocks and reveals the minerals inside before you extract them.',
+    icon: '<path d="M22 30h20l5 8v13l-6 5H23l-6-5V38z" fill="#394951" stroke="#8b9b9e" stroke-width="2"/>'+
+      '<path d="M23 39h18v10H23z" fill="#11222b" stroke="#5d7780"/>'+
+      '<path d="M26 46l3-4 3 2 4-4 2 4" fill="none" stroke="#74e8c5" stroke-width="2"/>'+
+      '<path d="M15 17l26-5c0 11-7 19-16 20-5-2-8-7-10-15z" fill="#738991" stroke="#b6cecf" stroke-width="2"/>'+
+      '<path d="M20 22l20-8m-9 13 9-13" fill="none" stroke="#374b55" stroke-width="2"/>'+
+      '<path d="M45 8c5 2 8 5 10 10m-9-3c2 1 4 3 5 5" fill="none" stroke="#74e8c5" stroke-width="2" stroke-linecap="round"/>',
+  },
+  largeWeapon: {
+    name: 'Seismic Charge',
+    description: 'Large mining hardpoint designed to fracture dense asteroids and open hard rock deposits. It could also double as a short-range breaching weapon.',
+    icon: '<path d="M14 37 31 16l17 14-17 21-12 3-10-8z" fill="#35414b" stroke="#87969c" stroke-width="2"/>'+
+      '<path d="M30 22l7-10 5-2 12 10v5l-8 9z" fill="#98704d" stroke="#d4ae7c" stroke-width="2"/>'+
+      '<path d="M40 11l-2 5 13 11m-17-5 12 10m-27 4 13 10" fill="none" stroke="#473727" stroke-width="2"/>'+
+      '<path d="M21 34l3-4 13 11-3 4z" fill="#e1ae55"/>'+
+      '<path d="M12 43l9 8m-11-3 8 7" fill="none" stroke="#a9bec3" stroke-width="2"/>'+
+      '<path d="M53 8l-1 5m6 0-5 3" fill="none" stroke="#ffce76" stroke-width="2" stroke-linecap="round"/>',
+  },
+};
+
+function fittingPreview(kind) {
+  const preview=fittingPreviews[kind];
+  if(!preview)return '';
+  return '<div class="module"><svg class="fitting-module-art fitting-preview-icon" viewBox="0 0 64 64" aria-hidden="true">'+
+    preview.icon+'</svg><div class="module-description"><h3>'+preview.name+'</h3><p>'+
+    preview.description+'</p><p>Preview · fitting unavailable</p></div></div>';
+}
+
 function shipOverheadArt(subject) {
   const ship=subject??state;
   return fittingHullArt(ship)?.src||pathfinderHulls[F.modules.assemblyOf(ship).engine]||pathfinderHulls.ion;

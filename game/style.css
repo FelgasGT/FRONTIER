@@ -1361,6 +1361,7 @@ dialog.orbital-photo::backdrop { background:#03060e; }
 .fitting-defense-art{background-image:url("fitting-countermeasures.webp");background-size:200% 200%}
 .fitting-large-weapons-art{background-image:url("fitting-large-weapons.webp");background-size:200% 200%}
 .fitting-mining-art{background:url("fitting-mining.webp") var(--art-x) 0 / 200% 100% no-repeat}
+.fitting-module-art.fitting-preview-icon{background:none;filter:drop-shadow(0 2px 3px #0009)}
 .shield-directional-art{filter:hue-rotate(70deg);clip-path:polygon(5% 0,95% 0,100% 72%,72% 100%,28% 100%,0 72%)}
 .storage-art-1{filter:saturate(.7) brightness(.9)}
 .storage-art-2{filter:hue-rotate(20deg) contrast(1.12)}
