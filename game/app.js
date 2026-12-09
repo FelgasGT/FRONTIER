@@ -2224,6 +2224,7 @@ function positionOrbitalDesignations({ctx,width,height},hits) {
   const intersects=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
   for(const label of labels){
     const hit=hits.get(label.dataset.orbitalLabel??label.dataset.orbital);
+    label.style.transform='';
     label.hidden=!hit;
     if(!hit)continue;
     const px=hit.x/ratio,py=hit.y/ratio;
@@ -2761,9 +2762,11 @@ function systemArt(star, surveyed) {
     paintFocusedOrbitalObject(art,star,focused);
     return;
   }
+  const movingOrbits=star.id===formulaOneId&&surveyed&&!approach&&!stellarMotionPreference.matches;
+  const movesWithOrbit=key=>key?.startsWith('body-')||key?.startsWith('moon-')||key?.startsWith('station-');
   const hits=new Map();
   const mark=(key,x,y,r)=>{
-    if(!surveyed||hits.has(key))return;
+    if(!surveyed||(hits.has(key)&&!(movingOrbits&&movesWithOrbit(key))))return;
     const transform=ctx.getTransform(),point=transform.transformPoint({x,y});
     hits.set(key,{x:point.x,y:point.y,r:Math.max(9*ctx.canvas.width/width,r*Math.hypot(transform.a,transform.b))});
   };
@@ -2836,28 +2839,49 @@ function systemArt(star, surveyed) {
     return {planet,index:i,orbit,px:Math.cos(planet.phase)*orbit,py:Math.sin(planet.phase)*orbit*.31};
   }).sort((a,b) => a.py-b.py);
   const comet=surveyed?FrontierComet(F,state.seed,star):null;
-  let labelsPlaced=false;
+  let lastLabelLayout=-Infinity;
+  let movingLabels=[];
+  const updateOrbitLabels=time=>{
+    const ratio=ctx.canvas.width/width;
+    if(time-lastLabelLayout>=1){
+      lastLabelLayout=time;
+      positionOrbitalDesignations(art,hits);
+      if(movingOrbits){
+        movingLabels=Array.from(ctx.canvas.parentElement.querySelectorAll('.orbital-designation:not([hidden])')).flatMap(label=>{
+          const key=label.dataset.orbitalLabel??label.dataset.orbital;
+          const hit=hits.get(key);
+          return hit&&movesWithOrbit(key)?[{label,key,origin:hit}]:[];
+        });
+      }
+    }
+    for(const {label,key,origin} of movingLabels){
+      const hit=hits.get(key);
+      label.hidden=hit.x<0||hit.x>ctx.canvas.width||hit.y<0||hit.y>ctx.canvas.height;
+      label.style.transform='translate('+((hit.x-origin.x)/ratio)+'px,'+((hit.y-origin.y)/ratio)+'px)';
+    }
+  };
   const hasDyson=objects?.bodies.some(body=>body.key==='oddity-dyson')??false;
-  const paintOrbitalLayer = (foreground,time=0) => {
+  const paintOrbitalLayer = (foreground,time=0,guidesOnly=false) => {
     ctx.save();
     ctx.translate(x,y);
     ctx.rotate(planeAngle);
     ctx.scale(orbitalScale,orbitalScale);
     ctx.globalAlpha*=planetClarity;
-    if (!foreground && !diskRadius && !photo) {
+    if (!foreground && (!movingOrbits||guidesOnly) && !diskRadius && !photo) {
       ctx.strokeStyle = formulaOne?'#8297c72c':'#8297c76d';
       ctx.lineWidth = Math.min(1,1/orbitalScale);
       for (const {orbit} of bodies) {
         ctx.beginPath(); ctx.ellipse(0,0,orbit,orbit*.31,0,0,Math.PI*2); ctx.stroke();
       }
     }
+    if(guidesOnly){ctx.restore();return;}
     if(bodyReveal<1)ctx.filter='grayscale('+(1-bodyReveal)+') brightness('+(.115+.885*bodyReveal)+')';
     for (const {planet,index,px,py} of bodies) {
       if ((py>=0)!==foreground) continue;
       const normalRadius=F.giantBody(planet.type)?5:3.4;
       const diameter=planet.diameterKm??12742;
       const radius=enlargePlanets
-        ? (starRadius/15)*Math.min(1.48,(diameter/smallestPlanet)**.09)
+        ? (starRadius/10)*Math.min(1.48,(diameter/smallestPlanet)**.09)
         : compactMode==='disk'
         ? Math.min(normalRadius,Math.max(.85/framing,horizonRadius*Math.min(.52,(diameter/horizonDiameter)**.42)))
         : solarDiameters>=20
@@ -2914,10 +2938,7 @@ function systemArt(star, surveyed) {
         ctx.restore();
       }
     }
-    if(foreground&&!photo&&!approach&&!labelsPlaced){
-      labelsPlaced=true;
-      positionOrbitalDesignations(art,hits);
-    }
+    if(foreground&&!photo&&!approach&&(movingOrbits||lastLabelLayout===-Infinity))updateOrbitLabels(time??0);
   };
   const contacts=ctx.canvas.parentElement.querySelectorAll('.orbital-contact[data-orbital-contact]');
   const stacked=new Map();
@@ -2941,7 +2962,7 @@ function systemArt(star, surveyed) {
     else if(!star.jetProtostar)paintProtoplanetaryDisk(ctx,x,y,diskRadius*orbitalScale,planeAngle,diskOrbits,starRadius*orbitalScale);
     mark('disk',x+diskRadius*orbitalScale*.81,y+diskRadius*orbitalScale*.81*Math.tan(planeAngle),12);
   }
-  paintOrbitalLayer(false);
+  paintOrbitalLayer(false,0,movingOrbits);
   if(star.systemKind==='close_binary'){
     const companion=star.companions[0];
     const gap=star.binarySeparationAu*149597870.7;
@@ -2990,7 +3011,13 @@ function systemArt(star, surveyed) {
     ctx.restore();
   }
   const companionCoronas=[],companionShedders=[];
-  star.companions.forEach((companion, index) => {
+  const stellarLayer=movingOrbits?document.createElement('canvas'):null;
+  if(stellarLayer){
+    stellarLayer.width=ctx.canvas.width;
+    stellarLayer.height=ctx.canvas.height;
+    stellarLayer.getContext('2d').setTransform(ctx.getTransform());
+  }
+  const paintCompanions=ctx=>star.companions.forEach((companion, index) => {
     if(showCoreCompanion)return;
     const side = index ? -1 : 1;
     const cx = x + side * companionOffset * orbitalScale, cy = y - 30 * orbitalScale;
@@ -3014,6 +3041,7 @@ function systemArt(star, surveyed) {
     paintStellarDetail(ctx,cx,cy,companionRadius,companion.type,companionId);
     if(sheddingGiant(companion.type,companionId))companionShedders.push([cx,cy,companionRadius,companion.type,companionId]);
   });
+  paintCompanions(stellarLayer?.getContext('2d')??ctx);
   const paintForeground=time=>{
     for(const shedder of companionShedders)paintSheddingGiant(ctx,...shedder,time);
     for(const corona of companionCoronas)paintStellarBursts(ctx,...corona,time);
@@ -3048,19 +3076,22 @@ function systemArt(star, surveyed) {
     const radius = starRadius*orbitalScale;
     mark('primary',x,y,radius);
     if(star.disk&&!diskRadius)mark('disk',x+radius*1.35,y,radius*.4);
-    paintStellarCorona(ctx,x,y,radius,star.type);
     const surface=radius>=8?stellarSurface(star.id,star.type):null;
-    if(surface)paintStellarStreamers(ctx,x,y,radius,color,surface);
-    if ((star.disk&&!diskRadius)||star.type==='Brown dwarf') paintBody(ctx,x,y,radius,star.type,star.id,star.disk);
-    else {
-      glow(ctx,x,y,radius*3.4,color+'91');
-      const core = ctx.createRadialGradient(x-5*orbitalScale,y-6*orbitalScale,orbitalScale,x,y,radius);
-      core.addColorStop(0,'#fff4e5');
-      core.addColorStop(1,color);
-      disc(ctx,x,y,radius,core);
-    }
-    if(surface)paintStellarSurface(ctx,x,y,radius,surface);
-    paintStellarDetail(ctx,x,y,radius,star.type,star.id,Boolean(star.disk));
+    const paintPrimary=ctx=>{
+      paintStellarCorona(ctx,x,y,radius,star.type);
+      if(surface)paintStellarStreamers(ctx,x,y,radius,color,surface);
+      if ((star.disk&&!diskRadius)||star.type==='Brown dwarf') paintBody(ctx,x,y,radius,star.type,star.id,star.disk);
+      else {
+        glow(ctx,x,y,radius*3.4,color+'91');
+        const core = ctx.createRadialGradient(x-5*orbitalScale,y-6*orbitalScale,orbitalScale,x,y,radius);
+        core.addColorStop(0,'#fff4e5');
+        core.addColorStop(1,color);
+        disc(ctx,x,y,radius,core);
+      }
+      if(surface)paintStellarSurface(ctx,x,y,radius,surface);
+      paintStellarDetail(ctx,x,y,radius,star.type,star.id,Boolean(star.disk));
+    };
+    paintPrimary(stellarLayer?.getContext('2d')??ctx);
     const paintProtostarForeground=time=>{
       if(!star.jetProtostar)return;
       paintProtostarJets(ctx,x,y,radius,planeAngle,time??0);
@@ -3069,8 +3100,19 @@ function systemArt(star, surveyed) {
     if(size!==1)paintProtostarForeground(0);
     const flares = diskRadius?[]:solarFlares(state.seed,star);
     const shedding=sheddingGiant(star.type,star.id);
-    if ((hasDyson||star.jetProtostar||flares.length||(surface&&!diskRadius)||companionCoronas.length||shedding||companionShedders.length) && size===1) {
+    if ((movingOrbits||hasDyson||star.jetProtostar||flares.length||(surface&&!diskRadius)||companionCoronas.length||shedding||companionShedders.length) && size===1) {
       const draw = time => {
+        if(stellarLayer){
+          for(const body of bodies){
+            const period=52+body.index*7;
+            const angle=body.planet.phase+time*(2*Math.PI/period);
+            body.px=Math.cos(angle)*body.orbit;
+            body.py=Math.sin(angle)*body.orbit*.31;
+          }
+          bodies.sort((a,b)=>a.py-b.py);
+          paintOrbitalLayer(false,time);
+          ctx.drawImage(stellarLayer,0,0,width,height);
+        }
         paintProtostarForeground(time);
         if(shedding)paintSheddingGiant(ctx,x,y,radius,star.type,star.id,time);
         if(flares.length)paintSolarFlares(ctx,x,y,radius,flares,time,color);
