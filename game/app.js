@@ -2808,9 +2808,11 @@ function systemArt(star, surveyed) {
   const planeAngle=systemOrbitalAngle(star);
   const projectedHeight = Math.hypot(Math.sin(planeAngle), .31*Math.cos(planeAngle));
   const outerOrbit = diskRadius || (star.planets.length ? orbitStart+(star.planets.length-1)*orbitStep+10 : 0);
-  const companionOffset = Math.max(26,starRadius+12);
+  const formulaOne=star.id===formulaOneId;
+  const companionOffset = formulaOne ? outerOrbit*.46 : Math.max(26,starRadius+12);
+  const companionRise = formulaOne ? outerOrbit*projectedHeight+26 : 30;
   const halfWidth = Math.max(outerOrbit,starRadius*1.9,star.companions.length ? companionOffset+12 : 0);
-  const halfHeight = Math.max(outerOrbit*projectedHeight,starRadius*1.9,star.companions.length ? 34 : 0);
+  const halfHeight = Math.max(outerOrbit*projectedHeight,starRadius*1.9,star.companions.length ? companionRise+(formulaOne?18:4) : 0);
   const framing = Math.min(5,width*.44/halfWidth,height*.37/halfHeight);
   const visualSize=size*camera.scale;
   const orbitalScale = framing*visualSize;
@@ -2818,7 +2820,6 @@ function systemArt(star, surveyed) {
   const companionScale=compactMode?Math.min(framing,1.3)*visualSize:orbitalScale;
   const companionPlaneRadius=5;
   const companionRadius=companionPlaneRadius*companionScale;
-  const formulaOne=star.id===formulaOneId;
   const enlargePlanets=formulaOne&&formulaOnePlanetsLarge&&star.companions.length>0;
   const smallestPlanet=enlargePlanets?Math.min(...star.planets.map(planet=>planet.diameterKm??12742)):1;
   const planetClarity=approach?.phase==='transit'?.62+.38*easeJump(Math.max(0,(approach.progress-.68)/.32)):1;
@@ -3020,7 +3021,7 @@ function systemArt(star, surveyed) {
   const paintCompanions=ctx=>star.companions.forEach((companion, index) => {
     if(showCoreCompanion)return;
     const side = index ? -1 : 1;
-    const cx = x + side * companionOffset * orbitalScale, cy = y - 30 * orbitalScale;
+    const cx = x + side * companionOffset * orbitalScale, cy = y - companionRise * orbitalScale;
     const companionId=star.id+'/companion/'+index;
     const companionColor=F.classes[companion.type];
     mark('companion-'+index,cx,cy,companionRadius);
