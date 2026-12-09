@@ -60,15 +60,15 @@ const ShipCombat = (() => {
   // `odds` weights how often each class shows up against a light, medium, heavy and super-heavy player ship.
   const ENEMY_CLASSES = {
     Pirate: [
-      { id: 'corsair', name: 'Corsair interceptor', src: 'enemy-pirate-corsair-interceptor.webp', L: 96, nominal: 92, mass: 22, thrust: 13, hp: 2.2,
+      { id: 'corsair', name: 'Corsair interceptor', src: 'enemy-pirate-corsair-interceptor.webp', L: 104, nominal: 92, mass: 22, thrust: 13, hp: 2.2,
         armor: { front: 'standard', right: 'light', left: 'light', rear: 'light' }, shield: 0, cap: [48, 9.8], range: 380, odds: [5, 3, 2, 1],
         turrets: [[0, [.25, .63]], [0, [.75, .63]]], fixed: [], ammo: {}, nozzles: [[.37, .95], [.63, .95]], flame: '#ff9a5a',
         intro: 'Corsair interceptor inbound. Light plating, fast and twitchy.' },
-      { id: 'raider', name: 'Vanguard raider', src: 'enemy-pirate-vanguard-raider.webp', L: 150, nominal: 115, mass: 44, thrust: 16, hp: 3,
+      { id: 'raider', name: 'Vanguard raider', src: 'enemy-pirate-vanguard-raider.webp', L: 200, nominal: 115, mass: 44, thrust: 16, hp: 3,
         armor: { front: 'heavy', right: 'standard', left: 'standard', rear: 'light' }, shield: 0, cap: [56, 11], range: 470, odds: [4, 4, 3, 2],
         turrets: [[1, [.31, .335]], [0, [.69, .335]]], fixed: [], ammo: { Kinetic: 24 }, nozzles: [[.31, .965], [.69, .965]], flame: '#ffb257',
         intro: 'Vanguard raider contact. Its shield is up.' },
-      { id: 'hammerhead', name: 'Hammerhead corvette', src: 'enemy-pirate-hammerhead-corvette.webp', L: 210, nominal: 140, mass: 78, thrust: 21, hp: 4.5,
+      { id: 'hammerhead', name: 'Hammerhead corvette', src: 'enemy-pirate-hammerhead-corvette.webp', L: 250, nominal: 140, mass: 78, thrust: 21, hp: 4.5,
         armor: { front: 'heavy', right: 'heavy', left: 'heavy', rear: 'standard' }, shield: 2, cap: [64, 12], range: 820, odds: [1, 3, 4, 4],
         turrets: [[2, [.28, .41]], [3, [.72, .41]]], fixed: [[0, [.5, .06]]], ammo: { Kinetic: 24, Missile: 6 }, nozzles: [[.38, .955], [.62, .955], [.27, .92], [.73, .92]], flame: '#ffa64a',
         intro: 'Hammerhead corvette. Directional shield and a forward rail gun.' },
@@ -79,15 +79,15 @@ const ShipCombat = (() => {
         intro: 'Bastion marauder. A pirate battleship. Strip a side before you commit.' },
     ],
     Alien: [
-      { id: 'predator', name: 'Predator bioship', src: 'enemy-alien-bioship-predator.webp', L: 130, nominal: 110, mass: 34, thrust: 17, hp: 2.8,
+      { id: 'predator', name: 'Predator bioship', src: 'enemy-alien-bioship-predator.webp', L: 160, nominal: 110, mass: 34, thrust: 17, hp: 2.8,
         armor: { front: 'standard', right: 'standard', left: 'standard', rear: 'light' }, regrow: 1.6, cap: [40, 8], range: 420, odds: [5, 4, 2, 1],
         turrets: [['bile', [.31, .66]], ['bile', [.69, .66]], ['swarm', [.5, .45]]], fixed: [], nozzles: [[.31, .93], [.69, .93]], flame: '#ff5a5a',
         intro: 'Predator bioship. It hunts close and spits acid that eats plating.' },
-      { id: 'thresher', name: 'Thresher bioship', L: 134, W: 84, nominal: 134, mass: 70, thrust: 19, hp: 3.4,
+      { id: 'thresher', name: 'Thresher bioship', L: 180, W: 113, nominal: 134, mass: 70, thrust: 19, hp: 3.4,
         armor: { front: 'heavy', right: 'standard', left: 'standard', rear: 'light' }, regrow: 2.2, cap: [40, 8], range: 380, odds: [3, 4, 4, 2],
         turrets: [['bile', [.3, .3]], ['bile', [.7, .3]], ['spore', [.5, .55]]], fixed: [], flame: '#b6ff7a',
         intro: 'Thresher bioship. Its spore mortar collapses shields.' },
-      { id: 'leviathan', name: 'Leviathan bioship', src: 'enemy-alien-bioship-leviathan.webp', L: 320, nominal: 175, mass: 190, thrust: 34, hp: 9,
+      { id: 'leviathan', name: 'Leviathan bioship', src: 'enemy-alien-bioship-leviathan.webp', L: 340, nominal: 175, mass: 190, thrust: 34, hp: 9,
         armor: { front: 'heavy', right: 'heavy', left: 'heavy', rear: 'standard' }, regrow: 3.4, cap: [80, 14], range: 360, odds: [0, 1, 2, 4],
         turrets: [['bile', [.12, .49]], ['bile', [.88, .49]], ['spore', [.25, .63]], ['spore', [.75, .63]], ['swarm', [.5, .62]]],
         fixed: [['leech', [.5, .07]]], nozzles: [], flame: '#c58cff',
@@ -97,6 +97,8 @@ const ShipCombat = (() => {
   // Hostile crews fire the same weapons at a fraction of a player crew's output, so a fair fight against a
   // matching hull is winnable. Tuned in the simulator against a passive Pathfinder.
   const HOSTILE_POWER = .35, HOSTILE_PACE = 1.4;
+  // Magazines are switched off for now: kinetic slugs and missiles never run out, for players or hostiles.
+  const UNLIMITED_AMMO = true;
   // A seeded pick, so the same patrol is always the same ship.
   function pickClass(kind, state, practice) {
     const list = ENEMY_CLASSES[kind] || ENEMY_CLASSES.Pirate;
@@ -283,8 +285,8 @@ const ShipCombat = (() => {
   // drifts far once it stops thrusting.
   function drive(mass, thrust, length = 104) {
     const ratio = clamp(thrust / mass, .03, 1.2), spin = thrust / (mass * (length / 104) ** 2);
-    return { accel: 600 * ratio, top: 40 + 340 * Math.sqrt(ratio), turn: .25 + 2.6 * Math.sqrt(clamp(spin, .01, 1)),
-      turnAccel: clamp(22 * spin, .35, 14) };
+    return { accel: 760 * ratio, top: 50 + 410 * Math.sqrt(ratio), turn: .3 + 3 * Math.sqrt(clamp(spin, .01, 1)),
+      turnAccel: clamp(27 * spin, .45, 16) };
   }
   // Weight class for the HUD and the simulator readout.
   function weightClass(mass) {
@@ -808,7 +810,7 @@ const ShipCombat = (() => {
       p.cap.hp -= gun.charge; w.starved = false; p.cap.warned = false;
       return true;
     }
-    if (w.type in p.ammoMax && !w.organic) {
+    if (!UNLIMITED_AMMO && w.type in p.ammoMax && !w.organic) {
       const rounds=gun.rounds??1;
       if ((p.ammo[w.type] ?? 0) < rounds) { if (!w.dry) { w.dry = true; say(player ? w.name + ' is out of ammunition.' : p.name + ' has run its ' + w.name + ' dry.'); } return false; }
       p.ammo[w.type]-=rounds;
@@ -1134,11 +1136,9 @@ const ShipCombat = (() => {
     const w = widthOf(c);
     ctx.save();
     ctx.translate(c.x, c.y);
-    // Shadow, then the hull art rotated so the image's top is the bow.
+    // The hull art, rotated so the image's top is the bow. No drop shadow: there is nothing for one to fall on.
     ctx.save();
     ctx.rotate(c.a + Math.PI / 2);
-    ctx.globalAlpha = .45; ctx.fillStyle = '#000';
-    ctx.beginPath(); ctx.ellipse(6, 8, w * .5, c.L * .5, 0, 0, TAU); ctx.fill(); ctx.globalAlpha = 1;
     if (c.img) {
       if ((c.input.thrust > 0 || c.input.strafe) && c.art?.nozzles?.length) flames(ctx, c, w);
       for(const weapon of c.weapons??[]){
@@ -1156,17 +1156,21 @@ const ShipCombat = (() => {
       if (c.input.thrust > 0) { ctx.globalCompositeOperation = 'lighter'; disc(ctx, 0, c.L * .5, w * .16 * rand(.8, 1.1), c.kind === 'Alien' ? '#b6ff7a88' : '#ffb36b88'); ctx.globalCompositeOperation = 'source-over'; }
       ctx.drawImage(c.sprite, -w / 2, -c.L / 2, w, c.L);
     }
-    // Plating flashes where a side takes a hit; a stripped side glows hot.
+    // Plating flashes where a side takes a hit and a stripped side glows hot. The glow is the hull's own silhouette,
+    // clipped to that side, so it follows the art instead of showing as a box.
+    const art = ready(c.img) ? c.img : c.sprite;
     for (const f of FACINGS) {
       const plate = c.armor[f], stripped = plate.hp <= 0;
-      if (!plate.flash && !stripped) continue;
+      if ((!plate.flash && !stripped) || !art) continue;
+      const glow = silhouette(art, stripped ? '#ff5a2a' : '#ffd08a');
+      const r = { front: [-w, -c.L * .5, w * 2, c.L * .3], rear: [-w, c.L * .28, w * 2, c.L * .3],
+        left: [-w, -c.L * .22, w * .82, c.L * .52], right: [w * .18, -c.L * .22, w * .82, c.L * .52] }[f];
+      ctx.save();
+      ctx.beginPath(); ctx.rect(...r); ctx.clip();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = stripped ? .25 + .15 * Math.sin(g.t * 6) : plate.flash * .45;
-      ctx.fillStyle = stripped ? '#ff5a2a' : '#ffd08a';
-      const r = { front: [-w * .3, -c.L * .5, w * .6, c.L * .14], rear: [-w * .32, c.L * .36, w * .64, c.L * .14],
-        left: [-w * .5, -c.L * .3, w * .16, c.L * .6], right: [w * .34, -c.L * .3, w * .16, c.L * .6] }[f];
-      ctx.fillRect(...r);
-      ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = stripped ? .22 + .12 * Math.sin(g.t * 6) : plate.flash * .5;
+      ctx.drawImage(glow, -w / 2, -c.L / 2, w, c.L);
+      ctx.restore();
     }
     ctx.restore();
     if (!g.ended) for (const weapon of c.weapons) {
@@ -1295,6 +1299,21 @@ const ShipCombat = (() => {
     if (weapon.starved || weapon.dry) { ctx.globalAlpha = .5 + .3 * Math.sin(g.t * 12); disc(ctx, 0, 0, size * .2, '#ff5a2a'); ctx.globalAlpha = 1; }
     ctx.restore();
   }
+  // A flat-colour copy of a hull's art, for hit glows. Made once per art and colour, at a modest resolution.
+  const silhouettes = new WeakMap();
+  function silhouette(art, color) {
+    if (!silhouettes.has(art)) silhouettes.set(art, {});
+    const cache = silhouettes.get(art);
+    let out = cache[color];
+    if (out) return out;
+    const aw = art.naturalWidth || art.width, ah = art.naturalHeight || art.height, k = Math.min(1, 320 / Math.max(aw, ah));
+    out = document.createElement('canvas'); out.width = Math.round(aw * k); out.height = Math.round(ah * k);
+    const x = out.getContext('2d');
+    x.drawImage(art, 0, 0, out.width, out.height);
+    x.globalCompositeOperation = 'source-in'; x.fillStyle = color; x.fillRect(0, 0, out.width, out.height);
+    cache[color] = out;
+    return out;
+  }
   // Alien weapons are living organs: a pulsing node that swells as it readies and flares when it fires.
   function organ(ctx, c, weapon) {
     const p = artPoint(c, weapon.mount[0], weapon.mount[1]), x = p.x - c.x, y = p.y - c.y, color = weapon.gun.color;
@@ -1364,7 +1383,7 @@ const ShipCombat = (() => {
     bar(ctx, bx, py + 60, bw, 6, cap.hp / cap.max, '#e8d36a');
     let wy = py + 82;
     for (const [index, weapon] of p.weapons.entries()) {
-      const stocked = !weapon.gun.charge&&weapon.type in p.ammoMax;
+      const stocked = !UNLIMITED_AMMO && !weapon.gun.charge && weapon.type in p.ammoMax;
       const empty = stocked ? p.ammo[weapon.type]<(weapon.gun.rounds??1) : weapon.starved;
       ctx.fillStyle = empty ? '#ff8a6a' : '#c9d4e4';
       // Number, then an AUTO tag, then the name, trimmed so it never runs into the reload bar.
@@ -1448,7 +1467,8 @@ const ShipCombat = (() => {
   function loadoutFrom(state) {
     const F = globalThis.Frontier, assembly = F.modules.assemblyOf(state), fit = F.modules.layout(state);
     return { hull: state.hull ?? 0, engine: assembly.engine, armor: { ...F.modules.armorOf(assembly) },
-      weapons: [...fit.weapons], large: [...F.modules.largeWeaponSlots(state, fit)], ballast: 0 };
+      weapons: [...fit.weapons], large: [...F.modules.largeWeaponSlots(state, fit)], ballast: 0,
+      shield: fit.grid?.find(item => item.kind === 'shield')?.tier ?? null };
   }
   function simSubject(state, loadout) {
     if (!loadout) return state;
@@ -1462,6 +1482,12 @@ const ShipCombat = (() => {
     const fit = structuredClone(F.modules.layout(s)), large = F.logistics.hulls[s.hull].largeHardpoints || 0;
     fit.weapons = fit.weapons.map((_, i) => loadout.weapons[i] ?? null);
     fit.largeWeapons = Array.from({ length: large }, (_, i) => loadout.large[i] ?? null);
+    // The practice shield replaces whatever generator the frame came with. Older saved loadouts have no pick.
+    if ('shield' in loadout && fit.grid) {
+      const bay = F.modules.equipmentBays(s).find(entry => entry.kind === 'shield');
+      fit.grid = fit.grid.filter(item => item.kind !== 'shield');
+      if (loadout.shield != null && bay) fit.grid.push({ kind: 'shield', tier: loadout.shield, at: bay.start, debugCompact: bay.width < F.modules.specs.shield[loadout.shield].size || undefined });
+    }
     s.layout = fit;
     s.cargo = { materials: [loadout.ballast || 0, 0, 0], items: {} };
     delete s.ammo;
@@ -1483,6 +1509,7 @@ const ShipCombat = (() => {
     const editor = '<div class="sim-loadout">' +
       select('hull', L.hull, hulls.map((h, i) => [i, h.name + ' · ' + h.role]), 'Hull') +
       select('engine', L.engine, Object.entries(F.modules.shipParts.engine).map(([id, part]) => [id, part.name]), 'Engine') +
+      select('shield', ('shield' in L ? L.shield : loadoutFrom(subject).shield) ?? '', [['', 'None'], ...specs.shield.map((s, i) => [i, s.name + (s.arc ? ' · ' + s.arc + '°' : ' · bubble')])], 'Shield') +
       Array.from({ length: shoulders }, (_, i) => select('weapons.' + i, L.weapons[i] ?? '', weaponOptions(specs.weapon), (i ? 'Starboard' : 'Port') + ' turret')).join('') +
       Array.from({ length: large }, (_, i) => select('large.' + i, L.large[i] ?? '', weaponOptions(specs.largeWeapon), 'Forward mount ' + (i + 1))).join('') +
       FACINGS.map(f => select('armor.' + f, armor[f], Object.entries(parts).map(([id, part]) => [id, part.name]), FACING_NAMES[f] + ' plating')).join('') +
@@ -1537,6 +1564,7 @@ const ShipCombat = (() => {
         return { ...loadoutFrom(fresh), ballast: next.ballast };
       }
       if (field === 'engine') next.engine = raw;
+      if (field === 'shield') next.shield = raw === '' ? null : Number(raw);
       if (field === 'ballast') next.ballast = Number(raw);
       if (field === 'armor') next.armor[sub] = raw;
       if (field === 'weapons' || field === 'large') next[field][Number(sub)] = raw === '' ? null : Number(raw);
