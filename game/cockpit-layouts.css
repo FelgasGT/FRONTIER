@@ -536,12 +536,11 @@ html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-buttons {
   width: calc(var(--pan-right) - var(--pan-label) - 12px);
   height: clamp(54px, calc(var(--pan-h) - 102px), 84px);
   min-height: 46px;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-rows: 1fr 1fr;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
   gap: 4px;
 }
-html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-key,
-html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-key:is([data-claude-proxy=ports], [data-claude-proxy=home]) {
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-key {
   display: flex;
   justify-content: center;
   padding: 0 .25rem;
@@ -555,7 +554,6 @@ html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-key.ready {
   color: var(--pan-key-ready-ink);
   background: var(--pan-key-ready-bg);
 }
-html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-key.orbit-list-toggle { min-height:28px; }
 html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-key.ready:hover {
   background: var(--pan-key-hover-bg);
 }
@@ -877,10 +875,12 @@ html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral:ha
   }
   html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-buttons {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-key:is([data-claude-proxy=ports], [data-claude-proxy=home]) {
-    display: none;
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-buttons .claude-key {
+    gap:2px;
+    font-size:.55rem;
+    letter-spacing:0;
   }
 }
 @container flight-cockpit (max-width: 740px) {

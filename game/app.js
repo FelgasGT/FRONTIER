@@ -11,7 +11,7 @@ let selected = state.location;
 let mirrorArrival=null;
 let orbitalFocus = null;
 let orbitalPhoto = null;
-let planetListSystem=null,planetListObserver=null;
+let orbitalMenu=null,planetListObserver=null;
 let cockpitStarIndex=0;
 let scoopCamera=false;
 let scoopDescent=null;
@@ -54,9 +54,6 @@ const bookmarkIcon = (add=false,saved=false) =>
     (add?'<path d="M20 6v6m-3-3h6"/>':'')+'</svg>';
 $('systems-toggle').querySelector('span').innerHTML=bookmarkIcon();
 const orbitalDebugControls=document.querySelector('.system-debug-controls');
-const formulaOneId='0:0:29982002:8';
-const formulaOneScaleKey='frontier.formula-one-planet-scale';
-let formulaOnePlanetsLarge=localStorage.getItem(formulaOneScaleKey)!=='original';
 
 function saveFlight() {
   // Emergency local cache never overwrites the original browser save.
@@ -121,14 +118,6 @@ function rescueDecision(offer) {
 }
 function portEscape(value){
   return String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-}
-function renderSystemSites(star) {
-  const localSites=FrontierPorts.sites(state.seed,star);
-  if(!localSites.length)return '';
-  return '<section class="local-sites"><h3>Settlements and ports</h3>'+localSites.map((site,index)=>
-    '<div class="signal-row"><div><strong>'+portEscape(site.name)+'</strong><p>'+
-    portEscape(site.orbit?(site.orbit==='primary'?'Primary star orbit':site.orbit+' orbit'):F.siteDefinitions[site.subtype][0])+
-    '</p></div>'+(star.id===state.location&&!state.battle?button('Contact','port-contact',String(index)):'')+'</div>').join('')+'</section>';
 }
 
 function formatMorrows(amount){
@@ -1513,12 +1502,13 @@ const claudeProxies={
   scoop:{label:'Scoop',find:()=>document.querySelector('#chart [data-action="scoop-start"]:not(:disabled)')},
   plan:{label:'Plan',find:()=>document.querySelector('#chart [data-action="plan-mode"][data-value="target"]:not(:disabled)')},
   land:{label:'Land',find:()=>document.querySelector('#chart :is([data-action="base-dock"],[data-action="clan-base-land"]):not(:disabled)')},
-  ports:{label:'Ports',find:()=>document.querySelector('#chart [data-action="port-contact"]:not(:disabled)'),go:el=>{el.scrollIntoView({block:'center',behavior:'smooth'});el.focus({preventScroll:true});}},
   home:{label:'Home',find:()=>document.querySelector('#chart [data-action="plan-mode"][data-value="home"]:not(:disabled)')},
 };
-function claudeButtonsMarkup(orbit){
-  return '<div class="claude-buttons" role="group" aria-label="Flight controls">'+orbit+Object.entries(claudeProxies).map(([key,{label}])=>
-    '<button type="button" class="claude-key" data-claude-proxy="'+key+'"><i aria-hidden="true"></i>'+label+'</button>').join('')+'</div>';
+function claudeButtonsMarkup(menus){
+  const controls=Object.entries(claudeProxies).map(([key,{label}])=>
+    '<button type="button" class="claude-key" data-claude-proxy="'+key+'"><i aria-hidden="true"></i>'+label+'</button>');
+  if(menus)controls.splice(0,0,orbitalMenuButton(menus,'orbit'),orbitalMenuButton(menus,'ports'));
+  return '<div class="claude-buttons" role="group" aria-label="Flight controls">'+controls.join('')+'</div>';
 }
 function syncClaudeCockpit(){
   if(!claudeCockpit())return;
@@ -1617,11 +1607,11 @@ document.addEventListener('keydown',event=>{
   setClaudeNotify(false);
   document.querySelector('[data-claude-notify]')?.focus({preventScroll:true});
 });
-function claudeCockpitMarkup(orbit){
+function claudeCockpitMarkup(menus){
   if(!claudeCockpit())return '';
   setTimeout(refreshClaudeSocial);
   return '<div class="claude-frame" aria-hidden="true"><i class="claude-rail"></i><i class="claude-corner claude-corner-left"></i><i class="claude-corner claude-corner-right"></i>'+
-    '<i class="claude-dash"></i><i class="claude-console"></i></div>'+claudeNotifyMarkup()+claudeStripsMarkup()+claudeButtonsMarkup(orbit);
+    '<i class="claude-dash"></i><i class="claude-console"></i></div>'+claudeNotifyMarkup()+claudeStripsMarkup()+claudeButtonsMarkup(menus);
 }
 
 function bindCockpitNav(nav){
@@ -1789,11 +1779,12 @@ function compactArtRadius(type,width,height) {
   return Math.min(width*.43,height*.39);
 }
 
-function startCompactMotion(art, type, id, active, scale, paintForeground = () => {}, framing = 1, showCoreCompanion = false, animateForeground = false) {
+function startCompactMotion(art, type, id, active, scale, paintForeground = () => {}, framing = 1, showCoreCompanion = false, animateForeground = false, paintBackground = () => {}) {
   const { ctx,width,height } = art;
   const maxRadius = compactArtRadius(type,width,height);
   const {x=width/2,y=height*.44}=art.center??{};
   const draw = time => {
+    paintBackground(time);
     ctx.save();
     ctx.translate(x,y);
     ctx.scale(scale*framing,scale*framing);
@@ -1810,6 +1801,14 @@ function startCompactMotion(art, type, id, active, scale, paintForeground = () =
     return;
   }
   animateOrbitalLayer(art,draw);
+}
+
+function orbitalLayer(ctx){
+  const layer=document.createElement('canvas');
+  layer.width=ctx.canvas.width;
+  layer.height=ctx.canvas.height;
+  layer.getContext('2d').setTransform(ctx.getTransform());
+  return layer;
 }
 
 function animateOrbitalLayer({ctx,width,height},draw) {
@@ -1895,8 +1894,9 @@ function cockpitConsole(name,content,controls={}) {
   const status=controls.status?'<small class="cockpit-system-status">'+controls.status+'</small>':'';
   const region=controls.region?'<small class="cockpit-system-region">'+controls.region+'</small>':'';
   const frameClass=controls.fitted?'orbit-cockpit cockpit-nav-frame':'orbit-cockpit';
-  const orbit=controls.orbitList?planetListButton(controls.orbitList):'';
-  const console='<div class="'+frameClass+'"'+attributes+'>'+claudeCockpitMarkup(orbit)+(orbit?planetListButton(controls.orbitList,true):'')+cockpitStatusMarkup()+cockpitFuelMarkup(controls.fuelCost)+'<div class="cockpit-console-base">'+
+  const menus=controls.orbitalMenus;
+  const fallback=menus?'<div class="orbit-list-fallback">'+orbitalMenuButton(menus,'orbit')+orbitalMenuButton(menus,'ports')+'</div>':'';
+  const console='<div class="'+frameClass+'"'+attributes+'>'+claudeCockpitMarkup(menus)+fallback+cockpitStatusMarkup()+cockpitFuelMarkup(controls.fuelCost)+'<div class="cockpit-console-base">'+
     '<div class="cockpit-frame-art" aria-hidden="true"><i></i><i></i><i></i></div>'+
     '<aside class="cockpit-screen cockpit-readout" aria-label="Cockpit readout">'+content+'</aside>'+
     '<div class="cockpit-system-label">'+status+
@@ -2000,30 +2000,56 @@ function updateCockpitFuel(now){
 }
 
 function systemOrbitalAngle(star) {
-  const maxDegrees=star.id===formulaOneId?8:star.planets?.length>15?12:25;
+  const maxDegrees=star.planets?.length>15?8:25;
   return Math.min(orbitalPlaneAngle(star.id),maxDegrees*Math.PI/180);
 }
 
-function planetListButton(system,fallback=false){
-  return '<button type="button" class="claude-key ready orbit-list-toggle'+(fallback?' orbit-list-fallback':'')+
-    '" data-planet-list-toggle aria-label="Orbit planet list" aria-controls="orbit-planet-list" aria-expanded="'+
-    (planetListSystem===system)+'"><i aria-hidden="true"></i>Orbit</button>';
+function orbitalMenuButton(system,kind){
+  const label=kind==='orbit'?'Orbit':'Ports';
+  return '<button type="button" class="claude-key ready orbit-list-toggle" data-orbital-menu-toggle="'+kind+
+    '" aria-controls="orbital-menu-'+kind+'" aria-expanded="'+(orbitalMenu?.system===system&&orbitalMenu.kind===kind)+
+    '"><i aria-hidden="true"></i>'+label+'</button>';
 }
 
-function planetListMarkup(star){
-  return '<aside class="orbit-planet-list" id="orbit-planet-list" aria-label="Planets"'+(planetListSystem!==star.id?' hidden':'')+
-    '><header><h3>Planets</h3><button type="button" data-planet-list-close aria-label="Close planet list">×</button></header>'+
-    '<ol>'+star.planets.map((planet,index)=>{
-      const name=planet.name.startsWith(star.name+' ')?systemName(star)+planet.name.slice(star.name.length):planet.name;
-      return '<li><button type="button" data-orbital="body-'+index+'"><canvas class="orbit-planet-thumb" width="72" height="56" aria-hidden="true" data-planet-thumb="'+index+'"></canvas>'+
-        '<span><strong>'+portEscape(name)+'</strong><small>'+portEscape(oceanDisplayType(planet.type,planet.name))+'</small></span></button></li>';
-    }).join('')+'</ol></aside>';
+function orbitalSignalIcon(signal){
+  return signal.kind==='rescue'?'✚':signal.kind==='bio'?'✦':signal.kind==='echo'?'◈':'◆';
+}
+
+function orbitalMenusMarkup(star,sites,signals,hasFaint){
+  const panel=(kind,title,contents)=>'<aside class="orbit-planet-list" id="orbital-menu-'+kind+'" aria-label="'+title+
+    '"'+(orbitalMenu?.system===star.id&&orbitalMenu.kind===kind?'':' hidden')+'><header><h3>'+title+
+    '</h3><button type="button" data-orbital-menu-close="'+kind+'" aria-label="Close '+title+'">×</button></header>'+
+    (contents?'<ol>'+contents+'</ol>':'<p class="orbit-menu-empty">'+(kind==='ports'?'No known stations or settlements.':'No known planets, events or settlements.')+'</p>')+'</aside>';
+  const siteRows=sites.map((site,index)=>{
+    const label=site.orbit?(site.orbit==='primary'?'Primary star orbit':site.orbit+' orbit'):(site.body??F.siteDefinitions[site.subtype][0]);
+    const icon=site.category==='space_station'?'✧':'⌂';
+    const contact=star.id===state.location&&!state.battle;
+    return '<li><button type="button" data-action="port-contact" data-value="'+index+'"'+
+      (contact?'':' disabled title="Contact available from within this system"')+'>'+
+      '<span class="orbit-menu-icon" aria-hidden="true">'+icon+'</span><span><strong title="'+portEscape(site.name)+'">'+
+      portEscape(site.name)+'</strong><small>'+portEscape(label)+'</small></span></button></li>';
+  }).join('');
+  const signalRows=signals.map(signal=>({id:signal.id,name:signal.name,site:signal.site,icon:orbitalSignalIcon(signal)}));
+  if(hasFaint)signalRows.push({id:'faint',name:'Faint interference',site:'Unresolved contact',icon:'◈'});
+  const events=signalRows.map(signal=>'<li><button type="button" data-orbital-contact="'+portEscape(signal.id)+'">'+
+    '<span class="orbit-menu-icon'+(signal.id==='faint'?' orbital-contact-amber':'')+'" aria-hidden="true">'+signal.icon+'</span>'+
+    '<span><strong>'+portEscape(signal.name)+'</strong><small>'+portEscape(signal.site)+'</small></span></button></li>').join('');
+  const planets=star.planets.map((planet,index)=>{
+    const name=planet.name.startsWith(star.name+' ')?systemName(star)+planet.name.slice(star.name.length):planet.name;
+    const moons=planet.moons?.length??0;
+    return '<li><button type="button" data-orbital="body-'+index+'"><canvas class="orbit-planet-thumb" width="72" height="56" aria-hidden="true" data-planet-thumb="'+index+'"></canvas>'+
+      '<span><strong title="'+portEscape(name)+'">'+portEscape(name)+'</strong><small>'+portEscape(oceanDisplayType(planet.type,planet.name))+'</small></span>'+
+      (moons?'<span class="orbit-menu-moons" aria-label="'+moons+(moons===1?' moon':' moons')+'"><span aria-hidden="true">☾</span> '+moons+'</span>':'')+'</button></li>';
+  }).join('');
+  const heading=(name,contents)=>contents?'<li class="orbit-menu-heading">'+name+'</li>'+contents:'';
+  return panel('orbit','Orbit',heading('Planets',planets)+heading('Events',events)+heading('Stations and settlements',siteRows))+
+    panel('ports','Ports',siteRows);
 }
 
 function paintPlanetList(star){
   planetListObserver?.disconnect();
   planetListObserver=null;
-  const panel=$('orbit-planet-list');
+  const panel=$('orbital-menu-orbit');
   if(!panel||panel.hidden)return;
   const observer=new IntersectionObserver(entries=>{
     if(planetListObserver!==observer)return;
@@ -2043,7 +2069,7 @@ function paintPlanetList(star){
   }
 }
 
-function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,remoteSurvey,planetOps,planetContacts) {
+function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,remoteSurvey,planetOps,planetContacts,signals,hasFaint) {
   if(surveyed)star=withRareStellarDisk(star);
   if(orbitalPhoto?.id===star.id)return '<dialog class="system-art orbital-photo" aria-label="Orbital photograph. Press Escape or double-tap the scene to exit.">'+
     '<canvas id="system-art" role="img" aria-label="Orbital photograph" tabindex="0"></canvas>'+
@@ -2068,8 +2094,8 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
   const collectionView=cockpit=>'<div class="system-art scoop-camera"><canvas id="system-art" role="img" aria-label="Fuel collection flight"></canvas>'+cockpit+
     '<div class="orbital-picture-controls scoop-flight-controls"><button type="button" data-scoop-camera="off">Back to Orbit</button>'+
     (scoopExit?'':stopCollectionButton(F.giantBody(collection.type)?'Stop skimming':'Stop collection','class="scoop-stop"'))+'</div>'+coreTuningMarkup(collection)+'</div>';
-  const orbitList=surveyed&&!collection&&star.planets.length?star.id:null;
-  const cockpitControls={...cockpitContext,orbitList,bookmark,jump:quote&&known?button('JUMP','jump',star.id,state.battle?'Finish the engagement first.':quote.error,
+  const orbitalMenus=surveyed&&!collection?star.id:null;
+  const cockpitControls={...cockpitContext,orbitalMenus,bookmark,jump:quote&&known?button('JUMP','jump',star.id,state.battle?'Finish the engagement first.':quote.error,
     'class="cockpit-jump" aria-label="Jump to selected system"'):''};
   const systemReadout=(nav=false)=>cockpitConsole(systemName(star),orbitalStats([
     '<div class="system-owner-row" hidden><dt><span aria-hidden="true">⌂</span> Owned by</dt><dd id="system-owners" data-system="'+star.id+'"></dd></div>',
@@ -2080,7 +2106,7 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
   ]) + (!orbitalFocus&&surveyed?'<small id="system-discovery" data-system="'+star.id+'" hidden></small>':''),{...cockpitControls,nav});
   const canvas='<div class="system-art"><canvas id="system-art" role="img" aria-label="Orbital view"></canvas>'+
     (surveyed?'<button type="button" class="orbital-photo-open" data-photo-open title="Orbital photo" aria-label="Orbital photo"></button>':'')+
-    (orbitList?planetListMarkup(star):'')+'</div>';
+    (orbitalMenus?orbitalMenusMarkup(star,FrontierPorts.sites(state.seed,star),signals,hasFaint):'')+'</div>';
   if(!surveyed){
     if(collection)return collectionView(systemReadout());
     const scan=surveyConsole?'<div class="orbital-tuning">'+surveyConsole+'</div>':
@@ -2259,7 +2285,7 @@ function positionOrbitalDesignations({ctx,width,height},hits) {
   }
 }
 
-function paintOrbitalContact(ctx,star,x,y,planeAngle,fit,mark=()=>{}) {
+function paintOrbitalContact(ctx,star,x,y,planeAngle,fit,mark=()=>{},animationCtx=ctx) {
   const companion=star.companions[0];
   const r1=Math.max(1.7,star.diameterKm*fit/2),r2=Math.max(1.7,companion.diameterKm*fit/2);
   const physicalGap=star.binarySeparationAu*149597870.7*fit;
@@ -2271,12 +2297,12 @@ function paintOrbitalContact(ctx,star,x,y,planeAngle,fit,mark=()=>{}) {
       surface:r>=8?stellarSurface(id,body.type):null,
       flares:r>=4?solarFlares(state.seed,{...body,id}):[]};
   });
-  const transform=()=>{
-    ctx.translate(x,y);
-    ctx.rotate(planeAngle);
+  const transform=context=>{
+    context.translate(x,y);
+    context.rotate(planeAngle);
   };
   ctx.save();
-  transform();
+  transform(ctx);
   paintContactBinary(ctx,outline,components);
   for(const component of components)mark(component.key,component.x,0,component.r);
   ctx.restore();
@@ -2284,14 +2310,14 @@ function paintOrbitalContact(ctx,star,x,y,planeAngle,fit,mark=()=>{}) {
   const extent=(r1+r2)*4;
   outside.rect(-extent,-extent,extent*2,extent*2);
   return time=>{
-    ctx.save();
-    transform();
-    ctx.clip(outside,'evenodd');
+    animationCtx.save();
+    transform(animationCtx);
+    animationCtx.clip(outside,'evenodd');
     for(const {x,r,color,surface,flares} of components){
-      if(flares.length)paintSolarFlares(ctx,x,0,r,flares,time,color);
-      if(surface)paintStellarBursts(ctx,x,0,r,color,surface,time);
+      if(flares.length)paintSolarFlares(animationCtx,x,0,r,flares,time,color);
+      if(surface)paintStellarBursts(animationCtx,x,0,r,color,surface,time);
     }
-    ctx.restore();
+    animationCtx.restore();
   };
 }
 
@@ -2576,6 +2602,7 @@ function paintFocusedMoons(art,star,planet,x,y,r,outer){
 }
 
 function selectOrbitalObject(star,key) {
+  orbitalMenu=null;
   cockpitStarIndex=key.startsWith('companion-')?Number(key.slice('companion-'.length))+1:0;
   if(key!=='overview')FlightAudio.unlock();
   if(key==='companion-0'&&(star.type==='Binary black hole'||star.systemKind==='close_binary'||isAnchorageCorePair(star)))key='primary';
@@ -2762,12 +2789,12 @@ function systemArt(star, surveyed) {
     paintFocusedOrbitalObject(art,star,focused);
     return;
   }
-  const movingOrbits=star.id===formulaOneId&&surveyed&&!approach&&!stellarMotionPreference.matches;
+  const movingOrbits=surveyed&&star.planets.length>0&&!approach&&!stellarMotionPreference.matches;
   const movesWithOrbit=key=>key?.startsWith('body-')||key?.startsWith('moon-')||key?.startsWith('station-');
   const hits=new Map();
-  const mark=(key,x,y,r)=>{
+  const mark=(key,x,y,r,transform=ctx.getTransform())=>{
     if(!surveyed||(hits.has(key)&&!(movingOrbits&&movesWithOrbit(key))))return;
-    const transform=ctx.getTransform(),point=transform.transformPoint({x,y});
+    const point=transform.transformPoint({x,y});
     hits.set(key,{x:point.x,y:point.y,r:Math.max(9*ctx.canvas.width/width,r*Math.hypot(transform.a,transform.b))});
   };
   ctx.canvas.classList.toggle('orbital-clickable',surveyed&&!photo);
@@ -2808,11 +2835,10 @@ function systemArt(star, surveyed) {
   const planeAngle=systemOrbitalAngle(star);
   const projectedHeight = Math.hypot(Math.sin(planeAngle), .31*Math.cos(planeAngle));
   const outerOrbit = diskRadius || (star.planets.length ? orbitStart+(star.planets.length-1)*orbitStep+10 : 0);
-  const formulaOne=star.id===formulaOneId;
-  const companionOffset = formulaOne ? outerOrbit*.46 : Math.max(26,starRadius+12);
-  const companionRise = formulaOne ? outerOrbit*projectedHeight+26 : 30;
+  const companionOffset = Math.max(26,outerOrbit*.46,starRadius+12);
+  const companionRise = Math.max(30,outerOrbit*projectedHeight+26);
   const halfWidth = Math.max(outerOrbit,starRadius*1.9,star.companions.length ? companionOffset+12 : 0);
-  const halfHeight = Math.max(outerOrbit*projectedHeight,starRadius*1.9,star.companions.length ? companionRise+(formulaOne?18:4) : 0);
+  const halfHeight = Math.max(outerOrbit*projectedHeight,starRadius*1.9,star.companions.length && star.systemKind!=='close_binary' ? companionRise+18 : 0);
   const framing = Math.min(5,width*.44/halfWidth,height*.37/halfHeight);
   const visualSize=size*camera.scale;
   const orbitalScale = framing*visualSize;
@@ -2820,8 +2846,6 @@ function systemArt(star, surveyed) {
   const companionScale=compactMode?Math.min(framing,1.3)*visualSize:orbitalScale;
   const companionPlaneRadius=5;
   const companionRadius=companionPlaneRadius*companionScale;
-  const enlargePlanets=formulaOne&&formulaOnePlanetsLarge&&star.companions.length>0;
-  const smallestPlanet=enlargePlanets?Math.min(...star.planets.map(planet=>planet.diameterKm??12742)):1;
   const planetClarity=approach?.phase==='transit'?.62+.38*easeJump(Math.max(0,(approach.progress-.68)/.32)):1;
   // Planets stay dark until the system's own spectrum tuning, including after a remote Spectral Survey.
   const bodyReveal=surveyed?1:tuning?.bodyReveal??0;
@@ -2832,13 +2856,40 @@ function systemArt(star, surveyed) {
     bendBlackHoleLight(ctx,x,y,lensRadius,star.type,state.seed+'/'+star.id);
   }
   const diskSpan=compactMotionSpan(star.type,compactMode,compactArtRadius(star.type,width,height),star.id);
-  const horizonFraction=star.type==='Binary black hole'?.117:blackHoleActive(star)?.22:.16;
+  const horizonFraction=star.type==='Binary black hole'?.155:blackHoleActive(star)?.22:.16;
   const horizonRadius=diskSpan*horizonFraction*compactFraming/framing;
-  const horizonDiameter=star.diameterKm??star.primaryMass*5.906;
+  let closeBinaryFit;
+  if(star.systemKind==='close_binary'){
+    const gap=star.binarySeparationAu*149597870.7;
+    const span=gap+(star.diameterKm+star.companions[0].diameterKm)*.75;
+    const orbitFit=outerOrbit ? orbitStart*orbitalScale*.58/span : Infinity;
+    closeBinaryFit=Math.min(width*.88/span*visualSize,height*.65/(star.diameterKm*1.5)*visualSize,orbitFit);
+  }
+  const referenceRadius=closeBinaryFit ? Math.max(1.7,star.diameterKm*closeBinaryFit/2)/orbitalScale
+    : compactMode==='disk' ? horizonRadius
+    : star.systemKind==='double_neutron_star' ? 4.9/framing
+    : compactMode ? (compactMode==='polar'?4.9:8.85)*compactFraming/framing : starRadius;
+  const referenceDiameter=star.diameterKm??1391410;
   const bodies = star.planets.map((planet, i) => {
     const orbit = diskRadius ? diskRadius*cradleOrbit(planet,star,i) : orbitStart + i * orbitStep;
-    return {planet,index:i,orbit,px:Math.cos(planet.phase)*orbit,py:Math.sin(planet.phase)*orbit*.31};
-  }).sort((a,b) => a.py-b.py);
+    const normalRadius=F.giantBody(planet.type)?5:3.4;
+    const ratio=(planet.diameterKm??12742)/referenceDiameter;
+    // Compress bodies larger than their primary where necessary to leave room for their orbit.
+    const displayRatio=ratio<=1?Math.max(.1,ratio):1+Math.log10(ratio);
+    const isFragment=planet.type==='Debris field'||planet.type==='Asteroid / Proto-belt';
+    const radius=star.type==='Rogue system'||isFragment ? normalRadius
+      : Math.min(Math.max(referenceRadius,orbitStart*.65),referenceRadius*displayRatio);
+    return {planet,index:i,orbit,radius,phase:planet.phase,rate:2*Math.PI/(260+i*35),px:0,py:0};
+  });
+  const positionBodies=time=>{
+    for(const body of bodies){
+      const angle=body.phase+time*body.rate;
+      body.px=Math.cos(angle)*body.orbit;
+      body.py=Math.sin(angle)*body.orbit*.31;
+    }
+    bodies.sort((a,b)=>a.py-b.py);
+  };
+  positionBodies(stellarMotionPreference.matches?0:(performance.now()-stellarMotionEpoch)/1000);
   const comet=surveyed?FrontierComet(F,state.seed,star):null;
   let lastLabelLayout=-Infinity;
   let movingLabels=[];
@@ -2869,7 +2920,7 @@ function systemArt(star, surveyed) {
     ctx.scale(orbitalScale,orbitalScale);
     ctx.globalAlpha*=planetClarity;
     if (!foreground && (!movingOrbits||guidesOnly) && !diskRadius && !photo) {
-      ctx.strokeStyle = formulaOne?'#8297c72c':'#8297c76d';
+      ctx.strokeStyle = '#8297c72c';
       ctx.lineWidth = Math.min(1,1/orbitalScale);
       for (const {orbit} of bodies) {
         ctx.beginPath(); ctx.ellipse(0,0,orbit,orbit*.31,0,0,Math.PI*2); ctx.stroke();
@@ -2877,17 +2928,8 @@ function systemArt(star, surveyed) {
     }
     if(guidesOnly){ctx.restore();return;}
     if(bodyReveal<1)ctx.filter='grayscale('+(1-bodyReveal)+') brightness('+(.115+.885*bodyReveal)+')';
-    for (const {planet,index,px,py} of bodies) {
+    for (const {planet,index,px,py,radius} of bodies) {
       if ((py>=0)!==foreground) continue;
-      const normalRadius=F.giantBody(planet.type)?5:3.4;
-      const diameter=planet.diameterKm??12742;
-      const radius=enlargePlanets
-        ? (starRadius/10)*Math.min(1.48,(diameter/smallestPlanet)**.09)
-        : compactMode==='disk'
-        ? Math.min(normalRadius,Math.max(.85/framing,horizonRadius*Math.min(.52,(diameter/horizonDiameter)**.42)))
-        : solarDiameters>=20
-          ? Math.min(normalRadius,starRadius*(diameter/star.diameterKm)**.38)
-          : normalRadius;
       paintBody(ctx,px,py,radius,planet.type,planet.name,planet.rings);
       mark('body-'+index,px,py,radius);
       const moons=planet.moons??[];
@@ -2964,16 +3006,20 @@ function systemArt(star, surveyed) {
     mark('disk',x+diskRadius*orbitalScale*.81,y+diskRadius*orbitalScale*.81*Math.tan(planeAngle),12);
   }
   paintOrbitalLayer(false,0,movingOrbits);
-  if(star.systemKind==='close_binary'){
-    const companion=star.companions[0];
-    const gap=star.binarySeparationAu*149597870.7;
-    const span=gap+(star.diameterKm+companion.diameterKm)*.75;
-    const orbitFit=outerOrbit ? orbitStart*orbitalScale*.58/span : Infinity;
-    const fit=Math.min(width*.88/span*visualSize,height*.65/(star.diameterKm*1.5)*visualSize,orbitFit);
-    const activity=paintOrbitalContact(ctx,star,x,y,planeAngle,fit,mark);
+  const paintOrbitBackground=time=>{
+    if(!movingOrbits)return;
+    positionBodies(time??0);
+    paintOrbitalLayer(false,time);
+  };
+  if(closeBinaryFit){
+    const layer=movingOrbits?orbitalLayer(ctx):null;
+    const target=layer?.getContext('2d')??ctx;
+    const activity=paintOrbitalContact(target,star,x,y,planeAngle,closeBinaryFit,(key,x,y,r)=>mark(key,x,y,r,target.getTransform()),ctx);
     const draw=time=>{
+      paintOrbitBackground(time);
+      if(layer)ctx.drawImage(layer,0,0,width,height);
       activity(time);
-      paintOrbitalLayer(true);
+      paintOrbitalLayer(true,time);
     };
     if(size<1||stellarMotionPreference.matches)draw(null);
     else animateOrbitalLayer(art,draw);
@@ -2985,8 +3031,9 @@ function systemArt(star, surveyed) {
     mark('primary',x-scale*.61,y,5);
     mark('companion-0',x+scale*.61,y,5);
     const draw=time=>{
+      paintOrbitBackground(time);
       paintNeutronPair(ctx,star,x,y,scale,time,beamSpan);
-      paintOrbitalLayer(true);
+      paintOrbitalLayer(true,time);
     };
     if(size<1||stellarMotionPreference.matches)draw(0);
     else animateOrbitalLayer(art,draw);
@@ -3012,12 +3059,7 @@ function systemArt(star, surveyed) {
     ctx.restore();
   }
   const companionCoronas=[],companionShedders=[];
-  const stellarLayer=movingOrbits?document.createElement('canvas'):null;
-  if(stellarLayer){
-    stellarLayer.width=ctx.canvas.width;
-    stellarLayer.height=ctx.canvas.height;
-    stellarLayer.getContext('2d').setTransform(ctx.getTransform());
-  }
+  const stellarLayer=movingOrbits?orbitalLayer(ctx):null;
   const paintCompanions=ctx=>star.companions.forEach((companion, index) => {
     if(showCoreCompanion)return;
     const side = index ? -1 : 1;
@@ -3043,6 +3085,10 @@ function systemArt(star, surveyed) {
     if(sheddingGiant(companion.type,companionId))companionShedders.push([cx,cy,companionRadius,companion.type,companionId]);
   });
   paintCompanions(stellarLayer?.getContext('2d')??ctx);
+  const paintBackground=time=>{
+    paintOrbitBackground(time);
+    if(stellarLayer)ctx.drawImage(stellarLayer,0,0,width,height);
+  };
   const paintForeground=time=>{
     for(const shedder of companionShedders)paintSheddingGiant(ctx,...shedder,time);
     for(const corona of companionCoronas)paintStellarBursts(ctx,...corona,time);
@@ -3058,7 +3104,7 @@ function systemArt(star, surveyed) {
       mark('companion-0',span*.24,0,span*.117);
       ctx.restore();
     }else mark('primary',x,y,compactMode==='disk'?horizonRadius*orbitalScale:12*visualSize);
-    startCompactMotion({...art,center:{x,y}},star.type,star.id,blackHoleActive(star),size,paintForeground,compactFraming*visualSize/size,showCoreCompanion,hasDyson);
+    startCompactMotion({...art,center:{x,y}},star.type,star.id,blackHoleActive(star),size,paintForeground,compactFraming*visualSize/size,showCoreCompanion,hasDyson||movingOrbits,paintBackground);
     return;
   }
   if(star.type==='Thorne–Żytkow object'){
@@ -3066,6 +3112,7 @@ function systemArt(star, surveyed) {
     mark('primary',x,y,radius);
     const surface=radius>=8?stellarSurface(star.id,star.type):null;
     const draw=time=>{
+      paintBackground(time);
       paintThorneZytkow(ctx,x,y,radius,F.classes[star.type],time,surface);
       paintForeground(time);
     };
@@ -3103,17 +3150,7 @@ function systemArt(star, surveyed) {
     const shedding=sheddingGiant(star.type,star.id);
     if ((movingOrbits||hasDyson||star.jetProtostar||flares.length||(surface&&!diskRadius)||companionCoronas.length||shedding||companionShedders.length) && size===1) {
       const draw = time => {
-        if(stellarLayer){
-          for(const body of bodies){
-            const period=260+body.index*35;
-            const angle=body.planet.phase+time*(2*Math.PI/period);
-            body.px=Math.cos(angle)*body.orbit;
-            body.py=Math.sin(angle)*body.orbit*.31;
-          }
-          bodies.sort((a,b)=>a.py-b.py);
-          paintOrbitalLayer(false,time);
-          ctx.drawImage(stellarLayer,0,0,width,height);
-        }
+        paintBackground(time);
         paintProtostarForeground(time);
         if(shedding)paintSheddingGiant(ctx,x,y,radius,star.type,star.id,time);
         if(flares.length)paintSolarFlares(ctx,x,y,radius,flares,time,color);
@@ -3125,7 +3162,8 @@ function systemArt(star, surveyed) {
       return;
     }
   }
-  paintOrbitalLayer(true);
+  if(movingOrbits)animateOrbitalLayer(art,time=>{paintBackground(time);paintForeground(time);});
+  else paintOrbitalLayer(true);
 }
 
 stellarMotionPreference.addEventListener('change', () => {
@@ -3929,6 +3967,7 @@ function renderChart() {
   const star = surveyed ? worldStore.surveyed(state.seed,record) : record;
   const pan=orbitalPanFrom(star);
   if(orbitalPhoto?.id!==star.id)orbitalPhoto=null;
+  if(orbitalMenu?.system!==star.id)orbitalMenu=null;
   if(orbitalFocus?.id!==star.id)orbitalFocus=null;
   if(orbitalSignal?.system!==star.id)orbitalSignal=null;
   const atTarget = here.id === star.id;
@@ -3947,8 +3986,7 @@ function renderChart() {
   debugToggle.textContent='Debug mode '+(debug?'ON':'OFF');
   debugToggle.setAttribute('aria-pressed',String(debug));
   orbitalDebugControls.querySelector('#orbital-debug-target').innerHTML=(quote?debugTeleportButton(star):'')+
-    (canPreviewMirrorFlare(star)?button('Mirror-Flare','debug-mirror-flare',''):'')+
-    (star.id===formulaOneId&&surveyed?button(formulaOnePlanetsLarge?'Use original planet sizes':'Enlarge planets','formula-one-planet-scale',''):'');
+    (canPreviewMirrorFlare(star)?button('Mirror-Flare','debug-mirror-flare',''):'');
   orbitalDebugControls.querySelector('#debug-coordinate-jump').hidden=!debug||!F.isMorrow(state.galaxy,state.sector);
   orbitalDebugControls.querySelector('#debug-name-jump').hidden=!debug;
   $('routes').innerHTML = [-1, 1].map(direction => {
@@ -3997,13 +4035,13 @@ function renderChart() {
   const marker=(id,label,icon,style)=>'<button type="button" class="'+style+
     '" data-orbital-contact="'+id+'" title="'+portEscape(label)+'" aria-label="'+portEscape(label)+'"><span aria-hidden="true">'+icon+'</span></button>';
   const faintMarker=hasFaint&&atTarget&&!state.battle
-    ? marker('faint','Faint interference','◈','orbital-contact orbital-ping'):'';
+    ? marker('faint','Faint interference','◈','orbital-contact orbital-contact-amber'):'';
   const planetNames=new Set(planets.map(({planet})=>planet.name));
   const planetContacts=new Map();
   let markers='';
   for(const signal of revealed){
     const attached=planetNames.has(signal.site);
-    const icon=signal.kind==='rescue'?'✚':signal.kind==='bio'?'✦':signal.kind==='echo'?'◈':'◆';
+    const icon=orbitalSignalIcon(signal);
     const control=marker(signal.id,signal.name+' · '+signal.site,icon,attached?'orbital-label-contact':'orbital-contact');
     if(attached)planetContacts.set(signal.site,(planetContacts.get(signal.site)??'')+control);
     else markers+=control;
@@ -4061,12 +4099,12 @@ function renderChart() {
   restoreChartPanel();
   $('inspect').innerHTML = '<div class="system-inspection">'+
     orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,remoteSurvey,
-      new Map(planetActions.map(({planet,action})=>[planet.name,action])),planetContacts) +
+      new Map(planetActions.map(({planet,action})=>[planet.name,action])),planetContacts,revealed,hasFaint&&!state.battle) +
     '<section class="system-operations" aria-label="System operations">' +
     homeSystemNameButton(star.id) +
     (dropping && atTarget && !state.battle ? '<div class="actions">' + button('Drop off survivors · full bounty', 'passenger-drop', 'full') + '</div>' : '') +
     (quickArrivals.length && atTarget && !state.battle ? '<div class="actions">' + button('Drop off survivors · quick bounty', 'passenger-drop', 'quick') + '</div>' : '') +
-    (surveyed ? renderSystemSites(star) : '') + (surveyed||surveyConsole ? '' : surveyPending) + (state.battle ? (atTarget ? '' : '<p class="detail-note">Engagement in progress at ' + here.name +
+    (surveyed||surveyConsole ? '' : surveyPending) + (state.battle ? (atTarget ? '' : '<p class="detail-note">Engagement in progress at ' + here.name +
       '.</p><div class="actions">' + button('Return to engagement', 'select', here.id) + '</div>') :
       (action ? '<div class="actions">' + action + '</div>' : '')+(note?'<p class="detail-note">'+note+'</p>':'')) +
     (atTarget && state.scoop ? scoopPanel() : '') +
@@ -4086,16 +4124,17 @@ function renderChart() {
       document.querySelector('[data-scoop-camera]')?.focus({preventScroll:true});
       return;
     }
-    const orbitToggle=event.target.closest('[data-planet-list-toggle]');
-    if(orbitToggle||event.target.closest('[data-planet-list-close]')){
-      const panel=$('orbit-planet-list');
-      if(!panel)return;
-      const open=Boolean(orbitToggle)&&panel.hidden;
-      planetListSystem=open?star.id:null;
-      panel.hidden=!open;
-      for(const control of $('inspect').querySelectorAll('[data-planet-list-toggle]'))control.setAttribute('aria-expanded',String(open));
+    const menuToggle=event.target.closest('[data-orbital-menu-toggle]');
+    const menuClose=event.target.closest('[data-orbital-menu-close]');
+    if(menuToggle||menuClose){
+      const kind=menuToggle?.dataset.orbitalMenuToggle??menuClose.dataset.orbitalMenuClose;
+      const open=Boolean(menuToggle)&&$('orbital-menu-'+kind)?.hidden;
+      orbitalMenu=open?{system:star.id,kind}:null;
+      for(const name of ['orbit','ports'])$('orbital-menu-'+name).hidden=!(open&&kind===name);
+      const controls=[...$('inspect').querySelectorAll('[data-orbital-menu-toggle]')];
+      for(const control of controls)control.setAttribute('aria-expanded',String(open&&control.dataset.orbitalMenuToggle===kind));
       paintPlanetList(star);
-      if(!open&&!orbitToggle)[...$('inspect').querySelectorAll('[data-planet-list-toggle]')].find(button=>button.offsetWidth)?.focus({preventScroll:true});
+      if(menuClose)controls.find(control=>control.dataset.orbitalMenuToggle===kind&&control.offsetWidth)?.focus({preventScroll:true});
       return;
     }
     if(event.target.closest('[data-photo-close]')){
@@ -4109,6 +4148,7 @@ function renderChart() {
     }
     const marker=event.target.closest('[data-orbital-contact]');
     if(marker||event.target.closest('[data-orbital-dismiss]')){
+      if(marker){orbitalMenu=null;orbitalFocus=null;}
       const id=marker?.dataset.orbitalContact;
       orbitalSignal=id&&id!=='faint'?{system:star.id,id}:null;
       puzzle=id==='faint'?{mode:'faint'}:null;
@@ -5345,13 +5385,6 @@ document.addEventListener('click', async event => {
     }else showBookmarkStatus(false);
     return;
   }
-  if(action==='formula-one-planet-scale'&&selected===formulaOneId){
-    formulaOnePlanetsLarge=!formulaOnePlanetsLarge;
-    localStorage.setItem(formulaOneScaleKey,formulaOnePlanetsLarge?'large':'original');
-    renderChart();
-    orbitalDebugControls.querySelector('[data-action="formula-one-planet-scale"]')?.focus({preventScroll:true});
-    return;
-  }
   if(action==='open-system-name'){openHomeSystemName(value);return;}
   if(action==='debug-mirror-flare'){
     const record=F.originFor(state);
@@ -5363,7 +5396,7 @@ document.addEventListener('click', async event => {
     renderChart();
     return;
   }
-  if(action==='port-contact'){contactPort(Number(value));return;}
+  if(action==='port-contact'){if(!state.battle&&selected===state.location)contactPort(Number(value));return;}
   if(action==='combat-open'){openCockpitCombat();return;}
   if(flight&&action==='jump')return;
   if (action === 'select') {
