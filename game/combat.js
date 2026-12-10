@@ -218,6 +218,10 @@ const ShipCombat = (() => {
   }
   const keyLabel = key => key === ' ' ? 'Space' : key.length === 1 ? key.toUpperCase() : key[0].toUpperCase() + key.slice(1);
   const weaponKey = (state, kind, point) => (globalThis.Frontier.logistics.hulls[state.hull ?? 0]?.id || 'ship') + '/' + kind + '/' + point;
+  // A weapon fires on its own ('auto'), or by hand in group 1 (left mouse, the default) or group 2 (right mouse).
+  const FIRE_MODES = [['1', 'Group 1', 'Fires while you hold the left mouse button'], ['2', 'Group 2', 'Fires while you hold the right mouse button'], ['auto', 'Auto', 'Fires at the target on its own']];
+  const fireMode = saved => ({ auto: saved === 'auto', group: saved === '2' ? 2 : 1 });
+  const fireModeOf = w => w.auto ? 'auto' : String(w.group);
 
   function grime(ctx, w, h, seed = 1, amount = .18) {
     let s = seed * 9301 + 49297;
@@ -302,7 +306,7 @@ const ShipCombat = (() => {
       const gun=fixed?{...LARGE_GUNS[tier],charge:w.charge,rounds:w.rounds}:w.miningYield?MINING_LASER:GUNS[w.type];
       const mount=fixed?art.underslung[point]:(art.shoulders||MOUNTS)[point];
       return { tier,fixed,mining:Boolean(w.miningYield),miningYield:w.miningYield||0,name:w.name,type:w.type,gun,power:w.power*(F.career?.has(state,'weapons-tuning')?1.1:1),
-        mount,angle:0,cooldown:rand(0,.2),flash:0,key:weaponKey(state,kind,point),auto:prefs.fire[weaponKey(state,kind,point)]==='auto' };
+        mount,angle:0,cooldown:rand(0,.2),flash:0,key:weaponKey(state,kind,point),...fireMode(prefs.fire[weaponKey(state,kind,point)]) };
     });
     // A Prospector survey bay scans every rock in a wide radius on its own.
     const survey = (F.modules.layout(state).grid || []).find(item => item.kind === 'survey');
@@ -482,17 +486,22 @@ const ShipCombat = (() => {
       const r = canvas.getBoundingClientRect();
       g.pointer.sx = event.clientX - r.left; g.pointer.sy = event.clientY - r.top;
     };
-    canvas.addEventListener('pointermove', pointer);
+    // Left button holds fire group 1, right button group 2. A second button pressed while one is held arrives as a
+    // pointermove with new `buttons`, so every pointer event re-reads them.
+    const buttons = event => {
+      if (!g || g.paused || g.ended) return;
+      g.pointer.down = Boolean(event.buttons & 1); g.pointer.down2 = Boolean(event.buttons & 2);
+    };
+    canvas.addEventListener('pointermove', event => { pointer(event); buttons(event); });
     canvas.addEventListener('pointerdown', event => {
       Sound.init(); pointer(event); canvas.focus({ preventScroll: true });
       if (g.paused || g.ended) return;
-      if (event.button === 2) { toggleShield(); return; }
-      g.pointer.down = true;
+      buttons(event);
       try { canvas.setPointerCapture(event.pointerId); } catch {}
     });
-    const release = () => { if (g) g.pointer.down = false; };
+    const release = event => { if (g) { g.pointer.down = Boolean(event.buttons & 1); g.pointer.down2 = Boolean(event.buttons & 2); } };
     canvas.addEventListener('pointerup', release);
-    canvas.addEventListener('pointercancel', release);
+    canvas.addEventListener('pointercancel', () => { if (g) g.pointer.down = g.pointer.down2 = false; });
     canvas.addEventListener('contextmenu', event => event.preventDefault());
     canvas.addEventListener('wheel', event => { event.preventDefault(); g.zoom = clamp(g.zoom * (event.deltaY > 0 ? .9 : 1.1), .55, 1.8); }, { passive: false });
     root.addEventListener('click', event => {
@@ -634,17 +643,20 @@ const ShipCombat = (() => {
     say(g.autofire ? 'Autofire on: turrets track the target.' : 'Autofire off: turrets follow your aim.');
     syncButtons();
   }
-  // Number keys switch one weapon between manual (fires while you hold the mouse) and auto (fires on its own at the
+  // Number keys step one weapon through group 1 (left mouse), group 2 (right mouse) and auto (fires on its own at the
   // target whenever it is in range). The choice is remembered per hull and mount.
   function toggleWeaponMode(index) {
     const w = g.player.weapons[index];
     if (!w) return;
-    w.auto = !w.auto;
+    const next = FIRE_MODES[(FIRE_MODES.findIndex(([id]) => id === fireModeOf(w)) + 1) % FIRE_MODES.length];
+    Object.assign(w, fireMode(next[0]));
     const prefs = settings();
-    if (w.auto) prefs.fire[w.key] = 'auto'; else delete prefs.fire[w.key];
+    if (next[0] === '1') delete prefs.fire[w.key]; else prefs.fire[w.key] = next[0];
     saveSettings(prefs);
-    say(w.name + ' set to ' + (w.auto ? 'auto: fires at the target on its own.' : 'manual: fires while you hold the mouse.'));
+    say(w.name + ' set to ' + next[1].toLowerCase() + ': ' + next[2].toLowerCase() + '.');
   }
+  // Whether the mouse button for this weapon's group is held.
+  const held = w => w.group === 2 ? g.pointer.down2 : g.pointer.down;
   function toggleSpool() {
     if (g.ended) return;
     g.spooling = !g.spooling;
@@ -655,7 +667,7 @@ const ShipCombat = (() => {
   function togglePause(force) {
     if (!g || g.ended) return;
     g.paused = force ?? !g.paused;
-    g.keys.clear(); g.pointer.down = false;
+    g.keys.clear(); g.pointer.down = g.pointer.down2 = false;
     const panel = g.dom.panel;
     if (g.paused) {
       panel.innerHTML = '<h2>' + (g.mining && g.practice ? 'Mining simulator' : g.practice ? 'Combat simulator' : 'Paused') + '</h2>' + controlsHelp() + '<div class="actions">' +
@@ -668,9 +680,9 @@ const ShipCombat = (() => {
   function controlsRows(binds, opts = {}) {
     const k = id => keyLabel(binds[id]);
     return [[k('thrust') + ' / ' + k('reverse'), 'Thrust / reverse'], [k('left') + ' / ' + k('right'), 'Turn'], [k('strafeLeft') + ' / ' + k('strafeRight'), 'Strafe'],
-      ['Mouse', 'Aim turrets · hold to fire manual weapons'], ['Right click · ' + k('shield'), 'Raise or lower shields'],
+      ['Mouse', 'Aim turrets'], ['Left click', 'Hold to fire group 1'], ['Right click', 'Hold to fire group 2'], [k('shield'), 'Raise or lower shields'],
       ...(opts.fixed ? [['Fixed weapons', 'Aim with the bow']] : []), ...(opts.missile !== false ? [[k('missile'), opts.charge ? 'Throw a Seismic Charge' : 'Launch missile']] : []),
-      ['1–9', 'Switch a weapon between manual and auto'], [k('autofire'), 'Autofire all weapons'], ['Wheel', 'Zoom'],
+      ['1–9', 'Set a weapon to group 1, group 2 or auto'], [k('autofire'), 'Autofire all weapons'], ['Wheel', 'Zoom'],
       ...(opts.scan ? [[k('scan'), 'Hold on a rock to scan it']] : []), ...(opts.jump !== false ? [[k('jump'), 'Spool jump drive to disengage']] : [])];
   }
   function controlsHelp() {
@@ -971,7 +983,7 @@ const ShipCombat = (() => {
       const reach = Math.hypot(target ? target.x - base.x : 0, target ? target.y - base.y : 0);
       const inRange = target && reach < gun.range + (gun.ram ? target.L * .5 : target.rock ? target.r * .45 : 0);
       // The Seismic Charge is thrown one at a time from its own key, never by holding the mouse or on auto.
-      const trigger = gun.seismic ? player && g.throwCharge : auto ? inRange : g.pointer.down && (!gun.ram || inRange);
+      const trigger = gun.seismic ? player && g.throwCharge : auto ? inRange : held(w) && (!gun.ram || inRange);
       if (gun.beam) { beamWeapon(c, w, target, auto, dt); continue; }
       const requiresAlignment = (!w.fixed || auto || gun.ram) && !gun.seismic;
       if (!trigger || w.cooldown > 0 || requiresAlignment && Math.abs(wrap(want - w.angle)) > (gun.ram ? .26 : .14)) continue;
@@ -1022,7 +1034,7 @@ const ShipCombat = (() => {
     const player = p.side === 'player';
     // A player beam burns whatever it meets first: any hostile, or rock on a mining run.
     const hit = player ? rayFirst(tip.x, tip.y, dx, dy, gun.range) : rayHit(tip.x, tip.y, dx, dy, gun.range, target);
-    const firing = auto ? Boolean(hit) : g.pointer.down;
+    const firing = auto ? Boolean(hit) : held(w);
     // A hostile beam that ran its bank dry waits for a third of it before it lights again.
     if (!player && p.cap.resting && p.cap.hp > p.cap.max * .33) p.cap.resting = false;
     if (!firing || p.cap.hp < gun.drain * dt || p.cap.resting) {
@@ -1582,7 +1594,7 @@ const ShipCombat = (() => {
   // ---------- Endings ----------
   function endGame(outcome) {
     if (g.ended) return;
-    g.ended = outcome; g.ending = 0; g.spooling = false; g.paused = false; g.pointer.down = false;
+    g.ended = outcome; g.ending = 0; g.spooling = false; g.paused = false; g.pointer.down = g.pointer.down2 = false;
     g.dom.root.classList.add('sc-ended');
     g.dom.panel.hidden = true;
     const p = g.player, e = g.enemy;
@@ -2082,7 +2094,9 @@ const ShipCombat = (() => {
       const color = ctx.fillStyle, lead = index < 9 ? index + 1 + ' ' : '';
       let tx = bx;
       ctx.fillText(lead, tx, wy); tx += ctx.measureText(lead).width;
+      // Fire mode tag: AUTO, or G1 / G2 for the mouse button that fires it.
       if (weapon.auto || g.autofire) { ctx.fillStyle = '#8fe3a2'; ctx.fillText('AUTO', tx, wy); tx += ctx.measureText('AUTO ').width; ctx.fillStyle = color; }
+      else { ctx.fillStyle = weapon.group === 2 ? '#f0b46a' : '#8fc3f0'; ctx.fillText('G' + weapon.group, tx, wy); tx += ctx.measureText('G' + weapon.group + ' ').width; ctx.fillStyle = color; }
       let label = weapon.name + (stocked ? ' · ' + p.ammo[weapon.type] + '/' + p.ammoMax[weapon.type] : weapon.gun.beam ? ' · ' + weapon.gun.drain + ' charge/s' : weapon.gun.charge ? ' · ' + weapon.gun.charge + ' charge' : '');
       const room = bx + bw - 46 - tx;
       while (label.length > 4 && ctx.measureText(label).width > room) label = label.slice(0, -2).trimEnd() + '…';
@@ -2120,7 +2134,7 @@ const ShipCombat = (() => {
     // Reticle
     if (!g.ended && !g.paused) {
       const { sx, sy } = g.pointer;
-      ctx.strokeStyle = g.pointer.down ? '#ffd59a' : '#cfe0ff'; ctx.lineWidth = 1.5;
+      ctx.strokeStyle = g.pointer.down || g.pointer.down2 ? '#ffd59a' : '#cfe0ff'; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.arc(sx, sy, 10, 0, TAU); ctx.moveTo(sx - 16, sy); ctx.lineTo(sx - 6, sy); ctx.moveTo(sx + 6, sy); ctx.lineTo(sx + 16, sy);
       ctx.moveTo(sx, sy - 16); ctx.lineTo(sx, sy - 6); ctx.moveTo(sx, sy + 6); ctx.lineTo(sx, sy + 16); ctx.stroke();
     }
@@ -2147,7 +2161,7 @@ const ShipCombat = (() => {
       ctx.textAlign = 'right';
       ctx.fillText(k('thrust') + '/' + k('reverse') + ' thrust · ' + k('left') + '/' + k('right') + ' turn · ' + k('strafeLeft') + '/' + k('strafeRight') + ' strafe · ' +
         k('shield') + ' shields', w - 14, h - 52);
-      ctx.fillText(g.mining ? 'Hold the mouse to cut rock · hold ' + k('scan') + ' on a rock to scan it · mining tools cut fastest and waste least' + (p.weapons.some(x => x.gun.seismic) ? ' · ' + k('missile') + ' throws a Seismic Charge' : '') : 'Hold the mouse to fire manual weapons · 1–9 switch a weapon to auto' +
+      ctx.fillText(g.mining ? 'Left / right click fire groups 1 and 2 to cut rock · hold ' + k('scan') + ' on a rock to scan it · mining tools cut fastest and waste least' + (p.weapons.some(x => x.gun.seismic) ? ' · ' + k('missile') + ' throws a Seismic Charge' : '') : 'Left click fires group 1 · right click group 2 · 1–9 set a weapon to group 1, 2 or auto' +
         (p.weapons.some(x => x.type === 'Missile') ? ' · ' + k('missile') + ' missile' : '') + ' · ' + k('autofire') + ' autofire all', w - 14, h - 34);
       ctx.textAlign = align;
       ctx.globalAlpha = 1;
@@ -2235,12 +2249,14 @@ const ShipCombat = (() => {
     const debris = pick.kind === 'debris', material = debris ? 'Dusty' : pick.material;
     const choose = (field, value, options, label, disabled) => '<label><span>' + label + '</span><select data-mine="' + field + '"' + (disabled ? ' disabled' : '') + '>' +
       options.map(([v, text]) => '<option value="' + v + '"' + (v === value ? ' selected' : '') + '>' + text + '</option>').join('') + '</select></label>';
-    return '<div class="sim-loadout">' +
-      choose('material', material, Object.keys(ROCK).map(m => [m, m + ' · ' + Object.keys(ROCK[m].minerals).join(', ')]), 'Ring material', debris) +
-      choose('kind', pick.kind, Object.entries(RING_KINDS).map(([id, k]) => [id, k.name + (id === 'debris' ? ' · dust only' : '')]), 'Ring type') +
+    // One shrinkable column and short option names keep every select on the panel; the minerals are listed below instead.
+    return '<div class="sim-loadout" style="grid-template-columns:minmax(0,1fr)">' +
+      choose('material', material, Object.keys(ROCK).map(m => [m, m]), 'Ring material', debris) +
+      choose('kind', pick.kind, Object.entries(RING_KINDS).map(([id, k]) => [id, k.name + (id === 'debris' ? ' · dust' : '')]), 'Ring type') +
       '<label><span>Gnawer nest</span><select data-mine="nest"' + (material !== 'Metallic' ? ' disabled' : '') + '>' +
-      '<option value=""' + (!pick.nest ? ' selected' : '') + '>No nest</option><option value="1"' + (pick.nest ? ' selected' : '') + '>Nest in the biggest rock</option></select></label>' +
-      '</div><div class="actions"><button type="button" class="primary" data-mine-go>Start mining run</button></div>' +
+      '<option value=""' + (!pick.nest ? ' selected' : '') + '>No nest</option><option value="1"' + (pick.nest ? ' selected' : '') + '>Nest</option></select></label>' +
+      '</div><p class="subtle">' + material + ' rock carries ' + Object.keys(ROCK[material].minerals).join(', ') + '.' + (material !== 'Metallic' ? ' Gnawer nests live in Metallic rings.' : '') + '</p>' +
+      '<div class="actions"><button type="button" class="primary" data-mine-go>Start mining run</button></div>' +
       '<p class="subtle">Mining kit in the practice loadout: ' + (tools.join(', ') || 'none, so only your guns will chip the rock') + '. ' +
       'Scan rocks to see what they carry, then bite them down. Ice and dust are soft, Rocky rocks vary with their mineral (olivine is hardest), metal is slowest. ' +
       'Mining tools cut fastest and keep the ore; guns waste most of it. Fit the Seismic Charge on a forward mount to shatter rock, and a Prospector in the survey bay to scan everything near you.' +
@@ -2269,10 +2285,9 @@ const ShipCombat = (() => {
       '<label><span>Cargo ballast · <b>' + (L.ballast || 0) + ' t</b></span><input type="range" min="0" max="200" step="10" value="' + (L.ballast || 0) + '" data-load="ballast"></label>' +
       '</div><div class="actions">' + (loadout ? '<button type="button" data-sim-reset="loadout">Back to my ship</button>' : '<span class="subtle">Showing your current ship. Change anything to try another loadout.</span>') + '</div>';
     const fireRows = mounted.length ? mounted.map(({ kind, point, weapon }, i) => {
-      const key = weaponKey(subject, kind, point), auto = prefs.fire[key] === 'auto';
-      return '<li><span><kbd>' + (i + 1) + '</kbd> ' + weapon.name + '</span><span class="sim-mode" role="group" aria-label="' + weapon.name + ' fire mode">' +
-        '<button type="button" data-fire="' + key + '" data-mode="manual" aria-pressed="' + !auto + '">Manual</button>' +
-        '<button type="button" data-fire="' + key + '" data-mode="auto" aria-pressed="' + auto + '">Auto</button></span></li>';
+      const key = weaponKey(subject, kind, point), mode = fireModeOf(fireMode(prefs.fire[key]));
+      return '<li style="flex-wrap:wrap;gap:.3rem"><span><kbd>' + (i + 1) + '</kbd> ' + weapon.name + '</span><span class="sim-mode" role="group" aria-label="' + weapon.name + ' fire mode">' +
+        FIRE_MODES.map(([id, label, help]) => '<button type="button" data-fire="' + key + '" data-mode="' + id + '" title="' + help + '" aria-pressed="' + (mode === id) + '">' + label + '</button>').join('') + '</span></li>';
     }).join('') : '<li class="subtle">No weapons fitted.</li>';
     const keyRows = ACTIONS.map(([id, label]) => '<li><span>' + label + '</span><button type="button" class="sim-key" data-bind="' + id + '" aria-pressed="' + (sim.binding === id) + '">' +
       (sim.binding === id ? 'Press a key…' : keyLabel(prefs.keys[id])) + '</button></li>').join('');
@@ -2300,12 +2315,12 @@ const ShipCombat = (() => {
       '<div><dt>Weight class</dt><dd>' + weightClass(fit.mass || 40) + ' · ' + (fit.thrust / (fit.mass || 40)).toFixed(2) + ' thrust/t</dd></div>' +
       '<div><dt>Top speed · turn</dt><dd>' + Math.round(handling.top) + ' m/s · ' + Math.round(handling.turn * 57.3) + '°/s</dd></div></dl>' +
       '<p class="subtle">Mass is everything: cargo, armor and large guns slow acceleration, top speed and turning. Long hulls turn slower still. Heavy ships hit harder when they ram and shrug off kinetic hits that knock light ships around.</p>' +
-      '<h3>Fire modes</h3><p class="subtle">Manual weapons fire while you hold the mouse. Auto weapons pick off the target on their own whenever it is in range. Number keys switch them mid-fight.</p>' +
+      '<h3>Fire modes</h3><p class="subtle">Group 1 weapons fire while you hold the left mouse button, group 2 while you hold the right. Auto weapons pick off the target on their own whenever it is in range. Number keys step a weapon through the three mid-fight; shields are on their own key.</p>' +
       '<ul class="sim-list">' + fireRows + '</ul></section>' +
       '<section><h3>Key bindings</h3><p class="subtle">Click an action, then press its new key. Esc cancels. These apply to real fights too.</p>' +
       '<ul class="sim-list">' + keyRows + '</ul><div class="actions"><button type="button" data-sim-reset="keys">Reset keys</button></div>' +
-      '<dl class="sc-keys"><div><dt>Mouse</dt><dd>Aim · hold to fire manual weapons</dd></div><div><dt>Right click</dt><dd>Shields</dd></div>' +
-      '<div><dt>1–9</dt><dd>Switch a weapon between manual and auto</dd></div><div><dt>Wheel</dt><dd>Zoom</dd></div><div><dt>Esc</dt><dd>Pause</dd></div></dl></section></div>';
+      '<dl class="sc-keys"><div><dt>Mouse</dt><dd>Aim turrets</dd></div><div><dt>Left click</dt><dd>Hold to fire group 1</dd></div><div><dt>Right click</dt><dd>Hold to fire group 2</dd></div>' +
+      '<div><dt>1–9</dt><dd>Set a weapon to group 1, group 2 or auto</dd></div><div><dt>Wheel</dt><dd>Zoom</dd></div><div><dt>Esc</dt><dd>Pause</dd></div></dl></section></div>';
     const rerender = () => renderPractice(root, state, scene);
     const store = mutate => { const next = settings(); next.loadout = mutate(structuredClone(next.loadout || loadoutFrom(state))); saveSettings(next); rerender(); };
     root.querySelectorAll('[data-mine]').forEach(input => input.onchange = () => {
@@ -2339,7 +2354,7 @@ const ShipCombat = (() => {
     }));
     root.querySelectorAll('[data-fire]').forEach(button => button.onclick = () => {
       const next = settings();
-      if (button.dataset.mode === 'auto') next.fire[button.dataset.fire] = 'auto'; else delete next.fire[button.dataset.fire];
+      if (button.dataset.mode === '1') delete next.fire[button.dataset.fire]; else next.fire[button.dataset.fire] = button.dataset.mode;
       saveSettings(next); rerender();
     });
     root.querySelectorAll('[data-sim-reset]').forEach(button => button.onclick = () => {
