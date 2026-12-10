@@ -38,8 +38,7 @@ const ShipCombat = (() => {
     {beam:true,drain:24,rate:1,speed:2800,range:1080,spread:0,damage:p=>p*.95,color:'#86f8ff',width:3.4,length:0},
     {rate:.68,speed:860,range:34,spread:0,damage:p=>p*1.75,color:'#ffb75d',width:12,length:12,ram:true},
     {rate:.65,speed:820,range:385,spread:.26,pellets:8,damage:p=>p*.23,color:'#ffbc79',width:2.8,length:16},
-    // Large Mining Drill: a heavy cutting beam. It runs off its own feed, so it burns for as long as you hold it.
-    {beam:true,drill:true,drain:0,rate:1,speed:2800,range:330,spread:0,damage:p=>p*1.1,color:'#ffc45a',width:6,length:0},
+    {rate:.55,speed:690,range:27,spread:0,damage:p=>p*.75,color:'#ffdc73',width:8,length:11,ram:true},
     // Seismic Charge: a lobbed charge that sticks where it lands and goes off a moment later. Mining only for now.
     {rate:.45,speed:420,range:560,spread:0,damage:()=>34,color:'#ff9a3a',width:6,length:0,glob:true,seismic:true},
   ];
@@ -456,7 +455,7 @@ const ShipCombat = (() => {
       player: playerCraft(options.state, options.practice, Boolean(mining)), hostiles, enemy: hostiles[0] || null,
       shots: [], missiles: [], particles: [], texts: [], keys: new Set(), pointer: { x: 0, y: 0, sx: 0, sy: 0, down: false },
       zoom: 1, shake: 0, absorbed: 0, autofire: false, spool: 0, spooling: false, hintUntil: 14, respawn: 0, binds: settings().keys,
-      dummyLog: [], mining, rocks: [], frags: [], ore: [], haul: {}, pulses: [], charges: [], scan: null, lock: null,
+      dummyLog: [], mining, rocks: [], ore: [], haul: {}, pulses: [], charges: [], scan: null, lock: null,
     };
     if (mining) setupMining(mining);
     mount();
@@ -514,8 +513,7 @@ const ShipCombat = (() => {
       if (action === 'disengage') toggleSpool();
       if (action === 'pause') togglePause();
       if (action === 'resume') togglePause(false);
-      // Ending a practice run returns to the simulator at once; a real fight still jumps out with its debrief.
-      if (action === 'retreat-now') { if (g.practice) { g.ended = 'retreat'; finish(); return; } endGame('retreat'); }
+      if (action === 'retreat-now') endGame('retreat');
       if (action === 'finish') finish();
       canvas.focus({ preventScroll: true });
     });
@@ -1026,7 +1024,6 @@ const ShipCombat = (() => {
       else if (w.type === 'Acid') Sound.noise(.1, 600, .05 * quiet);
       else if (w.type === 'Kinetic') { Sound.noise(w.fixed ? .28 : .18, w.fixed ? 850 : 1400, .16 * quiet); Sound.tone(220, 60, .14, 'sawtooth', .05 * quiet); }
       else if (w.type === 'Disruption') Sound.tone(900, 300, .12, 'sine', .05 * quiet);
-      else if (w.mining) { Sound.tone(2400, 1100, .08, 'sawtooth', .035 * quiet); Sound.noise(.05, 4200, .03 * quiet); }
       else Sound.tone(1300, 700, .05, 'square', .025 * quiet);
     }
   }
@@ -1063,14 +1060,13 @@ const ShipCombat = (() => {
     if (w.beamTick <= 0) {
       w.beamTick = .12;
       if (hit && w.beamAcc > 0) {
-        if (hit.rock) biteRock(hit.rock, hit.x, hit.y, w.beamAcc, { mining: w.mining, yieldBonus: w.miningYield, vx: dx * 40, vy: dy * 40 });
+        if (hit.rock) biteRock(hit.rock, hit.x, hit.y, w.beamAcc, { mining: w.mining, yieldBonus: w.miningYield });
         else strike(hit.target || target, w.beamAcc, 'Energy', hit.x, hit.y, dx, dy);
         // The Leech Tendril knits its own hull back with part of what it burns.
         if (gun.leech) { p.hull = Math.min(p.hullMax, p.hull + w.beamAcc * gun.leech); float(p.x, p.y - p.L * .3, w.beamAcc * gun.leech, '#8fe3a2'); }
         w.beamAcc = 0;
       }
-      if (gun.drill) { Sound.tone(95, 80, .13, 'sawtooth', player ? .035 : .02); if (hit) Sound.noise(.12, hit.rock ? 900 : 1500, .05); }
-      else Sound.tone(gun.leech ? 90 : 150, gun.leech ? 70 : 165, .13, 'sawtooth', player ? .018 : .012);
+      Sound.tone(gun.leech ? 90 : 150, gun.leech ? 70 : 165, .13, 'sawtooth', player ? .018 : .012);
     }
   }
   // Takes what one shot costs: a slug or missile from the magazine, or charge from the capacitor bank.
@@ -1135,8 +1131,7 @@ const ShipCombat = (() => {
     const out = [];
     for (const s of g.shots) {
       s.life -= dt;
-      // On rock, shots move in short steps so a fast one cannot slip past a thin chunk.
-      const steps = g.rocks.length ? clamp(Math.ceil(Math.hypot(s.vx, s.vy) * dt / 5), 2, 12) : 2, targets = foes(s.owner);
+      const steps = 2, targets = foes(s.owner);
       let hit = false, struck = null, rock = null;
       for (let i = 0; i < steps && !hit; i++) {
         s.x += s.vx * dt / steps; s.y += s.vy * dt / steps;
@@ -1245,34 +1240,19 @@ const ShipCombat = (() => {
     strike(target, s.damage * (1 - .5 * hit.d / s.burst), s.type, hit.x, hit.y, dx, dy);
   }
   // ---------- Mining ----------
-  // A rock is a cluster of chunks packed together. Every hit wears down the chunk it lands on; a chunk worn through
-  // breaks off and tumbles away. Knock out the chunks that hold a rock together and it falls apart into pieces.
-  const PROSPECTOR_RANGE = 950, SCAN_RANGE = 900, SCAN_TIME = 1.1, BITE = 150;
+  // A rock is a ring of radii round its centre. Every hit carves the radii near where it landed, so a rock is eaten
+  // away bite by bite from whichever side you work it, until nothing is left.
+  const ROCK_SIDES = 30, PROSPECTOR_RANGE = 950, SCAN_RANGE = 900, SCAN_TIME = 1.1;
   const hardWord = h => h < .5 ? 'crumbly' : h < .9 ? 'soft' : h < 1.45 ? 'firm' : h < 2 ? 'hard' : h < 2.7 ? 'very hard' : 'extremely hard';
   const mix = (a, b, k) => '#' + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - k) + parseInt(b.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('');
-  // Chunks sit in the rock's own turning frame.
-  function local(rock, x, y) {
-    const dx = x - rock.x, dy = y - rock.y, c = Math.cos(rock.a), s = Math.sin(rock.a);
-    return { x: dx * c + dy * s, y: -dx * s + dy * c };
+  function rockRadius(rock, angle) {
+    const N = rock.radii.length, t = (wrap(angle - rock.a) / TAU * N + N) % N, i = Math.floor(t) % N, f = t - Math.floor(t);
+    return rock.radii[i] * (1 - f) + rock.radii[(i + 1) % N] * f;
   }
-  function worldOf(rock, ch) {
-    const c = Math.cos(rock.a), s = Math.sin(rock.a);
-    return { x: rock.x + ch.x * c - ch.y * s, y: rock.y + ch.x * s + ch.y * c };
+  function insideRock(rock, x, y) {
+    const dx = x - rock.x, dy = y - rock.y, d = Math.hypot(dx, dy);
+    return d <= rock.r && d < rockRadius(rock, Math.atan2(dy, dx));
   }
-  // A worked chunk wears smaller before it breaks.
-  const chunkR = ch => ch.r * (.6 + .4 * ch.hp / ch.hp0);
-  function chunkAt(rock, x, y) {
-    const dx = x - rock.x, dy = y - rock.y;
-    if (dx * dx + dy * dy > rock.r * rock.r) return null;
-    const q = local(rock, x, y);
-    let best = null, bd = 1;
-    for (const ch of rock.chunks) {
-      const d = Math.hypot(q.x - ch.x, q.y - ch.y) / chunkR(ch);
-      if (d < bd) { bd = d; best = ch; }
-    }
-    return best;
-  }
-  const insideRock = (rock, x, y) => Boolean(chunkAt(rock, x, y));
   // The nearest thing along a ray from the player's side: a live hostile's shield or hull, or rock.
   function rayFirst(x, y, dx, dy, range) {
     let best = null;
@@ -1287,69 +1267,48 @@ const ShipCombat = (() => {
     for (const rock of g.rocks) {
       const along = (rock.x - x) * dx + (rock.y - y) * dy, off = Math.abs((rock.x - x) * dy - (rock.y - y) * dx), limit = best ? best.d : range;
       if (along < -rock.r || along - rock.r > limit || off > rock.r) continue;
-      for (let d = Math.max(0, along - rock.r); d <= Math.min(limit, along + rock.r); d += 3) {
+      for (let d = Math.max(0, along - rock.r); d <= Math.min(limit, along + rock.r); d += 4) {
         const px = x + dx * d, py = y + dy * d;
         if (insideRock(rock, px, py)) { best = { x: px, y: py, d, rock }; break; }
       }
     }
     return best;
   }
-  // Weapons on a rock work the chunk nearest the ship, the one sticking out towards it.
   function rockAim(rock, fx, fy) {
-    let best = null, bd = Infinity;
-    for (const ch of rock.chunks) {
-      const w = worldOf(rock, ch), d = Math.hypot(w.x - fx, w.y - fy) - chunkR(ch);
-      if (d < bd) { bd = d; best = { ...w, r: chunkR(ch) }; }
+    const N = rock.radii.length, toward = Math.atan2(fy - rock.y, fx - rock.x);
+    let best = 0, at = -1;
+    for (let i = 0; i < N; i++) {
+      const facing = Math.cos(rock.a + i / N * TAU - toward);
+      const score = rock.radii[i] * (.75 + .25 * facing);
+      if (score > best) { best = score; at = i; }
     }
-    if (!best) return rock;
-    return { x: best.x, y: best.y, vx: rock.vx, vy: rock.vy, r: best.r, L: best.r * 2, hull: 1, rock };
+    if (at < 0) return rock;
+    const a = rock.a + at / N * TAU, r = rock.radii[at];
+    return { x: rock.x + Math.cos(a) * r * .55, y: rock.y + Math.sin(a) * r * .55, vx: rock.vx, vy: rock.vy, r, L: r * .9, hull: 1, rock };
   }
   function rockAt(x, y) {
     for (const rock of g.rocks) if (insideRock(rock, x, y)) return rock;
     return null;
   }
   function measure(rock) {
-    let area = 0, r = 0;
-    for (const ch of rock.chunks) { area += ch.area * ch.hp / ch.hp0; r = Math.max(r, Math.hypot(ch.x, ch.y) + ch.r); }
-    rock.area = area; rock.r = r; rock.L = r * 2; rock.mass = Math.max(2, area * rock.density * .01);
-  }
-  // Moves the rock's centre onto the middle of its chunks, so it turns about what is left of it.
-  function recenter(rock) {
-    let sx = 0, sy = 0, sum = 0;
-    for (const ch of rock.chunks) { sx += ch.x * ch.area; sy += ch.y * ch.area; sum += ch.area; }
-    if (!sum) return;
-    const cx = sx / sum, cy = sy / sum, held = g.charges.filter(c => c.rock === rock).map(c => [c, c.x, c.y]);
-    const w = worldOf(rock, { x: cx, y: cy });
-    for (const ch of rock.chunks) { ch.x -= cx; ch.y -= cy; }
-    rock.x = w.x; rock.y = w.y;
-    for (const [c, x, y] of held) { c.a = Math.atan2(y - rock.y, x - rock.x) - rock.a; c.d = Math.hypot(x - rock.x, y - rock.y); }
-    measure(rock);
+    let sum = 0, r = 0;
+    for (const v of rock.radii) { sum += v * v; r = Math.max(r, v); }
+    rock.area = sum * Math.PI / rock.radii.length; rock.r = r; rock.L = r * 2;
   }
   // Before a scan a rock shows only its ring's colours; once scanned it takes on a tint of what it carries.
   function paintRock(rock) {
     const base = ROCK[rock.material].colors, main = rock.scanned && rock.minerals[0]?.mineral;
     rock.cols = main ? [mix(base[0], MINERAL_TINT[main], .5), mix(base[1], MINERAL_TINT[main], .42), base[2]] : base;
   }
-  function makeChunk(x, y, r, material) {
-    const sides = material === 'Metallic' ? 7 : 8 + Math.floor(Math.random() * 3), area = r * r * 2.3;
-    return { x, y, r, area, hp: area, hp0: area, flash: 0, spin: rand(0, TAU), tone: rand(-.14, .14), glint: material === 'Metallic' && Math.random() < .35,
-      verts: Array.from({ length: sides }, () => rand(material === 'Dusty' ? .62 : material === 'Metallic' ? .82 : .7, 1.14)) };
-  }
   // Each rock carries the minerals its ring's spectrum shows, so a rock scan agrees with the ring scanner. About a
-  // quarter of them are barren. The rock is packed with chunks inside a lumpy outline.
+  // quarter of them are barren.
   function makeRock(x, y, size, material, bands, inherit) {
-    const def = ROCK[material];
+    const def = ROCK[material], N = ROCK_SIDES, radii = new Float32Array(N);
     const lumpy = material === 'Dusty' ? .22 : material === 'Metallic' ? .1 : .14, ph = [rand(0, TAU), rand(0, TAU), rand(0, TAU)];
-    const outline = a => size * (1 + lumpy * (Math.sin(2 * a + ph[0]) * .9 + Math.sin(3 * a + ph[1]) * .6 + Math.sin(5 * a + ph[2]) * .35) / 1.6);
-    const cr = clamp(size * .3, 8, 24), step = cr * 1.45, chunks = [], reach = size * 1.4;
-    for (let row = -Math.ceil(reach / (step * .866)); row <= Math.ceil(reach / (step * .866)); row++) {
-      for (let col = -Math.ceil(reach / step) - 1; col <= Math.ceil(reach / step) + 1; col++) {
-        const cx = (col + (row & 1) * .5) * step + rand(-.26, .26) * step, cy = row * step * .866 + rand(-.26, .26) * step;
-        if (Math.hypot(cx, cy) > outline(Math.atan2(cy, cx)) - cr * .4) continue;
-        chunks.push(makeChunk(cx, cy, cr * rand(.82, 1.25), material));
-      }
+    for (let i = 0; i < N; i++) {
+      const a = i / N * TAU;
+      radii[i] = size * (1 + lumpy * (Math.sin(2 * a + ph[0]) * .9 + Math.sin(3 * a + ph[1]) * .6 + Math.sin(5 * a + ph[2]) * .35) / 1.6 + rand(-.035, .035));
     }
-    if (!chunks.length) chunks.push(makeChunk(0, 0, Math.max(6, size), material));
     let minerals = [], richness = 0;
     if (inherit) ({ minerals, richness } = inherit);
     else if (bands.length && Math.random() > .24) {
@@ -1361,11 +1320,12 @@ const ShipCombat = (() => {
       if (others.length && Math.random() < .45) { minerals[0].share = .75; minerals.push({ mineral: others[Math.floor(Math.random() * others.length)].mineral, share: .25 }); }
     }
     const main = minerals[0]?.mineral;
-    const rock = { rock: true, x, y, vx: rand(-5, 5), vy: rand(-5, 5), a: rand(0, TAU), va: rand(-.07, .07), chunks, material, minerals, richness,
+    const rock = { rock: true, x, y, vx: rand(-5, 5), vy: rand(-5, 5), a: rand(0, TAU), va: rand(-.07, .07), radii, material, minerals, richness,
       hardness: inherit ? inherit.hardness : (main ? def.minerals[main] : def.barren) * rand(.9, 1.12), density: def.density,
       kind: main ? main + (material === 'Icy' ? ' chunk' : material === 'Dusty' ? ' clump' : ' rock') : { Icy: 'Dirty ice', Rocky: 'Basalt', Metallic: 'Slag iron', Dusty: 'Dust clump' }[material],
-      scanned: Boolean(inherit?.scanned), oreAcc: 0, flash: 0, hull: 1, seed: Math.random() };
-    recenter(rock); rock.area0 = rock.area;
+      scanned: Boolean(inherit?.scanned), oreAcc: 0, flash: 0, hull: 1, seed: Math.random(), r0: size,
+      craters: Array.from({ length: material === 'Dusty' ? 0 : 2 + Math.floor(Math.random() * 4) }, () => ({ a: rand(0, TAU), d: rand(.15, .6), s: rand(.1, .24) })) };
+    measure(rock); rock.area0 = rock.area; rock.mass = rock.area * def.density * .01;
     paintRock(rock);
     return rock;
   }
@@ -1393,41 +1353,31 @@ const ShipCombat = (() => {
     m.intro = 'Inside a ' + kind.name.toLowerCase() + ' of ' + m.material.toLowerCase() + ' rock. ' +
       (g.player.prospector ? 'Your Prospector scans the rocks around you.' : 'Hold ' + scanKey + ' on a rock to scan it.') + ' Then bite it down.';
   }
-  // Each point of damage wears a chunk down faster with a mining tool than with a gun, and hard rock gives way slowly.
-  // The hit knocks a small rock about and throws grit back at the shooter.
+  // Each point of damage digs deeper with a mining tool than with a gun, and hard rock gives way slowly.
   function biteRock(rock, x, y, damage, src = {}) {
-    if (rock.gone || damage <= 0 || !rock.chunks.length) return;
-    const tool = src.mining ? 1.25 : src.blast ? .6 : .22;
-    let ch = chunkAt(rock, x, y);
-    if (!ch) {
-      const q = local(rock, x, y);
-      let bd = Infinity;
-      for (const c of rock.chunks) { const d = Math.hypot(q.x - c.x, q.y - c.y); if (d < bd) { bd = d; ch = c; } }
+    if (rock.gone || damage <= 0) return;
+    const tool = src.mining ? 1.25 : src.blast ? .6 : .22, N = rock.radii.length;
+    const depth = damage * tool * 21.5 / rock.hardness ** 1.4;
+    const center = (wrap(Math.atan2(y - rock.y, x - rock.x) - rock.a) / TAU * N + N) % N, span = clamp(1 + damage / 14, src.mining ? 2.2 : 1.2, src.blast ? 5 : 3.5);
+    let removed = 0;
+    for (let k = Math.ceil(center - span); k <= Math.floor(center + span); k++) {
+      const i = (k % N + N) % N, fall = .5 + .5 * Math.cos(Math.PI * (k - center) / span), r = rock.radii[i], next = Math.max(0, r - depth * fall);
+      removed += (r * r - next * next) * Math.PI / N;
+      rock.radii[i] = next;
     }
-    const amount = damage * tool * BITE / rock.hardness ** 1.4, removed = Math.min(ch.hp, amount);
-    ch.hp -= amount; ch.flash = 1; rock.flash = 1;
+    rock.flash = 1;
+    measure(rock);
     g.lastBite = { x, y };
-    const sp = Math.hypot(src.vx || 0, src.vy || 0);
-    if (sp) {
-      const kick = Math.min(6, damage * 12 / rock.mass);
-      rock.vx += src.vx / sp * kick; rock.vy += src.vy / sp * kick; rock.va += rand(-.02, .02) * Math.min(1, damage / 3);
+    const out = Math.atan2(y - rock.y, x - rock.x);
+    for (let i = 0, n = clamp(Math.round(removed / 120), 2, 12); i < n; i++) {
+      const a = out + rand(-.9, .9), v = rand(30, 150);
+      g.particles.push({ x, y, vx: Math.cos(a) * v + rock.vx, vy: Math.sin(a) * v + rock.vy, life: rand(.4, 1.1), max: 1.1, r: rand(.8, 2.4), color: rock.cols[i % 2], chip: true, drag: 1.2 });
     }
-    const out = sp ? Math.atan2(-src.vy, -src.vx) : Math.atan2(y - rock.y, x - rock.x);
-    for (let i = 0, n = clamp(Math.round(removed / 50), 3, 12); i < n; i++) {
-      const a = out + rand(-1, 1), v = rand(40, 170);
-      g.particles.push({ x, y, vx: Math.cos(a) * v + rock.vx, vy: Math.sin(a) * v + rock.vy, life: rand(.4, 1), max: 1, r: rand(.9, 2.6), color: rock.cols[i % 2], chip: true, drag: 1.2 });
-    }
-    spark(x, y, rock.material === 'Icy' ? '#dff6ff' : '#ffd9a0', src.mining ? 4 : 2, src.vx || 0, src.vy || 0);
     // Guns smash most of the ore to dust; mining tools keep it, the drill and laser a little extra.
     ore(rock, removed, src.mining ? 1 + (src.yieldBonus || 0) * .08 : src.blast ? .3 : .35, x, y);
-    if (g.t - (g.biteTick || 0) > .045) {
-      g.biteTick = g.t;
-      const pitch = rock.material === 'Metallic' ? 3400 : rock.material === 'Icy' ? 2600 : rock.material === 'Dusty' ? 700 : 1400;
-      Sound.noise(.07, pitch, src.mining ? .07 : .05);
-      Sound.tone(rock.material === 'Metallic' ? 900 : 260, 120, .05, 'triangle', .025);
-    }
-    if (ch.hp <= 0) breakChunk(rock, ch, src);
-    else measure(rock);
+    // The last shards of a worked rock fall apart on their own.
+    if (rock.area < rock.area0 * .12 || rock.r < 6) crumble(rock, src.mining ? .9 : .5);
+    if (Math.random() < .5) Sound.noise(.05, rock.material === 'Metallic' ? 3200 : rock.material === 'Icy' ? 2400 : 1200, .035);
   }
   function ore(rock, area, keep, x, y) {
     if (!rock.minerals.length || !rock.richness) return;
@@ -1445,90 +1395,37 @@ const ShipCombat = (() => {
     if (g.lock === rock) g.lock = null;
     if (rock.nest) wake(rock);
   }
-  // A broken chunk tumbles away as a fragment and turns to grit.
-  function fling(rock, ch, power = 1) {
-    const w = worldOf(rock, ch), away = Math.atan2(w.y - rock.y, w.x - rock.x) + rand(-.5, .5), v = rand(30, 90) * power;
-    g.frags.push({ x: w.x, y: w.y, vx: rock.vx + Math.cos(away) * v, vy: rock.vy + Math.sin(away) * v, a: rock.a + ch.spin, va: rand(-3, 3),
-      r: Math.max(3, chunkR(ch) * .8), verts: ch.verts, col: rock.cols[1], dark: rock.cols[2], life: rand(.9, 1.4), max: 1.4 });
-    for (let i = 0; i < 6; i++) {
-      const a = rand(0, TAU), s = rand(20, 110) * power;
-      g.particles.push({ x: w.x, y: w.y, vx: rock.vx + Math.cos(a) * s, vy: rock.vy + Math.sin(a) * s, life: rand(.5, 1.2), max: 1.2, r: rand(1, 2.8), color: rock.cols[i % 3], chip: true, drag: 1 });
-    }
-  }
-  function breakChunk(rock, ch, src = {}) {
-    rock.chunks = rock.chunks.filter(c => c !== ch);
-    fling(rock, ch, src.blast ? 2 : 1);
-    Sound.noise(.22, rock.material === 'Metallic' ? 1600 : 650, .12);
-    Sound.tone(150, 55, .18, 'sine', .07);
-    if (!rock.chunks.length) { remove(rock); return; }
-    split(rock);
-  }
-  // Chunks that no longer touch the rest of the rock drift off as a rock of their own.
-  function split(rock) {
-    const cs = rock.chunks, n = cs.length, group = new Array(n).fill(-1), groups = [];
-    for (let i = 0; i < n; i++) {
-      if (group[i] >= 0) continue;
-      const list = [i]; group[i] = groups.length;
-      for (let k = 0; k < list.length; k++) {
-        const a = cs[list[k]];
-        for (let j = 0; j < n; j++) if (group[j] < 0 && Math.hypot(a.x - cs[j].x, a.y - cs[j].y) < (a.r + cs[j].r) * .85) { group[j] = groups.length; list.push(j); }
-      }
-      groups.push(list.map(k => cs[k]));
-    }
-    if (groups.length < 2) { measure(rock); return [rock]; }
-    groups.sort((a, b) => b.reduce((s, c) => s + c.hp, 0) - a.reduce((s, c) => s + c.hp, 0));
-    const made = [rock], cx = rock.x, cy = rock.y;
-    rock.chunks = groups[0];
-    for (const list of groups.slice(1)) {
-      const piece = { ...rock, chunks: list, nest: 0, flash: 0, oreAcc: 0 };
-      g.rocks.push(piece); made.push(piece);
-    }
-    for (const r of made) {
-      recenter(r);
-      if (r !== rock) {
-        const a = Math.atan2(r.y - cy, r.x - cx), v = rand(8, 22);
-        r.vx += Math.cos(a) * v; r.vy += Math.sin(a) * v; r.va += rand(-.25, .25); r.area0 = r.area;
-      }
-    }
-    return made;
-  }
   // The last of a rock falls apart into ore and grit.
   function crumble(rock, keep) {
     if (rock.gone) return;
     ore(rock, rock.area, keep, rock.x, rock.y);
-    for (const ch of rock.chunks) fling(rock, ch, 1.5);
+    for (let i = 0, n = clamp(Math.round(rock.area / 60), 8, 40); i < n; i++) {
+      const a = rand(0, TAU), v = rand(20, 120);
+      g.particles.push({ x: rock.x + rand(-rock.r, rock.r) * .5, y: rock.y + rand(-rock.r, rock.r) * .5, vx: rock.vx + Math.cos(a) * v, vy: rock.vy + Math.sin(a) * v,
+        life: rand(.5, 1.4), max: 1.4, r: rand(1, 3), color: rock.cols[i % 3], chip: true, drag: 1 });
+    }
     remove(rock);
   }
-  // A Seismic Charge pulverises the chunks round it and blows the rest apart into pieces, the softer the rock the
-  // more. Small rocks go in one blast.
-  function shatter(rock, x, y) {
-    if (rock.area < 3000 || rock.chunks.length < 4) { crumble(rock, .85); return []; }
-    const q = local(rock, x, y), core = 30 + 28 / rock.hardness;
-    for (const ch of [...rock.chunks]) {
-      if (Math.hypot(ch.x - q.x, ch.y - q.y) > core) continue;
-      const w = worldOf(rock, ch);
-      ore(rock, ch.hp, .85, w.x, w.y); fling(rock, ch, 2.5);
-      rock.chunks = rock.chunks.filter(c => c !== ch);
-    }
-    if (!rock.chunks.length) { remove(rock); return []; }
-    const count = clamp(Math.round(rock.area / (2600 * rock.hardness)), 2, 6);
-    const seeds = [...rock.chunks].sort(() => Math.random() - .5).slice(0, count);
-    const parts = seeds.map(() => []);
-    for (const ch of rock.chunks) {
-      let k = 0, bd = Infinity;
-      seeds.forEach((s, i) => { const d = Math.hypot(s.x - ch.x, s.y - ch.y); if (d < bd) { bd = d; k = i; } });
-      parts[k].push(ch);
-    }
+  // A Seismic Charge breaks a rock into pieces, the softer the rock the more. Pieces too small to bother with fall
+  // straight to ore, so small rocks go in one blast.
+  function shatter(rock) {
+    if (rock.area < 3000) { crumble(rock, .85); return []; }
+    const pieces = clamp(Math.round(rock.area / (2600 * rock.hardness)), 2, 6), shares = Array.from({ length: pieces }, () => rand(.6, 1.4));
+    const sum = shares.reduce((a, b) => a + b), kept = rock.area * .88, spread = Math.sqrt(rock.area / Math.PI) * .45;
+    ore(rock, rock.area * .12, .85, rock.x, rock.y);
     const made = [];
-    remove(rock);
-    for (const list of parts.filter(l => l.length)) {
-      const piece = { ...rock, chunks: list, gone: false, flash: 1, oreAcc: 0, nest: 0 };
-      g.rocks.push(piece);
-      recenter(piece);
-      const a = Math.atan2(piece.y - y, piece.x - x), v = rand(30, 70);
-      piece.vx = rock.vx + Math.cos(a) * v; piece.vy = rock.vy + Math.sin(a) * v; piece.va = rand(-.5, .5);
-      for (const r of split(piece)) { r.area0 = r.area; made.push(r); }
+    for (const [i, share] of shares.entries()) {
+      const area = kept * share / sum, a = TAU * i / pieces + rand(-.3, .3), x = rock.x + Math.cos(a) * spread, y = rock.y + Math.sin(a) * spread;
+      if (area < 3000) { ore({ ...rock, oreAcc: 0 }, area, .85, x, y); continue; }
+      const piece = makeRock(x, y, Math.sqrt(area / Math.PI) * .95, rock.material, [], rock);
+      piece.kind = rock.kind; piece.vx = rock.vx + Math.cos(a) * rand(25, 60); piece.vy = rock.vy + Math.sin(a) * rand(25, 60); piece.va = rand(-.5, .5);
+      g.rocks.push(piece); made.push(piece);
     }
+    for (let i = 0; i < 30; i++) {
+      const a = rand(0, TAU), v = rand(60, 260);
+      g.particles.push({ x: rock.x, y: rock.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(.5, 1.3), max: 1.3, r: rand(1, 3.4), color: rock.cols[i % 3], chip: true, drag: 1.4 });
+    }
+    remove(rock);
     return made;
   }
   function plant(s, rock) {
@@ -1539,7 +1436,7 @@ const ShipCombat = (() => {
     boom(x, y, .8);
     g.shake = Math.max(g.shake, .5);
     Sound.noise(.7, 160, .3);
-    const pieces = planted && !planted.gone ? shatter(planted, x, y) : [];
+    const pieces = planted && !planted.gone ? shatter(planted) : [];
     for (const rock of [...g.rocks]) {
       const d = Math.max(0, Math.hypot(rock.x - x, rock.y - y) - rock.r);
       if (rock !== planted && !pieces.includes(rock) && d < 120) biteRock(rock, x, y, 30 * (1 - d / 120), { blast: true });
@@ -1574,19 +1471,13 @@ const ShipCombat = (() => {
   }
   // Ships bump off rock. A heavy rock barely moves; a fast hit scrapes the plating on the side that struck it.
   function bump(c, rock) {
-    const body = Math.min(c.L, hitWidth(c)) * .5;
-    if (Math.hypot(c.x - rock.x, c.y - rock.y) > rock.r + body) return;
-    const q = local(rock, c.x, c.y);
-    let depth = 0, lx = 0, ly = 0;
-    for (const ch of rock.chunks) {
-      const ex = q.x - ch.x, ey = q.y - ch.y, d = Math.hypot(ex, ey) || 1, over = chunkR(ch) * .92 + body - d;
-      if (over > depth) { depth = over; lx = ex / d; ly = ey / d; }
-    }
-    if (depth <= 0) return;
-    const cs = Math.cos(rock.a), sn = Math.sin(rock.a), nx = lx * cs - ly * sn, ny = lx * sn + ly * cs;
-    const mc = 1 / c.mass, mr = 1 / rock.mass, share = mc + mr;
-    c.x += nx * depth * mc / share; c.y += ny * depth * mc / share;
-    rock.x -= nx * depth * mr / share; rock.y -= ny * depth * mr / share;
+    const dx = c.x - rock.x, dy = c.y - rock.y, d = Math.hypot(dx, dy) || 1;
+    if (d > rock.r + c.L) return;
+    const body = Math.min(c.L, hitWidth(c)) * .5, reach = rockRadius(rock, Math.atan2(dy, dx)) * .92 + body;
+    if (d >= reach) return;
+    const nx = dx / d, ny = dy / d, mc = 1 / c.mass, mr = 1 / rock.mass, share = mc + mr;
+    c.x += nx * (reach - d) * mc / share; c.y += ny * (reach - d) * mc / share;
+    rock.x -= nx * (reach - d) * mr / share; rock.y -= ny * (reach - d) * mr / share;
     const closing = (rock.vx - c.vx) * nx + (rock.vy - c.vy) * ny;
     if (closing <= 0) return;
     const impulse = closing * 1.3 / share;
@@ -1605,7 +1496,6 @@ const ShipCombat = (() => {
     for (const rock of g.rocks) {
       rock.x += rock.vx * dt; rock.y += rock.vy * dt; rock.a += rock.va * dt;
       rock.flash = Math.max(0, rock.flash - dt * 4);
-      for (const ch of rock.chunks) if (ch.flash > 0) ch.flash = Math.max(0, ch.flash - dt * 5);
       // Ring rock is nearly still: anything knocked loose settles back to a slow drift.
       if (Math.hypot(rock.vx, rock.vy) > 8) { rock.vx *= 1 - dt * .25; rock.vy *= 1 - dt * .25; }
       if (Math.abs(rock.va) > .1) rock.va *= 1 - dt * .3;
@@ -1620,8 +1510,6 @@ const ShipCombat = (() => {
     const due = g.charges.filter(c => c.fuse <= 0);
     g.charges = g.charges.filter(c => c.fuse > 0);
     for (const c of due) detonate(c.x, c.y, c.rock.gone ? null : c.rock);
-    for (const f of g.frags) { f.x += f.vx * dt; f.y += f.vy * dt; f.a += f.va * dt; f.vx *= 1 - dt * .8; f.vy *= 1 - dt * .8; f.life -= dt; }
-    g.frags = g.frags.filter(f => f.life > 0);
     // Loose ore drifts until the ship's tractor field pulls it into the hold.
     const reach = p.L * .9 + 160, mouth = Math.min(p.L, hitWidth(p)) * .5 + 8;
     g.ore = g.ore.filter(o => {
@@ -1660,7 +1548,7 @@ const ShipCombat = (() => {
     // The Prospector pings on its own and reads every rock the wave passes.
     if (p.prospector && p.hull > 0) {
       g.pulseCd = (g.pulseCd ?? .6) - dt;
-      if (g.pulseCd <= 0) { g.pulseCd = 3.2; g.pulses.push({ x: p.x, y: p.y, r: 0, found: 0, ore: 0 }); }
+      if (g.pulseCd <= 0) { g.pulseCd = 3.2; g.pulses.push({ x: p.x, y: p.y, r: 0, found: 0, ore: 0 }); Sound.tone(520, 260, .5, 'sine', .03); }
     }
     for (const q of g.pulses) {
       q.r += 1100 * dt;
@@ -1797,7 +1685,7 @@ const ShipCombat = (() => {
     for (const q of g.particles) if (q.smoke) { ctx.globalAlpha = .35 * q.life / q.max; disc(ctx, q.x, q.y, q.r * (2 - q.life / q.max), q.color); }
     ctx.globalAlpha = 1;
     const p = g.player;
-    if (g.mining) { drawFrags(ctx); for (const rock of g.rocks) drawRock(ctx, rock, cam); }
+    if (g.mining) for (const rock of g.rocks) drawRock(ctx, rock, cam);
     for (const q of g.particles) if (q.chip) { ctx.globalAlpha = Math.min(1, 1.5 * q.life / q.max); ctx.fillStyle = q.color; ctx.fillRect(q.x - q.r / 2, q.y - q.r / 2, q.r, q.r); }
     ctx.globalAlpha = 1;
     // Latched gnawers ride on top of the hull they are chewing.
@@ -1835,96 +1723,61 @@ const ShipCombat = (() => {
     if (g.flash > 0) { ctx.fillStyle = 'rgba(255,220,170,' + g.flash * .25 + ')'; ctx.fillRect(0, 0, w, h); g.flash = Math.max(0, g.flash - .03); }
     hud(ctx, w, h);
   }
-  // Rocks are lit from one side in world space, so the light stays put as they turn. Each chunk is drawn on its own,
-  // so the seams show, worn chunks darken and crack, and a fresh hit flashes the chunk it struck.
-  function chunkPath(ctx, ch, k) {
-    const n = ch.verts.length, r = chunkR(ch) * k;
-    for (let i = 0; i < n; i++) {
-      const a = ch.spin + i / n * TAU, x = ch.x + Math.cos(a) * r * ch.verts[i], y = ch.y + Math.sin(a) * r * ch.verts[i];
-      if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
-    }
-    ctx.closePath();
-  }
+  // Rocks are lit from one side in world space, so the light stays put as they turn.
   function drawRock(ctx, rock, cam) {
     const sx = (rock.x - cam.x) * cam.scale, sy = (rock.y - cam.y) * cam.scale, R = rock.r, pad = R * cam.scale + 20;
     if (Math.abs(sx) > g.w / 2 + pad || Math.abs(sy) > g.h / 2 + pad) return;
-    const [light, mid, dark] = rock.cols, px = 1 / cam.scale;
+    const [light, mid, dark] = rock.cols, N = rock.radii.length;
     ctx.save();
     ctx.translate(rock.x, rock.y);
-    ctx.rotate(rock.a);
-    if (rock.material === 'Dusty') {
-      ctx.globalAlpha = .2; ctx.fillStyle = mid; ctx.beginPath();
-      for (const ch of rock.chunks) chunkPath(ctx, ch, 1.3);
-      ctx.fill(); ctx.globalAlpha = 1;
+    ctx.beginPath();
+    for (let i = 0; i < N; i++) {
+      const a = rock.a + i / N * TAU, r = Math.max(.6, rock.radii[i]);
+      if (i) ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); else ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
     }
-    // Rim, then body, lit from the upper left of the screen.
-    const la = -2.2 - rock.a, lx = Math.cos(la) * R, ly = Math.sin(la) * R;
-    const fill = ctx.createLinearGradient(lx, ly, -lx, -ly);
-    fill.addColorStop(0, light); fill.addColorStop(.5, mid); fill.addColorStop(1, dark);
-    ctx.fillStyle = dark; ctx.beginPath();
-    for (const ch of rock.chunks) chunkPath(ctx, ch, 1.08);
+    ctx.closePath();
+    if (rock.material === 'Dusty') { ctx.save(); ctx.scale(1.1, 1.1); ctx.globalAlpha = .22; ctx.fillStyle = mid; ctx.fill(); ctx.restore(); }
+    const fill = ctx.createRadialGradient(-R * .35, -R * .4, R * .05, 0, 0, R * 1.05);
+    fill.addColorStop(0, light); fill.addColorStop(.55, mid); fill.addColorStop(1, dark);
+    ctx.fillStyle = fill;
     ctx.fill();
-    ctx.fillStyle = fill; ctx.beginPath();
-    for (const ch of rock.chunks) chunkPath(ctx, ch, 1);
-    ctx.fill();
-    ctx.lineWidth = .9 * px; ctx.strokeStyle = dark;
-    const hx = Math.cos(la), hy = Math.sin(la);
-    for (const ch of rock.chunks) {
-      // A lit cap on the side facing the light makes each chunk a lump of its own.
-      const r = chunkR(ch);
-      ctx.globalAlpha = .24; ctx.fillStyle = light;
-      ctx.beginPath(); chunkPath(ctx, { ...ch, x: ch.x + hx * r * .22, y: ch.y + hy * r * .22 }, .6); ctx.fill();
-      ctx.globalAlpha = 1;
-      ctx.beginPath(); chunkPath(ctx, ch, .97);
-      if (ch.tone) { ctx.globalAlpha = Math.abs(ch.tone); ctx.fillStyle = ch.tone > 0 ? light : dark; ctx.fill(); }
-      const worn = 1 - ch.hp / ch.hp0;
-      if (worn > .04) {
-        ctx.globalAlpha = worn * .55; ctx.fillStyle = dark; ctx.fill();
-        ctx.globalAlpha = .4 + worn * .5;
-        const r = chunkR(ch);
-        ctx.beginPath();
-        for (let i = 0; i < 1 + Math.round(worn * 3); i++) {
-          const a = ch.spin * 3 + i * 2.3;
-          ctx.moveTo(ch.x + Math.cos(a) * r * .1, ch.y + Math.sin(a) * r * .1);
-          ctx.lineTo(ch.x + Math.cos(a + .5) * r * .5, ch.y + Math.sin(a + .5) * r * .5);
-          ctx.lineTo(ch.x + Math.cos(a + .2) * r * .85, ch.y + Math.sin(a + .2) * r * .85);
-        }
-        ctx.stroke();
-        ctx.beginPath(); chunkPath(ctx, ch, .97);
-      }
-      ctx.globalAlpha = .3; ctx.stroke();
-      if (ch.flash > 0) { ctx.globalAlpha = ch.flash * .5; ctx.fillStyle = '#fff4dc'; ctx.fill(); }
-      if (ch.glint) {
-        ctx.globalAlpha = .25 + .55 * Math.max(0, Math.sin(g.t * 2 + ch.spin * 9));
-        disc(ctx, ch.x + chunkR(ch) * .2, ch.y - chunkR(ch) * .2, Math.max(1, chunkR(ch) * .12), '#ffffff');
-      }
-      ctx.globalAlpha = 1;
+    ctx.save();
+    ctx.clip();
+    for (const c of rock.craters) {
+      const a = rock.a + c.a, d = c.d * rock.r0, s = c.s * rock.r0;
+      if (d > rockRadius(rock, a)) continue;
+      const x = Math.cos(a) * d, y = Math.sin(a) * d;
+      ctx.fillStyle = dark; ctx.globalAlpha = .45;
+      ctx.beginPath(); ctx.ellipse(x, y, s, s * .8, a, 0, TAU); ctx.fill();
+      ctx.fillStyle = light; ctx.globalAlpha = .25;
+      ctx.beginPath(); ctx.ellipse(x + s * .25, y + s * .25, s * .7, s * .55, a, 0, TAU); ctx.fill();
     }
+    if (rock.material === 'Icy') {
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = Math.max(1, R * .04); ctx.globalAlpha = .35;
+      for (let i = 0; i < 3; i++) { const a = rock.a + rock.seed * 9 + i * 2.1; ctx.beginPath(); ctx.moveTo(Math.cos(a) * R * .1, Math.sin(a) * R * .1); ctx.lineTo(Math.cos(a + .4) * R * .7, Math.sin(a + .4) * R * .7); ctx.stroke(); }
+    } else if (rock.material === 'Metallic') {
+      for (let i = 0; i < 4; i++) {
+        const a = rock.a + rock.seed * 7 + i * 1.7, d = R * (.2 + .15 * i);
+        ctx.globalAlpha = .3 + .5 * Math.max(0, Math.sin(g.t * 2 + rock.seed * 20 + i * 2));
+        disc(ctx, Math.cos(a) * d, Math.sin(a) * d, Math.max(1, R * .035), '#ffffff');
+      }
+    }
+    if (rock.flash > 0) { ctx.globalAlpha = rock.flash * .22; ctx.fillStyle = '#fff4dc'; ctx.fillRect(-R, -R, R * 2, R * 2); }
+    ctx.restore();
+    ctx.globalAlpha = .85; ctx.strokeStyle = dark; ctx.lineWidth = 1.4;
+    ctx.stroke();
     // A gnawer nest glows through its bore holes.
     if (rock.nest && !rock.woke) {
       ctx.globalCompositeOperation = 'lighter';
-      rock.chunks.forEach((ch, i) => {
-        if (i % 3) return;
+      for (let i = 0; i < 6; i++) {
+        const a = rock.a + i * 1.05 + rock.seed, d = R * (.25 + (i % 3) * .2);
         ctx.globalAlpha = .35 + .3 * Math.sin(g.t * 3 + i);
-        disc(ctx, ch.x, ch.y, Math.max(2, ch.r * .18), '#ffa640');
-      });
+        disc(ctx, Math.cos(a) * d, Math.sin(a) * d, R * .05, '#ffa640');
+      }
       ctx.globalCompositeOperation = 'source-over';
     }
     ctx.globalAlpha = 1;
     ctx.restore();
-  }
-  // Broken-off chunks tumbling away.
-  function drawFrags(ctx) {
-    for (const f of g.frags) {
-      const k = clamp(f.life / f.max, 0, 1), n = f.verts.length;
-      ctx.save(); ctx.translate(f.x, f.y); ctx.rotate(f.a);
-      ctx.globalAlpha = Math.min(1, k * 1.6);
-      ctx.beginPath();
-      for (let i = 0; i < n; i++) { const a = i / n * TAU, r = f.r * (.5 + .5 * k) * f.verts[i]; if (i) ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); else ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r); }
-      ctx.closePath(); ctx.fillStyle = f.col; ctx.fill(); ctx.strokeStyle = f.dark; ctx.lineWidth = 1; ctx.stroke();
-      ctx.restore();
-    }
-    ctx.globalAlpha = 1;
   }
   // Scanner readouts, the Prospector wave, planted charges and loose ore, in world space.
   function miningOverlay(ctx, cam) {
@@ -2263,7 +2116,7 @@ const ShipCombat = (() => {
       // Fire mode tag: AUTO, or G1 / G2 for the mouse button that fires it.
       if (weapon.auto || g.autofire) { ctx.fillStyle = '#8fe3a2'; ctx.fillText('AUTO', tx, wy); tx += ctx.measureText('AUTO ').width; ctx.fillStyle = color; }
       else { ctx.fillStyle = weapon.group === 2 ? '#f0b46a' : '#8fc3f0'; ctx.fillText('G' + weapon.group, tx, wy); tx += ctx.measureText('G' + weapon.group + ' ').width; ctx.fillStyle = color; }
-      let label = weapon.name + (stocked ? ' · ' + p.ammo[weapon.type] + '/' + p.ammoMax[weapon.type] : weapon.gun.beam ? (weapon.gun.drain ? ' · ' + weapon.gun.drain + ' charge/s' : ' · continuous') : weapon.gun.charge ? ' · ' + weapon.gun.charge + ' charge' : '');
+      let label = weapon.name + (stocked ? ' · ' + p.ammo[weapon.type] + '/' + p.ammoMax[weapon.type] : weapon.gun.beam ? ' · ' + weapon.gun.drain + ' charge/s' : weapon.gun.charge ? ' · ' + weapon.gun.charge + ' charge' : '');
       const room = bx + bw - 46 - tx;
       while (label.length > 4 && ctx.measureText(label).width > room) label = label.slice(0, -2).trimEnd() + '…';
       ctx.fillText(label, tx, wy);
