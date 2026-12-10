@@ -10,13 +10,20 @@ function paintStellarCorona(ctx,x,y,radius,type) {
   if (!hasStellarSurface(type)) return;
   const color = F.classes[type];
   if(type==='Wolf–Rayet'){
-    // A lavender halo on the photosphere, then a wide stellar wind.
-    const halo=ctx.createRadialGradient(x,y,radius*.9,x,y,radius*1.6);
-    halo.addColorStop(0,'#d6d0ff66');halo.addColorStop(.35,color+'40');halo.addColorStop(1,color+'00');
-    disc(ctx,x,y,radius*1.6,halo);
-    const wind=ctx.createRadialGradient(x,y,radius,x,y,radius*3.2);
-    wind.addColorStop(0,color+'70');wind.addColorStop(.3,color+'3a');wind.addColorStop(.65,color+'16');wind.addColorStop(1,color+'00');
-    disc(ctx,x,y,radius*3.2,wind);
+    // Multi-layered Wolf–Rayet wind nebula: incandescent blue-violet inner ionization + expanding rose-violet shed-envelope halo.
+    const outer=ctx.createRadialGradient(x,y,radius*1.05,x,y,radius*3.85);
+    outer.addColorStop(0,'#9e92ff48');
+    outer.addColorStop(.28,'#b57eff2b');
+    outer.addColorStop(.55,'#d978a81c');
+    outer.addColorStop(.78,'#e89a780f');
+    outer.addColorStop(1,'#e89a7800');
+    disc(ctx,x,y,radius*3.85,outer);
+    const inner=ctx.createRadialGradient(x,y,radius*.88,x,y,radius*1.85);
+    inner.addColorStop(0,'#eef2ff96');
+    inner.addColorStop(.28,'#c6c2ff68');
+    inner.addColorStop(.62,color+'2a');
+    inner.addColorStop(1,color+'00');
+    disc(ctx,x,y,radius*1.85,inner);
     return;
   }
   const corona=ctx.createRadialGradient(x,y,radius,x,y,radius*1.5);
@@ -55,14 +62,48 @@ function stellarSurface(id,type) {
   const surface={bands,granules,spots,color:F.classes[type],id,burstPeriod:38+30*F.random(id+'/burst-period'),
     burstOffset:68*F.random(id+'/burst-offset')};
   if(type==='Wolf–Rayet'){
-    // Wolf–Rayet winds: long streamers, frequent ejections and flickering flame tongues.
+    // Wolf–Rayet stars violently shed their outer hydrogen/helium envelopes in concentric, wind-shredded shells.
     surface.wolfRayet=true;
-    surface.burstPeriod=9+8*F.random(id+'/burst-period');
-    for(const [i,band] of bands.entries())band.reach=1.5+F.random(id+'/wr-wind/'+i)*.9;
-    surface.tongues=Array.from({length:18},(_,i)=>{
+    surface.burstPeriod=8+7*F.random(id+'/burst-period');
+    for(const [i,band] of bands.entries())band.reach=1.45+F.random(id+'/wr-wind/'+i)*.85;
+    surface.tongues=Array.from({length:16},(_,i)=>{
       const roll=key=>F.random(id+'/wr-tongue/'+i+'/'+key);
-      return {angle:i/18*Math.PI*2+roll('a')*.25,length:.35+roll('l')*.75,width:.05+roll('w')*.07,
-        speed:.5+roll('s')*.9,phase:roll('p')*Math.PI*2,curl:(roll('c')-.5)*.9};
+      return {angle:i/16*Math.PI*2+roll('a')*.26,length:.34+roll('l')*.68,width:.045+roll('w')*.06,
+        speed:.55+roll('s')*.95,phase:roll('p')*Math.PI*2,curl:(roll('c')-.5)*.85};
+    });
+    // 6 staggered expanding shed layers so multiple detached shells are always visible simultaneously.
+    surface.shells=Array.from({length:6},(_,i)=>{
+      const roll=key=>F.random(id+'/wr-shell/'+i+'/'+key);
+      const arcCount=2+Math.floor(roll('arcs')*2);
+      const baseStart=roll('start')*Math.PI*2;
+      const arcs=Array.from({length:arcCount},(_,j)=>{
+        const rj=k=>F.random(id+'/wr-shell/'+i+'/arc/'+j+'/'+k);
+        const start=baseStart+(j/arcCount)*Math.PI*2+(rj('off')-.5)*.42;
+        const span=(Math.PI*2/arcCount)*(.58+rj('span')*.34);
+        return {start,span,wobble:.055+rj('wob')*.065,freq:3+Math.floor(rj('freq')*4),
+          phase:rj('ph')*Math.PI*2,thickness:.75+rj('th')*.55};
+      });
+      return {
+        offset:(i+.18*roll('off'))/6,
+        period:18+roll('per')*10,
+        tilt:roll('tilt')*Math.PI,
+        squash:.85+roll('sq')*.14,
+        drift:(roll('dr')-.5)*.14,
+        arcs,
+      };
+    });
+    // Clumpy ionized ejecta knots blasted outward inside the shed shells.
+    surface.knots=Array.from({length:28},(_,i)=>{
+      const roll=key=>F.random(id+'/wr-knot/'+i+'/'+key);
+      return {
+        angle:roll('a')*Math.PI*2,
+        offset:roll('o'),
+        period:12+roll('p')*14,
+        size:.022+roll('s')*.046,
+        stretch:1.5+roll('st')*2.2,
+        swirl:(roll('sw')-.5)*.38,
+        bright:.45+roll('b')*.55,
+      };
     });
   }
   if(stellarSurfaces.size>=8)stellarSurfaces.delete(stellarSurfaces.keys().next().value);
@@ -96,24 +137,163 @@ function paintStellarStreamers(ctx,x,y,radius,color,surface) {
   }
 }
 
+function wolfRayetShellColor(cycle) {
+  // Spectral cooling as the shed atmospheric layer expands outward:
+  // hot ionized blue-white -> intense violet-lavender -> ionized rose-magenta -> warm dusty coral-gold.
+  if (cycle < 0.28) {
+    const t = cycle / 0.28;
+    const r = Math.round(218 + (186 - 218) * t);
+    const g = Math.round(234 + (174 - 234) * t);
+    const b = 255;
+    return [r, g, b];
+  }
+  if (cycle < 0.64) {
+    const t = (cycle - 0.28) / 0.36;
+    const r = Math.round(186 + (232 - 186) * t);
+    const g = Math.round(174 + (132 - 174) * t);
+    const b = Math.round(255 + (192 - 255) * t);
+    return [r, g, b];
+  }
+  const t = Math.min(1, (cycle - 0.64) / 0.36);
+  const r = Math.round(232 + (244 - 232) * t);
+  const g = Math.round(132 + (164 - 132) * t);
+  const b = Math.round(192 + (134 - 192) * t);
+  return [r, g, b];
+}
+
+function paintWolfRayetLayers(ctx,x,y,radius,surface,time=0) {
+  if(!surface?.wolfRayet||!surface.shells)return;
+  const t=time||0;
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.globalCompositeOperation='lighter';
+  ctx.lineCap='round';
+
+  // 1. Expanding peeled-off atmospheric shells (multi-pass billowing shock arcs + trailing gas veils)
+  for(const shell of surface.shells){
+    const cycle=(shell.offset+t/shell.period)%1;
+    // Accelerating stellar wind expansion curve from photosphere limb (1.06r) out to 3.45r
+    const reach=radius*(1.06+Math.pow(cycle,0.88)*2.38);
+    // Smooth fade-in as layer lifts off the photosphere, lingering bright through mid-shell, dissolving at outer rim
+    const fadeIn=Math.min(1,cycle/0.11);
+    const fadeOut=Math.pow(Math.max(0,1-Math.max(0,cycle-0.25)/0.75),1.25);
+    const alpha=fadeIn*fadeOut;
+    if(alpha<=0.015)continue;
+
+    const [cr,cg,cb]=wolfRayetShellColor(cycle);
+    const rot=shell.tilt+t*shell.drift;
+
+    ctx.save();
+    ctx.rotate(rot);
+    for(const arc of shell.arcs){
+      // Each layer fractures wider and billows more as wind shreds it outward
+      const span=arc.span*(1-cycle*0.18);
+      const start=arc.start+cycle*0.22;
+      const steps=28;
+      const pts=[];
+      for(let i=0;i<=steps;i++){
+        const u=i/steps;
+        const a=start+span*u;
+        const ripple=1
+          +arc.wobble*(0.65+cycle*0.9)*Math.sin(a*arc.freq+arc.phase+t*0.35)
+          +arc.wobble*0.42*Math.sin(a*(arc.freq*2+1)-arc.phase*1.3);
+        const taper=Math.sin(u*Math.PI);
+        const rad=reach*ripple*(0.96+0.04*taper);
+        pts.push([Math.cos(a)*rad,Math.sin(a)*rad*shell.squash]);
+      }
+
+      // Soft trailing shed-gas veil (thick translucent ribbon)
+      const trace=()=>{
+        ctx.beginPath();
+        for(let i=0;i<pts.length;i++){
+          if(i)ctx.lineTo(pts[i][0],pts[i][1]);
+          else ctx.moveTo(pts[i][0],pts[i][1]);
+        }
+      };
+
+      const baseWidth=radius*(0.055+cycle*0.17)*arc.thickness;
+      const p0=pts[0], pEnd=pts[pts.length-1];
+      const grad=ctx.createLinearGradient(p0[0],p0[1],pEnd[0],pEnd[1]);
+      grad.addColorStop(0,`rgba(${cr},${cg},${cb},0)`);
+      grad.addColorStop(0.22,`rgba(${cr},${cg},${cb},${(0.42*alpha).toFixed(3)})`);
+      grad.addColorStop(0.5,`rgba(${cr},${cg},${cb},${(0.68*alpha).toFixed(3)})`);
+      grad.addColorStop(0.78,`rgba(${cr},${cg},${cb},${(0.42*alpha).toFixed(3)})`);
+      grad.addColorStop(1,`rgba(${cr},${cg},${cb},0)`);
+
+      // Pass A: Wide billowing diffuse gas cloud layer
+      ctx.strokeStyle=grad;
+      ctx.lineWidth=baseWidth*2.1;
+      ctx.globalAlpha=0.22;
+      trace();ctx.stroke();
+
+      // Pass B: Luminous ionized shell body
+      ctx.lineWidth=baseWidth*0.78;
+      ctx.globalAlpha=0.44;
+      trace();ctx.stroke();
+
+      // Pass C: Crisp glowing shock-front ridge (gives unmistakable "peeling shell" edge!)
+      const hotGrad=ctx.createLinearGradient(p0[0],p0[1],pEnd[0],pEnd[1]);
+      hotGrad.addColorStop(0,`rgba(255,255,255,0)`);
+      hotGrad.addColorStop(0.32,`rgba(${Math.min(255,cr+35)},${Math.min(255,cg+35)},${Math.min(255,cb+35)},${(0.65*alpha).toFixed(3)})`);
+      hotGrad.addColorStop(0.5,`rgba(255,250,255,${(0.82*alpha).toFixed(3)})`);
+      hotGrad.addColorStop(0.68,`rgba(${Math.min(255,cr+35)},${Math.min(255,cg+35)},${Math.min(255,cb+35)},${(0.65*alpha).toFixed(3)})`);
+      hotGrad.addColorStop(1,`rgba(255,255,255,0)`);
+      ctx.strokeStyle=hotGrad;
+      ctx.lineWidth=Math.max(1.1,radius*(0.022+cycle*0.025));
+      ctx.globalAlpha=0.72;
+      trace();ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 2. Clumpy ionized ejecta knots & torn filaments riding the stellar wind outward
+  for(const knot of surface.knots){
+    const cycle=(knot.offset+t/knot.period)%1;
+    const dist=radius*(1.08+Math.pow(cycle,0.92)*2.45);
+    const a=knot.angle+cycle*knot.swirl;
+    const kx=Math.cos(a)*dist, ky=Math.sin(a)*dist;
+    const env=Math.sin(cycle*Math.PI);
+    const alpha=env*env*knot.bright*0.78;
+    if(alpha<=0.02)continue;
+    const [cr,cg,cb]=wolfRayetShellColor(cycle);
+    const kr=Math.max(1.2,radius*knot.size*(0.7+cycle*0.85));
+    ctx.save();
+    ctx.translate(kx,ky);
+    ctx.rotate(a);
+    ctx.scale(knot.stretch,1);
+    const g=ctx.createRadialGradient(0,0,0,0,0,kr);
+    g.addColorStop(0,`rgba(255,250,255,${(alpha*0.95).toFixed(3)})`);
+    g.addColorStop(0.38,`rgba(${cr},${cg},${cb},${(alpha*0.7).toFixed(3)})`);
+    g.addColorStop(1,`rgba(${cr},${cg},${cb},0)`);
+    ctx.fillStyle=g;
+    ctx.beginPath();ctx.arc(0,0,kr,0,Math.PI*2);ctx.fill();
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
 function paintWolfRayetFlames(ctx,x,y,radius,color,surface,time) {
+  // First paint the signature expanding shed atmospheric shells & wind-blown ejecta knots
+  paintWolfRayetLayers(ctx,x,y,radius,surface,time||0);
+  // Then paint intense high-velocity inner photospheric wind tongues lifting off the stripped core
   ctx.save();
   ctx.globalCompositeOperation='lighter';
-  ctx.filter='blur('+Math.max(.5,radius*.025).toFixed(2)+'px)';
+  ctx.filter='blur('+Math.max(.5,radius*.022).toFixed(2)+'px)';
   for(const tongue of surface.tongues){
-    const flicker=.6+.3*Math.sin(time*tongue.speed*2.1+tongue.phase)+.12*Math.sin(time*tongue.speed*5.3+tongue.phase*2);
-    const length=radius*tongue.length*flicker,base=radius*tongue.width*.8,root=radius*.98,tip=root+length;
-    const sway=length*(tongue.curl+.25*Math.sin(time*tongue.speed+tongue.phase));
+    const flicker=.62+.28*Math.sin(time*tongue.speed*2.2+tongue.phase)+.12*Math.sin(time*tongue.speed*5.4+tongue.phase*2);
+    const length=radius*tongue.length*flicker,base=radius*tongue.width*.75,root=radius*.97,tip=root+length;
+    const sway=length*(tongue.curl+.24*Math.sin(time*tongue.speed+tongue.phase));
     ctx.save();
     ctx.translate(x,y);
-    ctx.rotate(tongue.angle+.04*Math.sin(time*.7+tongue.phase));
+    ctx.rotate(tongue.angle+.05*Math.sin(time*.7+tongue.phase));
     const light=ctx.createLinearGradient(root,0,tip,0);
-    light.addColorStop(0,color+'10');light.addColorStop(.25,color+'48');light.addColorStop(.7,color+'1c');light.addColorStop(1,color+'00');
+    light.addColorStop(0,'#e8eeff26');light.addColorStop(.26,'#c2b6ff66');light.addColorStop(.68,'#d684c428');light.addColorStop(1,'#e89a7800');
     ctx.fillStyle=light;
     ctx.beginPath();
     ctx.moveTo(root,-base);
-    ctx.bezierCurveTo(root+length*.35,-base*.9,root+length*.7,sway-base*.2,tip,sway);
-    ctx.bezierCurveTo(root+length*.65,sway+base*.25,root+length*.3,base*.9,root,base);
+    ctx.bezierCurveTo(root+length*.35,-base*.85,root+length*.7,sway-base*.18,tip,sway);
+    ctx.bezierCurveTo(root+length*.65,sway+base*.22,root+length*.3,base*.85,root,base);
     ctx.closePath();
     ctx.fill();
     ctx.restore();

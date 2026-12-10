@@ -147,7 +147,7 @@ function cataloguePreview(element,entry){
   const art=canvas(element);
   if(!art)return;
   const {ctx,width,height}=art,{star,object}=entry.example;
-  const x=width/2,y=height/2,r=Math.min(width,height)*.29;
+  const x=width/2,y=height/2,r=Math.min(width,height)*(object.type==='Wolf–Rayet'?.20:.29);
   backdrop(ctx,width,height,40,star.id+'/'+entry.type);
   if(object.key==='comet'){
     paintComet(ctx,x*.78,y,r*.54,object,star.id,-.28,0);
@@ -165,9 +165,11 @@ function cataloguePreview(element,entry){
       ctx.font='20px system-ui';ctx.textAlign='center';ctx.fillStyle='#b9c9de';ctx.fillText('◇',x,y);
     }else{
       if(entry.kind==='star')paintStellarCorona(ctx,x,y,r,type);
-      paintBody(ctx,x,y,r,type,key,object.rings);
       const surface=entry.kind==='star'?stellarSurface(key,type):null;
+      if(surface&&surface.wolfRayet)paintStellarStreamers(ctx,x,y,r,F.classes[type],surface);
+      paintBody(ctx,x,y,r,type,key,object.rings);
       if(surface)paintStellarSurface(ctx,x,y,r,surface);
+      if(surface&&surface.wolfRayet)paintWolfRayetFlames(ctx,x,y,r,F.classes[type],surface,0);
     }
   }
 }
