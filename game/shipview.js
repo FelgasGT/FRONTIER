@@ -86,9 +86,8 @@ function shipDeck(grid,rows,weapons,fit,equipment) {
   const engineSocket=button(engineArt+'<span class="ship-mount-label">'+engineName+'</span>','ship-part-select','engine','',
     'aria-pressed="'+(shipBay.part==='engine')+'" aria-label="Engine socket · '+engineName+'" title="'+engineName+'"');
   const surveyArt=scanner&&F.modules.specs.survey[scanner.tier].art;
-  const antennae=scanner?'<div class="ship-antenna-farms survey-'+scanner.tier+(surveyArt?' ship-mining-sensors':'')+
-    '" aria-hidden="true"><i'+(surveyArt?' style="--sensor-art:url('+surveyArt+')"':'')+'></i><i'+
-    (surveyArt?' style="--sensor-art:url('+surveyArt+')"':'')+'></i></div>':'';
+  const antennae=surveyArt?'<img class="ship-prospector-radar" src="'+surveyArt+'" alt="" draggable="false">':
+    scanner?'<div class="ship-antenna-farms survey-'+scanner.tier+'" aria-hidden="true"><i></i><i></i></div>':'';
   const exteriorMount=(kind,tier,point)=>'<span class="ship-exterior-weapon '+(kind==='largeWeapon'?'underslung':'')+'"'+(point?' style="'+shipMountPosition(point)+'"':'')+'>'+(tier===null?'':fittingModuleArt(kind,tier))+'</span>';
   const underslung=hull?F.modules.largeWeaponSlots(state,fit).map((tier,point)=>exteriorMount('largeWeapon',tier,hull.underslung[point])).join(''):'';
   return '<div class="ship-deck"'+(hull?' data-frame="'+hull.id+'"':'')+' data-deck="'+shipDeckMode()+'">'+underslung+'<img class="ship-deck-hull" src="'+shipOverheadArt(state)+'" alt="'+portEscape(shipDisplayName())+' viewed from above" draggable="false">'+

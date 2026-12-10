@@ -34,7 +34,7 @@
       survey:[
         { name:'Survey Array',size:1,draw:2,cost:[24,16,1] },
         { name:'Longwave Survey Array',size:1,draw:3,cost:[44,28,5] },
-        { name:'Prospector',size:1,draw:1,surveyLevel:0,cost:[26,18,2],art:'fitting-prospector.webp',
+        { name:'Prospector',size:1,draw:1,surveyLevel:0,cost:[26,18,2],art:'fitting-prospector-radar.webp',
           description:'Mining survey bay designed to scan individual rocks and reveal their mineral contents before extraction.' },
       ],
       countermeasure:[

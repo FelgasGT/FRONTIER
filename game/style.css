@@ -1460,9 +1460,11 @@ dialog.orbital-photo::backdrop { background:#03060e; }
 }
 .ship-antenna-farms i:first-child{transform:scaleX(-1)}
 .ship-antenna-farms.survey-1 i{width:32%;background-position:100% 50%}
-.ship-antenna-farms.ship-mining-sensors{inset:33% 5% auto}
-.ship-antenna-farms.ship-mining-sensors i{width:23%;background:var(--sensor-art) center / contain no-repeat}
-.ship-deck[data-frame="vanguard"] .ship-mining-sensors{top:40%}
+.ship-prospector-radar{
+  position:absolute;top:31%;left:50%;width:18%;transform:translate(-50%,-50%);
+  pointer-events:none;filter:drop-shadow(0 3px 3px #000a);
+}
+.ship-deck[data-frame="vanguard"] .ship-prospector-radar{top:38%}
 .ship-exterior-weapon .fitting-module-art{width:100%}
 .ship-exterior-weapons{inset:14% 25% auto;pointer-events:none}
 .ship-exterior-weapon{width:30%;filter:drop-shadow(0 4px 3px #000b)}
