@@ -8,7 +8,7 @@
 <title>FRONTIER | Flight console</title>
 <link rel="icon" href="icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css?v=175">
+<link rel="stylesheet" href="style.css?v=176">
 <link rel="stylesheet" href="cockpit-layouts.css?v=3">
 <script src="engine.js?v=83" defer></script>
 <script src="logistics.js?v=34" defer></script>
@@ -26,13 +26,14 @@
 <script src="audio.js?v=27" defer></script>
 <script src="comets.js?v=1" defer></script>
 <script src="catalogue.js?v=14" defer></script>
-<script src="combat.js?v=24" defer></script>
+<script src="combat.js?v=25" defer></script>
 <script src="oddities.js?v=9" defer></script>
 <script src="ports.js?v=9" defer></script>
 <script src="social.js?v=3" defer></script>
 <script src="career.js?v=4" defer></script>
 <script src="cockpit-layouts.js?v=1" defer></script>
-<script src="app.js?v=300" defer></script>
+<script src="landing.js?v=1" defer></script>
+<script src="app.js?v=301" defer></script>
 </head>
 <body>
 <header class="top" id="flight-header">
@@ -124,7 +125,29 @@
   <section id="library" class="view" hidden></section>
   <section id="catalogue" class="view" hidden></section>
   <section id="profile" class="view" hidden></section>
-  <section id="arena" class="view panel" hidden></section>
+  <section id="arena" class="view panel" hidden>
+    <div id="combat-practice"></div>
+    <section id="landing-practice" aria-labelledby="landing-practice-heading">
+      <h2 id="landing-practice-heading">Landing practice</h2>
+      <button type="button" data-landing-course="surface">Eos II mining settlement</button>
+      <button type="button" data-landing-course="hangar">Haven orbital hangar</button>
+    </section>
+  </section>
+  <dialog id="landing-dialog" class="landing-dialog" aria-labelledby="landing-heading">
+    <header>
+      <div><small class="landing-mode"></small><h2 id="landing-heading"></h2></div>
+      <button type="button" data-landing-close aria-label="Exit landing">×</button>
+    </header>
+    <div class="landing-scene">
+      <canvas width="1120" height="720" tabindex="0" aria-label="Top-down landing approach" aria-describedby="landing-keys"></canvas>
+      <div class="landing-readouts"><span>Height <output aria-live="off"></output></span><span>Speed <output aria-live="off"></output></span><output aria-live="off"></output></div>
+      <div class="landing-result" hidden>
+        <strong role="status"></strong>
+        <div><button type="button" data-landing-retry>Fly again</button><button type="button" data-landing-finish>Confirm docking</button></div>
+      </div>
+    </div>
+    <p id="landing-keys" class="landing-keys"></p>
+  </dialog>
   <dialog id="port-contact-dialog" class="pilot-dialog port-dialog" aria-labelledby="port-contact-heading">
     <header><div aria-hidden="true" class="port-portrait">♟</div><div><h2 id="port-contact-heading"></h2><p id="port-contact-profile"></p></div><form method="dialog"><button aria-label="Close contact">×</button></form></header>
     <div id="port-contact-content"></div><p id="port-contact-feedback" role="status"></p>

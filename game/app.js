@@ -373,6 +373,10 @@ function contactPort(index){
   displayPortContact();
   $('port-contact-dialog').showModal();
 }
+$('landing-practice').addEventListener('click',event=>{
+  const course=event.target.closest('[data-landing-course]')?.dataset.landingCourse;
+  if(course&&!ShipCombat.active)FrontierLanding.open(course,state);
+});
 $('port-contact-dialog').addEventListener('click',async event=>{
   const control=event.target.closest('button');
   if(!control)return;
@@ -388,15 +392,27 @@ $('port-contact-dialog').addEventListener('click',async event=>{
   }
   if(control.dataset.portCommand){
     const command={type:control.dataset.portCommand,site:portContactId};
+    const course=command.type==='port-dock'&&FrontierLanding.courseAt(command.site);
     for(const field of ['side','goods','offer','service'])if(control.dataset[field])command[field]=control.dataset[field];
     if(command.type==='port-trade')command.quantity=Number($('port-quantity').value);
     if(command.type==='port-freight-dispatch')Object.assign(command,{
       ship:$('freight-ship').value,destination:$('freight-destination').value,goods:$('freight-goods').value,
       quantity:Number($('freight-quantity').value),buyLimit:Number($('freight-buy').value),sellLimit:Number($('freight-sell').value)
     });
-    await change(command);
-    $('port-contact-feedback').textContent=$('feedback').textContent;
-    displayPortContact();
+    const send=async ()=>{
+      const accepted=await change(command);
+      $('port-contact-feedback').textContent=$('feedback').textContent;
+      displayPortContact();
+      return accepted;
+    };
+    if(course&&!state.battle&&!state.scoop&&!state.interstice&&!state.home?.docked){
+      const site=FrontierPorts.sites(state.seed,portContactSystem()).find(item=>item.id===command.site);
+      if(site&&FrontierPorts.standing(state,site)>-25){
+        FrontierLanding.open(course,state,{land:send});
+        return;
+      }
+    }
+    await send();
   }
 });
 
@@ -5074,7 +5090,7 @@ function renderActiveView(){
   if (view === 'library') renderLibrary();
   if (view === 'economy') renderEconomy();
   if (view === 'catalogue') renderCatalogue();
-  if (view === 'arena') ShipCombat.renderPractice($('arena'),state,combatScene());
+  if (view === 'arena') ShipCombat.renderPractice($('combat-practice'),state,combatScene());
   if (view === 'profile') renderProfile();
   if (view === 'journal') {
     $('journal').innerHTML = '<div class="journal-inner"><h2>Flight log</h2><p class="subtle">' + F.surveys(state).length +

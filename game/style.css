@@ -1163,6 +1163,36 @@ dialog.orbital-photo::backdrop { background:#03060e; }
 }
 
 #arena { padding:clamp(.65rem,2vw,1.4rem); max-width:1100px; margin-inline:auto; }
+#landing-practice { border-top:1px solid #3c4650; margin-top:1.2rem; padding-top:.9rem; }
+#landing-practice h2 { margin:0 0 .65rem; }
+#landing-practice button { margin:0 .4rem .35rem 0; }
+.landing-dialog {
+  width:min(1122px,95vw,calc((100dvh - 135px) * 1120 / 720)); max-width:none;
+  padding:0; border:1px solid #657781; border-radius:9px; color:#e7edf1;
+  background:#141c23; box-shadow:0 22px 110px #000b; font-variant-numeric:tabular-nums;
+}
+.landing-dialog::backdrop { background:#04090edc; }
+.landing-dialog header { display:flex; align-items:center; justify-content:space-between; gap:1rem; padding:.48rem .8rem; }
+.landing-dialog h2 { margin:0; line-height:1.25; font-size:clamp(.85rem,2.4vw,1.24rem); }
+.landing-dialog header small { color:#b3cbc9; text-transform:uppercase; font-size:.65rem; letter-spacing:.1em; }
+.landing-dialog header button { padding:.15rem .62rem; }
+.landing-scene { position:relative; border-block:1px solid #51606a; }
+.landing-scene canvas { width:100%; height:auto; display:block; background:#101923; }
+.landing-scene canvas:focus { outline:none; }
+.landing-readouts {
+  pointer-events:none; position:absolute; top:.5rem; left:.5rem; right:.5rem; display:flex; gap:.3rem;
+  flex-wrap:wrap; color:#c0d0d5; font:600 clamp(.55rem,1.35vw,.83rem) monospace;
+}
+.landing-readouts > * { padding:.32rem .48rem; background:#0b141bed; border:1px solid #6f899374; border-radius:4px; white-space:nowrap; }
+.landing-readouts output { color:#d5f3ea; }
+.landing-result {
+  position:absolute; inset:0; display:grid; place-content:center; gap:1rem; text-align:center;
+  background:#060b12ba;
+}
+.landing-result strong { color:#ffe0a2; font-size:clamp(.85rem,3vw,1.5rem); }
+.landing-result button+button { margin-left:.45rem; }
+.landing-keys { margin:0; padding:.55rem .8rem; color:#c7ccd4; font-size:clamp(.62rem,1.4vw,.84rem); }
+@media (max-width:680px) { .landing-dialog { width:96vw; } }
 .sim-header h2,.sim-header p { margin:0; }
 .sim-header p { color:#b4c3d5; font-size:.84rem; }
 .sim-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:.75rem; margin-top:1rem; }
