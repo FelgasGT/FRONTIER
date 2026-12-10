@@ -52,7 +52,7 @@
         {name:'Scattergun',type:'Kinetic',power:28,draw:4,mass:14,ammo:3,magazine:24,rounds:3,cost:[59,35,7],
           strengths:'Eight heavy pellets punish wide targets at short range.',weaknesses:'Wide spread and three slugs per shot.'},
         {name:'Large Mining Drill',type:'Kinetic',power:15,draw:6,mass:18,ammo:0,charge:14,miningYield:4,cost:[54,31,6],
-          strengths:'Recovers four extra units from each mineral pocket.',weaknesses:'Heavy and power-hungry. Only reaches targets at near-contact range.'},
+          strengths:'A heavy laser drill that cuts rock continuously for as long as you hold it, and recovers four extra units from each mineral pocket.',weaknesses:'Heavy and power-hungry. Short reach.'},
         {name:'Seismic Charge',type:'Mining',power:0,draw:3,mass:16,ammo:0,cost:[48,26,4],miningHardware:true,fittingOnly:true,art:'fitting-seismic-charge.webp',
           description:'A large mining mount designed to fracture dense asteroids and open hard rock deposits. It could also double as a close-range breaching weapon.'},
       ],
