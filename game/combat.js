@@ -1350,6 +1350,55 @@ const ShipCombat = (() => {
     measure(rock);
   }
   // Before a scan a rock shows only its ring's colours; once scanned it takes on a tint of what it carries.
+  // ---------- Rock textures ----------
+  // Each material gets a small tiling texture, painted once: grain, pits and craters for rock, cracks and frost for ice,
+  // brushed streaks and pits for metal, soft mottling for dust. It is laid over each chunk's own shading.
+  const TEX = {}, TEX_SIZE = 256;
+  function rockTexture(material) {
+    if (TEX[material]) return TEX[material];
+    const S = TEX_SIZE, c = document.createElement('canvas'); c.width = c.height = S;
+    const x = c.getContext('2d'), rnd = seeded(hash01('rock-texture/' + material)), R = (a, b) => a + rnd() * (b - a);
+    // Anything that crosses an edge is drawn again on the far side, so the tile repeats without seams.
+    const wrap = (px, py, r, fn) => { for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) if (px + ox > -r && px + ox < S + r && py + oy > -r && py + oy < S + r) fn(px + ox, py + oy); };
+    const dot = (px, py, r, col, a) => wrap(px, py, r, (X, Y) => { x.globalAlpha = a; x.fillStyle = col; x.beginPath(); x.arc(X, Y, r, 0, TAU); x.fill(); });
+    const blob = (px, py, r, rgb, a) => wrap(px, py, r, (X, Y) => { const gr = x.createRadialGradient(X, Y, 0, X, Y, r); gr.addColorStop(0, 'rgba(' + rgb + ',' + a + ')'); gr.addColorStop(1, 'rgba(' + rgb + ',0)'); x.globalAlpha = 1; x.fillStyle = gr; x.beginPath(); x.arc(X, Y, r, 0, TAU); x.fill(); });
+    const line = (pts, col, a, lw) => { const minx = Math.min(...pts.map(p => p[0])), miny = Math.min(...pts.map(p => p[1]));
+      wrap(minx, miny, S, (X, Y) => { x.globalAlpha = a; x.strokeStyle = col; x.lineWidth = lw; x.beginPath(); pts.forEach(([px, py], i) => i ? x.lineTo(px - minx + X, py - miny + Y) : x.moveTo(px - minx + X, py - miny + Y)); x.stroke(); }); };
+    const walk = (n, step, turn) => { let px = R(0, S), py = R(0, S), a = R(0, TAU); const pts = [[px, py]]; for (let i = 0; i < n; i++) { a += R(-turn, turn); px += Math.cos(a) * step; py += Math.sin(a) * step; pts.push([px, py]); } return pts; };
+    if (material === 'Rocky') {
+      for (let i = 0; i < 70; i++) blob(R(0, S), R(0, S), R(14, 40), rnd() < .6 ? '0,0,0' : '255,240,220', R(.08, .16));
+      for (let i = 0; i < 2600; i++) dot(R(0, S), R(0, S), R(.6, 1.6), rnd() < .6 ? '#000' : '#fff', R(.08, .26));
+      for (let i = 0; i < 90; i++) { const px = R(0, S), py = R(0, S), r = R(1.2, 3); dot(px, py, r, '#000', .22); dot(px - r * .3, py - r * .3, r * .55, '#fff', .16); }
+      // Craters: a shadowed bowl with a lit rim on the far side.
+      for (let i = 0; i < 16; i++) { const px = R(0, S), py = R(0, S), r = R(2.5, 9);
+        wrap(px, py, r * 1.4, (X, Y) => { x.globalAlpha = .26; x.fillStyle = '#000'; x.beginPath(); x.arc(X, Y, r, 0, TAU); x.fill();
+          x.globalAlpha = .3; x.strokeStyle = '#fff'; x.lineWidth = Math.max(.8, r * .28); x.beginPath(); x.arc(X, Y, r, .15 * Math.PI, .95 * Math.PI); x.stroke(); }); }
+      for (let i = 0; i < 6; i++) line(walk(10, 4, .8), '#000', .22, .9);
+    } else if (material === 'Icy') {
+      for (let i = 0; i < 10; i++) line(walk(14, R(5, 9), .5).map(([a, b]) => [a, b]), '#ffffff', .18, R(6, 14));
+      for (let i = 0; i < 18; i++) { const pts = walk(9, R(4, 8), .9); line(pts, '#1d4f7a', .3, 1.1); line(pts.map(([a, b]) => [a + .8, b + .8]), '#ffffff', .45, .7); }
+      for (let i = 0; i < 260; i++) dot(R(0, S), R(0, S), R(.3, 1.1), '#ffffff', R(.2, .7));
+      for (let i = 0; i < 40; i++) blob(R(0, S), R(0, S), R(10, 34), rnd() < .5 ? '190,230,255' : '20,60,110', R(.1, .2));
+    } else if (material === 'Metallic') {
+      for (let i = 0; i < 420; i++) { const px = R(0, S), py = R(0, S), len = R(6, 26), a = -.45 + R(-.08, .08);
+        line([[px, py], [px + Math.cos(a) * len, py + Math.sin(a) * len]], rnd() < .45 ? '#ffffff' : '#000000', R(.08, .24), R(.6, 1.5)); }
+      for (let i = 0; i < 26; i++) blob(R(0, S), R(0, S), R(16, 44), '10,14,30', R(.12, .22));
+      for (let i = 0; i < 30; i++) blob(R(0, S), R(0, S), R(14, 40), rnd() < .5 ? '0,0,0' : '255,255,255', R(.08, .15));
+      for (let i = 0; i < 60; i++) { const px = R(0, S), py = R(0, S), r = R(.8, 2.6); dot(px, py, r, '#000', .45); dot(px + r * .35, py + r * .35, r * .4, '#fff', .12); }
+      for (let i = 0; i < 30; i++) dot(R(0, S), R(0, S), R(.4, .8), '#ffffff', R(.25, .45));
+    } else {
+      for (let i = 0; i < 90; i++) blob(R(0, S), R(0, S), R(12, 36), rnd() < .5 ? '0,0,0' : '255,235,210', R(.08, .16));
+      for (let i = 0; i < 3200; i++) dot(R(0, S), R(0, S), R(.5, 1.3), rnd() < .5 ? '#000' : '#fff', R(.1, .26));
+    }
+    return TEX[material] = c;
+  }
+  function rockPattern(ctx, rock) {
+    const key = rock.material + '-pat';
+    if (!TEX[key] || TEX[key].ctx !== ctx) TEX[key] = { ctx, pat: ctx.createPattern(rockTexture(rock.material), 'repeat') };
+    const pat = TEX[key].pat, s = rock.material === 'Metallic' ? .6 : .72;
+    pat.setTransform?.(new DOMMatrix([s, 0, 0, s, rock.seed * 400, rock.seed * 977 % 400]));
+    return pat;
+  }
   function paintRock(rock) {
     const base = ROCK[rock.material].colors, main = rock.scanned && rock.minerals[0]?.mineral;
     rock.cols = main ? [mix(base[0], MINERAL_TINT[main], .5), mix(base[1], MINERAL_TINT[main], .42), base[2]] : base;
@@ -1409,7 +1458,14 @@ const ShipCombat = (() => {
     m.cells = new Map(); m.cellAt = ''; m.unloadT = 0;
     // Some runs draw pirates. The console passes the odds for this system; 'always' is the simulator's sure thing.
     const odds = m.pirates === 'always' ? 1 : Number(m.pirates) || 0;
-    if (Math.random() < odds) m.raid = { at: m.pirates === 'always' ? rand(18, 32) : rand(35, 120), count: Math.random() < .35 ? 2 : 1 };
+    if (Math.random() < odds) {
+      // A light miner draws one raider; a heavy ship sometimes draws a wingman too.
+      const heavy = (globalThis.Frontier.modules.stats(g.options.state).mass || 40) >= 55, count = heavy && Math.random() < .3 ? 2 : 1;
+      const classes = Array.from({ length: count }, (_, i) => i ? ENEMY_CLASSES.Pirate[0] : pickClass('Pirate', g.options.state, g.practice));
+      // Load their art now, so they never arrive as blank shapes.
+      for (const cls of classes) image(cls.src);
+      m.raid = { at: m.pirates === 'always' ? rand(20, 34) : rand(40, 120), count, classes };
+    }
     fillAround(0, 260);
     if (m.nest && m.material === 'Metallic' && g.rocks.length) {
       const nest = g.rocks.reduce((a, b) => b.area > a.area ? b : a);
@@ -1545,7 +1601,7 @@ const ShipCombat = (() => {
   function fling(rock, ch, power = 1) {
     const w = worldOf(rock, ch), away = Math.atan2(w.y - rock.y, w.x - rock.x) + rand(-.5, .5), v = rand(30, 90) * power;
     g.frags.push({ x: w.x, y: w.y, vx: rock.vx + Math.cos(away) * v, vy: rock.vy + Math.sin(away) * v, a: rock.a + ch.spin, va: rand(-3, 3),
-      r: Math.max(3, chunkR(ch) * .8), verts: ch.verts, col: rock.cols[1], dark: rock.cols[2], life: rand(.9, 1.4), max: 1.4 });
+      r: Math.max(3, chunkR(ch) * .8), verts: ch.verts, col: rock.cols[1], dark: rock.cols[2], rock: { material: rock.material, seed: rock.seed }, life: rand(.9, 1.4), max: 1.4 });
     for (let i = 0; i < 6; i++) {
       const a = rand(0, TAU), s = rand(20, 110) * power;
       g.particles.push({ x: w.x, y: w.y, vx: rock.vx + Math.cos(a) * s, vy: rock.vy + Math.sin(a) * s, life: rand(.5, 1.2), max: 1.2, r: rand(1, 2.8), color: rock.cols[i % 3], chip: true, drag: 1 });
@@ -1788,20 +1844,26 @@ const ShipCombat = (() => {
     g.lastBite = null;
     raidStep();
   }
+  const RAID_WARNING = 15, RAID_POWER = .65;
   // Pirates watch the rings for miners. A raid shows on long-range scan a few seconds out, then comes in from the dark.
   function raidStep() {
     const m = g.mining, raid = m.raid, p = g.player;
     if (!raid || raid.done || g.ended || p.hull <= 0) return;
-    if (!raid.warned && g.t >= raid.at - 9) {
+    if (!raid.warned && g.t >= raid.at - RAID_WARNING) {
       raid.warned = true; raid.from = rand(0, TAU);
       say('Drive flare on long-range scan: ' + (raid.count > 1 ? 'pirates' : 'a pirate') + ' inbound. Jump out or get ready to fight.');
-      Sound.tone(880, 660, .35, 'square', .06); setTimeout(() => g && Sound.tone(880, 660, .35, 'square', .06), 450);
+      for (let i = 0; i < 3; i++) setTimeout(() => g && !g.ended && Sound.tone(880, 620, .32, 'square', .07), i * 420);
     }
+    // A klaxon blip every second while they close.
+    if (raid.warned && g.t < raid.at && Math.floor(raid.at - g.t) !== raid.tick) { raid.tick = Math.floor(raid.at - g.t); Sound.tone(660, 660, .08, 'square', .035); }
     if (g.t < raid.at) return;
     raid.done = true;
     const state = g.options.state;
+    raid.arrived = g.t;
     for (let i = 0; i < raid.count; i++) {
-      const cls = i ? ENEMY_CLASSES.Pirate[0] : pickClass('Pirate', state, g.practice), c = enemyCraft('Pirate', cls);
+      const cls = raid.classes?.[i] || (i ? ENEMY_CLASSES.Pirate[0] : pickClass('Pirate', state, g.practice)), c = enemyCraft('Pirate', cls);
+      // Raiders run light rigs built for picking off miners, not for a stand-up fight.
+      for (const w of c.weapons) w.power *= RAID_POWER;
       const a = raid.from + (i ? .35 : 0), d = 1500 + i * 220;
       Object.assign(c, { x: p.x + Math.cos(a) * d, y: p.y + Math.sin(a) * d, a: a + Math.PI, vx: -Math.cos(a) * 160, vy: -Math.sin(a) * 160 });
       g.hostiles.push(c);
@@ -2005,13 +2067,34 @@ const ShipCombat = (() => {
     for (const ch of rock.chunks) chunkPath(ctx, ch, 1);
     ctx.fill();
     ctx.lineWidth = .9 * px; ctx.strokeStyle = dark;
-    const hx = Math.cos(la), hy = Math.sin(la);
+    const hx = Math.cos(la), hy = Math.sin(la), icy = rock.material === 'Icy', metal = rock.material === 'Metallic';
+    // The material's texture over the whole rock.
+    ctx.fillStyle = rockPattern(ctx, rock); ctx.beginPath();
+    for (const ch of rock.chunks) chunkPath(ctx, ch, .99);
+    ctx.fill();
+    const tint = rock.minerals[0] && MINERAL_TINT[rock.minerals[0].mineral];
     for (const ch of rock.chunks) {
-      // A lit cap on the side facing the light makes each chunk a lump of its own.
-      const r = chunkR(ch);
-      ctx.globalAlpha = .24; ctx.fillStyle = light;
-      ctx.beginPath(); chunkPath(ctx, { ...ch, x: ch.x + hx * r * .22, y: ch.y + hy * r * .22 }, .6); ctx.fill();
-      ctx.globalAlpha = 1;
+      // Each chunk bulges: bright toward the light, falling into shadow on the far side.
+      const r = chunkR(ch), bulge = ctx.createRadialGradient(ch.x + hx * r * .38, ch.y + hy * r * .38, r * .05, ch.x, ch.y, r * 1.15);
+      bulge.addColorStop(0, icy ? 'rgba(255,255,255,.55)' : metal ? 'rgba(235,242,255,.2)' : 'rgba(255,248,236,.3)');
+      bulge.addColorStop(.42, 'rgba(255,255,255,0)'); bulge.addColorStop(.8, metal ? 'rgba(0,0,10,.28)' : 'rgba(0,0,0,.14)'); bulge.addColorStop(1, metal ? 'rgba(0,0,10,.6)' : 'rgba(0,0,0,.42)');
+      ctx.fillStyle = bulge; ctx.beginPath(); chunkPath(ctx, ch, 1); ctx.fill();
+      // Ice is glossy: a sharp highlight on the lit shoulder.
+      if (icy || metal) {
+        ctx.globalAlpha = icy ? .55 : .3; ctx.fillStyle = icy ? '#ffffff' : '#eef3ff';
+        ctx.beginPath(); ctx.ellipse(ch.x + hx * r * .45, ch.y + hy * r * .45, r * .22, r * .09, Math.atan2(hy, hx) + Math.PI / 2, 0, TAU); ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+      // Ore shows as flecks in the mineral's colour: faint until a scan, then they glitter.
+      if (tint && (ch.spin * 7.3 % 1) < .35 + rock.richness * .5) {
+        for (let i = 0; i < 4; i++) {
+          const a = ch.spin * (5 + i * 3.1), d = r * (.12 + .55 * ((ch.spin * (i + 2) * 3.7) % 1)), fx = ch.x + Math.cos(a) * d, fy = ch.y + Math.sin(a) * d, fr = Math.max(.7, r * (.035 + .025 * (i % 2)));
+          ctx.globalAlpha = rock.scanned ? .95 : .45;
+          ctx.fillStyle = tint; ctx.beginPath(); ctx.moveTo(fx, fy - fr * 1.6); ctx.lineTo(fx + fr, fy); ctx.lineTo(fx, fy + fr * 1.6); ctx.lineTo(fx - fr, fy); ctx.closePath(); ctx.fill();
+          if (rock.scanned) { ctx.globalAlpha = .7 * Math.max(0, Math.sin(g.t * 2.5 + ch.spin * 11 + i)); disc(ctx, fx - fr * .3, fy - fr * .5, fr * .45, '#ffffff'); }
+        }
+        ctx.globalAlpha = 1;
+      }
       ctx.beginPath(); chunkPath(ctx, ch, .97);
       if (ch.tone) { ctx.globalAlpha = Math.abs(ch.tone); ctx.fillStyle = ch.tone > 0 ? light : dark; ctx.fill(); }
       const worn = 1 - ch.hp / ch.hp0;
@@ -2058,7 +2141,10 @@ const ShipCombat = (() => {
       ctx.globalAlpha = Math.min(1, k * 1.6);
       ctx.beginPath();
       for (let i = 0; i < n; i++) { const a = i / n * TAU, r = f.r * (.5 + .5 * k) * f.verts[i]; if (i) ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); else ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r); }
-      ctx.closePath(); ctx.fillStyle = f.col; ctx.fill(); ctx.strokeStyle = f.dark; ctx.lineWidth = 1; ctx.stroke();
+      ctx.closePath(); ctx.fillStyle = f.col; ctx.fill();
+      if (f.rock) { ctx.fillStyle = rockPattern(ctx, f.rock); ctx.fill(); }
+      const sh = ctx.createRadialGradient(-f.r * .3, -f.r * .3, 0, 0, 0, f.r * 1.1); sh.addColorStop(0, 'rgba(255,255,255,.25)'); sh.addColorStop(.6, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,.4)');
+      ctx.fillStyle = sh; ctx.fill(); ctx.strokeStyle = f.dark; ctx.lineWidth = 1; ctx.stroke();
       ctx.restore();
     }
     ctx.globalAlpha = 1;
@@ -2111,7 +2197,14 @@ const ShipCombat = (() => {
     }
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'lighter';
-    for (const o of g.ore) { ctx.globalAlpha = .35; disc(ctx, o.x, o.y, 5, o.color); ctx.globalAlpha = 1; disc(ctx, o.x, o.y, 2.2, o.color); }
+    for (const o of g.ore) {
+      ctx.globalAlpha = .28 + .12 * Math.sin(g.t * 6 + o.x); disc(ctx, o.x, o.y, 7, o.color);
+      const a = g.t * 2.4 + o.y * .05, s = 3.6;
+      ctx.globalAlpha = 1; ctx.fillStyle = o.color; ctx.beginPath();
+      for (let i = 0; i < 4; i++) { const k = a + i * Math.PI / 2, r = i % 2 ? s * .6 : s; ctx.lineTo(o.x + Math.cos(k) * r, o.y + Math.sin(k) * r); }
+      ctx.closePath(); ctx.fill();
+      ctx.globalAlpha = .9; disc(ctx, o.x - Math.cos(a) * .8, o.y - Math.sin(a) * .8, 1.1, '#ffffff');
+    }
     ctx.globalCompositeOperation = 'source-over';
     // Scanned rocks carry a tag: the main mineral and how rich, or barren.
     ctx.font = '600 ' + 11 * px + 'px system-ui,sans-serif'; ctx.textAlign = 'center';
@@ -2171,7 +2264,7 @@ const ShipCombat = (() => {
         ctx.drawImage(atlas,col*cw,row*ch,cw,ch,x-size/2,y-size*.66,size,size);
       }
       if (ready(c.img)) ctx.drawImage(c.img, -w / 2, -c.L / 2, w, c.L);
-      else { ctx.fillStyle = '#3a3633'; ctx.beginPath(); ctx.ellipse(0, 0, w * .5, c.L * .5, 0, 0, TAU); ctx.fill(); }
+      else { ctx.globalAlpha = .7; ctx.fillStyle = '#5a5f6b'; ctx.beginPath(); ctx.moveTo(0, -c.L * .5); ctx.lineTo(w * .3, c.L * .35); ctx.lineTo(0, c.L * .22); ctx.lineTo(-w * .3, c.L * .35); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1; }
       // The World-Maw's gullet burns inside its jaws, brightest while it is drawing a ship in.
       if (c.fauna === 'maw' && ready(c.img)) {
         const k = (c.sucking ? .55 : .2) + .12 * Math.sin(g.t * 4), glow = ctx.createRadialGradient(0, -c.L * .26, 0, 0, -c.L * .26, c.L * .12);
@@ -2385,6 +2478,35 @@ const ShipCombat = (() => {
       if (p.flash) { ctx.fillStyle = 'rgba(255,255,255,' + p.flash * .6 + ')'; ctx.fillRect(px, py, pw, ph); }
     }
   }
+  // The raid warning gets its own banner and an arrow to the bearing they come from; the status line can carry on.
+  function raidBanner(ctx, w, h) {
+    const raid = g.mining?.raid;
+    if (!raid?.warned || g.ended) return;
+    const left = raid.at - g.t, after = raid.arrived != null ? g.t - raid.arrived : -1;
+    if (after > 4) return;
+    const fade = after < 0 ? 1 : clamp(1 - (after - 2.5) / 1.5, 0, 1), pulse = .5 + .5 * Math.sin(g.t * 7);
+    const bw = Math.min(460, w - 40), bh = 62, bx = (w - bw) / 2, by = Math.max(70, h * .16);
+    ctx.save();
+    ctx.globalAlpha = fade;
+    ctx.fillStyle = 'rgba(70,6,10,.82)'; ctx.fillRect(bx, by, bw, bh);
+    ctx.strokeStyle = 'rgba(255,' + Math.round(70 + 60 * pulse) + ',70,1)'; ctx.lineWidth = 2 + pulse * 2; ctx.strokeRect(bx, by, bw, bh);
+    // Hazard stripes down both ends.
+    ctx.fillStyle = 'rgba(255,90,60,.55)';
+    for (const sx of [bx + 6, bx + bw - 18]) for (let i = 0; i < 4; i++) ctx.fillRect(sx, by + 7 + i * 13, 12, 7);
+    ctx.textAlign = 'center'; ctx.fillStyle = '#fff1e8'; ctx.font = '800 22px system-ui,sans-serif';
+    ctx.fillText(after < 0 ? (raid.count > 1 ? 'PIRATES INBOUND' : 'PIRATE INBOUND') : (raid.count > 1 ? 'PIRATES ENGAGING' : 'PIRATE ENGAGING'), w / 2, by + 27);
+    ctx.font = '600 13px system-ui,sans-serif'; ctx.fillStyle = '#ffc2b0';
+    ctx.fillText(after < 0 ? 'Contact in ' + Math.max(0, Math.ceil(left)) + ' s · jump out with ' + keyLabel(g.binds.jump) + ' or get ready to fight' : 'Weapons hot', w / 2, by + 49);
+    // Bearing arrow at the screen edge while they close.
+    if (after < 0 && raid.from != null) {
+      const a = raid.from, cx = w / 2, cy = h / 2, rx = w / 2 - 40, ry = h / 2 - 40;
+      const k = Math.min(rx / Math.abs(Math.cos(a) || 1e-6), ry / Math.abs(Math.sin(a) || 1e-6)), ax = cx + Math.cos(a) * k, ay = cy + Math.sin(a) * k;
+      ctx.translate(ax, ay); ctx.rotate(a);
+      ctx.globalAlpha = fade * (.55 + .45 * pulse); ctx.fillStyle = '#ff5a46';
+      ctx.beginPath(); ctx.moveTo(16, 0); ctx.lineTo(-12, -13); ctx.lineTo(-6, 0); ctx.lineTo(-12, 13); ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  }
   function hud(ctx, w, h) {
     const p = g.player, e = g.enemy, small = w < 640;
     ctx.font = '600 12px system-ui,sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
@@ -2475,6 +2597,7 @@ const ShipCombat = (() => {
       ctx.fillText('Jump drive charging · ' + Math.max(0, Math.ceil((1 - g.spool) * spoolTime())) + ' s', w / 2, h - 46);
       bar(ctx, w / 2 - 90, h - 40, 180, 6, g.spool, '#b9a6ff');
     }
+    raidBanner(ctx, w, h);
     if (g.t < g.hintUntil && !g.ended) {
       ctx.globalAlpha = clamp(g.hintUntil - g.t, 0, 1) * .9;
       ctx.font = '12px system-ui,sans-serif'; ctx.fillStyle = '#c9d4e4';
