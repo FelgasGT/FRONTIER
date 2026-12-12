@@ -212,7 +212,7 @@ html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art {
 html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbit-cockpit {
   --pan-h: clamp(148px, 27cqh, 224px);
   --pan-scope: clamp(172px, 34cqh, 272px);
-  --pan-right: clamp(290px, 31cqw, 430px);
+  --pan-right: calc(var(--pan-label) + 256px);
   --pan-label: clamp(132px, 13cqw, 188px);
 }
 
@@ -543,7 +543,9 @@ html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-buttons {
 html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-key {
   display: flex;
   justify-content: center;
-  padding: 0 .25rem;
+  padding: 0 1px;
+  gap: 3px;
+  letter-spacing: .035em;
   border: 1px solid var(--pan-key-border);
   border-radius: 3px;
   background: var(--pan-key-bg);
@@ -861,7 +863,7 @@ html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral:ha
 @container flight-cockpit (max-width: 1120px) {
   html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbit-cockpit > * {
     --pan-scope: clamp(148px, 31cqh, 214px);
-    --pan-right: clamp(220px, 34cqw, 300px);
+    --pan-right: calc(var(--pan-label) + 166px);
     --pan-label: clamp(114px, 15cqw, 150px);
   }
   html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-strips {
