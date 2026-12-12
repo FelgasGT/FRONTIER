@@ -2717,10 +2717,10 @@ function paintAccretionDisk(ctx,span,time,phase,palette,paintShadows,frontOpacit
   if(frontOpacity<=0)return;
   ctx.strokeStyle=heat;
   for (let strand=0; strand<29; strand++) {
-    const t=strand/28, r=span*(.29+t*.71);
+    const t=strand/28, r=span*(paintShadows?.29+t*.71:.22+t*.78);
     ctx.globalAlpha=(.58+.27*Math.sin(strand*2.4-time*2+phase))*frontOpacity;
     ctx.lineWidth=.9+t*.52;
-    const depth=span*(paintShadows?.025+t*.060:.04+t*.105);
+    const depth=span*(paintShadows?.025+t*.060:.032+t*.113);
     ctx.beginPath(); ctx.ellipse(0,0,r,depth,0,0,Math.PI);ctx.stroke();
   }
   ctx.globalAlpha=1;
@@ -2823,10 +2823,10 @@ function clipOutsideShadow(ctx,span){
 function paintDiskLight(ctx,span,light,strands,reach,depth,lift,frontAlpha,backAlpha){
   ctx.strokeStyle=light;
   for(let strand=0;strand<strands;strand++){
-    const t=strand/(strands-1),r=span*(.29+t*reach);
+    const t=strand/(strands-1),r=span*(.22+t*(reach+.07));
     ctx.globalAlpha=frontAlpha*(1-t*(reach<.5?1:.4));
     ctx.lineWidth=.9+t*.52;
-    ctx.beginPath();ctx.ellipse(0,0,r,span*(.04+t*depth),0,0,Math.PI);ctx.stroke();
+    ctx.beginPath();ctx.ellipse(0,0,r,span*(.032+t*(depth+.008)),0,0,Math.PI);ctx.stroke();
   }
   for(let strand=0;strand<strands+1;strand++){
     const t=strand/strands,r=span*(.24+t*(reach+.05)),rise=span*(.17+t*lift);

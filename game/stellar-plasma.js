@@ -127,7 +127,11 @@ vec4 lens(vec2 p,float t){
   float lensed=length(vec2(x,arc*.12));
   float shroud=1.-smoothstep(.36,.98,abs(x));
   float farSide=belt*shroud*(1.-shade);
-  float band=smoothstep(.15,.31,rho)*(1.-smoothstep(.44,1.03,rho));
+  // Match the projected inner ellipse to the horizon at both sides.
+  // A binary retains its shared central stream between the two shadows.
+  float rim=max(fwidth(rho)*.5,.004);
+  float opening=pair?smoothstep(.15,.31,rho):smoothstep(horizon-rim,horizon+rim,rho);
+  float band=opening*(1.-smoothstep(.44,1.03,rho));
   band*=mix((1.-shade)*.65,orientation,front);
   if(pair)band+=.26*exp(-sq(y/.022))*exp(-sq(x/.17))*orientation*(1.-shade*(1.-front));
   if(farSide+band<.001&&d>.05)return vec4(0.);
