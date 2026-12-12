@@ -1876,7 +1876,7 @@ function startCompactMotion(art, type, id, active, scale, paintForeground = () =
     ctx.save();
     ctx.translate(x,y);
     ctx.scale(scale*framing,scale*framing);
-    paintCompactMotion(ctx,0,0,type,id,time,maxRadius,active,undefined,undefined,showCoreCompanion);
+    paintCompactMotion(ctx,0,0,type,id,time,maxRadius,active,art.binaryPlane,undefined,showCoreCompanion);
     ctx.restore();
     paintForeground(time);
   };
@@ -2684,10 +2684,12 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
     else animate(art,draw);
     return;
   }
-  if(compactMode==='disk')bendBlackHoleLight(ctx,x,y,r*1.22,type,state.seed+'/'+star.id);
+  const pairLens=type==='Binary black hole'?prepareBinaryLens(art,x,y,80*r/44,systemOrbitalAngle(star)):null;
+  if(compactMode==='disk'&&!pairLens)bendBlackHoleLight(ctx,x,y,r*1.22,type,state.seed+'/'+star.id);
   if(compactMode){
     const active=star.type==='Binary black hole'||object.key!=='primary'||blackHoleActive(star);
     const draw=time=>{
+      pairLens?.(time);
       ctx.save();
       const visualScale=r/44;
       ctx.translate(x,y);
@@ -3057,12 +3059,13 @@ function systemArt(star, surveyed) {
   const bodyReveal=surveyed?1:tuning?.bodyReveal??0;
   const supermassive=star.type==='Supermassive black hole';
   const compactFraming=(supermassive ? 1 : Math.min(1,framing/2.5))*(star.compactScale ?? 1);
-  if (size===1 && compactMode==='disk') {
+  if (size===1 && compactMode==='disk'&&!binaryHole) {
     const lensRadius=Math.min(width*.43,height*(supermassive?.40:.32))*Math.max(.7,compactFraming)*visualSize;
     bendBlackHoleLight(ctx,x,y,lensRadius,star.type,state.seed+'/'+star.id);
   }
   const diskSpan=compactMotionSpan(star.type,compactMode,compactArtRadius(star.type,width,height),star.id);
-  const horizonFraction=star.type==='Binary black hole'?.155:blackHoleActive(star)?.22:.16;
+  const pairLens=binaryHole&&size===1?prepareBinaryLens(art,x,y,diskSpan*compactFraming*visualSize,planeAngle):null;
+  const horizonFraction=binaryHole?.155:blackHoleActive(star)?.22:.16;
   const horizonRadius=diskSpan*horizonFraction*compactFraming/framing;
   let closeBinaryFit;
   if(star.systemKind==='close_binary'){
@@ -3118,7 +3121,7 @@ function systemArt(star, surveyed) {
     // Cache the far half with the sky. The near half passes over the star
     // but underneath the planets on this side of the orbital plane.
     const arcs=foreground?nearGuides:farGuides;
-    if(arcs&&(foreground||!movingOrbits||guidesOnly)){
+    if(arcs&&(foreground||!movingOrbits||guidesOnly||pairLens)){
       const width=Math.min(1,1/orbitalScale);
       const guide='#8297c72c';
       ctx.strokeStyle=guide;
@@ -3220,9 +3223,11 @@ function systemArt(star, surveyed) {
     else if(!star.jetProtostar)paintProtoplanetaryDisk(ctx,x,y,diskRadius*orbitalScale,planeAngle,diskOrbits,starRadius*orbitalScale);
     mark('disk',x+diskRadius*orbitalScale*.81,y+diskRadius*orbitalScale*.81*Math.tan(planeAngle),12);
   }
-  paintOrbitalLayer(false,0,movingOrbits);
+  // Composite moving lensing before orbit guides and bodies on both sides.
+  if(!pairLens)paintOrbitalLayer(false,0,movingOrbits);
   const paintOrbitBackground=time=>{
-    if(!movingOrbits)return;
+    pairLens?.(time);
+    if(!movingOrbits&&!pairLens)return;
     positionBodies(time??0);
     paintOrbitalLayer(false,time);
   };
@@ -3345,7 +3350,7 @@ function systemArt(star, surveyed) {
   };
   if (compactMode) {
     if(!binaryHole)mark('primary',x,y,compactMode==='disk'?horizonRadius*orbitalScale:12*visualSize);
-    startCompactMotion({...art,center:{x,y}},star.type,star.id,blackHoleActive(star),size,paintForeground,compactFraming*visualSize/size,showCoreCompanion,hasDyson||movingOrbits||plasmaLayers.length,paintBackground);
+    startCompactMotion({...art,center:{x,y},binaryPlane:binaryHole?planeAngle:undefined},star.type,star.id,blackHoleActive(star),size,paintForeground,compactFraming*visualSize/size,showCoreCompanion,hasDyson||movingOrbits||plasmaLayers.length,paintBackground);
     return;
   }
   if(star.type==='Thorne–Żytkow object'){

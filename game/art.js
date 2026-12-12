@@ -3339,6 +3339,33 @@ function paintJetInterior(ctx,width,height,color,dust,time,entry){
   ctx.restore();
 }
 
+// Keep independent sky textures for the cockpit and the catalogue overlay.
+const binaryLenses=new Map();
+function prepareBinaryLens({ctx,width,height},x,y,span,angle){
+  const key=ctx.canvas.id==='system-art'?'cockpit':'preview';
+  if(!binaryLenses.has(key))binaryLenses.set(key,createHarvestLens()??createSoftwareHarvestLens());
+  const lens=binaryLenses.get(key);
+  const reach=span*1.55;
+  const sx=ctx.canvas.width/width,sy=ctx.canvas.height/height;
+  const left=Math.max(0,Math.floor((x-reach)*sx)),top=Math.max(0,Math.floor((y-reach)*sy));
+  const w=Math.min(ctx.canvas.width,Math.ceil((x+reach)*sx))-left;
+  const h=Math.min(ctx.canvas.height,Math.ceil((y+reach)*sy))-top;
+  if(w<2||h<2)return null;
+  const sky=document.createElement('canvas');
+  sky.width=w;sky.height=h;
+  sky.getContext('2d').drawImage(ctx.canvas,left,top,w,h,0,0,w,h);
+  lens.capture(sky,w,h);
+  const cos=Math.cos(angle),sin=Math.sin(angle);
+  return time=>{
+    const orbit=binaryHoleOrbit(time);
+    const dx=orbit.x*cos-orbit.y*sin,dy=orbit.x*sin+orbit.y*cos;
+    ctx.save();
+    ctx.setTransform(1,0,0,1,left,top);
+    lens.draw(ctx,w,h,x*sx-left,y*sy-top,span*sx,1,{dx,dy});
+    ctx.restore();
+  };
+}
+
 let harvestLens;
 function prepareHarvestLens({ctx,width,height}){
   if(harvestLens===undefined)harvestLens=createHarvestLens();
@@ -3369,9 +3396,23 @@ function createHarvestLens(){
     uniform vec2 metric;
     uniform float well;
     uniform float proximity;
+    uniform vec2 pairAxis;
     varying vec2 uv;
+    vec2 deflection(vec2 delta,float mass){
+      float d2=dot(delta,delta);
+      float fade=max(0.,1.-d2/1.69);
+      return delta*(mass*fade*fade/(d2+.012));
+    }
     void main(){
       vec2 ray=(uv-center)*metric;
+      if(pairAxis.x!=0.||pairAxis.y!=0.){
+        // Sum the two deflections before sampling so neither lens overwrites the other.
+        vec2 p=ray/well;
+        vec2 pull=deflection(p+pairAxis,.112)+deflection(p-pairAxis,.084);
+        vec2 source=uv-pull*well/metric;
+        gl_FragColor=texture2D(sky,1.-abs(mod(source,2.)-1.));
+        return;
+      }
       float radius=max(length(ray),0.008);
       float bend=proximity*well*well/(radius*radius+well*well*.12);
       float drag=proximity*.58*exp(-radius/(well*2.7));
@@ -3401,7 +3442,7 @@ function createHarvestLens(){
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
-  const uniform=Object.fromEntries(['center','metric','well','proximity'].map(name=>[name,gl.getUniformLocation(program,name)]));
+  const uniform=Object.fromEntries(['center','metric','well','proximity','pairAxis'].map(name=>[name,gl.getUniformLocation(program,name)]));
   return {
     capture(canvas,width,height){
       const resolution=Math.min(1,1400/Math.max(width,height));
@@ -3410,8 +3451,9 @@ function createHarvestLens(){
       gl.viewport(0,0,target.width,target.height);
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,canvas);
     },
-    draw(ctx,width,height,x,y,radius,approach){
+    draw(ctx,width,height,x,y,radius,approach,pair){
       if(gl.isContextLost())return false;
+      gl.uniform2f(uniform.pairAxis,pair?.dx??0,-(pair?.dy??0));
       const scale=Math.min(width,height);
       gl.uniform2f(uniform.center,x/width,1-y/height);
       gl.uniform2f(uniform.metric,width/scale,height/scale);
@@ -3442,16 +3484,28 @@ function createSoftwareHarvestLens(){
       sky=paint.getImageData(0,0,target.width,target.height).data;
       frame=paint.createImageData(target.width,target.height);
     },
-    draw(ctx,width,height,x,y,radius,approach){
+    draw(ctx,width,height,x,y,radius,approach,pair){
       const w=target.width,h=target.height;
       const cx=x*w/width,cy=y*h/height,well=radius*w/width;
       const wellSquared=well*well;
+      const ax=(pair?.dx??0)*well,ay=(pair?.dy??0)*well;
+      const pull=(u,v,mass)=>{
+        const d2=(u*u+v*v)/wellSquared;
+        return mass*Math.max(0,1-d2/1.69)**2/(d2+.012);
+      };
       for(let row=0;row<h;row++)for(let col=0;col<w;col++){
         const dx=col-cx,dy=row-cy,r2=dx*dx+dy*dy;
-        const bend=1-approach*wellSquared*1.48/(r2+wellSquared*.12);
-        const drag=approach*.58*Math.exp(-Math.sqrt(r2)/(well*2.7));
-        const sx=reflect(cx+(dx*Math.cos(drag)+dy*Math.sin(drag))*bend,w);
-        const sy=reflect(cy+(dy*Math.cos(drag)-dx*Math.sin(drag))*bend,h);
+        let sx,sy;
+        if(pair){
+          const a=pull(dx+ax,dy+ay,.112),b=pull(dx-ax,dy-ay,.084);
+          sx=reflect(col-(dx+ax)*a-(dx-ax)*b,w);
+          sy=reflect(row-(dy+ay)*a-(dy-ay)*b,h);
+        }else{
+          const bend=1-approach*wellSquared*1.48/(r2+wellSquared*.12);
+          const drag=approach*.58*Math.exp(-Math.sqrt(r2)/(well*2.7));
+          sx=reflect(cx+(dx*Math.cos(drag)+dy*Math.sin(drag))*bend,w);
+          sy=reflect(cy+(dy*Math.cos(drag)-dx*Math.sin(drag))*bend,h);
+        }
         const from=(sy*w+sx)*4,to=(row*w+col)*4;
         frame.data[to]=sky[from];
         frame.data[to+1]=sky[from+1];
