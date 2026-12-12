@@ -350,7 +350,7 @@ function displayPortContact(speak=false){
   content.innerHTML=nav+'<section class="port-workspace" aria-label="'+tabs[portTab]+'">'+panel+'</section>';
   if(scroll)content.querySelector('.port-market-scroll')?.scrollTo(0,scroll);
   if(speak)FrontierPortComms.briefing(site,portTab,briefing);
-  FrontierPortComms.render(site,profile);
+  FrontierPortComms.render(site);
   const quantity=$('port-quantity');
   if(quantity){
     const search=$('port-market-search');
@@ -450,7 +450,7 @@ $('port-contact-dialog').addEventListener('click',async event=>{
       const site=FrontierPorts.sites(state.seed,portContactSystem()).find(item=>item.id===command.site);
       if(site&&FrontierPorts.standing(state,site)>-25){
         FrontierPortComms.say(command.site,'Clearance granted for a manual approach. I’ll be here when you’re on the pad.');
-        FrontierPortComms.render(site,FrontierPorts.profile(portContactSystem(),site));
+        FrontierPortComms.render(site);
         FrontierLanding.open(course,state,{land:send});
         return;
       }

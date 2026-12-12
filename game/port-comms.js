@@ -1,19 +1,31 @@
 'use strict';
 
 const FrontierPortComms = (() => {
+  // Row-major order in the 3 × 3 portrait sheet.
   const people=[
-    {name:'Iona Voss',role:'Traffic controller',portrait:0},
-    {name:'Rafe Serrano',role:'Settlement foreman',portrait:1},
-    {name:'Mina Sato',role:'Commodities broker',portrait:2},
-    {name:'Niko Bell',role:'Port liaison',portrait:3},
-  ];
+    ['Iona Voss','Traffic controller','I have your transponder on the board, pilot. What are you here for?'],
+    ['Rafe Serrano','Settlement foreman','Just caught me between shifts. What do you need from the pit?'],
+    ['Mina Sato','Commodities broker','Welcome, Captain. Buying today, or shall we take a look at your manifest?'],
+    ['Niko Bell','Port liaison','You’re coming through clear. Looking for a job or a place to put down?'],
+    ['Hal Mercer','Refinery chief','Give me a second to cut the compressor feed. There. What can I do for you?'],
+    ['Ada Keane','Growers’ agent','You’ve reached the growers’ desk. How much room have you got in that hold?'],
+    ['Marek Vale','Port commissioner','Your ship is on the register. What business brings you here?'],
+    ['Dev Mehta','Supply coordinator','Good to hear another voice. Are you carrying supplies or looking for work?'],
+    ['Finn Ward','Salvage broker','I’ll take a look at the cargo. You can spare me the story of where it came from.'],
+  ].map(([name,role,greeting],portrait)=>({name,role,greeting,portrait}));
   const conversations=new Map();
-
-  function representative(site,profile) {
-    if(site.subtype==='fuel_depot')return people[0];
-    if(site.subtype==='strip_mine'||(site.category!=='space_station'&&profile.focus==='Mining'))return people[1];
-    if(site.subtype==='trade_concourse'||site.subtype==='orbital_foundry')return people[2];
-    return people[site.category==='space_station'?(Frontier.random(site.id+'/representative')<.5?0:2):3];
+  const rosters={
+    fuel_depot:[0,3,7],trade_concourse:[2,6,3],orbital_foundry:[4,2,8],
+    strip_mine:[1,4],cryo_refinery:[4,7],lunar_refinery:[4,8],
+    smuggler_den:[8,3],freeport:[8,3,2],reaver_bastion:[8],deep_drydock:[8,4],
+    research_dome:[7,6],agri_world:[5,5,7],core_world:[6,2,7],
+    frontier_colony:[3,5,7],lunar_settlement:[3,6,7],
+  };
+  function representative(site) {
+    if(site.id==='0:0:0/fuel_depot')return people[0];
+    if(site.id==='0:0:1/strip_mine/Eos II')return people[1];
+    const pool=rosters[site.subtype]??[0,3,6];
+    return people[pool[Math.floor(Frontier.random(site.id+'/representative')*pool.length)]];
   }
 
   function say(id,text,kind='speech') {
@@ -28,8 +40,7 @@ const FrontierPortComms = (() => {
     if(conversations.has(site.id))return;
     if(standing<=-25)say(site.id,'Your transponder is flagged. I can show you the port board, but the port will refuse service.');
     else if(docked)say(site.id,'You’re on the pad, pilot. What do you need?');
-    else if(site.category==='space_station')say(site.id,'I have your transponder on the board, pilot. What are you here for?');
-    else say(site.id,'You’ve reached the settlement office. Tell me what you need and I’ll see what we have.');
+    else say(site.id,representative(site).greeting);
   }
 
   function briefing(site,tab,{docked=false,offers=0,arrivals=0}={}) {
@@ -70,9 +81,9 @@ const FrontierPortComms = (() => {
     }
   }
 
-  function render(site,profile) {
-    const person=representative(site,profile),portrait=document.getElementById('port-portrait');
-    portrait.dataset.model=person.portrait;
+  function render(site) {
+    const person=representative(site),portrait=document.getElementById('port-portrait');
+    portrait.style.backgroundPosition=(person.portrait%3)*50+'% '+Math.floor(person.portrait/3)*50+'%';
     document.getElementById('port-representative-name').textContent=person.name;
     document.getElementById('port-representative-role').textContent=person.role;
     const list=document.getElementById('port-transcript');

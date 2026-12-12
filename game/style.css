@@ -1303,11 +1303,8 @@ dialog.orbital-photo::backdrop { background:#03060e; }
 .port-comms { min-width:0;background:#111d25;border-right:1px solid #39515c; }
 .port-representative { position:relative;isolation:isolate;border-bottom:1px solid #47616b;background:#141e25; }
 .port-portrait {
-  aspect-ratio:1;background:#172a38 url("port-representatives.webp") left top / 200% 200% no-repeat;
+  aspect-ratio:1;background:#172a38 url("port-representatives.webp?v=2") left top / 300% 300% no-repeat;
 }
-.port-portrait[data-model="1"] { background-position:right top; }
-.port-portrait[data-model="2"] { background-position:left bottom; }
-.port-portrait[data-model="3"] { background-position:right bottom; }
 .port-representative-id {
   position:absolute;inset:auto 0 0;display:grid;gap:.18rem;padding:1.55rem .85rem .65rem;
   background:linear-gradient(transparent,#071018ed 70%);
