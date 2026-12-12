@@ -648,12 +648,7 @@ function paintProtoplanetaryDisk(ctx,x,y,r,angle,orbits,starRadius,dense=false) 
   ctx.scale(1,.31);
   const texture=StellarPlasma.prepare(r/1.77,'Disk dust','disk/'+orbits.join('/'),dense,'#ffffff',inner/r);
   if(texture){
-    for(const orbit of orbits){
-      ctx.beginPath();ctx.rect(-r,-r,r*2,r*2);
-      ctx.moveTo(orbit+r*.011,0);ctx.arc(0,0,orbit+r*.011,0,Math.PI*2);
-      ctx.moveTo(Math.max(.01,orbit-r*.011),0);ctx.arc(0,0,Math.max(.01,orbit-r*.011),0,Math.PI*2);
-      ctx.clip('evenodd');
-    }
+    // Keep the dust continuous across planetary orbits.
     texture(ctx,0,0,0);
     ctx.restore();
     return;
@@ -669,7 +664,7 @@ function paintProtoplanetaryDisk(ctx,x,y,r,angle,orbits,starRadius,dense=false) 
   for(let i=0;i<bands;i++){
     const fraction=(i+1)/bands;
     const orbit=r*fraction;
-    if(orbit<inner||orbits.some(gap=>Math.abs(gap-orbit)<r*.014))continue;
+    if(orbit<inner)continue;
     const streak=F.random('cradle-disk/'+i);
     ctx.strokeStyle=i%4===0?'#ffd4a2':'#c79177';
     ctx.globalAlpha=(.028+streak*.17)*(dense?1.55:1)*(1-fraction**1.5);
@@ -985,13 +980,14 @@ function paintScoopCameraFlight({ctx,width,height},{gas,color,particles},time) {
 
 function paintStellarDebrisBackdrop(ctx,width,height,star) {
   const x=width*.5,y=height*.55,radius=Math.min(width*.34,height*.52);
-  const surface=stellarSurface(star.id,star.type);
-  paintStellarCorona(ctx,x,y,radius,star.type);
-  if(surface)paintStellarStreamers(ctx,x,y,radius,F.classes[star.type],surface);
   const plasma=StellarPlasma.prepare(radius,star.type,star.id,sheddingGiant(star.type,star.id));
   if(plasma)plasma(ctx,x,y,0);
-  else paintBody(ctx,x,y,radius,star.type,star.id,null,true);
-  if(surface)paintStellarSurface(ctx,x,y,radius,surface);
+  else {
+    const surface=stellarSurface(star.id,star.type);
+    paintStellarCorona(ctx,x,y,radius,star.type);
+    paintBody(ctx,x,y,radius,star.type,star.id,null,true);
+    if(surface)paintStellarSurface(ctx,x,y,radius,surface);
+  }
 
   const edge=height*.57;
   const dust=ctx.createLinearGradient(0,edge,0,height);
