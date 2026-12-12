@@ -164,7 +164,11 @@ function cataloguePreview(element,entry){
     else if(type==='Rogue system'){
       ctx.font='20px system-ui';ctx.textAlign='center';ctx.fillStyle='#b9c9de';ctx.fillText('◇',x,y);
     }else{
-      if(entry.kind==='star')paintStellarCorona(ctx,x,y,r,type);
+      if(entry.kind==='star'){
+        const plasma=StellarPlasma.prepare(r,type,key,sheddingGiant(type,key));
+        if(plasma){plasma(ctx,x,y,0);return;}
+        paintStellarCorona(ctx,x,y,r,type);
+      }
       const surface=entry.kind==='star'?stellarSurface(key,type):null;
       if(surface&&surface.wolfRayet)paintStellarStreamers(ctx,x,y,r,F.classes[type],surface);
       paintBody(ctx,x,y,r,type,key,object.rings);

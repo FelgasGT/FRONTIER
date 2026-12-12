@@ -1382,6 +1382,8 @@ function paintBookmarkStars(){
       const scanned=worldStore.surveyed(state.seed,star);
       paintCompactMotion(ctx,x,y,type,star.id,0,r*1.65,blackHoleActive(scanned));
     }else{
+      const plasma=StellarPlasma.prepare(r,type,star.id,sheddingGiant(type,star.id));
+      if(plasma){plasma(ctx,x,y,0);continue;}
       paintStellarCorona(ctx,x,y,r,type);
       paintBody(ctx,x,y,r,type,star.id);
     }
@@ -2416,6 +2418,22 @@ function wireRingScanner(slider,populations,ringId,stellarDisk) {
   tune(false);
 }
 
+function focusedPlasma(art,x,y,r,body,key,animate,ring=null){
+  const plasma=StellarPlasma.prepare(r,body.type,key,body.shedding??sheddingGiant(body.type,key));
+  if(!plasma)return false;
+  const {ctx}=art;
+  const flares=solarFlares(state.seed,{...body,id:key});
+  if(ring)paintRings(ctx,x,y,r,ring,false,key,body.type);
+  const draw=time=>{
+    if(flares.length)paintSolarFlares(ctx,x,y,r,flares,time,F.classes[body.type]);
+    plasma(ctx,x,y,time);
+    if(ring)paintRings(ctx,x,y,r,ring,true,key,body.type);
+  };
+  if(stellarMotionPreference.matches)draw(null);
+  else animate(art,draw);
+  return true;
+}
+
 function animateFocusedStellarActivity(art,x,y,radius,key,body,surface,animate=animateOrbitalLayer,extra=null) {
   const color=F.classes[body.type];
   const flares=solarFlares(state.seed,{...body,id:key});
@@ -2505,9 +2523,12 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
   if(object.key==='disk')object={...star,key:'primary'};
   const ringBands=object.rings?ringBandLayout(object.rings,object.name,object.type):[];
   const outer=Math.max(2,...ringBands.map(band=>band.radius+band.width/2));
-  const x=width/2,y=height*.48;
+  // Fit the wind envelope in the clear area between the cockpit rails.
+  const panoramic=ctx.canvas.id==='system-art'&&!orbitalPhoto&&star.systemKind!=='close_binary'&&
+    document.documentElement.dataset.cockpitLayout?.startsWith('panoramic')&&StellarPlasma.supports(object.type);
+  const x=width/2,y=height*(panoramic?.40:.48);
   const hasMoons=Boolean(object.moons?.length);
-  const r=Math.min(width,height)*((object.disk||object.rings)?.44/outer:hasMoons?.21:.28);
+  const r=Math.min(width,height)*((object.disk||object.rings)?.44/outer:hasMoons?.21:panoramic?.225:.28);
   const corePair=object.key==='primary'&&isAnchorageCorePair(star);
   const shared=object.key==='primary'&&(star.type==='Binary black hole'||star.systemKind==='close_binary'||corePair);
   const type=shared?star.type:object.type;
@@ -2536,6 +2557,7 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
     const radius=diskRadius*.09;
     if(star.disk==='asteroid-belt')paintCircumstellarBelt(ctx,x,y,diskRadius,diskAngle,star.id);
     else if(!star.jetProtostar)paintProtoplanetaryDisk(ctx,x,y,diskRadius,diskAngle,gaps,radius);
+    if(focusedPlasma(art,x,y,radius,star,star.id,animate))return;
     const surface=stellarSurface(star.id,star.type);
     paintStellarCorona(ctx,x,y,radius,star.type);
     if(surface)paintStellarStreamers(ctx,x,y,radius,F.classes[star.type],surface);
@@ -2596,6 +2618,7 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
     if(stellarMotionPreference.matches)draw(0);
     else animate(art,draw);
   }else if(F.classes[object.type]){
+    if(focusedPlasma(art,x,y,r,object,orbitalObjectId(star,object),animate,object.disk))return;
     const surface=stellarSurface(star.id+'/'+object.key,object.type);
     paintStellarCorona(ctx,x,y,r,object.type);
     if(surface)paintStellarStreamers(ctx,x,y,r,F.classes[object.type],surface);
@@ -3117,7 +3140,12 @@ function systemArt(star, surveyed) {
     });
     ctx.restore();
   }
-  const companionCoronas=[],companionShedders=[];
+  const companionCoronas=[],companionShedders=[],plasmaLayers=[];
+  // Jump previews draw immediately. Full views reuse the orbital animation clock.
+  const queuePlasma=draw=>{
+    if(size===1)plasmaLayers.push(draw);
+    else draw(stellarMotionPreference.matches?0:(performance.now()-stellarMotionEpoch)/1000);
+  };
   const stellarLayer=movingOrbits?orbitalLayer(ctx):null;
   const paintCompanions=ctx=>star.companions.forEach((companion, index) => {
     if(showCoreCompanion)return;
@@ -3128,6 +3156,11 @@ function systemArt(star, surveyed) {
     mark('companion-'+index,cx,cy,companionRadius);
     if(compactMotionType(companion.type)){
       paintCompactMotion(ctx,cx,cy,companion.type,companionId,0,companionRadius*3.5,true,planeAngle);
+      return;
+    }
+    const plasma=StellarPlasma.prepare(companionRadius,companion.type,companionId,sheddingGiant(companion.type,companionId));
+    if(plasma){
+      queuePlasma(time=>plasma(art.ctx,cx,cy,time));
       return;
     }
     const surface=companionRadius>=8?stellarSurface(companionId,companion.type):null;
@@ -3147,6 +3180,7 @@ function systemArt(star, surveyed) {
   const paintBackground=time=>{
     paintOrbitBackground(time);
     if(stellarLayer)ctx.drawImage(stellarLayer,0,0,width,height);
+    for(const draw of plasmaLayers)draw(time);
   };
   const paintForeground=time=>{
     for(const shedder of companionShedders)paintSheddingGiant(ctx,...shedder,time);
@@ -3163,7 +3197,7 @@ function systemArt(star, surveyed) {
       mark('companion-0',span*.24,0,span*.117);
       ctx.restore();
     }else mark('primary',x,y,compactMode==='disk'?horizonRadius*orbitalScale:12*visualSize);
-    startCompactMotion({...art,center:{x,y}},star.type,star.id,blackHoleActive(star),size,paintForeground,compactFraming*visualSize/size,showCoreCompanion,hasDyson||movingOrbits,paintBackground);
+    startCompactMotion({...art,center:{x,y}},star.type,star.id,blackHoleActive(star),size,paintForeground,compactFraming*visualSize/size,showCoreCompanion,hasDyson||movingOrbits||plasmaLayers.length,paintBackground);
     return;
   }
   if(star.type==='Thorne–Żytkow object'){
@@ -3183,7 +3217,9 @@ function systemArt(star, surveyed) {
     const radius = starRadius*orbitalScale;
     mark('primary',x,y,radius);
     if(star.disk&&!diskRadius)mark('disk',x+radius*1.35,y,radius*.4);
-    const surface=radius>=8?stellarSurface(star.id,star.type):null;
+    const shedding=sheddingGiant(star.type,star.id);
+    const plasma=StellarPlasma.prepare(radius,star.type,star.id,shedding);
+    const surface=!plasma&&radius>=8?stellarSurface(star.id,star.type):null;
     const paintPrimary=ctx=>{
       paintStellarCorona(ctx,x,y,radius,star.type);
       if(surface)paintStellarStreamers(ctx,x,y,radius,color,surface);
@@ -3198,7 +3234,14 @@ function systemArt(star, surveyed) {
       if(surface)paintStellarSurface(ctx,x,y,radius,surface);
       paintStellarDetail(ctx,x,y,radius,star.type,star.id,Boolean(star.disk));
     };
-    paintPrimary(stellarLayer?.getContext('2d')??ctx);
+    if(plasma){
+      const ring=star.disk&&!diskRadius;
+      if(ring)paintRings(stellarLayer?.getContext('2d')??ctx,x,y,radius,star.disk,false,star.id,star.type);
+      queuePlasma(time=>{
+        plasma(ctx,x,y,time);
+        if(ring)paintRings(ctx,x,y,radius,star.disk,true,star.id,star.type);
+      });
+    }else paintPrimary(stellarLayer?.getContext('2d')??ctx);
     const paintProtostarForeground=time=>{
       if(!star.jetProtostar)return;
       paintProtostarJets(ctx,x,y,radius,planeAngle,time??0);
@@ -3206,12 +3249,11 @@ function systemArt(star, surveyed) {
     };
     if(size!==1)paintProtostarForeground(0);
     const flares = diskRadius?[]:solarFlares(state.seed,star);
-    const shedding=sheddingGiant(star.type,star.id);
-    if ((movingOrbits||hasDyson||star.jetProtostar||flares.length||(surface&&!diskRadius)||companionCoronas.length||shedding||companionShedders.length) && size===1) {
+    if ((plasmaLayers.length||movingOrbits||hasDyson||star.jetProtostar||flares.length||(surface&&!diskRadius)||companionCoronas.length||shedding||companionShedders.length) && size===1) {
       const draw = time => {
         paintBackground(time);
         paintProtostarForeground(time);
-        if(shedding)paintSheddingGiant(ctx,x,y,radius,star.type,star.id,time);
+        if(!plasma&&shedding)paintSheddingGiant(ctx,x,y,radius,star.type,star.id,time);
         if(flares.length)paintSolarFlares(ctx,x,y,radius,flares,time,color);
         if(surface&&!diskRadius)paintStellarBursts(ctx,x,y,radius,color,surface,time);
         paintForeground(time);
@@ -3221,7 +3263,8 @@ function systemArt(star, surveyed) {
       return;
     }
   }
-  if(movingOrbits)animateOrbitalLayer(art,time=>{paintBackground(time);paintForeground(time);});
+  if(plasmaLayers.length&&stellarMotionPreference.matches){paintBackground(0);paintForeground(0);}
+  else if(movingOrbits||plasmaLayers.length)animateOrbitalLayer(art,time=>{paintBackground(time);paintForeground(time);});
   else paintOrbitalLayer(true);
 }
 
@@ -5072,11 +5115,19 @@ function renderProfile() {
   const root=$('profile');
   if(!$('profile-social')){
     root.innerHTML='<nav class="tabs profile-tabs" aria-label="Profile sections"></nav>'+
+      '<div id="profile-display" class="profile-pane panel"></div>'+
       '<div id="profile-ranks" class="profile-pane"></div><div id="profile-social" class="profile-pane"></div><div id="profile-exploration" class="profile-pane panel"></div>';
   }
-  const tabs=[['ranks','Ranks'],['social','Social'],['exploration','Exploration data']];
+  const tabs=[['ranks','Ranks'],['social','Social'],['exploration','Exploration data'],['display','Display']];
   root.querySelector('.profile-tabs').innerHTML=tabs.map(([id,label])=>button(label,'profile-tab',id,'','aria-pressed="'+(profileTab===id)+'"')).join('');
   for(const [id] of tabs)$('profile-'+id).hidden=id!==profileTab;
+  if(profileTab==='display'){
+    const active=StellarPlasma.enabled?'plasma':'classic';
+    $('profile-display').innerHTML='<h3>Star rendering</h3>'+
+      '<p>Choose how yellow dwarfs and red and blue supergiants look on this device.</p>'+
+      '<div class="profile-tabs">'+['plasma','classic'].map(mode=>button(mode==='plasma'?'Plasma':'Classic','star-renderer',mode,'','aria-pressed="'+(mode===active)+'"')).join('')+'</div>'+
+      (StellarPlasma.failed&&StellarPlasma.enabled?'<p>WebGL 2 unavailable. Using Classic.</p>':'');
+  }
   if(profileTab==='ranks')$('profile-ranks').innerHTML=careerPanelMarkup();
   if(profileTab==='social')FrontierSocial.mount($('profile-social'));
   if(profileTab==='exploration'){
@@ -5397,6 +5448,12 @@ document.addEventListener('click', async event => {
     missionTab=value;
     renderMissions();
     document.querySelector('#missions [data-action=mission-tab][aria-pressed=true]')?.focus({preventScroll:true});
+    return;
+  }
+  if(action==='star-renderer'){
+    StellarPlasma.select(value);
+    renderProfile();
+    document.querySelector('#profile [data-action=star-renderer][aria-pressed=true]')?.focus({preventScroll:true});
     return;
   }
   if(action==='profile-tab'){
