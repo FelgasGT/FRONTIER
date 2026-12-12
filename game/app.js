@@ -1502,23 +1502,17 @@ function showBookmarkStatus(ok) {
 const mapSurface=$('map');
 const chartMapPanel=mapSurface.parentElement;
 const cockpitMapMedia=matchMedia('(min-width:960px)');
-let cockpitNavOpen=false,cockpitNavPinned=false,cockpitNavTimer;
-const boundCockpitNavs=new WeakSet();
 
 // ---------- Cockpit layouts ----------
 let cockpitLayout=cockpitLayouts.saved();
 let claudeNotifyOpen=false,claudeOpenUnread=0;
-const claudeCockpit=()=>cockpitLayout!=='classic';
-const panoramicCockpit=()=>cockpitLayout.startsWith('panoramic');
 const cockpitPicker=$('cockpit-layout-select');
 cockpitLayouts.apply(cockpitLayout);
 cockpitPicker.value=cockpitLayout;
 cockpitPicker.addEventListener('change',()=>{
   cockpitLayout=cockpitPicker.value;
   cockpitLayouts.save(cockpitLayout);
-  clearTimeout(cockpitNavTimer);
   claudeNotifyOpen=false;
-  cockpitNavOpen=cockpitNavPinned=false;
   cockpitLayouts.apply(cockpitLayout);
   if(serverReady&&view==='chart')renderChart();
 });
@@ -1541,10 +1535,10 @@ function cockpitMorrows(amount){
 }
 function claudeStripsMarkup(){
   const r=claudeStripReadings();
-  const strips=panoramicCockpit()?panoramicStrips:flightStrips;
+  const strips=panoramicStrips;
   const balance=FrontierPorts.wallet(state);
-  const wallet=panoramicCockpit()?'<button type="button" class="pan-wallet" data-view="economy" title="Open Economy · '+formatMorrows(balance)+'">'+
-    '<span>Morrows</span><strong data-balance="'+balance+'">'+cockpitMorrows(balance)+'</strong></button>':'';
+  const wallet='<button type="button" class="pan-wallet" data-view="economy" title="Open Economy · '+formatMorrows(balance)+'">'+
+    '<span>Morrows</span><strong data-balance="'+balance+'">'+cockpitMorrows(balance)+'</strong></button>';
   return '<div class="claude-strips" role="group" aria-label="Ship systems">'+strips.map(([key,label])=>
     '<div class="claude-strip claude-strip-'+key+'" data-strip="'+key+'"'+(key==='crew'?' title="People aboard (including passengers and survivors) / seat capacity"':'')+'><span>'+label+'</span>'+
     '<b role="meter" aria-label="'+label+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.round(100*Math.min(1,r[key][0]))+'">'+
@@ -1553,7 +1547,6 @@ function claudeStripsMarkup(){
       ?'<button type="button" class="claude-strip-edit" data-action="debug-open-fuel" aria-label="Set fuel in Debug Mode" title="Debug: set fuel"></button>':'')+'</div>').join('')+wallet+'</div>';
 }
 function updateClaudeStrips(){
-  if(!claudeCockpit())return;
   const r=claudeStripReadings();
   const balance=String(FrontierPorts.wallet(state));
   for(const wallet of document.querySelectorAll('.pan-wallet strong')){
@@ -1599,7 +1592,6 @@ function claudeButtonsMarkup(menus){
   return '<div class="claude-buttons" role="group" aria-label="Flight controls">'+controls.join('')+'</div>';
 }
 function syncClaudeCockpit(){
-  if(!claudeCockpit())return;
   for(const key of document.querySelectorAll('[data-claude-proxy]')){
     const ready=Boolean(claudeProxies[key.dataset.claudeProxy].find());
     key.classList.toggle('ready',ready);
@@ -1608,7 +1600,7 @@ function syncClaudeCockpit(){
 }
 let claudeSyncFrame=0;
 new MutationObserver(()=>{
-  if(!claudeCockpit()||claudeSyncFrame)return;
+  if(claudeSyncFrame)return;
   claudeSyncFrame=requestAnimationFrame(()=>{claudeSyncFrame=0;syncClaudeCockpit();});
 }).observe(document.getElementById('chart')||document.body,{childList:true,subtree:true});
 // Notifications come from the flight log; "seen" is the newest entry the pilot has opened the panel on.
@@ -1623,7 +1615,7 @@ function claudeUnread(){
 const claudeAlertSeenKey='frontier.notify-alerts-seen';
 let claudeSocial=null,claudeSocialAt=0,claudeSocialBusy=false;
 function refreshClaudeSocial(){
-  if(!claudeCockpit()||claudeSocialBusy||Date.now()-claudeSocialAt<60000||!globalThis.FrontierOnline?.social)return;
+  if(claudeSocialBusy||Date.now()-claudeSocialAt<60000||!globalThis.FrontierOnline?.social)return;
   claudeSocialBusy=true;
   FrontierOnline.social().then(data=>{
     const changed=JSON.stringify(data)!==JSON.stringify(claudeSocial);
@@ -1696,67 +1688,14 @@ document.addEventListener('keydown',event=>{
   document.querySelector('[data-claude-notify]')?.focus({preventScroll:true});
 });
 function claudeCockpitMarkup(menus){
-  if(!claudeCockpit())return '';
   setTimeout(refreshClaudeSocial);
   return '<div class="claude-frame" aria-hidden="true"><i class="claude-rail"></i><i class="claude-corner claude-corner-left"></i><i class="claude-corner claude-corner-right"></i>'+
     '<i class="claude-dash"></i><i class="claude-console"></i></div>'+claudeNotifyMarkup()+claudeStripsMarkup()+claudeButtonsMarkup(menus);
 }
 
 function bindCockpitNav(nav){
-  const hotspot=nav.querySelector('.cockpit-nav-hotspot');
-  const slot=nav.querySelector('.cockpit-nav-slot');
-  const carriage=nav.querySelector('.cockpit-nav-carriage');
-  const lock=nav.querySelector('.cockpit-nav-lock');
-  const updateLock=()=>{
-    lock.setAttribute('aria-pressed',String(cockpitNavPinned));
-    lock.textContent=cockpitNavPinned?'Unlock':'Lock';
-  };
-  const setOpen=(value,sound=true)=>{
-    if(sound&&cockpitNavOpen!==value)FlightAudio.play(value?'nav-monitor-up':'nav-monitor-down');
-    cockpitNavOpen=value;
-    nav.classList.toggle('cockpit-nav-open',value);
-    hotspot.setAttribute('aria-expanded',String(value));
-    slot.inert=!value;
-    updateLock();
-  };
-  setOpen(claudeCockpit()||cockpitNavOpen,false);
-  if(boundCockpitNavs.has(nav))return;
-  boundCockpitNavs.add(nav);
-  const enter=event=>{
-    if(event.pointerType!=='mouse'&&!cockpitNavPinned)return;
-    clearTimeout(cockpitNavTimer);
-    setOpen(true);
-  };
-  const leave=()=>{
-    clearTimeout(cockpitNavTimer);
-    if(claudeCockpit())return;
-    if(!cockpitNavPinned)cockpitNavTimer=setTimeout(()=>{
-      if(nav.isConnected&&!(nav.contains(document.activeElement)&&document.activeElement.matches(':focus-visible')))setOpen(false);
-    },520);
-  };
-  for(const control of [hotspot,carriage]){
-    control.addEventListener('pointerenter',enter);
-    control.addEventListener('pointerleave',leave);
-  }
-  nav.addEventListener('focusout',event=>{
-    if(!nav.contains(event.relatedTarget)&&!nav.matches(':hover'))leave();
-  });
-  hotspot.onclick=()=>{
-    clearTimeout(cockpitNavTimer);
-    if(!cockpitNavOpen)setOpen(true);
-  };
-  lock.onclick=()=>{
-    clearTimeout(cockpitNavTimer);
-    cockpitNavPinned=!cockpitNavPinned;
-    updateLock();
-  };
-  nav.onkeydown=event=>{
-    if(event.key!=='Escape'||!cockpitNavOpen)return;
-    event.preventDefault();
-    cockpitNavPinned=false;
-    setOpen(false);
-    hotspot.focus();
-  };
+  nav.classList.add('cockpit-nav-open');
+  nav.querySelector('.cockpit-nav-slot').inert=false;
 }
 function restoreChartPanel(){
   if(mapSurface.parentElement!==chartMapPanel)chartMapPanel.prepend(mapSurface);
@@ -1773,8 +1712,6 @@ function syncCockpitMap(){
     bindCockpitNav(slot.closest('.cockpit-nav-unit'));
   }else{
     restoreChartPanel();
-    clearTimeout(cockpitNavTimer);
-    cockpitNavOpen=cockpitNavPinned=false;
   }
   $('chart').classList.toggle('cockpit-map-layout',wide);
   $('chart').classList.toggle('cockpit-map-stowed',wide&&!docked);
@@ -1994,8 +1931,7 @@ function cockpitConsole(name,content,controls={}) {
     (controls.nav?'<div class="cockpit-nav-unit"><div class="cockpit-nav-track"><div class="cockpit-nav-carriage">'+
       '<div class="cockpit-nav-art" aria-hidden="true"></div>'+
       '<div id="cockpit-nav-display" class="cockpit-nav-slot" aria-label="Cockpit navigation" inert></div>'+
-      '<button class="cockpit-nav-lock" type="button" aria-pressed="false" aria-label="Lock navigation monitor">Lock</button></div></div>'+
-      '<button class="cockpit-nav-hotspot" type="button" aria-label="Raise navigation monitor" aria-controls="cockpit-nav-display" aria-expanded="false"></button>'+
+      '</div></div>'+
       '<button class="cockpit-nav-map" type="button" data-view="atlas" aria-label="Open the galaxy map" title="Galaxy map">MAP</button></div>':'')+
     '</div></div>';
   return console;
@@ -2174,7 +2110,7 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
   if(surveyed)star=withRareStellarDisk(star);
   if(orbitalPhoto?.id===star.id)return '<dialog class="system-art orbital-photo" aria-label="Orbital photograph. Press Escape or double-tap the scene to exit.">'+
     '<canvas id="system-art" role="img" aria-label="Orbital photograph" tabindex="0"></canvas>'+
-    (panoramicCockpit()?'<button type="button" class="panoramic-photo-close" data-photo-close aria-label="Exit camera mode" title="Exit camera mode (Esc)">×</button>':'')+'</dialog>';
+    '<button type="button" class="panoramic-photo-close" data-photo-close aria-label="Exit camera mode" title="Exit camera mode (Esc)">×</button></dialog>';
   const distanceLy=quote?.ly??(flight?.system.id===star.id?flight.ly:null);
   const distance=Number.isFinite(distanceLy)?' – '+Number(distanceLy.toFixed(1))+' LY':'';
   const {sector}=F.address(star.id);
@@ -2288,12 +2224,9 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
       '<button type="button" class="orbital-designation moon-designation" data-orbital="'+
       object.key.replace('body-','moon-')+'-'+index+'" title="'+moon.name+'" aria-label="'+moon.name+'" hidden>'+
       String.fromCharCode(97+index)+'</button>').join('');
-    // Claude UI keeps the orbit controls and planet operations on the middle screen.
-    const screenControls=claudeCockpit()
-      ? '<div class="cockpit-screen-actions"><button type="button" data-orbital="overview">◎ Orbital plane</button>'+
+    const screenControls='<div class="cockpit-screen-actions"><button type="button" data-orbital="overview">◎ Orbital plane</button>'+
         (parent?'<button type="button" data-orbital="'+parent+'">Back to planet</button>':'')+'</div>'+
-        (planetOps.get(object.name)?'<div class="cockpit-planet-ops">'+planetOps.get(object.name)+'</div>':'')
-      : '';
+        (planetOps.get(object.name)?'<div class="cockpit-planet-ops">'+planetOps.get(object.name)+'</div>':'');
     const readout=flight?'':cockpitConsole(systemName(star),(starSelector||'<h3 tabindex="-1">'+object.name+'</h3>')+'<small>'+
       stellarDisplayType(oceanDisplayType(readoutStar.type,readoutStar.name))+'</small>'+
       (planetaryDetails?orbitalBodyMeasurements(object,ringDetails):measurements)+
@@ -4772,7 +4705,6 @@ function wireContactPuzzle(star) {
     const panMuted = style.getPropertyValue('--pan-muted').trim();
     const panWell = style.getPropertyValue('--pan-canvas-well').trim();
     const panScaleCool = style.getPropertyValue('--pan-scale-cool').trim();
-    const isClaude = document.documentElement.dataset.cockpit === 'claude' && !panAccent;
     if (panAccent) {
       return {
         bg: panWell || '#090806',
@@ -4784,19 +4716,6 @@ function wireContactPuzzle(star) {
         bad: '#ff7066',
         hud: panMuted || panAccent,
         isPanoramic: true,
-      };
-    }
-    if (isClaude) {
-      return {
-        bg: '#06151c',
-        grid: 'rgba(143, 227, 207, 0.13)',
-        axis: 'rgba(143, 227, 207, 0.30)',
-        accent: '#8fe3cf',
-        second: '#9fd3e6',
-        good: '#d6fff4',
-        bad: '#ff7b7b',
-        hud: '#9fd3e6',
-        isPanoramic: false,
       };
     }
     return {
@@ -6333,8 +6252,6 @@ function renderInterstice(){
   if(document.querySelector('.interstice-scene[open]'))return;
   restoreChartPanel();
   $('chart').classList.remove('cockpit-map-layout','cockpit-map-stowed');
-  clearTimeout(cockpitNavTimer);
-  cockpitNavOpen=cockpitNavPinned=false;
   orbitalFocus=null;
   orbitalPhoto=null;
   selected=null;
@@ -6671,6 +6588,7 @@ function renderShip() {
   const availability=debug?'':logistics.fittingError(state);
   const canMove=!availability&&!state.scoop&&!state.battle;
   const deckMode=shipDeckMode();
+  const weaponSelected=slot==='weapon'||slot==='largeWeapon';
   const selectedModule=fit.grid.find(item=>M.covered(item).includes(fitCell));
   const targetCell=debug?fitCell:selectedModule?.at??fitCell;
   const cell=(i,deck=false,bay=null)=>{
@@ -6683,13 +6601,13 @@ function renderShip() {
       '<small class="fit-tier">T'+(item.tier+1)+'</small>':'<b>'+label+'</b><small>'+M.categories[item.kind]+'</small>'):'<span>+</span>';
     return button(content,
       'fit-select',i,'','class="fit-cell '+(item?'fitted '+item.kind:'empty')+'" aria-label="'+
-      label+'" aria-pressed="'+(targetCell>=i&&targetCell<i+width)+
+      label+'" aria-pressed="'+(!shipBay.part&&!weaponSelected&&targetCell>=i&&targetCell<i+width)+
       '" data-span="'+width+'" data-fit-kind="'+(bay?.kind??'cargo')+'" style="grid-column:'+(i%4+1)+' / span '+width+
       ';grid-row:'+(!bay&&deck?Math.floor(i/4)+1:1)+'" title="'+label+'"'+
       (item&&canMove?' draggable="true" data-module-origin="'+item.at+'"':'')+(movable?' data-move-target':''));
   };
   const bays=M.equipmentBays(state);
-  const equipment=bays.map(bay=>'<div class="ship-equipment-bay" data-bay="'+bay.kind+'" data-width="'+bay.width+'"><span title="'+equipmentLabels[bay.kind]+'">'+(bay.kind==='countermeasure'?'Counter':equipmentLabels[bay.kind])+
+  const equipment=bays.map(bay=>'<div class="ship-equipment-bay" data-bay="'+bay.kind+'" data-width="'+bay.width+'"><span title="'+equipmentLabels[bay.kind]+'">'+(bay.kind==='countermeasure'?'Counter':bay.kind==='drive'?'Drive':equipmentLabels[bay.kind])+
     '</span><div class="ship-equipment-cells" role="group" aria-label="'+equipmentLabels[bay.kind]+' bay" style="--bay-width:'+bay.width+'">'+
     Array.from({length:bay.width},(_,index)=>cell(bay.start+index,true,bay)).join('')+'</div></div>').join('');
   const grid=Array.from({length:Math.ceil(stats.cells/4)},(_,row)=>'<div class="fit-segment"><div class="fit-segment-head"><b>Row '+(row+1)+'</b></div><div class="fit-grid">'+Array.from({length:4},(_,k)=>row*4+k<stats.cells?cell(row*4+k):'').join('')+'</div></div>').join('');
@@ -6698,7 +6616,6 @@ function renderShip() {
     : !bays.some(bay=>bay.kind===item.kind&&M.covered(item).every(index=>index>=bay.start&&index<bay.start+bay.width))).map(item=>cell(item.at)).join('');
   const hullArt=fittingHullArt(state);
   const largeMounts=M.largeWeaponSlots(state,fit);
-  const weaponSelected=slot==='weapon'||slot==='largeWeapon';
   const selectedPoint=slot==='largeWeapon'?'large/'+fitPoint:String(fitPoint);
   const hardpoints=(deck=false,kind='weapon')=>(kind==='weapon'?fit.weapons:largeMounts).map((tier,point)=>{
     const large=kind==='largeWeapon';
@@ -6711,14 +6628,15 @@ function renderShip() {
     const anchor=hullArt&&(large?[hullArt.underslung[point][0],.12]:[hullArt.shoulders[point][0],hullArt.shoulders[point][1]+(hullArt.id==='bulk-hauler'?.045:.018)]);
     const position=deck&&anchor?' style="'+shipMountPosition(anchor)+'"':'';
     return button(deck?'<span class="ship-mount-label">'+boxName+'</span>'+art+(tier===null?'':'<span class="ship-mounted-name">'+label+'</span>'):art+details,'fit-point',target,'','class="hardpoint'+(large?' large-hardpoint':'')+'"'+position+' aria-pressed="'+
-      (slot===kind&&fitPoint===point)+'" title="'+boxName+' · '+location+' · '+label+'" aria-label="'+boxName+' · '+location+' · '+label+'"');
+      (!shipBay.part&&slot===kind&&fitPoint===point)+'" title="'+boxName+' · '+location+' · '+label+'" aria-label="'+boxName+' · '+location+' · '+label+'"');
   }).join('');
   const mounted=(slot==='largeWeapon'?largeMounts:fit.weapons)[fitPoint]??null;
-  const offers=M.specs[slot].map((item,tier)=>{
+  const offers=shipBay.panel!=='fitting'||shipBay.part||moving!==null?'':M.specs[slot].map((item,tier)=>{
     if(slot==='largeWeapon'&&M.miningHardpoint(state)&&!item.miningYield&&!item.miningHardware)return '';
     const target=weaponSelected?selectedPoint:slot+'/'+targetCell;
     const type=weaponSelected?'module-mount':'module-install';
     const quote=M.quote(state,{type,target,tier});
+    const fitted=weaponSelected?mounted===tier:selectedModule?.kind===slot&&selectedModule.tier===tier;
     const stored=state.home?.moduleStock?.[slot+'/'+tier]||0;
     const fields=weaponSelected?[item.type,item.draw+' power',...(item.mass?[item.mass+' t','Fixed forward']:[]),...(item.ammo?[item.ammo+' ammo slot'+(item.ammo===1?'':'s')]:[])]:
       slot==='power'?[item.output+' power',item.capacity+' fuel as sole cell']:
@@ -6729,10 +6647,10 @@ function renderShip() {
       slot==='survey'?['1×1',item.draw+' power',...(item.surveyLevel===0?['Mining survey']:['+'+(tier+1)*6+' ly Spectral Survey','Less nebula interference'])]:
       slot==='countermeasure'?['1×1',item.draw+' power','−'+Math.round(item.reduction*100)+'% '+item.counters.toLowerCase()+' damage']:
       [item.footprint.join('×'),item.draw+' power',...Object.entries(item.harvestRates).map(([kind,rate])=>F.harvestProfiles[kind].name+' '+(F.harvestProfiles[kind].fuelPerMinute*rate)+' fuel/min baseline')];
-    return '<div class="module">'+fittingModuleArt(slot,tier)+'<div class="module-description"><h3>'+item.name+'</h3><p>'+fields.join(' · ')+'</p>'+
+    return '<div class="module'+(fitted?' installed':'')+'">'+fittingModuleArt(slot,tier)+'<div class="module-description"><h3>'+item.name+'</h3><p>'+fields.join(' · ')+'</p>'+
       (item.description?'<p>'+item.description+'</p>':weaponSelected?'<p>'+item.strengths+' '+item.weaknesses+'</p>':'')+
-      (debug?'':stored?'<p>'+stored+' in home storage</p>':item.cost.some(Boolean)?'<p>'+materials(item.cost)+'</p>':'')+reasonText(quote.error)+'</div>'+
-      button(weaponSelected?'Mount':'Install',type,target,quote.error,'data-tier="'+tier+'"')+'</div>';
+      (debug?'':stored?'<p>'+stored+' in home storage</p>':item.cost.some(Boolean)?'<p>'+materials(item.cost)+'</p>':'')+shipFitImpact(stats,quote.candidate)+reasonText(fitted||quote.error===availability?'':quote.error)+'</div>'+
+      (fitted?'<span class="bay-fitted">✓ Fitted</span>':button(weaponSelected?'Mount':'Install',type,target,quote.error,'data-tier="'+tier+'"'))+'</div>';
   }).join('');
   const moveTarget=moving===null?'':moving+'/'+targetCell;
   const moveIssue=moving===null?'':M.quote(state,{type:'module-move',target:moveTarget}).error;
@@ -6752,38 +6670,48 @@ function renderShip() {
   const docked=logistics.docked(state);
   const padActions=(repairCost>0?button('Repair hull · '+repairCost+' alloy','base-repair','',
       logistics.dockError(state)||(state.resources[0]<repairCost?'Not enough homebase alloy.':'')):'')+
-    (docked?button('Refuel','refuel','',state.fuel===F.capacity(state)?'Tank full.':''):'')+
+    (docked&&state.fuel<F.capacity(state)?button('Refuel','refuel',''):'')+
     (rearmCost>0?button('Restock ammo · '+rearmCost+' alloy','base-rearm','',
       logistics.dockError(state)||(state.resources[0]<rearmCost?'Not enough homebase alloy.':'')):'')+
     '';
   const deckGrid=deckMode==='interior'?Array.from({length:stats.cells},(_,index)=>cell(index,true)).join(''):'';
   const viewMarkup=shipDeck(deckGrid,Math.ceil(stats.cells/4),hardpoints(true)+hardpoints(true,'largeWeapon'),fit,equipment);
-  const selectedBay=M.equipmentBays(state).find(bay=>fitCell>=bay.start&&fitCell<bay.start+bay.width);
-  const markedCell=selectedBay?equipmentLabels[selectedBay.kind]+' bay':'Cargo cell '+(targetCell+1);
+  const selectedBay=bays.find(bay=>fitCell>=bay.start&&fitCell<bay.start+bay.width);
+  const markedCell=selectedBay?equipmentLabels[selectedBay.kind]+(selectedBay.width>1?' · Socket '+(targetCell-selectedBay.start+1):' bay'):'Cargo cell '+(targetCell+1);
   const fittingTarget=weaponSelected?(slot==='largeWeapon'?'Forward mount ':'Selected hardpoint ')+(fitPoint+1):
     moving!==null?'Select an open cell to move the module.':
-    selectedModule?M.specs[selectedModule.kind][selectedModule.tier].name+' · '+markedCell:markedCell;
+    markedCell;
   const partSelected=shipBay.part;
-  $('ship').innerHTML='<div class="fitting ship-bay"><div class="panel ship-stage">'+shipBayHead(portEscape(activeName),stats)+
-    (debug?'<div class="slot-picker debug-hull-picker" role="group" aria-label="Debug ship selection">'+logistics.hulls.map((frame,index)=>
-      button(frame.name,'debug-ship-select',index,index===state.hull?'Already flying this hull.':'','aria-pressed="'+(index===state.hull)+'"')).join('')+'</div>':'')+shipDeckSwitch()+viewMarkup+
-    shipBayStats(stats)+(padActions?'<div class="actions">'+padActions+'</div>':'')+
-    (state.scoop?'<canvas id="ship-art" role="img" aria-label="'+activeName+' collecting fuel at '+state.scoop.name+'"></canvas>'+scoopPanel():'')+
-    cargo+'<h3>People aboard · '+F.peopleAboard(state)+'/'+stats.people+
+  const panel=shipBay.panel;
+  const tabs=['fitting','systems','cargo'].map(key=>button(key[0].toUpperCase()+key.slice(1),'ship-panel',key,'',
+    'aria-pressed="'+(panel===key)+'"')).join('');
+  const hullPicker=debug?'<label class="frame-picker">Debug <select id="bay-frame" aria-label="Debug ship selection">'+
+    logistics.hulls.map((frame,i)=>'<option value="'+i+'"'+(i===state.hull?' selected':'')+'>'+frame.name+'</option>').join('')+'</select></label>':'';
+  const categories='<select id="bay-category" aria-label="Module category">'+
+    (partSelected?'<option disabled selected>'+ (partSelected==='engine'?'Engine block':armorFacingLabel[partSelected.split('/')[1]]+' armor')+'</option>':'')+
+    Object.entries(M.categories).filter(([id])=>id!=='largeWeapon'||largeMounts.length).map(([id,name])=>
+      '<option value="'+id+'"'+(!partSelected&&id===slot?' selected':'')+'>'+(id==='largeWeapon'&&M.miningHardpoint(state)?'Large mining':name)+'</option>').join('')+'</select>';
+  const legacy=legacyFit?'<h3>Unassigned modules</h3><div class="fit-grid legacy-fitting-list">'+legacyFit+'</div>':'';
+  const fitting='<div class="bay-select">'+categories+(partSelected?'':'<span>'+fittingTarget+'</span>')+'</div>'+
+    (availability?'<p class="bay-notice">'+availability+'</p>':'')+legacy+
+    (partSelected?deckRefitPanel():controls+(moving===null?'<div class="bay-options">'+offers+'</div>':''));
+  const systems='<h3>Flight performance</h3>'+shipBayStats(stats)+
+    (stats.capabilities.length?'<p class="bay-notice">'+stats.capabilities.join(' · ')+'</p>':'')+
+    '<h3>Equipment</h3><div class="ship-equipment-panel">'+equipment+'</div>'+hullArmorControls()+
+    button('Engine · '+M.shipParts.engine[M.assemblyOf(state).engine].name,'ship-part-select','engine')+
+    '<h3>Hardpoints</h3><div class="hardpoint-row">'+hardpoints()+hardpoints(false,'largeWeapon')+'</div>';
+  const manifest=cargo+'<h3>People aboard · '+F.peopleAboard(state)+'/'+stats.people+
     '</h3><p class="subtle">1 pilot</p>'+state.passengerGroups.map(group=>'<p class="detail-note">'+group.people+
-      (group.people===1?' survivor':' survivors')+' · Drop off at '+group.name+' · '+group.ly.toFixed(1)+' ly from pickup</p>').join('')+
-    '</div><div class="panel fits"><h2>Ship fitting</h2><p class="subtle">'+
-    (debug?'Debug fitting enabled.':docked?'Landed at homebase. Fittings can be changed.':'Land at homebase to change fittings.')+'</p><div class="power-readout"><strong>'+
-    stats.draw+'/'+stats.supply+' power</strong><span>'+fit.grid.flatMap(M.covered).filter(index=>index<stats.cells).length+'/'+stats.cells+' cargo cells'+
-    (stats.shield?' · '+stats.shield+' shields':'')+'</span></div><p class="subtle">'+stats.capabilities.join(' · ')+'</p>'+
-    (deckMode==='interior'?'':'<h3>Equipment bays</h3><div class="ship-equipment-panel">'+equipment+'</div><h3>Cargo space</h3><div class="fit-rows">'+grid+'</div>')+
-    (legacyFit?'<h3>Legacy fittings</h3><p class="subtle">Move these modules into available cargo or equipment cells, or remove them.</p><div class="fit-grid legacy-fitting-list">'+legacyFit+'</div>':'')+
-    (deckMode==='interior'?'':hullArmorControls())+
-    '<h3>Weapons</h3><div class="hardpoint-row">'+hardpoints()+'</div>'+
-    (largeMounts.length?'<h3>'+(M.miningHardpoint(state)?'Large mining mount':'Large weapons')+'</h3><div class="hardpoint-row">'+hardpoints(false,'largeWeapon')+'</div>':'')+
-    '<div class="slot-picker fit-categories">'+Object.entries(M.categories).filter(([id])=>id!=='largeWeapon'||largeMounts.length).map(([id,name])=>
-      button(id==='largeWeapon'&&M.miningHardpoint(state)?'Large mining':name,'slot',id,'','aria-pressed="'+(!partSelected&&id===slot)+'"')).join('')+'</div>'+
-    (partSelected?deckRefitPanel():'<p class="subtle">'+fittingTarget+'</p>'+controls+offers)+'</div></div>';
+      (group.people===1?' survivor':' survivors')+' · Drop off at '+portEscape(group.name)+' · '+group.ly.toFixed(1)+' ly from pickup</p>').join('')+
+    '<h3>Cargo bays</h3><div class="fit-rows">'+grid+'</div>';
+  $('ship').innerHTML='<div class="ship-bay ship-workbench"><div class="bay-top">'+shipBayHead(portEscape(activeName),stats)+shipInstruments(stats)+'</div>'+
+    '<div class="ship-stage"><div class="bay-tools-row">'+shipDeckSwitch()+hullPicker+'</div>'+
+    '<div class="bay-model">'+viewMarkup+'</div>'+
+    '<div class="bay-summary">'+[['Jump range',stats.range+' ly'],['Mass',stats.mass+' t'],['Shield',stats.shield||'None'],['Seats',F.peopleAboard(state)+' / '+stats.people]].map(([key,v])=>'<span>'+key+'<b>'+v+'</b></span>').join('')+'</div></div>'+
+    '<div class="bay-inspector"><div class="bay-tabs" role="group" aria-label="Ship information">'+tabs+'</div><div class="bay-content">'+
+    (padActions?'<div class="actions">'+padActions+'</div>':'')+
+    (state.scoop?'<canvas id="ship-art" role="img" aria-label="Fuel collection"></canvas>'+scoopPanel():'')+
+    (panel==='systems'?systems:panel==='cargo'?manifest:fitting)+'</div></div></div>';
   wireShipDeck();
   if(state.scoop)shipArt();
 }
@@ -7894,34 +7822,12 @@ document.addEventListener('click', async event => {
     (document.getElementById('node-' + value) || $('systems-toggle')).focus({ preventScroll: true });
   } else if (action === 'fitting') {
     view = 'ship'; render();
-  } else if (action === 'debug-ship-select') {
-    if(await change({type:'base-debug-ship',tier:Number(value)})){
-      shipBay.part=null;slot='drive';fitCell=F.modules.equipmentBays(state)[0].start;fitPoint=0;moving=null;
-      renderShip();
-    }
-  } else if (action === 'slot') {
-    shipBay.part=null;
-    slot = value;
-    moving=null;
-    if(slot==='largeWeapon')fitPoint=Math.min(fitPoint,F.modules.largeWeaponSlots(state).length-1);
-    if(slot!=='weapon'&&slot!=='largeWeapon'){
-      const M=F.modules, layout=M.layout(state), occupied=new Set(layout.grid.flatMap(M.covered));
-      const installed=layout.grid.find(item=>item.kind===slot);
-      const bay=M.equipmentBays(state).find(entry=>entry.kind===slot);
-      if(bay){
-        const installedHere=installed?.at>=bay.start&&installed.at<bay.start+bay.width;
-        const free=Array.from({length:bay.width},(_,i)=>bay.start+i).find(i=>!occupied.has(i));
-        if(fitCell<bay.start||fitCell>=bay.start+bay.width)
-          fitCell=['power','drive','countermeasure'].includes(slot)?(free??bay.start):(installedHere?installed.at:bay.start);
-      }else if(fitCell>=M.cells||!F.debugMode(state)){
-        const positions=Array.from({length:M.stats(state).cells},(_,i)=>i);
-        const open=positions.find(i=>!occupied.has(i)&&i%4<3&&!occupied.has(i+1))??positions.find(i=>!occupied.has(i));
-        if(fitCell>=M.cells||!layout.grid.some(item=>item.kind===slot&&M.covered(item).includes(fitCell)))fitCell=open??0;
-      }
-    }
+  } else if(action==='ship-panel'){
+    shipBay.panel=value;
     renderShip();
-    document.querySelector('[data-action=slot][data-value=' + value + ']').focus();
+    $('ship').querySelector('[data-action="ship-panel"][aria-pressed=true]')?.focus({preventScroll:true});
   } else if (['fit-select','fit-point','fit-move','fit-cancel'].includes(action)) {
+    shipBay.panel='fitting';
     shipBay.part=null;
     if(action==='fit-point'){
       slot=String(value).startsWith('large/')?'largeWeapon':'weapon';
@@ -7937,7 +7843,7 @@ document.addEventListener('click', async event => {
       if(item&&moving===null)slot=item.kind;
       if(!item&&moving===null&&(target.dataset.fitKind!=='cargo'||slot!=='passenger'))slot=target.dataset.fitKind;
     }
-    if(action==='fit-move')moving=Number(value);
+    if(action==='fit-move'){shipBay.deck='interior';moving=Number(value);}
     if(action==='fit-cancel')moving=null;
     renderShip();
     document.querySelector('[data-action='+action+'][data-value="'+value+'"]')?.focus({preventScroll:true});

@@ -1,7 +1,7 @@
 'use strict';
 // Ship bay: the active ship from above with its sections, systems and module rows. Rendered by renderShip() in app.js.
 
-const shipBay = { deck: 'interior', part: null, renaming: false };
+const shipBay = { deck: 'interior', panel: 'fitting', part: null, renaming: false };
 const moduleArtCells = {
   drive:[0,1,2,3], power:[4,5,6], cargo:[7], scoop:[8,9,10], passenger:[11], shield:[12,13], survey:[14,15],
 };
@@ -54,6 +54,30 @@ function shipOverheadArt(subject) {
 
 function shipDisplayName() {
   return state.home?.ships?.find(ship=>ship.id===state.activeShip)?.name||state.shipName||logistics.hulls[state.hull??0]?.name||'Ship';
+}
+
+function chooseShipCategory(value){
+    shipBay.part=null;
+    slot = value;
+    moving=null;
+    if(slot==='weapon')fitPoint=Math.min(fitPoint,F.modules.layout(state).weapons.length-1);
+    if(slot==='largeWeapon')fitPoint=Math.min(fitPoint,F.modules.largeWeaponSlots(state).length-1);
+    if(slot!=='weapon'&&slot!=='largeWeapon'){
+      const M=F.modules, layout=M.layout(state), occupied=new Set(layout.grid.flatMap(M.covered));
+      const installed=layout.grid.find(item=>item.kind===slot);
+      const bay=M.equipmentBays(state).find(entry=>entry.kind===slot);
+      if(bay){
+        const installedHere=installed?.at>=bay.start&&installed.at<bay.start+bay.width;
+        const free=Array.from({length:bay.width},(_,i)=>bay.start+i).find(i=>!occupied.has(i));
+        if(fitCell<bay.start||fitCell>=bay.start+bay.width)
+          fitCell=['power','drive','countermeasure'].includes(slot)?(free??bay.start):(installedHere?installed.at:bay.start);
+      }else if(fitCell>=M.cells||!F.debugMode(state)){
+        const positions=Array.from({length:M.stats(state).cells},(_,i)=>i);
+        const open=positions.find(i=>!occupied.has(i)&&i%4<3&&!occupied.has(i+1))??positions.find(i=>!occupied.has(i));
+        if(fitCell>=M.cells||!layout.grid.some(item=>item.kind===slot&&M.covered(item).includes(fitCell)))fitCell=open??0;
+      }
+    }
+    renderShip();
 }
 
 function shipDeckMode() {
@@ -138,7 +162,7 @@ function deckRefitPanel() {
       const art=engine?fittingModuleArt('engine',index):'<span class="ship-armor-plate '+id+'" aria-hidden="true"></span>';
       return '<div class="module">'+art+'<div class="module-description"><h3>'+title+'</h3><p>'+stats+'</p>'+
         (id===active||quote.error||debug?'':'<p>'+(quote.cost.some(Boolean)?materials(quote.cost)+' · ':'')+formatMorrows(fee)+' labor</p>')+
-        reasonText(reason)+'</div>'+button(id===active?'Fitted':'Refit','ship-part-fit',id,reason)+'</div>';
+        reasonText(id===active||access?'':reason)+'</div>'+button(id===active?'Fitted':'Refit','ship-part-fit',id,reason)+'</div>';
     }).join('')+'</section>';
 }
 
@@ -163,6 +187,20 @@ function fittingTileCell(tile,x) {
 function wireShipDeck() {
   const grid=$('ship');
   if(!grid)return;
+  const picker=$('bay-category');
+  if(picker)picker.onchange=()=>{
+    chooseShipCategory(picker.value);
+    $('bay-category')?.focus({preventScroll:true});
+  };
+  const frame=$('bay-frame');
+  if(frame)frame.onchange=async()=>{
+    const tier=Number(frame.value);
+    frame.disabled=true;
+    if(await change({type:'base-debug-ship',tier})){
+      shipBay.part=null;slot='drive';fitCell=F.modules.equipmentBays(state)[0].start;fitPoint=0;moving=null;
+    }
+    renderShip();
+  };
   let source=null;
   const cell=event=>event.target.closest('.fit-cell');
   const target=event=>source===null||!cell(event)?null:source+'/'+fittingTileCell(cell(event),event.clientX);
@@ -212,24 +250,36 @@ function shipBayHead(name, stats) {
     ? '<form class="bay-rename" data-ship-rename><input id="ship-name-input" aria-label="Ship name" maxlength="24" autocomplete="off" value="' + name + '">' +
       '<button type="submit">Save</button>' + button('Cancel', 'ship-rename-cancel', '', '', 'type="button"') + '</form>'
     : '<h2>' + name + (paint.registry ? ' <span class="bay-registry">' + paint.registry + '</span>' : '') +
-      ' ' + button('Rename', 'ship-rename-open', '', '', 'class="bay-rename-open"') + '</h2>';
+      ' ' + button('✎', 'ship-rename-open', '', '', 'class="bay-rename-open" aria-label="Rename ship" title="Rename ship"') + '</h2>';
   return '<header class="bay-head"><div><div class="eyebrow">' + ['Small','Medium','Large'][frame.sizeClass-1] + ' frame · ' + frame.role + '</div>' + title + '</div>' +
     '<span class="bay-status ' + tone + '">' + text + '</span></header>';
 }
+function shipFitImpact(current,candidate){
+  if(!candidate)return '';
+  const next=F.modules.stats(state,candidate);
+  const changes=[['range','Range',' ly'],['supply','Supply',''],['draw','Power use',''],['shield','Shield',''],
+    ['fuel','Tank',''],['people','Seats',''],['slots','Slots',''],['mass','Mass',' t']].flatMap(([key,label,unit])=>{
+      const from=current[key],to=next[key];
+      if(!Number.isFinite(from)||!Number.isFinite(to)||from===to)return [];
+      const loss=['draw','mass'].includes(key)?to>from:to<from;
+      return ['<span'+(loss?' class="loss"':'')+'>'+label+' '+from+' → '+to+unit+'</span>'];
+    });
+  return changes.length?'<p class="bay-impact">'+changes.join('')+'</p>':'';
+}
+function shipInstruments(stats){
+  return '<div class="bay-meters">'+
+    shipBayMeter('Hull',state.hullHP,stats.hull,state.hullHP<stats.hull*.4?'bad':'hull')+
+    shipBayMeter('Fuel',state.fuel,stats.fuel,state.fuel<stats.fuel*.25?'bad':'fuel')+
+    shipBayMeter('Power',stats.draw,stats.supply,stats.draw>stats.supply?'bad':'power')+'</div>';
+}
 function shipBayStats(stats) {
-  const fuelNote = state.fuel < stats.fuel ? (logistics.docked(state) ? 'Refuel on the pad' : 'Refuel at homebase or a port') : 'Tank full';
-  const hullNote = state.hullHP < stats.hull ? (logistics.docked(state) ? 'Repair on the pad' : 'Repair at homebase or a port') : 'Hull intact';
-  const grid = [['Jump range', stats.range + ' ly'], ['Mass', (stats.mass ?? '–') + ' t'], ['Thrust', stats.thrust ?? '–'],
-    ['Agility', stats.agility ?? '–'], ['Shield', stats.shield || 'None'], ['Item slots', logistics.occupied(state) + ' / ' + stats.slots],
-    ['Cargo mass', stats.cargoMass + ' t'], ['Bay mass', stats.bayMass + ' t'], ['Route yield', (stats.efficiency ?? 1) + '×'], ['Seats', F.peopleAboard(state) + ' / ' + stats.people]];
+  const grid = [['Thrust',stats.thrust??'–'],['Agility',stats.agility??'–'],['Route yield',(stats.efficiency??1)+'×'],
+    ['Cargo mass',stats.cargoMass+' t'],['Bay mass',stats.bayMass+' t'],['Item slots',logistics.occupied(state)+' / '+stats.slots]];
   if(stats.boostRange)grid.push(['Drive stack','+'+stats.boostRange+' ly']);
   const capacity=F.modules.magazines(state),held=F.modules.ammoOf(state);
   for(const [type,label] of [['Kinetic','Rail slugs'],['Missile','Missiles']])
     if(capacity[type])grid.push([label,held[type]+' / '+capacity[type]]);
-  return '<div class="bay-meters">' + shipBayMeter('Hull', state.hullHP, stats.hull, state.hullHP < stats.hull * .4 ? 'bad' : 'hull', hullNote) +
-    shipBayMeter('Fuel', state.fuel, stats.fuel, state.fuel < stats.fuel * .25 ? 'bad' : 'fuel', fuelNote) +
-    shipBayMeter('Power', stats.draw, stats.supply, stats.draw > stats.supply ? 'bad' : 'power', stats.supply - stats.draw + ' spare') + '</div>' +
-    '<dl class="bay-stats">' + grid.map(([k, v]) => '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>').join('') + '</dl>';
+  return '<dl class="bay-stats">' + grid.map(([k, v]) => '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>').join('') + '</dl>';
 }
 // Weapon points mount on the ship's turret hardpoints (alternating), so name where each one sits.
 function shipBayMount(point) {
@@ -238,12 +288,12 @@ function shipBayMount(point) {
 function shipBayAction(action,value) {
   if(action==='ship-deck'&&['interior','exterior'].includes(value)){
     shipBay.deck=value;
-    shipBay.part=null;
     renderShip();
     document.querySelector('.ship-deck-switch [aria-pressed=true]')?.focus({preventScroll:true});
     return;
   }
   if(action==='ship-part-select'){
+    shipBay.panel='fitting';
     shipBay.part=value;
     moving=null;
     renderShip();

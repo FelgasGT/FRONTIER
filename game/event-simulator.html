@@ -351,8 +351,6 @@
       <button type="button" data-theme="panoramic" aria-pressed="true">Amber</button>
       <button type="button" data-theme="panoramic-green" aria-pressed="false">Green</button>
       <button type="button" data-theme="panoramic-blue" aria-pressed="false">Blue</button>
-      <button type="button" data-theme="claude" aria-pressed="false">Claude</button>
-      <button type="button" data-theme="classic" aria-pressed="false">Classic</button>
     </div>
     <a class="sim-back-link" href="/">Back to Game</a>
   </div>
@@ -462,16 +460,7 @@ window.addEventListener('DOMContentLoaded', () => {
   function setTheme(theme) {
     activeTheme = theme;
     const html = document.documentElement;
-    if (theme === 'panoramic' || theme.startsWith('panoramic-')) {
-      html.dataset.cockpit = 'claude';
-      html.dataset.cockpitLayout = theme;
-    } else if (theme === 'claude') {
-      html.dataset.cockpit = 'claude';
-      delete html.dataset.cockpitLayout;
-    } else {
-      delete html.dataset.cockpit;
-      delete html.dataset.cockpitLayout;
-    }
+    html.dataset.cockpitLayout = theme;
     document.querySelectorAll('[data-theme]').forEach(btn => {
       btn.setAttribute('aria-pressed', String(btn.dataset.theme === theme));
     });
@@ -483,8 +472,6 @@ window.addEventListener('DOMContentLoaded', () => {
       panoramic: 'PANORAMIC AMBER',
       'panoramic-green': 'PANORAMIC GREEN',
       'panoramic-blue': 'PANORAMIC BLUE',
-      claude: 'CLAUDE',
-      classic: 'CLASSIC',
     };
     const label = names[activeTheme] || activeTheme.toUpperCase();
     document.getElementById('sim-bezel-mode').textContent = label + ' · CANOPY GAP ' + canopyGapPx + 'px';
@@ -756,12 +743,8 @@ window.addEventListener('DOMContentLoaded', () => {
       const panMuted = style.getPropertyValue('--pan-muted').trim();
       const panWell = style.getPropertyValue('--pan-canvas-well').trim();
       const panScaleCool = style.getPropertyValue('--pan-scale-cool').trim();
-      const isClaude = document.documentElement.dataset.cockpit === 'claude' && !panAccent;
       if (panAccent) {
         return { bg: panWell || '#090806', grid: withAlpha(panMuted || panAccent, .14), axis: withAlpha(panAccent, .26), accent: panAccent, second: panScaleCool || panMuted || panHeading, good: panHeading || panAccent, bad: '#ff7066', hud: panMuted || panAccent };
-      }
-      if (isClaude) {
-        return { bg: '#06151c', grid: 'rgba(143,227,207,0.13)', axis: 'rgba(143,227,207,0.30)', accent: '#8fe3cf', second: '#9fd3e6', good: '#d6fff4', bad: '#ff7b7b', hud: '#9fd3e6' };
       }
       return { bg: '#060c18', grid: 'rgba(116,158,214,0.13)', axis: 'rgba(116,158,214,0.28)', accent: '#7ab8ff', second: '#c39bff', good: '#85dfcc', bad: '#ff7b7b', hud: '#a2bce0' };
     };

@@ -2,32 +2,24 @@
 
 const cockpitLayouts = (() => {
   const layoutKey = 'frontier.cockpit-layout';
-  const legacyKey = 'frontier.cockpit-style';
-  const choices = ['classic', 'claude', 'panoramic', 'panoramic-green', 'panoramic-blue'];
-
+  const choices = ['panoramic', 'panoramic-green', 'panoramic-blue'];
+  const normalize = value => choices.includes(value) ? value : choices[0];
   function saved() {
     try {
       const current = localStorage.getItem(layoutKey);
-      if (choices.includes(current)) return current;
-      if (!current) {
-        const previous = localStorage.getItem(legacyKey);
-        if (previous === 'classic' || previous === 'claude') return previous;
-      }
-    } catch {}
-    return 'panoramic';
+      const layout = normalize(current);
+      if (current !== layout) save(layout);
+      localStorage.removeItem('frontier.cockpit-style');
+      return layout;
+    } catch { return choices[0]; }
   }
-
   function apply(layout) {
-    const root = document.documentElement;
-    root.dataset.cockpit = layout === 'classic' ? 'classic' : 'claude';
-    root.dataset.cockpitLayout = layout;
+    // All panoramic palettes share the same underlying instrument styles.
+    document.documentElement.dataset.cockpit = 'claude';
+    document.documentElement.dataset.cockpitLayout = normalize(layout);
   }
-
   function save(layout) {
-    try {
-      localStorage.setItem(layoutKey, layout);
-      localStorage.setItem(legacyKey, layout === 'classic' ? 'classic' : 'claude');
-    } catch {}
+    try { localStorage.setItem(layoutKey, normalize(layout)); } catch {}
   }
 
   return { saved, apply, save };
