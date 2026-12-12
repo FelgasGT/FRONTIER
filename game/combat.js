@@ -3035,7 +3035,7 @@ const ShipCombat = (() => {
     },
     width:widthOf,
     controls(){
-      const reserved=new Set(['arrowup','arrowdown','shift','escape']);
+      const reserved=new Set(['arrowup','arrowdown','shift','escape',' ','x']);
       const saved=settings().keys;
       const names=['thrust','reverse','left','right','strafeLeft','strafeRight'];
       const keys=names.map(name=>saved[name]);
