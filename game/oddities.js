@@ -151,7 +151,41 @@ const FrontierOddities=(()=>{
     ctx.save();ctx.fillStyle='#dff6f1';ctx.textAlign='center';ctx.font='600 15px system-ui';
     ctx.fillText('The Mirror-Flare Pulsar',x,h*.22);ctx.restore();
   }
-  function station(ctx,x,y,r,subtype){
+  const stationAtlas=new Image();
+  stationAtlas.src='station-atlas.webp?v=1';
+  // The antenna tips of adjacent rows have different clearances.
+  const stations={
+    trade_concourse:[0,0,512,472,252,13],
+    fuel_depot:[512,0,512,475,761,16],
+    orbital_foundry:[1024,0,512,492,1236,9],
+    freeport:[0,472,512,552,254,479],
+    reaver_bastion:[512,487,510,537,755,498],
+    deep_drydock:[1022,497,514,527,1290,511]
+  };
+  function station(ctx,x,y,r,subtype,time=0){
+    const box=stations[subtype];
+    if(box&&StellarPlasma.enabled&&!StellarPlasma.failed&&stationAtlas.naturalWidth){
+      const [sx,sy,w,h,lx,ly]=box;
+      const scale=r*3.1/512;
+      ctx.save();
+      ctx.translate(x,y);
+      ctx.scale(scale,scale);
+      ctx.translate(-w/2,-h/2);
+      ctx.drawImage(stationAtlas,sx,sy,w,h,0,0,w,h);
+      if(r>14){
+        ctx.globalCompositeOperation='lighter';
+        ctx.globalAlpha=.15+.85*Math.pow(.5+.5*Math.cos(time*3.4),10);
+        glow(ctx,lx-sx,ly-sy,12,'#ff5533');
+        disc(ctx,lx-sx,ly-sy,1.8,'#fff9ce');
+        if(subtype==='orbital_foundry'){
+          ctx.globalAlpha=.47+.12*Math.sin(time*4);
+          glow(ctx,213,244,77,'#ff6a17');
+          glow(ctx,330,208,64,'#ff7b13');
+        }
+      }
+      ctx.restore();
+      return;
+    }
     const freight=subtype==='orbital_foundry'||subtype==='trade_concourse';
     ctx.save();ctx.translate(x,y);ctx.scale(r/12,r/12);ctx.rotate(-.3);
     const metal=ctx.createLinearGradient(0,-10,0,10);
@@ -179,5 +213,5 @@ const FrontierOddities=(()=>{
     ctx.fillStyle='#a4f6e5';ctx.fillRect(-7,-1,14,2);ctx.restore();
   }
   const mirrorClue='“Through the mirror, another sky remembers you. Carry this echo to a dead star with a different rhythm.”';
-  return {objects,shell,fracture,mirror,station,mirrorClue};
+  return {objects,shell,fracture,mirror,station,stationAtlas,mirrorClue};
 })();

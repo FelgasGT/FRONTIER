@@ -11,10 +11,10 @@ const StellarPlasma=(()=>{
   const preference='frontier.star-renderer';
   let enabled=true,device=null,failed=false;
   try {enabled=localStorage.getItem(preference)!=='classic';} catch {}
-  const sprites=new Map();
+  const sprites=new Map(), worlds=new Map(), closeups=new Map();
   function select(mode){
     enabled=mode==='plasma';
-    if(!enabled)sprites.clear();
+    if(!enabled){sprites.clear();worlds.clear();closeups.clear();}
     try {localStorage.setItem(preference,enabled?'plasma':'classic');} catch {}
   }
   const fragment=`#version 300 es
@@ -269,7 +269,101 @@ float stream(vec2 p,float a,float tilt,float extent,float t,float z){
   return max(0.,cloud)*exposure*(.25*exp(-sq(rho*6.))+.38*exp(-abs(rho)*47.)
       +.22*exp(-abs(rho-.047)*75.));
 }
+// Sample the original seeded geography, then add illumination, weather and
+// terrain detail in sphere coordinates. The albedo is uploaded only on a cache miss.
+uniform sampler2D geography;
+uniform float coverage;
+vec3 craterCell(vec3 p){
+  vec3 cell=floor(p);
+  vec3 center=.50+.24*drift(cell*7.);
+  vec3 d=fract(p)-center;
+  float radius=.28+.09*noise3(cell*3.);
+  return d/radius;
+}
+float impact(vec3 p,vec3 sun,float warp){
+  vec3 d=craterCell(p);
+  float q=length(d)+warp*.11;
+  return (.47*exp(-sq((q-.87)*7.))-.30*exp(-sq((q-.57)*4.)))*dot(sun,d)
+    -.09*(1.-smoothstep(.42,.89,q))+.05*exp(-sq((q-.92)*12.));
+}
+vec4 world(vec2 p,float t){
+  float r=length(p);
+  if(r>1.085)return vec4(0.);
+  int k=int(orientation);
+  bool gas=k==0||k==1, ice=k==2, dry=k==3, lava=k==4, toxic=k==5;
+  bool sea=k==6||k==7, earth=k==7, bare=k>=8&&k<=10, alien=k==11;
+  float z=sqrt(max(0.,1.-r*r));
+  vec3 n=vec3(p,z);
+  vec3 sun=normalize(vec3(-.72,.57,.60));
+  float mu=dot(n,sun);
+  vec3 pos=n+seed;
+  vec3 flow=drift(pos*2.7+.036*t);
+  vec3 q=pos*5.+flow*.83;
+  float field1=fb(q+.42*drift(q*2.4));
+  float field2=fb(3.2*q+1.5*field1+flow);
+  float grain=fb(pos*83.+field2);
+  vec2 uv=vec2(p.x,-p.y)*.5;
+  float weather=gas?.014:toxic?.027:sea?.010:.003;
+  uv+=.5+weather*(flow.xy+.43*vec2(field1,field2)+grain*.12);
+  vec3 col=texture(geography,uv).rgb;
+  vec3 air=tintRGB,emit=vec3(0.);
+  float relief=0.,sky=bare?0.:lava?.31:dry?.6:1.;
+  float shine=pow(max(0.,dot(n,normalize(sun+vec3(0,0,1)))),48.);
+  if(gas){
+    float swirls=fb(vec3(pos.x*8.,n.y*50.,pos.z*6.)+vec3(field2,field1,flow.z)*1.6);
+    float clouds=.46*field1+.22*field2+.14*grain+.39*swirls;
+    col*=.88+clouds*(k==0?.46:.28);
+    col=mix(col,vec3(.95,.97,1.),smoothstep(.32,.89,clouds)*.46);
+  }else if(sea){
+    float seaMask=1.-smoothstep(.29,.64,max(col.r,col.g));
+    float foam=fb(pos*9.+flow*2.6+field2+.18*grain);
+    float vapor=clamp(.42+foam*.47+field1*.26+field2*.12,0.,1.);
+    float clouds=smoothstep(.87-.67*coverage,1.12-.67*coverage,vapor)*min(1.,coverage*7.);
+    col*=.89+.15*field1+.11*field2+.063*grain;
+    col+=air*(.11+.77*shine)*seaMask;
+    col=mix(col,vec3(.97,.982,1.)*(.92+.19*foam+.09*grain),clouds*.88);
+    if(earth)col+=vec3(.07,.09,.015)*grain*(1.-seaMask);
+  }else if(toxic){
+    float eddy=fb(q*1.35+flow*3.+field2*.84+t*.041);
+    col*=.95+.42*eddy+.17*field1+.13*grain;
+    col+=air*smoothstep(.24,.96,eddy)*.39;
+  }else if(lava){
+    float molten=.69*col.r+.29*field1+.19*field2+.055*grain;
+    float seams=exp(-abs(field1+.15*field2+.06*grain)*43.);
+    float hot=smoothstep(.32,.68,molten)+seams*smoothstep(.0,.47,molten)*.48;
+    col*=.43+.16*grain;
+    emit=(air*hot*1.22+vec3(1.,.75,.2)*hot*hot*.72+col*.57)*(.94+.06*sin(t*1.65+field2*5.));
+    emit*=1.-.56*smoothstep(.06,.68,fb(pos*4.+flow+vec3(t*.035)));
+  }else if(ice){
+    float frost=fb(q*.7+flow*1.7+.29*field2);
+    col*=.94+.14*frost+.07*grain;
+    col+=vec3(.68,.92,1.)*(.20*shine+.16*smoothstep(.05,.70,frost));
+  }else if(dry){
+    float sand=fb(vec3(pos.x*10.,pos.y*42.,pos.z*17.)+field1*1.7+flow);
+    col*=1.+.14*field1+.055*grain+.085*sand;
+    col=mix(col,vec3(1.,.82,.58),.38*smoothstep(.12,.87,field2+.42*field1));
+  }else if(bare){
+    float h=.56*field1+.30*field2+.21*grain;
+    vec3 tangent=sun-n*mu;
+    relief=.54*clamp((dFdx(h)*tangent.x+dFdy(h)*tangent.y)*side*.003,-.44,.44);
+    relief+=impact(pos*3.4,tangent,field2)+.7*impact(pos*9.,tangent,grain)+.5*impact(pos*23.,tangent,field2);
+    col*=.92+.46*h;
+    if(k==10)col+=vec3(.57,.74,.96)*shine*(.36+.44*grain);
+  }else if(alien){
+    col*=.84+.22*field1+.12*grain;
+    emit=air*.23*pow(max(0.,field2+.28),3.);
+  }
+  float day=smoothstep(-.18,.43,mu);
+  float rim=pow(1.-z,3.);
+  float lighting=.109+(.36+.62*sqrt(max(.0,mu)))*day;
+  col=col*(lighting+day*relief)+emit+vec3(.009,.013,.028)*(1.-day);
+  col+=air*sky*(rim*.67+.095*pow(1.-z,1.35))*(.12+.88*day);
+  float mask=1.-smoothstep(1.-1.1/side,1.+1.1/side,r);
+  float glow=sky*exp(-max(0.,r-1.)*56.)*(.10+.42*day)*(1.-smoothstep(1.04,1.08,r));
+  return vec4(mix(air*glow,col,mask),mix(glow,1.,mask));
+}
 void main(){
+  if(kind==26){frag=world((gl_FragCoord.xy/side-.5)*2.18,time);return;}
   if(kind>=20){frag=jet(gl_FragCoord.xy/vec2(side,side*.25),time);return;}
   vec2 p=(gl_FragCoord.xy/side-.5)*3.54;
   float r=length(p), t=time;
@@ -387,6 +481,15 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
     gl.texImage3D(gl.TEXTURE_3D,0,gl.R8,128,128,128,0,gl.RED,gl.UNSIGNED_BYTE,samples);
     for(const p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_3D,p,gl.LINEAR);
     if(gl.getError()!==gl.NO_ERROR)throw Error('Stellar texture unavailable');
+    const albedo=gl.createTexture(),clouds=uniform('coverage');
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D,albedo);
+    gl.uniform1i(uniform('geography'),1);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+    let uploaded=null;
     // A small viewport avoids reallocation when rendering multiple stars at different scales.
     // Keep fine detail even on slower devices by throttling the star independently of orbital motion.
     return (sprite,t)=>{
@@ -401,6 +504,11 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       gl.uniform1f(clock,t);
       gl.uniform3fv(tint,sprite.rgb);
       gl.uniform1f(orientation,sprite.orientation);
+      if(sprite.base&&uploaded!==sprite.base){
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,sprite.base);
+        gl.uniform1f(clouds,sprite.coverage);
+        uploaded=sprite.base;
+      }
       gl.drawArrays(gl.TRIANGLES,0,3);
       if(gl.isContextLost())return;
       sprite.ctx.drawImage(layer,0,limit-height,size,height,0,0,size,height);
@@ -408,17 +516,18 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       sprite.interval=Math.min(.48,Math.max(sprite.minimum,cost*3,sprite.interval*.80));
     };
   }
-  function prepare(radius,type,id,shedding=false,hex='#ffffff',orientation=0,scale=1){
+  function prepare(radius,type,id,shedding=false,hex='#ffffff',orientation=0,scale=1,world=null){
     if(type==='Brown dwarf')orientation=brownDwarfBandAngle(id);
-    const kind=types.indexOf(type);
+    const kind=world?26:types.indexOf(type);
     if(kind<0||!enabled||failed||radius*scale<1)return null;
     if(!device){
       try {device=createDevice();}
       catch(error){failed=true;console.warn('Using classic stellar art',error);return null;}
     }
-    const size=Math.min(768,Math.max(64,Math.ceil(radius*scale*4.25/64)*64));
+    const size=Math.min(768,Math.max(64,Math.ceil(radius*scale*(world?2.8:4.25)/64)*64));
+    const cache=world?(size>192?closeups:worlds):sprites;
     const key=[kind,id,size,shedding,hex].join(':');
-    let sprite=sprites.get(key);
+    let sprite=cache.get(key);
     if(!sprite){
       const image=document.createElement('canvas');
       image.width=size;
@@ -427,22 +536,22 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       ctx.globalCompositeOperation='copy';
       const minimum=image.height!==size?1/32:size<=128?.12:.05;
       const rgb=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255);
-      sprite={image,ctx,kind,shedding,rgb,orientation,seed:Frontier.random(id+'/texture')*26,last:-Infinity,minimum,interval:minimum};
+      sprite={image,ctx,base:world?.paint(size),coverage:world?.coverage,kind,shedding,rgb,orientation,seed:Frontier.random(id+'/texture')*26,last:-Infinity,minimum,interval:minimum};
     }
     if(sprite.orientation!==orientation){
       sprite.orientation=orientation;
       sprite.last=-Infinity;
     }
-    sprites.delete(key);
-    sprites.set(key,sprite);
-    if(sprites.size>9)sprites.delete(sprites.keys().next().value);
+    cache.delete(key);
+    cache.set(key,sprite);
+    if(cache.size>(cache===worlds?56:9))cache.delete(cache.keys().next().value);
     return (ctx,x,y,time,displayRadius=radius)=>{
       const t=time??0;
       if(device&&Math.abs(t-sprite.last)>=sprite.interval){
         device(sprite,t);
         sprite.last=t;
       }
-      const span=3.54*displayRadius;
+      const span=(world?2.18:3.54)*displayRadius;
       ctx.drawImage(sprite.image,x-span/2,y-span/2,span,span);
     };
   }

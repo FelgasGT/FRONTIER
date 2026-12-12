@@ -2103,11 +2103,13 @@ function orbitalMenusMarkup(star,sites,signals,hasFaint){
     (contents?'<ol>'+contents+'</ol>':'<p class="orbit-menu-empty">'+(kind==='ports'?'No known stations or settlements.':'No known planets, events or settlements.')+'</p>')+'</aside>';
   const siteRows=sites.map((site,index)=>{
     const label=site.orbit?(site.orbit==='primary'?'Primary star orbit':site.orbit+' orbit'):(site.body??F.siteDefinitions[site.subtype][0]);
-    const icon=site.category==='space_station'?'✧':'⌂';
+    const icon=site.category==='space_station'
+      ?'<canvas width="72" height="56" class="orbit-planet-thumb" data-station-thumb="'+site.subtype+'" aria-hidden="true"></canvas>'
+      :'<span class="orbit-menu-icon" aria-hidden="true">⌂</span>';
     const contact=star.id===state.location&&!state.battle;
     return '<li><button type="button" data-action="port-contact" data-value="'+index+'"'+
       (contact?'':' disabled title="Contact available from within this system"')+'>'+
-      '<span class="orbit-menu-icon" aria-hidden="true">'+icon+'</span><span><strong title="'+portEscape(site.name)+'">'+
+      icon+'<span><strong title="'+portEscape(site.name)+'">'+
       portEscape(site.name)+'</strong><small>'+portEscape(label)+'</small></span></button></li>';
   }).join('');
   const signalRows=signals.map(signal=>({id:signal.id,name:signal.name,site:signal.site,icon:orbitalSignalIcon(signal)}));
@@ -2130,6 +2132,11 @@ function orbitalMenusMarkup(star,sites,signals,hasFaint){
 function paintPlanetList(star){
   planetListObserver?.disconnect();
   planetListObserver=null;
+  for(const thumb of document.querySelectorAll('canvas[data-station-thumb]')){
+    const draw=()=>FrontierOddities.station(thumb.getContext('2d'),36,28,16,thumb.dataset.stationThumb);
+    if(FrontierOddities.stationAtlas.complete)draw();
+    else FrontierOddities.stationAtlas.addEventListener('load',draw,{once:true});
+  }
   const panel=$('orbital-menu-orbit');
   if(!panel||panel.hidden)return;
   const observer=new IntersectionObserver(entries=>{
@@ -2492,7 +2499,10 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
     if(object.key==='oddity-dyson'&&star.type==='Black hole')
       bendBlackHoleLight(ctx,width*.5,height*.44,r*1.35,star.type);
     const draw=time=>{
-      if(object.site)FrontierOddities.station(ctx,width*.5,height*.44,r*.55,object.site.subtype);
+      if(object.site){
+        const detailed=StellarPlasma.enabled&&!StellarPlasma.failed;
+        FrontierOddities.station(ctx,width*.5,height*(detailed ? .405 : .44),r*(detailed ? .82 : .55),object.site.subtype,time);
+      }
       else if(object.key==='oddity-dyson'){
         const dark=star.type==='Black hole';
         FrontierOddities.shell(ctx,width*.5,height*.44,r*1.40,time??0,dark,(ctx,radius)=>{
@@ -2508,7 +2518,7 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
         });
       }else FrontierOddities.fracture(ctx,width*.5,height*.44,r,object.key,time??0);
     };
-    if(stellarMotionPreference.matches||object.site)draw(0);
+    if(stellarMotionPreference.matches||(object.site&&!StellarPlasma.enabled))draw(0);
     else animate(art,draw);
     return;
   }
@@ -2671,13 +2681,22 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
     animateFocusedStellarActivity(art,x,y,r,key,object,surface,animate);
   }else {
     const type=object.type==='Ice moon'?'Ice world':object.type==='Rocky moon'?'Rocky':object.type;
-    if(hasMoons)paintFocusedMoons(art,star,object,x,y,r,outer);
-    else paintBody(ctx,x,y,r,type,object.name,object.rings);
+    let bindMoons=true;
+    const renderWorld=time=>{
+      if(hasMoons){
+        paintFocusedMoons(art,star,object,x,y,r,outer,time,bindMoons);
+        bindMoons=false;
+      }
+      else paintBody(ctx,x,y,r,type,object.name,object.rings,false,time);
+    };
+    if(StellarPlasma.enabled&&!StellarPlasma.failed&&!stellarMotionPreference.matches&&worldSurfaces[type]?.[0]<=7)
+      animate(art,renderWorld);
+    else renderWorld(0);
     positionHomeMarker(art,star,object,x,y,r);
   }
 }
 
-function paintFocusedMoons(art,star,planet,x,y,r,outer){
+function paintFocusedMoons(art,star,planet,x,y,r,outer,time,bind){
   const {ctx,width,height}=art;
   const photo=orbitalPhoto?.id===star.id;
   const nearest=planet.rings?r*outer*1.09:r*1.33;
@@ -2707,8 +2726,9 @@ function paintFocusedMoons(art,star,planet,x,y,r,outer){
     hits.set(key,{x:x*scale,y:y*scale,r:Math.max(10,radius)*scale});
   };
   moons.filter(moon=>moon.dy<0).forEach(paintMoon);
-  paintBody(ctx,x,y,r,planet.type,planet.name,planet.rings);
+  paintBody(ctx,x,y,r,planet.type,planet.name,planet.rings,false,time);
   moons.filter(moon=>moon.dy>=0).forEach(paintMoon);
+  if(!bind)return;
   canvas.classList.toggle('orbital-clickable',!photo);
   canvas.onclick=photo?null:event=>{
     const rect=canvas.getBoundingClientRect();
@@ -3115,7 +3135,7 @@ function systemArt(star, surveyed) {
           const phase=(n?2.45:.61)+F.random(star.id+'/station-view')*.17;
           const radius=parent?10:Math.max(starRadius*1.55,32);
           const sx=(parent?.px??0)+Math.cos(phase)*radius,sy=(parent?.py??0)+Math.sin(phase)*radius*.56;
-          FrontierOddities.station(ctx,sx,sy,2.4,object.site.subtype);
+          FrontierOddities.station(ctx,sx,sy,StellarPlasma.enabled&&!StellarPlasma.failed?3.2:2.4,object.site.subtype,time);
           mark(object.key,sx,sy,4);
         }else{
           const sx=-Math.max(33,outerOrbit*.61),sy=-Math.max(24,starRadius*.97);
@@ -5200,7 +5220,7 @@ function renderProfile() {
   if(profileTab==='display'){
     const active=StellarPlasma.enabled?'plasma':'classic';
     $('profile-display').innerHTML='<h3>Star rendering</h3>'+
-      '<p>Choose how stars, flares and compact objects look on this device.</p>'+
+      '<p>Choose how stars, planets, moons, smaller bodies and stations look on this device.</p>'+
       '<div class="profile-tabs">'+['plasma','classic'].map(mode=>button(mode==='plasma'?'Plasma':'Classic','star-renderer',mode,'','aria-pressed="'+(mode===active)+'"')).join('')+'</div>'+
       (StellarPlasma.failed&&StellarPlasma.enabled?'<p>WebGL 2 unavailable. Using Classic.</p>':'');
   }
