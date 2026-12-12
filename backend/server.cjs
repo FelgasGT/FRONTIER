@@ -409,6 +409,59 @@ function ringExtraction(state,star,command,now){
  next.log=[{text:message,kind:'discovery'},...next.log].slice(0,60);
  return {state:next,message};
 }
+// A pilot drops into one band of a ring, mines it by hand in the cockpit, then jumps back out with what the tractor caught.
+// Only minerals that band really carries load, the hold limits the rest, and the hull and magazines can only go down.
+const RING_RUN_CAP=120;
+function ringMining(state,star,command,now){
+ if(state.scoop||state.battle||state.interstice||state.portDock||state.home?.docked||!F.surveys(state).includes(star.id))
+  return {error:'Survey the system and return to flight before mining a ring.'};
+ let id,materials;
+ if(command.target==='belt'){
+  if(Rings.withRareStellarDisk(star).disk!=='asteroid-belt')return {error:'This system has no asteroid belt.'};
+  id=star.id+'/ring-disk';materials=['Rocky'];
+ }else{
+  const index=Number(command.index);
+  if(!Number.isInteger(index)||index<0||index>=star.planets.length)return {error:'Select a planetary ring.'};
+  const planet=star.planets[index],kind=Rings.visiblePlanetRings(planet.rings,planet.name,planet.type);
+  if(!kind)return {error:'This planet has no rings.'};
+  id=star.id+'/ring-body-'+index;
+  materials=Rings.ringBandLayout(kind,planet.name,planet.type).map(band=>band.material);
+ }
+ const material=materials[Number(command.band)];
+ if(!material)return {error:'Select a ring band.'};
+ const allowed=new Set(Rings.ringScanBands(id,material).filter(band=>band.concentration>0).map(band=>band.mineral));
+ const next=structuredClone(state);
+ F.logistics.init(next);F.logistics.advance(next,now);F.modules.sync(next);
+ const defeat=command.outcome==='defeat';
+ const current=state.hullHP??F.modules.stats(state).hull,reported=Number.isInteger(command.hull)?command.hull:current;
+ next.hullHP=defeat?1:Math.max(1,Math.min(current,reported));
+ const held=F.modules.ammoOf(state);
+ next.ammo={...(state.ammo??{})};
+ for(const [type,count] of Object.entries(held)){
+  const left=command.ammo?.[type];
+  next.ammo[type]=Number.isInteger(left)?Math.max(0,Math.min(count,left)):count;
+ }
+ const loaded=[];let left=RING_RUN_CAP,spilled=0;
+ if(!defeat)for(const [mineral,raw] of Object.entries(command.haul&&typeof command.haul==='object'?command.haul:{})){
+  const item=Ports.goods.find(good=>good.name===mineral);
+  if(!item||!allowed.has(mineral)||!Number.isInteger(raw)||raw<=0)continue;
+  const want=Math.min(raw,left),room=Math.floor(Math.max(0,Ports.freightLimit(next)-Ports.freightUsed(next))/item.volume),count=Math.min(want,room);
+  left-=want;spilled+=want-count;
+  if(!count)continue;
+  next.cargo.goods??={};
+  next.cargo.goods[item.id]=(next.cargo.goods[item.id]??0)+count;
+  loaded.push(count+' × '+item.name);
+ }
+ const kills=Math.max(0,Math.min(Number.isInteger(command.raidKills)?command.raidKills:0,Number.isInteger(command.raiders)?command.raiders:0,2));
+ let bounty=0;
+ for(let i=0;i<kills;i++)bounty+=randRange(45,130);
+ if(bounty)next.credits=Ports.wallet(next)+bounty;
+ const message=defeat?'Hull failure in the ring. Emergency jump with 1 hull; the haul was lost.':
+  'Jumped out of the '+material.toLowerCase()+' ring'+(loaded.length?' with '+loaded.join(', '):' with nothing in the hold')+'.'+
+  (spilled?' The freight hold was full; '+spilled+' units were left behind.':'')+(bounty?' +'+bounty+' Mr pirate bounty.':'');
+ next.log=[{text:message,kind:defeat?'combat':'discovery'},...(next.log||[])].slice(0,60);
+ return {state:next,message};
+}
 function investigateMirror(state){
  const mission=state.mirrorMission;
  if(!mission||mission.stage>=2)return {error:'There is no active Mirror-Flare investigation.'};
@@ -771,7 +824,7 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
    }
   }
  }else if((s.freightRuns??[]).some(run=>(data.command.type==='base-select'&&run.ship===data.command.target)||
- (data.command.type==='base-route-ship'&&typeof data.command.target==='string'&&data.command.target.endsWith('/'+run.ship)))){result={error:'That ship is currently dispatched on a freight run.'};}else if(data.command.type==='ring-extract'){result=ringExtraction(s,await system(c,p,s.location),data.command,Date.now());}else if(data.command.type==='mirror-investigate'){result=investigateMirror(s);}else if(data.command.type==='ruin-investigate'){
+ (data.command.type==='base-route-ship'&&typeof data.command.target==='string'&&data.command.target.endsWith('/'+run.ship)))){result={error:'That ship is currently dispatched on a freight run.'};}else if(data.command.type==='ring-extract'){result=ringExtraction(s,await system(c,p,s.location),data.command,Date.now());}else if(data.command.type==='ring-mine'){result=ringMining(s,await system(c,p,s.location),data.command,Date.now());}else if(data.command.type==='mirror-investigate'){result=investigateMirror(s);}else if(data.command.type==='ruin-investigate'){
  const star=await system(c,p,s.location);
  if(!s.ruinMission){
   const planet=firstRuin(star);

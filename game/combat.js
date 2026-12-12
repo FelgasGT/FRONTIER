@@ -75,6 +75,10 @@ const ShipCombat = (() => {
   // and fine.
   const RING_KINDS = { narrow: { name: 'Narrow ring', rocks: 48, size: [18, 110] }, broad: { name: 'Broad ring', rocks: 72, size: [20, 170] },
     faint: { name: 'Faint ring', rocks: 22, size: [10, 62] }, debris: { name: 'Debris ring', rocks: 56, size: [10, 72] } };
+  // The ring field is laid out in square cells this many metres across, this many cells out from the ship.
+  const FIELD_CELL = 900, FIELD_REACH = 3;
+  // Half the band's width and how thickly it is packed, by ring type.
+  const FIELD = { narrow: { half: 1500, density: 1 }, broad: { half: 2900, density: 1.15 }, faint: { half: 1100, density: 1.7 }, debris: { half: 1500, density: 1.05 } };
   // Ore units per square unit of rock removed, before richness. A mid-sized rock gives a pocket's worth.
   const ORE_PER_AREA = 1 / 1000;
 
@@ -212,7 +216,7 @@ const ShipCombat = (() => {
     try { saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') || {}; } catch {}
     const loadout = saved.loadout || null;
     if(loadout?.hull===1)loadout.hull=0;
-    return { keys: { ...DEFAULT_KEYS, ...(saved.keys || {}) }, fire: saved.fire || {}, loadout, mining: { material: 'Rocky', kind: 'narrow', nest: false, ...(saved.mining || {}) } };
+    return { keys: { ...DEFAULT_KEYS, ...(saved.keys || {}) }, fire: saved.fire || {}, loadout, mining: { material: 'Rocky', kind: 'narrow', nest: false, pirates: 'chance', ...(saved.mining || {}) } };
   }
   function saveSettings(next) {
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(next)); } catch {}
@@ -407,7 +411,8 @@ const ShipCombat = (() => {
   // A point in the craft's frame: forward is +f, starboard is +s.
   function local(c, x, y) {
     const dx = x - c.x, dy = y - c.y, ca = Math.cos(c.a), sa = Math.sin(c.a);
-    return { f: dx * ca + dy * sa, s: -dx * sa + dy * ca };
+    const f = dx * ca + dy * sa, s = -dx * sa + dy * ca;
+    return { f, s, x: f, y: s };
   }
   function world(c, f, s) {
     const ca = Math.cos(c.a), sa = Math.sin(c.a);
@@ -473,7 +478,7 @@ const ShipCombat = (() => {
     root.setAttribute('aria-label', g.mining ? 'Mining run in a ' + g.mining.material.toLowerCase() + ' ring' : 'Engagement with ' + g.enemy.name);
     root.innerHTML = '<canvas class="sc-view" tabindex="0" aria-label="Top-down combat view. Default keys: W and S thrust, A and D turn, Q and E strafe. Aim with the pointer and hold to fire."></canvas>' +
       '<div class="sc-controls"><button type="button" data-sc="autofire" aria-pressed="false">Autofire <kbd>V</kbd></button>' +
-      (g.practice ? '' : '<button type="button" data-sc="disengage" aria-pressed="false">Disengage <kbd>J</kbd></button>') +
+      '<button type="button" data-sc="disengage" aria-pressed="false">Jump out <kbd>' + keyLabel(g.binds.jump) + '</kbd></button>' +
       '<button type="button" data-sc="pause">' + (g.practice ? 'Menu' : 'Pause') + ' <kbd>Esc</kbd></button></div>' +
       '<p class="sc-status" role="status" aria-live="polite"></p><div class="sc-panel" hidden></div>';
     document.body.append(root);
@@ -516,6 +521,8 @@ const ShipCombat = (() => {
       if (action === 'resume') togglePause(false);
       // Ending a practice run returns to the simulator at once; a real fight still jumps out with its debrief.
       if (action === 'retreat-now') { if (g.practice) { g.ended = 'retreat'; finish(); return; } endGame('retreat'); }
+      // A real jump out from the menu still has to charge the drive.
+      if (action === 'spool-now') { togglePause(false); if (!g.spooling) toggleSpool(); }
       if (action === 'finish') finish();
       canvas.focus({ preventScroll: true });
     });
@@ -533,7 +540,7 @@ const ShipCombat = (() => {
       if (action === 'shield') toggleShield();
       else if (action === 'autofire') toggleAutofire();
       else if (action === 'missile') { fireMissile(g.player, playerTarget()); g.throwCharge = true; }
-      else if (action === 'jump' && !g.practice) toggleSpool();
+      else if (action === 'jump') toggleSpool();
       else if (!action && /^[1-9]$/.test(key)) toggleWeaponMode(Number(key) - 1);
     };
     addEventListener('keydown', g.onKey);
@@ -603,15 +610,15 @@ const ShipCombat = (() => {
       ctx.beginPath(); ctx.arc(px, py, radius, -Math.PI * .75, .05); ctx.stroke();
     }
     ctx.restore();
-    try { if (typeof paintBody === 'function') paintBody(ctx, px, py, R, m.planetType || 'Gas giant', m.ringId, null, true); } catch (error) { console.warn('Ring planet', error); }
+    if (!m.belt) try { if (typeof paintBody === 'function') paintBody(ctx, px, py, R, m.planetType || 'Gas giant', m.ringId, null, true); } catch (error) { console.warn('Ring planet', error); }
     // Night side: the star is off to the upper right, so the planet's far limb falls into shadow.
     const night = ctx.createRadialGradient(px + R * .45, py - R * .45, R * .2, px + R * .1, py - R * .1, R * 1.25);
     night.addColorStop(0, 'rgba(0,0,0,0)'); night.addColorStop(.65, 'rgba(2,4,10,.35)'); night.addColorStop(1, 'rgba(2,4,10,.92)');
-    ctx.save(); ctx.beginPath(); ctx.arc(px, py, R, 0, TAU); ctx.fillStyle = night; ctx.fill(); ctx.restore();
+    if (!m.belt) { ctx.save(); ctx.beginPath(); ctx.arc(px, py, R, 0, TAU); ctx.fillStyle = night; ctx.fill(); ctx.restore(); }
     ctx.save();
     for (let i = 0, n = Math.round(w * h / 420 * thick); i < n; i++) {
       const x = rand(0, w), y = rand(0, h), k = clamp(1 - Math.abs(Math.hypot(x - px, y - py) - here) / (R * .7), .15, 1);
-      if (Math.hypot(x - px, y - py) < R) continue;
+      if (!m.belt && Math.hypot(x - px, y - py) < R) continue;
       ctx.globalAlpha = rand(.08, .5) * k; ctx.fillStyle = Math.random() < .7 ? light : dark;
       const s = rand(.5, 1.8); ctx.fillRect(x, y, s, s);
     }
@@ -666,10 +673,14 @@ const ShipCombat = (() => {
   function toggleSpool() {
     if (g.ended) return;
     g.spooling = !g.spooling;
-    if (!g.spooling) g.spool = 0;
-    say(g.spooling ? 'Spooling the jump drive. Hold on for five seconds.' : 'Jump spool cancelled.');
+    g.spool = 0; g.spoolTick = 0;
+    const secs = spoolTime();
+    say(g.spooling ? 'Charging the jump drive. Hold on for ' + (secs === 4 ? 'four' : 'five') + ' seconds.' : 'Jump cancelled.');
+    if (g.spooling) Sound.tone(70, 140, .5, 'sawtooth', .05); else Sound.tone(300, 90, .3, 'sine', .05);
     syncButtons();
   }
+  // Mining craft keep the drive warm: a jump out of a ring charges a little faster than one out of a fight.
+  const spoolTime = () => g.mining ? 4 : 5;
   function togglePause(force) {
     if (!g || g.ended) return;
     g.paused = force ?? !g.paused;
@@ -678,7 +689,7 @@ const ShipCombat = (() => {
     if (g.paused) {
       panel.innerHTML = '<h2>' + (g.mining && g.practice ? 'Mining simulator' : g.practice ? 'Combat simulator' : 'Paused') + '</h2>' + controlsHelp() + '<div class="actions">' +
         '<button type="button" data-sc="resume" class="primary">Resume</button>' +
-        '<button type="button" data-sc="retreat-now">' + (g.practice ? 'End practice' : 'Emergency jump out') + '</button></div>';
+        (g.practice ? '<button type="button" data-sc="retreat-now">End practice</button>' : '<button type="button" data-sc="spool-now">Jump out</button>') + '</div>';
       panel.hidden = false;
       panel.querySelector('button').focus();
     } else { panel.hidden = true; g.last = performance.now(); g.dom.canvas.focus({ preventScroll: true }); }
@@ -689,10 +700,10 @@ const ShipCombat = (() => {
       ['Mouse', 'Aim turrets'], ['Left click', 'Hold to fire group 1'], ['Right click', 'Hold to fire group 2'], [k('shield'), 'Raise or lower shields'],
       ...(opts.fixed ? [['Fixed weapons', 'Aim with the bow']] : []), ...(opts.missile !== false ? [[k('missile'), opts.charge ? 'Throw a Seismic Charge' : 'Launch missile']] : []),
       ['1–9', 'Set a weapon to group 1, group 2 or auto'], [k('autofire'), 'Autofire all weapons'], ['Wheel', 'Zoom'],
-      ...(opts.scan ? [[k('scan'), 'Hold on a rock to scan it']] : []), ...(opts.jump !== false ? [[k('jump'), 'Spool jump drive to disengage']] : [])];
+      ...(opts.scan ? [[k('scan'), 'Hold on a rock to scan it']] : []), ...(opts.jump !== false ? [[k('jump'), 'Charge the jump drive and jump out']] : [])];
   }
   function controlsHelp() {
-    return '<dl class="sc-keys">' + controlsRows(g.binds, { fixed: g.player.weapons.some(w => w.fixed), missile: g.player.weapons.some(w => w.type === 'Missile' || w.gun.seismic), charge: g.player.weapons.some(w => w.gun.seismic), jump: !g.practice, scan: Boolean(g.mining) })
+    return '<dl class="sc-keys">' + controlsRows(g.binds, { fixed: g.player.weapons.some(w => w.fixed), missile: g.player.weapons.some(w => w.type === 'Missile' || w.gun.seismic), charge: g.player.weapons.some(w => w.gun.seismic), jump: true, scan: Boolean(g.mining) })
       .map(([k, v]) => '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>').join('') + '</dl>';
   }
 
@@ -734,7 +745,7 @@ const ShipCombat = (() => {
     for (const h of g.hostiles) if (h.hull <= 0 && !h.gone && h.kind !== 'Dummy') {
       h.gone = true; h.latched = null;
       const left = g.hostiles.filter(x => x.hull > 0).length;
-      if (left || g.mining) { boom(h.x, h.y, clamp(h.L / 220, .25, 1.6)); g.kills = (g.kills || 0) + 1; if (h.fauna === 'gnawer') say(left ? left + (left === 1 ? ' gnawer' : ' gnawers') + ' left.' : 'Swarm cleared.'); }
+      if (left || g.mining) { boom(h.x, h.y, clamp(h.L / 220, .25, 1.6)); g.kills = (g.kills || 0) + 1; if (h.kind === 'Pirate' && g.mining) { g.raidKills = (g.raidKills || 0) + 1; say(left ? 'Raider down. One more out there.' : 'Raiders destroyed. The ring is quiet again.'); } if (h.fauna === 'gnawer') say(left ? left + (left === 1 ? ' gnawer' : ' gnawers') + ' left.' : 'Swarm cleared.'); }
     }
     g.particles = g.particles.filter(q => (q.life -= dt) > 0);
     for (const q of g.particles) { q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 1 - dt * (q.drag ?? 1.5); q.vy *= 1 - dt * (q.drag ?? 1.5); }
@@ -742,7 +753,9 @@ const ShipCombat = (() => {
     for (const t of g.texts) t.y -= 26 * dt;
     g.shake = Math.max(0, g.shake - dt * 3);
     if (g.spooling && !g.ended) {
-      g.spool += dt / 5;
+      g.spool += dt / spoolTime();
+      // The drive whines higher as it charges.
+      if ((g.spoolTick -= dt) <= 0) { g.spoolTick = .3; Sound.tone(120 + g.spool * 700, 160 + g.spool * 900, .25, 'triangle', .035); }
       if (g.spool >= 1) endGame('retreat');
     }
     if (!g.ended) {
@@ -1258,11 +1271,7 @@ const ShipCombat = (() => {
   const PROSPECTOR_RANGE = 950, SCAN_RANGE = 900, SCAN_TIME = 1.1, BITE = 150;
   const hardWord = h => h < .5 ? 'crumbly' : h < .9 ? 'soft' : h < 1.45 ? 'firm' : h < 2 ? 'hard' : h < 2.7 ? 'very hard' : 'extremely hard';
   const mix = (a, b, k) => '#' + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - k) + parseInt(b.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('');
-  // Chunks sit in the rock's own turning frame.
-  function local(rock, x, y) {
-    const dx = x - rock.x, dy = y - rock.y, c = Math.cos(rock.a), s = Math.sin(rock.a);
-    return { x: dx * c + dy * s, y: -dx * s + dy * c };
-  }
+  // Chunks sit in the rock's own turning frame: local() above gives rocks x/y as well as a ship's f/s.
   function worldOf(rock, ch) {
     const c = Math.cos(rock.a), s = Math.sin(rock.a);
     return { x: rock.x + ch.x * c - ch.y * s, y: rock.y + ch.x * s + ch.y * c };
@@ -1391,22 +1400,94 @@ const ShipCombat = (() => {
     if (!m.ringId) for (let i = 0; i < 30 && !(i && read(m.ringId).length); i++) m.ringId = 'sim/' + Math.random().toString(36).slice(2);
     const bands = read(m.ringId);
     m.bands = bands;
-    for (let made = 0, tries = 0; made < kind.rocks && tries < kind.rocks * 60; tries++) {
-      // Mostly small rocks, a few big ones.
-      const size = (kind.size[0] + (kind.size[1] - kind.size[0]) * Math.random() ** 2.2) * def.size;
-      const a = rand(0, TAU), d = Math.sqrt(Math.random()) * 1800, x = Math.cos(a) * d, y = Math.sin(a) * d;
-      if (Math.hypot(x, y - 260) < 250 + size) continue;
-      if (g.rocks.some(o => Math.hypot(o.x - x, o.y - y) < o.r + size * 1.15 + 30)) continue;
-      g.rocks.push(makeRock(x, y, size, m.material, bands));
-      made++;
-    }
+    m.kindDef = kind; m.def = def;
+    // The band's shape comes from the ring itself: where it wanders, how wide it is, and where ringlet gaps cut through it.
+    const shape = seeded(hash01(m.ringId + '/' + (m.band ?? 0) + '/field-shape')), spec = FIELD[m.kind] || FIELD.narrow;
+    m.field = { half: spec.half * (.85 + shape() * .3), density: spec.density, wave: [700 + shape() * 900, 7000 + shape() * 8000, shape() * TAU],
+      gaps: Array.from({ length: 1 + Math.floor(shape() * 3) }, () => ({ at: (shape() * 1.6 - .8), w: 90 + shape() * 260 })) };
+    // The ship drops in on the band's centreline, so it starts among the rock.
+    m.cells = new Map(); m.cellAt = ''; m.unloadT = 0;
+    // Some runs draw pirates. The console passes the odds for this system; 'always' is the simulator's sure thing.
+    const odds = m.pirates === 'always' ? 1 : Number(m.pirates) || 0;
+    if (Math.random() < odds) m.raid = { at: m.pirates === 'always' ? rand(18, 32) : rand(35, 120), count: Math.random() < .35 ? 2 : 1 };
+    fillAround(0, 260);
     if (m.nest && m.material === 'Metallic' && g.rocks.length) {
       const nest = g.rocks.reduce((a, b) => b.area > a.area ? b : a);
       nest.nest = 10 + Math.floor(Math.random() * 9); nest.kind = 'Gnawer-riddled rock';
     }
     const scanKey = keyLabel(g.binds.scan);
     m.intro = 'Inside a ' + kind.name.toLowerCase() + ' of ' + m.material.toLowerCase() + ' rock. ' +
-      (g.player.prospector ? 'Your Prospector scans the rocks around you.' : 'Hold ' + scanKey + ' on a rock to scan it.') + ' Then bite it down.';
+      (g.player.prospector ? 'Your Prospector scans the rocks around you.' : 'Hold ' + scanKey + ' on a rock to scan it.') + ' Then bite it down. ' + keyLabel(g.binds.jump) + ' charges the jump drive when you are done.';
+  }
+  // ---------- The ring field ----------
+  // A ring is a long band of rock with no end in sight. It runs east–west through the ship's start, a few kilometres
+  // across, and is laid out cell by cell around the ship as it flies. A seeded noise field sets the density, so the band
+  // has dense clusters, thin patches and the odd boulder field; ringlet gaps cut clean lanes along it.
+  function hash01(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619);
+    h ^= h >>> 15; h = Math.imul(h, 2246822507); h ^= h >>> 13;
+    return (h >>> 0) / 4294967296;
+  }
+  function seeded(seed) {
+    let s = Math.floor(seed * 4294967296) >>> 0;
+    return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  }
+  function fieldNoise(id, x, y) {
+    const octave = (sx, sy, tag) => {
+      const gx = x / sx, gy = y / sy, ix = Math.floor(gx), iy = Math.floor(gy), s = t => t * t * (3 - 2 * t), fx = s(gx - ix), fy = s(gy - iy);
+      const v = (a, b) => hash01(id + tag + a + ',' + b);
+      const top = v(ix, iy) + (v(ix + 1, iy) - v(ix, iy)) * fx, bottom = v(ix, iy + 1) + (v(ix + 1, iy + 1) - v(ix, iy + 1)) * fx;
+      return top + (bottom - top) * fy;
+    };
+    return octave(2600, 1300, '/n1/') * .65 + octave(760, 520, '/n2/') * .35;
+  }
+  // The band's centreline wanders gently; it passes through the ship's drop point.
+  function bandCentre(x) {
+    const [amp, len, ph] = g.mining.field.wave;
+    return 260 + amp * (Math.sin(x / len + ph) - Math.sin(ph));
+  }
+  // How much rock sits at a point, 0 to about 2: thick in the band's middle, thinning to its edges, nothing in a gap.
+  function fieldDensity(x, y) {
+    const m = g.mining, f = m.field, dy = (y - bandCentre(x)) / f.half;
+    let k = clamp((1 - Math.abs(dy)) * 2.4, 0, 1);
+    for (const gap of f.gaps) k *= clamp((Math.abs(dy - gap.at) * f.half - gap.w * .5) / 120, 0, 1);
+    const n = fieldNoise(m.ringId + '/' + (m.band ?? 0), x, y), cluster = clamp((n - .18) / .45, 0, 1.7) ** 1.3;
+    return Math.max(k * cluster * 1.4 * f.density, Math.abs(dy) < 1.8 ? .03 : 0);
+  }
+  function fillCell(cx, cy) {
+    const m = g.mining, key = cx + ',' + cy;
+    if (m.cells.has(key)) return;
+    const rnd = seeded(hash01(m.ringId + '/' + (m.band ?? 0) + '/cell/' + key)), made = [], kind = m.kindDef, def = m.def;
+    m.cells.set(key, made);
+    // The old fixed disc held kind.rocks in about 10 km²; each cell holds its share of that at full density.
+    const perCell = kind.rocks / 1.02e7 * FIELD_CELL * FIELD_CELL;
+    for (let i = 0; i < 30; i++) {
+      const x = (cx + rnd()) * FIELD_CELL, y = (cy + rnd()) * FIELD_CELL, dense = fieldDensity(x, y);
+      if (rnd() > dense * perCell * 1.5 / 30) continue;
+      // Mostly small rocks; the densest clusters grow boulders.
+      const size = (kind.size[0] + (kind.size[1] - kind.size[0]) * rnd() ** (2.6 - Math.min(1, dense) * .9)) * def.size;
+      if (Math.hypot(x, y - 260) < 260 + size) continue;
+      if (g.rocks.some(o => Math.abs(o.x - x) < 400 && Math.hypot(o.x - x, o.y - y) < o.r + size * 1.15 + 30)) continue;
+      const rock = makeRock(x, y, size, m.material, m.bands);
+      rock.cell = key;
+      g.rocks.push(rock); made.push(rock);
+    }
+  }
+  // Lay out every cell within reach of the ship, and drop far cells nobody has touched (they come back the same).
+  function fillAround(x, y) {
+    const m = g.mining, cx = Math.floor(x / FIELD_CELL), cy = Math.floor(y / FIELD_CELL), here = cx + ',' + cy;
+    if (m.cellAt === here) return;
+    m.cellAt = here;
+    for (let j = -FIELD_REACH; j <= FIELD_REACH; j++) for (let i = -FIELD_REACH; i <= FIELD_REACH; i++) fillCell(cx + i, cy + j);
+    for (const [key, rocks] of m.cells) {
+      const [kx, ky] = key.split(',').map(Number);
+      if (Math.max(Math.abs(kx - cx), Math.abs(ky - cy)) <= FIELD_REACH + 3) continue;
+      if (rocks.some(rock => rock.touched || rock.nest)) continue;
+      const drop = new Set(rocks);
+      g.rocks = g.rocks.filter(rock => !drop.has(rock));
+      m.cells.delete(key);
+    }
   }
   // Each point of damage wears a chunk down faster with a mining tool than with a gun, and hard rock gives way slowly.
   // The hit knocks a small rock about and throws grit back at the shooter.
@@ -1420,7 +1501,7 @@ const ShipCombat = (() => {
       for (const c of rock.chunks) { const d = Math.hypot(q.x - c.x, q.y - c.y); if (d < bd) { bd = d; ch = c; } }
     }
     const amount = damage * tool * BITE / rock.hardness ** 1.4, removed = Math.min(ch.hp, amount);
-    ch.hp -= amount; ch.flash = 1; rock.flash = 1;
+    ch.hp -= amount; ch.flash = 1; rock.flash = 1; rock.touched = true;
     g.lastBite = { x, y };
     const sp = Math.hypot(src.vx || 0, src.vy || 0);
     if (sp) {
@@ -1583,7 +1664,7 @@ const ShipCombat = (() => {
     return rock.kind + ': ' + rock.minerals.map(m => m.mineral + (m.share < .5 ? ' (trace)' : '')).join(' · ') + ' · ' + Math.round(rock.richness * 100) + '% ore · ' + hardWord(rock.hardness);
   }
   function reveal(rock, quiet) {
-    rock.scanned = true; rock.revealT = g.t;
+    rock.scanned = true; rock.touched = true; rock.revealT = g.t;
     paintRock(rock);
     if (!quiet) { say(describe(rock)); Sound.tone(700, 1100, .15, 'sine', .05); }
   }
@@ -1617,16 +1698,18 @@ const ShipCombat = (() => {
   }
   function mineStep(dt) {
     const p = g.player, b = g.binds;
+    fillAround(p.x, p.y);
     for (const rock of g.rocks) {
+      // Rock far from the ship sleeps until it comes back into range.
+      if (Math.abs(rock.x - p.x) > 3600 || Math.abs(rock.y - p.y) > 3600) continue;
       rock.x += rock.vx * dt; rock.y += rock.vy * dt; rock.a += rock.va * dt;
       rock.flash = Math.max(0, rock.flash - dt * 4);
       for (const ch of rock.chunks) if (ch.flash > 0) ch.flash = Math.max(0, ch.flash - dt * 5);
       // Ring rock is nearly still: anything knocked loose settles back to a slow drift.
       if (Math.hypot(rock.vx, rock.vy) > 8) { rock.vx *= 1 - dt * .25; rock.vy *= 1 - dt * .25; }
       if (Math.abs(rock.va) > .1) rock.va *= 1 - dt * .3;
-      const d = Math.hypot(rock.x, rock.y);
-      if (d > 2500) { rock.vx -= rock.x / d * 20 * dt; rock.vy -= rock.y / d * 20 * dt; }
       if (p.hull > 0) bump(p, rock);
+      for (const h of g.hostiles) if (h.hull > 0 && !h.fauna && Math.abs(h.x - rock.x) < rock.r + 300) bump(h, rock);
     }
     for (const c of g.charges) {
       if (!c.rock.gone) { const a = c.rock.a + c.a; c.x = c.rock.x + Math.cos(a) * c.d; c.y = c.rock.y + Math.sin(a) * c.d; }
@@ -1690,6 +1773,27 @@ const ShipCombat = (() => {
       if (close) wake(rock);
     }
     g.lastBite = null;
+    raidStep();
+  }
+  // Pirates watch the rings for miners. A raid shows on long-range scan a few seconds out, then comes in from the dark.
+  function raidStep() {
+    const m = g.mining, raid = m.raid, p = g.player;
+    if (!raid || raid.done || g.ended || p.hull <= 0) return;
+    if (!raid.warned && g.t >= raid.at - 9) {
+      raid.warned = true; raid.from = rand(0, TAU);
+      say('Drive flare on long-range scan: ' + (raid.count > 1 ? 'pirates' : 'a pirate') + ' inbound. Jump out or get ready to fight.');
+      Sound.tone(880, 660, .35, 'square', .06); setTimeout(() => g && Sound.tone(880, 660, .35, 'square', .06), 450);
+    }
+    if (g.t < raid.at) return;
+    raid.done = true;
+    const state = g.options.state;
+    for (let i = 0; i < raid.count; i++) {
+      const cls = i ? ENEMY_CLASSES.Pirate[0] : pickClass('Pirate', state, g.practice), c = enemyCraft('Pirate', cls);
+      const a = raid.from + (i ? .35 : 0), d = 1500 + i * 220;
+      Object.assign(c, { x: p.x + Math.cos(a) * d, y: p.y + Math.sin(a) * d, a: a + Math.PI, vx: -Math.cos(a) * 160, vy: -Math.sin(a) * 160 });
+      g.hostiles.push(c);
+    }
+    say(g.hostiles.find(h => h.kind === 'Pirate')?.intro || 'Pirates inbound.');
   }
 
   function float(x, y, value, color) {
@@ -1740,12 +1844,16 @@ const ShipCombat = (() => {
       for (let i = 0; i < (swarm ? 1 : 5); i++) setTimeout(() => g && boom(e.x + rand(-30, 30) * e.L / 200, e.y + rand(-30, 30) * e.L / 200, (1 + i * .2) * clamp(e.L / 220, .4, 2.2)), i * 260);
     }
     if (outcome === 'defeat') { say('Hull failure. Emergency jump.'); boom(p.x, p.y, .8); }
-    if (outcome === 'retreat') { say(g.mining && g.practice ? 'Mining run ended.' : g.practice ? 'Practice ended.' : 'Jump drive engaged.'); Sound.tone(80, 900, .8, 'sawtooth', .1); }
+    if (outcome === 'retreat') { say(g.spooling || g.spool >= 1 ? 'Jump drive engaged.' : g.mining && g.practice ? 'Mining run ended.' : g.practice ? 'Practice ended.' : 'Jump drive engaged.'); Sound.tone(80, 900, .8, 'sawtooth', .1); }
   }
   const haulText = haul => Object.entries(haul).sort((a, b) => b[1] - a[1]).map(([mineral, n]) => n + ' × ' + mineral).join(', ');
   function showResult() {
     const p = g.player, hull = Math.ceil(Math.max(1, p.hull)) + '/' + p.hullMax, haul = haulText(g.haul);
     const text = g.mining && g.practice ? ['Mining run over', (haul ? 'Hauled ' + haul + '. ' : 'Nothing hauled. ') + (g.kills ? 'Gnawers killed: ' + g.kills + '. ' : '') + 'Nothing is saved from the simulator.']
+      : g.mining ? {
+        retreat: ['Back in orbit', (haul ? 'Hauled ' + haul + '. It loads into the freight hold when you return to the console. ' : 'Nothing hauled. ') + (g.raidKills ? 'Raiders destroyed: ' + g.raidKills + '. ' : '') + 'Hull ' + hull + '.'],
+        defeat: ['Emergency jump', 'Hull failure. The haul was lost and the ship escaped with 1 hull. Land at homebase or a port for repairs.'],
+      }[g.ended] || ['Back in orbit', 'Hull ' + hull + '.']
       : g.practice ? ['Practice over', g.kills ? (g.enemy?.kind === 'Dummy' ? 'Dummies destroyed: ' : 'Kills: ') + g.kills + '.' : 'Nothing is saved from the simulator.'] : {
       victory: ['Patrol defeated', 'Salvage is loaded when you return to the console. Hull ' + hull + '.'],
       defeat: ['Emergency jump', 'The ship escaped with 1 hull. Land at homebase or a port for repairs.'],
@@ -1759,6 +1867,7 @@ const ShipCombat = (() => {
   function finish() {
     if (!g) return;
     const result = { outcome: g.ended || 'retreat', hull: Math.max(1, Math.ceil(g.player.hull)), absorbed: Math.round(g.absorbed), ammo: { ...g.player.ammo }, haul: { ...g.haul } };
+    result.raidKills = g.raidKills || 0; result.raiders = g.mining?.raid?.done ? g.mining.raid.count : 0;
     const callback = g.practice ? null : g.options.onEnd;
     close();
     callback?.(result);
@@ -2332,7 +2441,7 @@ const ShipCombat = (() => {
     }
     if (g.spooling) {
       ctx.fillStyle = '#c9d4e4'; ctx.font = '600 12px system-ui,sans-serif';
-      ctx.fillText('Jump drive spooling', w / 2, h - 46);
+      ctx.fillText('Jump drive charging · ' + Math.max(0, Math.ceil((1 - g.spool) * spoolTime())) + ' s', w / 2, h - 46);
       bar(ctx, w / 2 - 90, h - 40, 180, 6, g.spool, '#b9a6ff');
     }
     if (g.t < g.hintUntil && !g.ended) {
@@ -2436,6 +2545,7 @@ const ShipCombat = (() => {
       choose('kind', pick.kind, Object.entries(RING_KINDS).map(([id, k]) => [id, k.name + (id === 'debris' ? ' · dust' : '')]), 'Ring type') +
       '<label><span>Gnawer nest</span><select data-mine="nest"' + (material !== 'Metallic' ? ' disabled' : '') + '>' +
       '<option value=""' + (!pick.nest ? ' selected' : '') + '>No nest</option><option value="1"' + (pick.nest ? ' selected' : '') + '>Nest</option></select></label>' +
+      choose('pirates', pick.pirates || 'chance', [['none', 'No pirates'], ['chance', 'Pirate chance'], ['always', 'Pirates come']], 'Pirates') +
       '</div><p class="subtle">' + material + ' rock carries ' + Object.keys(ROCK[material].minerals).join(', ') + '.' + (material !== 'Metallic' ? ' Gnawer nests live in Metallic rings.' : '') + '</p>' +
       '<div class="actions"><button type="button" class="primary" data-mine-go>Start mining run</button></div>' +
       '<p class="subtle">Mining kit in the practice loadout: ' + (tools.join(', ') || 'none, so only your guns will chip the rock') + '. ' +
@@ -2512,7 +2622,8 @@ const ShipCombat = (() => {
     root.querySelector('[data-mine-go]')?.addEventListener('click', () => {
       const pick = settings().mining, material = pick.kind === 'debris' ? 'Dusty' : pick.material;
       open({ state: simSubject(state, settings().loadout), scene, practice: 'mining',
-        mining: { material, kind: pick.kind, nest: pick.nest && material === 'Metallic', planetType: material === 'Icy' ? 'Ice giant' : 'Gas giant' } });
+        mining: { material, kind: pick.kind, nest: pick.nest && material === 'Metallic', planetType: material === 'Icy' ? 'Ice giant' : 'Gas giant',
+          pirates: pick.pirates === 'always' ? 'always' : pick.pirates === 'none' ? 0 : .35 } });
     });
     root.querySelectorAll('[data-sim]').forEach(button => button.onclick = () => {
       const kind = button.dataset.sim;

@@ -851,6 +851,47 @@ function combatScene(){
   try{if(type&&compactMotionType(type))active=blackHoleActive(worldStore.surveyed(state.seed,star)??star);}catch{}
   return {id:star.id,name:star.name,type,active};
 }
+// The bands of a ring the ship can drop into: one per band, so a two-band ring offers two.
+function ringDropBands(object){
+  if(object.parentKey==='disk')return [{material:'Rocky',label:'Drop down to the asteroid belt'}];
+  const planet=object.planet,kind=planet&&visiblePlanetRings(planet.rings,planet.name,planet.type);
+  if(!kind)return [];
+  const bands=ringBandLayout(kind,planet.name,planet.type);
+  const names=bands.length===2?['inner','outer']:bands.length===3?['inner','middle','outer']:[''];
+  return bands.map((band,i)=>({material:band.material,kind,label:'Drop down to '+(names[i]?'the '+names[i]+' ':'the ')+band.material.toLowerCase()+' ring'}));
+}
+function ringDropBlocked(){
+  if(state.battle)return 'Finish the engagement first.';
+  if(state.scoop)return 'Finish or cancel fuel collection first.';
+  if(state.interstice)return 'Leave In-Between first.';
+  if(state.home?.docked||state.portDock)return 'Undock before dropping into the ring.';
+  return '';
+}
+function ringDropControls(object){
+  const bands=ringDropBands(object),blocked=ringDropBlocked();
+  if(!bands.length)return '';
+  return '<div class="ring-extraction-controls ring-drop-controls">'+bands.map((band,i)=>
+    '<button type="button" data-ring-drop="'+i+'"'+(blocked?' disabled':'')+'>'+band.label+'</button>').join('')+
+    '<small>'+(blocked||'Fly the ring yourself: scan rocks, cut them down and jump out with the ore. Pirates sometimes hunt miners.')+'</small></div>';
+}
+// Pirates patrol where they are known to be; elsewhere they still roam, and public depots are watched.
+function ringPirateOdds(star){
+  if(star.id.endsWith(':0'))return .05;
+  return star.encounter==='Pirate'&&!(state.victories||[]).includes(star.id)?.5:.15;
+}
+function dropToRing(star,object,bandIndex){
+  if(ShipCombat.active||ringDropBlocked())return;
+  const band=ringDropBands(object)[bandIndex];
+  if(!band)return;
+  const belt=object.parentKey==='disk',index=belt?null:Number(object.parentKey.split('-')[1]);
+  const ringId=star.id+'/'+(belt?'ring-disk':'ring-body-'+index);
+  const nest=band.material==='Metallic'&&F.random(ringId+'/'+bandIndex+'/gnawer-nest/'+Math.floor(Date.now()/3600000))<.3;
+  ShipCombat.open({state,scene:combatScene(),mining:{material:band.material,kind:belt?'broad':band.kind,ringId,band:bandIndex,nest,belt,
+    pirates:ringPirateOdds(star),planetType:object.planet?.type||'Gas giant'},onEnd:result=>{
+    change({type:'ring-mine',...(belt?{target:'belt'}:{index}),band:bandIndex,outcome:result.outcome,hull:result.hull,ammo:result.ammo,
+      haul:result.haul,raidKills:result.raidKills,raiders:result.raiders});
+  }});
+}
 function openCockpitCombat(){
   if(!state.battle||ShipCombat.active)return;
   ShipCombat.open({state,enemy:state.battle.enemy,scene:combatScene(),onEnd:result=>{
@@ -2171,7 +2212,8 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
       '<canvas class="ring-spectrum" id="ring-spectrum" width="640" height="58" role="img" aria-label="Spectrum peaks represent material concentrations"></canvas>'+
       '<div class="ring-frequency-track"><input id="ring-frequency" type="range" min="0" max="100" step="0.1" value="0"></div>'+
       (extract?'<div class="ring-extraction-controls">'+(mineableBelt&&!miningTool?'<small>Fit a Mining Laser or Large Mining Drill to mine this belt.</small>':
-        '<button id="ring-extract" type="button" disabled>Extract mineral</button>'+(miningTool?'<small>'+miningTool.name+' · +'+miningTool.miningYield+' units per pocket</small>':''))+'</div>':'')+'</div>';
+        '<button id="ring-extract" type="button" disabled>Extract mineral</button>'+(miningTool?'<small>'+miningTool.name+' · +'+miningTool.miningYield+' units per pocket</small>':''))+'</div>':'')+
+      (extract?ringDropControls(object):'')+'</div>';
     return '<section class="orbital-focus">'+canvas.replace('</canvas>','</canvas>'+systemReadout()+scan)+'</section>';
   }
   if(object){
@@ -2522,6 +2564,7 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
     const camera=object.planet?planetRingCamera(width,height,object.planet):null;
     const stellarDisk=object.parentKey==='disk';
     const extractor=$('ring-extract');
+    document.querySelectorAll('[data-ring-drop]').forEach(button=>button.onclick=()=>dropToRing(star,object,Number(button.dataset.ringDrop)));
     if(extractor)extractor.onclick=()=>change({type:'ring-extract',
       ...(stellarDisk?{target:'belt'}:{index:Number(object.parentKey.split('-')[1])}),frequency:Number(slider.value)});
     const asteroidBelt=stellarDisk&&star.disk==='asteroid-belt';

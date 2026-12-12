@@ -89,7 +89,7 @@
   const sum=list=>(list||[]).reduce((a,b)=>a+(Number(b)||0),0);
   const goods=cargo=>Object.values(cargo?.goods||{}).reduce((a,b)=>a+(Number(b)||0),0);
   const people=s=>(s.passengerGroups||[]).reduce((a,group)=>a+(group.people||0),0);
-  const mining=new Set(['mine','ring-extract','sample-comet','scoop-finish','scoop-cancel','base-tool','base-drop']);
+  const mining=new Set(['mine','ring-extract','ring-mine','sample-comet','scoop-finish','scoop-cancel','base-tool','base-drop']);
   // Called once per accepted command with the state before and after it. Mutates and returns `after`.
   function award(before,after,command,wallet){
     const type=String(command?.type||'');
