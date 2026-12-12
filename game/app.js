@@ -3078,7 +3078,9 @@ function systemArt(star, surveyed) {
     : compactMode==='disk' ? horizonRadius
     : star.systemKind==='double_neutron_star' ? 4.9/framing
     : compactMode ? (compactMode==='polar'?4.9:8.85)*compactFraming/framing : starRadius;
-  const referenceDiameter=star.diameterKm??1391410;
+  // Binary shadows are enlarged for visibility. Use at least one solar diameter
+  // for the planet comparison, then apply the same 1:10 floor to the primary shadow.
+  const referenceDiameter=binaryHole?Math.max(1391410,star.diameterKm??0):(star.diameterKm??1391410);
   const bodies = star.planets.map((planet, i) => {
     const orbit = diskRadius ? diskRadius*cradleOrbit(planet,star,i) : orbitStart + i * orbitStep;
     const normalRadius=F.giantBody(planet.type)?5:3.4;
