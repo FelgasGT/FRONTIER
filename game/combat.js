@@ -1170,6 +1170,7 @@ const ShipCombat = (() => {
           if (!s.burst && !s.seismic) biteRock(rock, s.x, s.y, s.damage, s);
         }
       }
+      if (s.seismic && !onScreen(s.x, s.y, 30)) { chargeLost(); continue; }
       if (s.seismic && (hit || s.life <= 0)) { if (rock) plant(s, rock); else detonate(s.x, s.y, null); continue; }
       if (s.burst && (hit || s.life <= 0)) { burst(s, struck || targets[0] || null); continue; }
       if (!hit && s.life > 0) out.push(s);
@@ -1456,6 +1457,8 @@ const ShipCombat = (() => {
       gaps: Array.from({ length: 1 + Math.floor(shape() * 3) }, () => ({ at: (shape() * 1.6 - .8), w: 90 + shape() * 260 })) };
     // The ship drops in on the band's centreline, so it starts among the rock.
     m.cells = new Map(); m.cellAt = ''; m.unloadT = 0;
+    const Ports = globalThis.FrontierPorts, st = g.options.state;
+    m.hold = { room: Ports ? Math.max(0, Ports.freightLimit(st) - Ports.freightUsed(st)) : 60, used: 0, units: 0 };
     // Some runs draw pirates. The console passes the odds for this system; 'always' is the simulator's sure thing.
     const odds = m.pirates === 'always' ? 1 : Number(m.pirates) || 0;
     if (Math.random() < odds) {
@@ -1687,6 +1690,17 @@ const ShipCombat = (() => {
     }
     return made;
   }
+  // A charge goes inert once it is out of sight, so nothing blows up where the pilot cannot see it.
+  function onScreen(x, y, pad = 0) {
+    const c = g.cam;
+    if (!c) return true;
+    return Math.abs((x - c.x) * c.scale) <= g.w / 2 + pad && Math.abs((y - c.y) * c.scale) <= g.h / 2 + pad;
+  }
+  function chargeLost() {
+    if (g.t - (g.chargeLostT ?? -9) > 2) say('Seismic Charge out of sight: disarmed.');
+    g.chargeLostT = g.t;
+    Sound.tone(500, 180, .2, 'sine', .04);
+  }
   function plant(s, rock) {
     g.charges.push({ rock, a: Math.atan2(s.y - rock.y, s.x - rock.x) - rock.a, d: Math.hypot(s.x - rock.x, s.y - rock.y), fuse: CHARGE_FUSE, beep: CHARGE_FUSE, x: s.x, y: s.y });
     Sound.tone(1200, 1200, .05, 'square', .035);
@@ -1706,6 +1720,14 @@ const ShipCombat = (() => {
         const dx = rock.x - x, dy = rock.y - y, k = Math.hypot(dx, dy) || 1, push = 900 * (1 - d / BLAST) / Math.sqrt(rock.mass);
         rock.vx += dx / k * push; rock.vy += dy / k * push;
       }
+    }
+    // Other charges nearby are torn off their rock and thrown with the blast; their fuses keep running.
+    for (const c of g.charges) {
+      const dx = c.x - x, dy = c.y - y, d = Math.hypot(dx, dy);
+      if (d > BLAST) continue;
+      const k = d || 1, push = 280 * (1 - d / BLAST) + 40;
+      c.rock = null; c.loose = .35;
+      c.vx = (c.vx || 0) + (d ? dx / k : Math.cos(rand(0, TAU))) * push; c.vy = (c.vy || 0) + (d ? dy / k : Math.sin(rand(0, TAU))) * push;
     }
     // Stand too close and the blast catches you as well.
     for (const c of [g.player, ...g.hostiles]) {
@@ -1779,13 +1801,21 @@ const ShipCombat = (() => {
       for (const h of g.hostiles) if (h.hull > 0 && !h.fauna && Math.abs(h.x - rock.x) < rock.r + 300) bump(h, rock);
     }
     for (const c of g.charges) {
-      if (!c.rock.gone) { const a = c.rock.a + c.a; c.x = c.rock.x + Math.cos(a) * c.d; c.y = c.rock.y + Math.sin(a) * c.d; }
+      if (c.rock && !c.rock.gone) { const a = c.rock.a + c.a; c.x = c.rock.x + Math.cos(a) * c.d; c.y = c.rock.y + Math.sin(a) * c.d; }
+      else {
+        // Knocked loose, it tumbles with the blast and sticks to the next rock it meets.
+        c.rock = null; c.x += (c.vx || 0) * dt; c.y += (c.vy || 0) * dt; c.vx = (c.vx || 0) * (1 - dt * 1.2); c.vy = (c.vy || 0) * (1 - dt * 1.2);
+        const hit = (c.loose -= dt) <= 0 && rockAt(c.x, c.y);
+        if (hit) { c.rock = hit; c.a = Math.atan2(c.y - hit.y, c.x - hit.x) - hit.a; c.d = Math.hypot(c.x - hit.x, c.y - hit.y); c.vx = c.vy = 0; }
+      }
+      if (!onScreen(c.x, c.y, 30)) { c.disarmed = true; continue; }
       c.fuse -= dt;
       if (c.fuse > 0 && c.fuse <= c.beep) { c.beep = c.fuse > 1 ? Math.ceil(c.fuse) - 1 : c.fuse - .25; Sound.tone(c.fuse > 1 ? 1100 : 1500, c.fuse > 1 ? 1100 : 1500, .06, 'square', .04); }
     }
+    if (g.charges.some(c => c.disarmed)) { g.charges = g.charges.filter(c => !c.disarmed); chargeLost(); }
     const due = g.charges.filter(c => c.fuse <= 0);
     g.charges = g.charges.filter(c => c.fuse > 0);
-    for (const c of due) detonate(c.x, c.y, c.rock.gone ? null : c.rock);
+    for (const c of due) detonate(c.x, c.y, c.rock && !c.rock.gone ? c.rock : null);
     if (g.waves) g.waves = g.waves.filter(w => (w.t += dt) < WAVE_TIME);
     for (const f of g.frags) { f.x += f.vx * dt; f.y += f.vy * dt; f.a += f.va * dt; f.vx *= 1 - dt * .8; f.vy *= 1 - dt * .8; f.life -= dt; }
     g.frags = g.frags.filter(f => f.life > 0);
@@ -1794,13 +1824,15 @@ const ShipCombat = (() => {
     g.ore = g.ore.filter(o => {
       o.t += dt;
       const dx = p.x - o.x, dy = p.y - o.y, d = Math.hypot(dx, dy) || 1;
-      if (p.hull > 0 && d < reach && o.t > .35) {
+      if (p.hull > 0 && d < reach && o.t > .35 && holdTakes(o.mineral)) {
         const pull = 900 * (1 - d / reach) + 220;
         o.vx += dx / d * pull * dt; o.vy += dy / d * pull * dt; o.vx *= 1 - dt * 2; o.vy *= 1 - dt * 2;
       } else { o.vx *= 1 - dt * .6; o.vy *= 1 - dt * .6; }
       o.x += o.vx * dt; o.y += o.vy * dt;
-      if (p.hull > 0 && d < mouth && o.t > .35) {
+      if (p.hull > 0 && d < mouth && o.t > .35 && holdTakes(o.mineral)) {
         g.haul[o.mineral] = (g.haul[o.mineral] || 0) + 1;
+        g.mining.hold.used += mineralVolume(o.mineral); g.mining.hold.units++;
+        if (!holdTakes(o.mineral) && !g.mining.hold.told) { g.mining.hold.told = true; say('Freight hold full. Jump out to unload.'); }
         float(p.x, p.y - p.L * .45, 1, o.color);
         if (g.t - (g.oreTick || 0) > .06) { g.oreTick = g.t; Sound.tone(1500, 1900, .05, 'sine', .025); }
         return false;
@@ -1871,6 +1903,46 @@ const ShipCombat = (() => {
     say(g.hostiles.find(h => h.kind === 'Pirate')?.intro || 'Pirates inbound.');
   }
 
+  const RUN_CAP = 120;
+  const mineralVolume = mineral => globalThis.FrontierPorts?.goods.find(item => item.name === mineral)?.volume || 1;
+  function holdTakes(mineral) {
+    const h = g.mining?.hold;
+    return !h || h.units < RUN_CAP && h.used + mineralVolume(mineral) <= h.room;
+  }
+  // ---------- Mineral icons ----------
+  // A small glyph per mineral, shaped by its ring material and coloured like the ore: a six-sided crystal for ice,
+  // a cut gem for rock, an ingot for metal and a cluster of grains for dust.
+  // Icons that would look alike get colours of their own.
+  const ICON_TINT = { 'Water ice': '#a9dcff', 'Ammonia ice': '#d4c4ff', 'Methane ice': '#bdf0d2', 'Iron–nickel alloy': '#8f949f', 'Platinum-group metals': '#f4f6ff' };
+  const materialOf = mineral => Object.keys(ROCK).find(m => mineral in ROCK[m].minerals) || 'Rocky';
+  function mineralIcon(ctx, x, y, s, mineral) {
+    const col = ICON_TINT[mineral] || MINERAL_TINT[mineral] || '#ffd27a', dark = mix(col, '#000000', .55), lite = mix(col, '#ffffff', .55), mat = materialOf(mineral);
+    ctx.save(); ctx.translate(x, y); ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(.8, s * .12); ctx.strokeStyle = dark;
+    const poly = (pts, fill) => { ctx.beginPath(); pts.forEach(([a, b], i) => i ? ctx.lineTo(a * s, b * s) : ctx.moveTo(a * s, b * s)); ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); };
+    if (mat === 'Icy') {
+      const hex = Array.from({ length: 6 }, (_, i) => [Math.cos(i * Math.PI / 3 + Math.PI / 6) * .95, Math.sin(i * Math.PI / 3 + Math.PI / 6) * .95]);
+      poly(hex, col); ctx.stroke();
+      poly([[0, 0], hex[3], hex[4], hex[5]], lite);
+      ctx.globalAlpha = .7; ctx.beginPath(); for (const [a, b] of hex) { ctx.moveTo(0, 0); ctx.lineTo(a * s, b * s); } ctx.stroke();
+    } else if (mat === 'Metallic') {
+      poly([[-1, .55], [1, .55], [.7, -.05], [-.7, -.05]], col); ctx.stroke();
+      poly([[-.7, -.05], [.7, -.05], [.45, -.5], [-.45, -.5]], lite); ctx.stroke();
+    } else if (mat === 'Dusty') {
+      for (const [a, b, r] of [[-.45, .3, .5], [.45, .35, .45], [0, -.35, .5]]) { ctx.beginPath(); ctx.arc(a * s, b * s, r * s, 0, TAU); ctx.fillStyle = col; ctx.fill(); ctx.stroke(); ctx.globalAlpha = .6; disc(ctx, (a - .15) * s, (b - .15) * s, r * s * .35, lite); ctx.globalAlpha = 1; }
+    } else {
+      poly([[0, -1], [.85, -.25], [.55, .9], [-.55, .9], [-.85, -.25]], col); ctx.stroke();
+      poly([[0, -1], [.85, -.25], [0, .05], [-.85, -.25]], lite);
+      ctx.globalAlpha = .6; ctx.beginPath(); ctx.moveTo(0, .05 * s); ctx.lineTo(0, .9 * s); ctx.stroke();
+    }
+    ctx.restore();
+  }
+  // The same icon as an image, for the console.
+  const iconURLs = {};
+  function mineralIconURL(mineral, size = 16) {
+    const key = mineral + '/' + size;
+    if (!iconURLs[key]) { const c = document.createElement('canvas'), k = 2; c.width = c.height = size * k; const x = c.getContext('2d'); x.scale(k, k); mineralIcon(x, size / 2, size / 2, size * .42, mineral); iconURLs[key] = c.toDataURL(); }
+    return iconURLs[key];
+  }
   function float(x, y, value, color) {
     if (value < .05) return;
     const t = g.texts.find(t => t.color === color && Math.hypot(t.x - x, t.y - y) < 40 && t.life > .55);
@@ -2215,8 +2287,10 @@ const ShipCombat = (() => {
       const fresh = clamp((g.t - (r.revealT ?? -9)) * 2, 0, 1);
       ctx.globalAlpha = (r === rock ? 1 : .75) * fresh;
       const tag = r.minerals.length ? r.minerals[0].mineral + ' ' + Math.round(r.richness * 100) + '%' : 'Barren';
-      ctx.fillStyle = '#000a'; ctx.fillText(tag, r.x + px, r.y + r.r + 16 * px + px);
-      ctx.fillStyle = r.minerals.length ? '#bff5c6' : '#9aa8bd'; ctx.fillText(tag, r.x, r.y + r.r + 16 * px);
+      const shift = r.minerals.length ? 8 * px : 0;
+      ctx.fillStyle = '#000a'; ctx.fillText(tag, r.x + shift + px, r.y + r.r + 16 * px + px);
+      ctx.fillStyle = r.minerals.length ? '#bff5c6' : '#9aa8bd'; ctx.fillText(tag, r.x + shift, r.y + r.r + 16 * px);
+      if (r.minerals.length) mineralIcon(ctx, r.x + shift - ctx.measureText(tag).width / 2 - 8 * px, r.y + r.r + 12 * px, 5.5 * px, r.minerals[0].mineral);
     }
     ctx.restore();
   }
@@ -2630,13 +2704,18 @@ const ShipCombat = (() => {
       ctx.fillText(line, ex, ey + 40);
     }
     const rows = Object.entries(g.haul).sort((a, b) => b[1] - a[1]);
-    const hw = 200, hx = w - hw - 16, hy = 64, total = rows.reduce((s, [, n]) => s + n, 0);
-    ctx.fillStyle = '#0a1019c0'; ctx.fillRect(hx - 8, hy - 18, hw + 16, 30 + 16 * Math.max(1, rows.length));
-    ctx.textAlign = 'left'; ctx.fillStyle = '#ffd59a'; ctx.fillText('Ore hold · ' + total + ' units', hx, hy);
+    const hw = 200, hx = w - hw - 16, hy0 = 64, total = rows.reduce((s, [, n]) => s + n, 0), hold = g.mining.hold;
+    ctx.fillStyle = '#0a1019c0'; ctx.fillRect(hx - 8, hy0 - 18, hw + 16, 44 + 16 * Math.max(1, rows.length));
+    const room = Math.max(1, Math.min(hold.room, RUN_CAP)), fill = hold.room ? clamp(Math.max(hold.used / hold.room, hold.units / RUN_CAP), 0, 1) : 1;
+    ctx.textAlign = 'left'; ctx.fillStyle = '#ffd59a'; ctx.fillText('Ore hold', hx, hy0);
+    ctx.textAlign = 'right'; ctx.fillStyle = fill >= 1 ? '#ff8a7a' : '#c9d4e4'; ctx.fillText(fill >= 1 ? 'Full' : Math.round(fill * 100) + '% · ' + hold.used + '/' + room, hx + hw, hy0); ctx.textAlign = 'left';
+    ctx.fillStyle = '#ffffff1f'; ctx.fillRect(hx, hy0 + 6, hw, 6);
+    ctx.fillStyle = fill >= 1 ? '#ff6a5a' : fill > .8 ? '#ffb257' : '#7fd88f'; ctx.fillRect(hx, hy0 + 6, hw * fill, 6);
+    const hy = hy0 + 14;
     ctx.fillStyle = '#c9d4e4';
     if (!rows.length) { ctx.fillStyle = '#7c8799'; ctx.fillText('Empty', hx, hy + 18); }
     rows.forEach(([mineral, n], i) => {
-      disc(ctx, hx + 4, hy + 14 + i * 16, 3.5, MINERAL_TINT[mineral] || '#ffd27a');
+      mineralIcon(ctx, hx + 5, hy + 13 + i * 16, 5.5, mineral);
       ctx.fillStyle = '#c9d4e4'; ctx.fillText(mineral, hx + 14, hy + 18 + i * 16);
       ctx.textAlign = 'right'; ctx.fillText(String(n), hx + hw, hy + 18 + i * 16); ctx.textAlign = 'left';
     });
@@ -2858,5 +2937,5 @@ const ShipCombat = (() => {
     },
     paint:(ctx,ship)=>drawCraft(ctx,ship,true),
   };
-  return { open, close, renderPractice, landingFlight, get active() { return Boolean(g); }, get session() { return g; } };
+  return { open, close, renderPractice, landingFlight, mineralIconURL, get active() { return Boolean(g); }, get session() { return g; } };
 })();

@@ -2465,7 +2465,12 @@ function wireRingScanner(slider,populations,ringId,stellarDisk) {
     output.hidden=!target;
     if($('ring-extract'))$('ring-extract').disabled=!target;
     const result=target?target.mineral+' · '+target.material+' '+(stellarDisk?'disk':'ring')+' · '+Math.round(target.concentration*100)+'%':'';
-    if(output.textContent!==result)output.textContent=result;
+    if(output.dataset.text!==result){
+      output.dataset.text=result;
+      // The mineral's icon leads the reading, the same glyph the mining hold uses.
+      const icon=target&&ShipCombat.mineralIconURL?Object.assign(new Image(16,16),{src:ShipCombat.mineralIconURL(target.mineral),alt:'',className:'mineral-icon'}):null;
+      output.replaceChildren(...(icon?[icon]:[]),document.createTextNode(result));
+    }
   };
   slider.oninput=()=>tune(true);
   tune(false);

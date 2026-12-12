@@ -2108,6 +2108,7 @@ dialog.orbital-photo::backdrop { background:#03060e; }
 .ship-deck-mounts .ship-mount-label{color:#ffe0aa}
 .ring-extraction-controls{display:flex;flex-flow:row wrap;align-items:center;gap:.45rem}
 .ring-extraction-controls small{color:#c6d9e8;font-size:.73rem}
+.mineral-icon{width:16px;height:16px;vertical-align:-3px;margin-right:.3rem}
 .ship-mount-label{
   position:absolute;bottom:calc(100% + 3px);left:50%;transform:translateX(-50%);
   width:max-content;max-width:5.7rem;padding:2px 4px;border-radius:3px;
