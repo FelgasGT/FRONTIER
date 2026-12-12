@@ -163,12 +163,15 @@ const FlightAudio = (() => {
     envelope(source, start, duration, level, attack, destination);
   }
 
+  function makeNoise(){
+    const buffer=context.createBuffer(1,context.sampleRate,context.sampleRate);
+    const samples=buffer.getChannelData(0);
+    for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1;
+    return buffer;
+  }
+
   function rumble(start, duration, cutoff, level) {
-    if (!noiseBuffer) {
-      noiseBuffer = context.createBuffer(1, context.sampleRate, context.sampleRate);
-      const samples = noiseBuffer.getChannelData(0);
-      for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
-    }
+    if(!noiseBuffer)noiseBuffer=makeNoise();
     const source = context.createBufferSource();
     source.buffer = noiseBuffer;
     const filter = context.createBiquadFilter();
@@ -207,7 +210,64 @@ const FlightAudio = (() => {
     }
   }
 
-  function surveyHonk(time){
+  // Multi-stage pitch and gain curves for the drive and the survey transducer.
+  function voice(bus,start,duration,pitches,levels,pan=0,wave='sine'){
+    const source=context.createOscillator(),gain=context.createGain();
+    source.type=wave;
+    source.frequency.setValueAtTime(pitches[0][1],start);
+    for(const [at,hz] of pitches.slice(1))source.frequency.exponentialRampToValueAtTime(hz,start+duration*at);
+    gain.gain.setValueAtTime(0,start);
+    for(const [at,value] of levels.slice(1))gain.gain.linearRampToValueAtTime(value,start+duration*at);
+    const stereo=context.createStereoPanner();
+    stereo.pan.value=pan;
+    source.connect(gain).connect(stereo).connect(bus);
+    source.onended=()=>{source.disconnect();gain.disconnect();stereo.disconnect();};
+    source.start(start);source.stop(start+duration);
+  }
+
+  function air(start,duration,from,to,level,crest,bus=output){
+    if(!noiseBuffer)noiseBuffer=makeNoise();
+    const src=context.createBufferSource(),filter=context.createBiquadFilter(),gain=context.createGain();
+    src.buffer=noiseBuffer;src.loop=true;
+    filter.type='bandpass';filter.Q.value=.82;
+    filter.frequency.setValueAtTime(from,start);
+    filter.frequency.exponentialRampToValueAtTime(to,start+duration);
+    gain.gain.setValueAtTime(0,start);
+    gain.gain.linearRampToValueAtTime(level,start+duration*crest);
+    gain.gain.exponentialRampToValueAtTime(.0001,start+duration);
+    src.connect(filter).connect(gain).connect(bus);
+    src.onended=()=>{src.disconnect();filter.disconnect();gain.disconnect();};
+    src.start(start);src.stop(start+duration);
+  }
+
+  function chargeDrive(time,duration){
+    const d=Math.max(.35,duration);
+    // Two turbines converge on a fifth above the rising drive tone.
+    for(const side of [-1,1]){
+      voice(output,time,d,[[0,79+side*7],[.55,118+side*4],[.88,215+side],[1,280]],
+        [[0,0],[.2,.032],[.76,.087],[.94,.127],[1,0]],side*.66,'triangle');
+      voice(output,time,d,[[0,151+side*32],[.65,214+side*13],[.93,369+side*2],[1,420]],
+        [[0,0],[.48,.012],[.89,.054],[1,0]],-side*.78);
+    }
+    voice(output,time,d,[[0,36],[.66,57],[1,88]],[[0,0],[.23,.21],[.87,.32],[1,0]]);
+    air(time,d,115,2700,.32,.94);
+  }
+
+  function breakThrough(time){
+    const bus=spaceBus();
+    voice(bus,time,1.52,[[0,138],[.055,64],[.24,44],[1,30]],[[0,0],[.012,.62],[.15,.42],[.53,.145],[1,0]]);
+    for(const side of [-1,1]){
+      voice(bus,time,1.3,[[0,280],[.07,132+side*4],[.35,80+side*2],[1,51]],
+        [[0,0],[.02,.16],[.27,.094],[1,0]],side*.73,'triangle');
+      voice(bus,time+.08,1.45,[[0,620+side*28],[.15,214],[1,95+side*4]],
+        [[0,0],[.04,.04],[.38,.014],[1,0]],-side*.8);
+    }
+    air(time,.21,3900,310,.61,.038);
+    air(time,1.98,1600,66,.87,.084,bus);
+    rumble(time,.95,420,.82);
+  }
+
+  function spaceBus(){
     if(!surveyHonkBus){
       surveyHonkBus=context.createGain();
       const dry=context.createGain(),wet=context.createGain(),reverb=context.createConvolver();
@@ -232,11 +292,22 @@ const FlightAudio = (() => {
       surveyHonkBus.connect(dry).connect(output);
       surveyHonkBus.connect(reverb).connect(wet).connect(output);
     }
-    tone(time,2.7,51,25,.53,'sine',.17,surveyHonkBus);
-    tone(time+.045,2.42,94,37,.34,'triangle',.20,surveyHonkBus);
-    tone(time+.10,2.15,128,49,.16,'triangle',.26,surveyHonkBus);
-    tone(time+.36,2.6,46,24,.24,'sine',.30,surveyHonkBus);
-    rumble(time,.92,133,.18);
+    return surveyHonkBus;
+  }
+
+  function surveyHonk(time){
+    const bus=spaceBus();
+    // A resonant chord opens quickly, holds, then bends down into the stereo tail.
+    for(const [ratio,level,pan,delay] of [[1,.42,0,0],[1.5,.20,-.26,.032],[2,.14,.32,.054],
+      [2.007,.086,-.55,.069],[3,.066,.45,.085],[4.01,.04,-.35,.04],[6,.018,.23,.015]]){
+      const f=55*ratio, d=3.26/Math.pow(ratio,.44);
+      voice(bus,time+delay,d,[[0,f*1.24],[.085,f*1.02],[.26,f],[.65,f*.968],[1,f*.74]],
+        [[0,0],[.052,level*.84],[.14,level],[.31,level*.69],[.63,level*.2],[1,0]],pan);
+    }
+    air(time,1.4,650,95,.29,.135,bus);
+    tone(time+.095,1.9,662,652,.039,'sine',.065,bus);
+    tone(time+.73,2.85,330,322,.039,'sine',.085,bus);
+    rumble(time,.85,138,.44);
   }
 
   function play(cue, coherence = 0) {
@@ -246,17 +317,11 @@ const FlightAudio = (() => {
       case 'mirror-whisper':
         mirrorWhisper(time);
         break;
-      case 'jump-charge': {
-        const duration = coherence;
-        tone(time, duration, 45, 220, .36, 'triangle', duration * .7);
-        tone(time + duration * .16, duration * .84, 74, 390, .22, 'sawtooth', duration * .58);
+      case 'jump-charge':
+        chargeDrive(time,coherence);
         break;
-      }
       case 'jump-burst':
-        rumble(time, .74, 1100, .52);
-        tone(time, .32, 63, 31, .23, 'sine', .014);
-        tone(time, .48, 170, 36, .51, 'triangle', .025);
-        tone(time + .13, .52, 94, 37, .31, 'sine', .032);
+        breakThrough(time);
         break;
       case 'tune':
         if (time < nextTuningCue) return;
