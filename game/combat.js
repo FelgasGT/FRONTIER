@@ -1595,11 +1595,13 @@ const ShipCombat = (() => {
     for (const ch of rock.chunks) fling(rock, ch, 1.5);
     remove(rock);
   }
+  // The Seismic Charge's fuse, and how far its blast reaches past the rock it is planted in.
+  const CHARGE_FUSE = 3, BLAST = 280;
   // A Seismic Charge pulverises the chunks round it and blows the rest apart into pieces, the softer the rock the
   // more. Small rocks go in one blast.
   function shatter(rock, x, y) {
     if (rock.area < 3000 || rock.chunks.length < 4) { crumble(rock, .85); return []; }
-    const q = local(rock, x, y), core = 30 + 28 / rock.hardness;
+    const q = local(rock, x, y), core = 55 + 45 / rock.hardness;
     for (const ch of [...rock.chunks]) {
       if (Math.hypot(ch.x - q.x, ch.y - q.y) > core) continue;
       const w = worldOf(rock, ch);
@@ -1621,30 +1623,37 @@ const ShipCombat = (() => {
       const piece = { ...rock, chunks: list, gone: false, flash: 1, oreAcc: 0, nest: 0 };
       g.rocks.push(piece);
       recenter(piece);
-      const a = Math.atan2(piece.y - y, piece.x - x), v = rand(30, 70);
+      const a = Math.atan2(piece.y - y, piece.x - x), v = rand(60, 140);
       piece.vx = rock.vx + Math.cos(a) * v; piece.vy = rock.vy + Math.sin(a) * v; piece.va = rand(-.5, .5);
       for (const r of split(piece)) { r.area0 = r.area; made.push(r); }
     }
     return made;
   }
   function plant(s, rock) {
-    g.charges.push({ rock, a: Math.atan2(s.y - rock.y, s.x - rock.x) - rock.a, d: Math.hypot(s.x - rock.x, s.y - rock.y), fuse: 1.1, x: s.x, y: s.y });
+    g.charges.push({ rock, a: Math.atan2(s.y - rock.y, s.x - rock.x) - rock.a, d: Math.hypot(s.x - rock.x, s.y - rock.y), fuse: CHARGE_FUSE, beep: CHARGE_FUSE, x: s.x, y: s.y });
     Sound.tone(1200, 1200, .05, 'square', .035);
+    say('Charge planted. ' + CHARGE_FUSE + ' seconds: back off.');
   }
   function detonate(x, y, planted) {
-    boom(x, y, .8);
-    g.shake = Math.max(g.shake, .5);
-    Sound.noise(.7, 160, .3);
+    boom(x, y, 2.2); boom(x, y, 1.2);
+    (g.waves ||= []).push({ x, y, t: 0 });
+    g.shake = Math.max(g.shake, 1);
+    Sound.noise(1.3, 120, .4); Sound.tone(90, 30, 1.1, 'sawtooth', .14);
     const pieces = planted && !planted.gone ? shatter(planted, x, y) : [];
     for (const rock of [...g.rocks]) {
       const d = Math.max(0, Math.hypot(rock.x - x, rock.y - y) - rock.r);
-      if (rock !== planted && !pieces.includes(rock) && d < 120) biteRock(rock, x, y, 30 * (1 - d / 120), { blast: true });
+      if (rock !== planted && !pieces.includes(rock) && d < BLAST) {
+        biteRock(rock, x, y, 70 * (1 - d / BLAST), { blast: true });
+        // The blast shoves neighbouring rock away.
+        const dx = rock.x - x, dy = rock.y - y, k = Math.hypot(dx, dy) || 1, push = 900 * (1 - d / BLAST) / Math.sqrt(rock.mass);
+        rock.vx += dx / k * push; rock.vy += dy / k * push;
+      }
     }
     // Stand too close and the blast catches you as well.
     for (const c of [g.player, ...g.hostiles]) {
       if (!live(c)) continue;
-      const dx = c.x - x, dy = c.y - y, d = Math.hypot(dx, dy) || 1, hit = rayHit(x, y, dx / d, dy / d, Math.min(d, 160), c);
-      if (hit && hit.d < 150) { strike(c, 24 * (1 - hit.d / 150), 'Missile', hit.x, hit.y, dx, dy); shove(c, 2400 * (1 - hit.d / 150), dx, dy); }
+      const dx = c.x - x, dy = c.y - y, d = Math.hypot(dx, dy) || 1, hit = rayHit(x, y, dx / d, dy / d, Math.min(d, BLAST + 10), c);
+      if (hit && hit.d < BLAST) { strike(c, 30 * (1 - hit.d / BLAST), 'Missile', hit.x, hit.y, dx, dy); shove(c, 3200 * (1 - hit.d / BLAST), dx, dy); }
     }
   }
   // A nest wakes when you dig near it or fly too close, and the swarm pours out of it.
@@ -1714,10 +1723,12 @@ const ShipCombat = (() => {
     for (const c of g.charges) {
       if (!c.rock.gone) { const a = c.rock.a + c.a; c.x = c.rock.x + Math.cos(a) * c.d; c.y = c.rock.y + Math.sin(a) * c.d; }
       c.fuse -= dt;
+      if (c.fuse > 0 && c.fuse <= c.beep) { c.beep = c.fuse > 1 ? Math.ceil(c.fuse) - 1 : c.fuse - .25; Sound.tone(c.fuse > 1 ? 1100 : 1500, c.fuse > 1 ? 1100 : 1500, .06, 'square', .04); }
     }
     const due = g.charges.filter(c => c.fuse <= 0);
     g.charges = g.charges.filter(c => c.fuse > 0);
     for (const c of due) detonate(c.x, c.y, c.rock.gone ? null : c.rock);
+    if (g.waves) g.waves = g.waves.filter(w => (w.t += dt) < .5);
     for (const f of g.frags) { f.x += f.vx * dt; f.y += f.vy * dt; f.a += f.va * dt; f.vx *= 1 - dt * .8; f.vy *= 1 - dt * .8; f.life -= dt; }
     g.frags = g.frags.filter(f => f.life > 0);
     // Loose ore drifts until the ship's tractor field pulls it into the hold.
@@ -2074,8 +2085,13 @@ const ShipCombat = (() => {
       ctx.globalAlpha = 1; ctx.lineWidth = 3 * px;
       ctx.beginPath(); ctx.arc(r.x, r.y, r.r + 18 * px, -Math.PI / 2, -Math.PI / 2 + k * TAU); ctx.stroke();
     }
+    for (const w of g.waves || []) {
+      const k = clamp(w.t / .5, 0, 1);
+      ctx.globalAlpha = (1 - k) * .8; ctx.strokeStyle = '#ffd08a'; ctx.lineWidth = (10 - 8 * k) * px + 2;
+      ctx.beginPath(); ctx.arc(w.x, w.y, BLAST * (.15 + .85 * Math.sqrt(k)), 0, TAU); ctx.stroke();
+    }
     for (const c of g.charges) {
-      ctx.globalAlpha = Math.sin(g.t * (14 + (1.1 - c.fuse) * 30)) > 0 ? 1 : .35;
+      ctx.globalAlpha = Math.sin(g.t * (8 + (CHARGE_FUSE - c.fuse) * 12)) > 0 ? 1 : .35;
       disc(ctx, c.x, c.y, 5 * px + 2, '#ff6a3a');
     }
     ctx.globalAlpha = 1;
