@@ -2657,7 +2657,19 @@ function orbitalPlaneAngle(id) {
   return Math.abs(F.random(id+'/orbital-plane')*2-1)*25*Math.PI/180;
 }
 
+// Normalized projected orbit shared by the disk, jets, cockpit and scoop camera.
+function binaryHoleOrbit(time){
+  const phase=(time||0)*Math.PI/4;
+  return {x:.24*Math.cos(phase),y:.096*Math.sin(phase)};
+}
+
 function paintAccretionDisk(ctx,span,time,phase,palette,paintShadows,frontOpacity=1) {
+  const orbit=paintShadows?binaryHoleOrbit(time):null;
+  const separation=orbit?Math.abs(orbit.x)/.24:0;
+  const crown=(dx,r,shift)=>{
+    const q=(dx/r)**2;
+    return r*Math.sqrt(.18*Math.log1p(Math.exp((1-q)/.18)))+shift*Math.exp(-.38*q);
+  };
   const [halo,outerLeft,left,core,right,outerRight]=palette;
   glow(ctx,0,0,span,halo);
   const heat = ctx.createLinearGradient(-span,0,span,0);
@@ -2674,16 +2686,14 @@ function paintAccretionDisk(ctx,span,time,phase,palette,paintShadows,frontOpacit
     ctx.globalAlpha=(.54+.29*Math.sin(strand*2.7+time*1.6+phase))*(paintShadows?.48:1);
     ctx.lineWidth=1.15+t*.7;
     if(paintShadows){
-      const peakOffset=span*.24;
-      const edge=span*(.49+t*.51);
       const arc=height=>{
-        const rightHeight=height*.79, saddle=height*(height<0?.58:.69);
         ctx.beginPath();
-        ctx.moveTo(-edge,0);
-        ctx.bezierCurveTo(-edge*.68,0,-span*.36,height,-peakOffset,height);
-        ctx.bezierCurveTo(-span*.12,height,-span*.08,saddle,0,saddle);
-        ctx.bezierCurveTo(span*.08,saddle,span*.13,rightHeight,peakOffset,rightHeight);
-        ctx.bezierCurveTo(span*.35,rightHeight,edge*.67,0,edge,0);
+        for(let i=-54;i<=54;i++){
+          const x=i/54*(.59+.41*t);
+          const a=crown(x+orbit.x,Math.abs(height/span),-Math.sign(height)*orbit.y);
+          const b=crown(x-orbit.x,Math.abs(height/span)*.79,Math.sign(height)*orbit.y);
+          ctx.lineTo(x*span,Math.sign(height)*span*Math.max(0,a,b));
+        }
         ctx.stroke();
       };
       ctx.globalAlpha*=.82;
@@ -2691,7 +2701,7 @@ function paintAccretionDisk(ctx,span,time,phase,palette,paintShadows,frontOpacit
       ctx.globalAlpha*=.48;
       arc(lift*.91);
       // A narrow band of the shared disk remains visible between the two shadows.
-      ctx.globalAlpha*=.85;
+      ctx.globalAlpha*=.85*separation;
       ctx.beginPath();
       ctx.ellipse(0,0,span*(.115+t*.028),span*(.006+t*.031),0,0,Math.PI*2);
       ctx.stroke();
@@ -2699,8 +2709,7 @@ function paintAccretionDisk(ctx,span,time,phase,palette,paintShadows,frontOpacit
       // Back-side light wraps above the shadow and forms a fainter image below it.
       ctx.beginPath();
       ctx.moveTo(-r,0);
-      ctx.bezierCurveTo(-r*.24,0,-r*.36,-lift,r*.02,-lift);
-      ctx.bezierCurveTo(r*.38,-lift,r*.24,0,r,0);
+      traceDiskCrown(ctx,r,lift);
       ctx.stroke();
       ctx.globalAlpha*=.52;
       ctx.beginPath();
@@ -2717,12 +2726,22 @@ function paintAccretionDisk(ctx,span,time,phase,palette,paintShadows,frontOpacit
   if(frontOpacity<=0)return;
   ctx.strokeStyle=heat;
   for (let strand=0; strand<29; strand++) {
-    const t=strand/28, r=span*(paintShadows?.376+t*.624:.22+t*.78);
-    const offset=paintShadows?-.019*span*(1-t):0;
+    const t=strand/28, inner=orbit?.136+.24*separation:.22;
+    const r=span*(inner+(1-inner)*t);
+    const offset=orbit?-.019*orbit.x/.24*span*(1-t):0;
     ctx.globalAlpha=(.58+.27*Math.sin(strand*2.4-time*2+phase))*frontOpacity;
     ctx.lineWidth=.9+t*.52;
-    const depth=span*(paintShadows?.0376+t*.0474:.032+t*.113);
-    ctx.beginPath(); ctx.ellipse(offset,0,r,depth,0,0,Math.PI);ctx.stroke();
+    const depth=span*(orbit?.038+t*.047+.088*(1-separation)*(1-t):.032+t*.113);
+    ctx.beginPath();
+    if(orbit){
+      for(let j=0;j<=64;j++){
+        const angle=Math.PI*j/64,x=(offset+r*Math.cos(angle))/span;
+        const left=(x+orbit.x)/.19,right=(x-orbit.x)/.18;
+        const bend=.76*orbit.y*(Math.exp(-right*right)-Math.exp(-left*left));
+        ctx.lineTo(x*span,depth*Math.sin(angle)+span*bend);
+      }
+    }else ctx.ellipse(offset,0,r,depth,0,0,Math.PI);
+    ctx.stroke();
   }
   ctx.globalAlpha=1;
 }
@@ -2820,6 +2839,12 @@ function clipOutsideShadow(ctx,span){
   ctx.clip('evenodd');
 }
 
+function traceDiskCrown(ctx,r,lift){
+  const shoulder=Math.min(r*.85,lift*1.24);
+  ctx.bezierCurveTo(-shoulder,0,-lift*.92,-lift,0,-lift);
+  ctx.bezierCurveTo(lift*.92,-lift,shoulder,0,r,0);
+}
+
 // Re-traces the disk's front strands and lensed back arcs with an extra light.
 function paintDiskLight(ctx,span,light,strands,reach,depth,lift,frontAlpha,backAlpha){
   ctx.strokeStyle=light;
@@ -2835,8 +2860,7 @@ function paintDiskLight(ctx,span,light,strands,reach,depth,lift,frontAlpha,backA
     ctx.lineWidth=1.15+t*.7;
     ctx.beginPath();
     ctx.moveTo(-r,0);
-    ctx.bezierCurveTo(-r*.24,0,-r*.36,-rise,r*.02,-rise);
-    ctx.bezierCurveTo(r*.38,-rise,r*.24,0,r,0);
+    traceDiskCrown(ctx,r,rise);
     ctx.stroke();
   }
 }
@@ -2940,17 +2964,20 @@ function paintCompactMotion(ctx, x, y, type, id, time, maxRadius, active = true,
     const matrix=ctx.getTransform();
     const disk=StellarPlasma.prepare(span*1.12/1.77,active?type:'Black hole',id,false,palette[4],diskFrontOpacity,Math.hypot(matrix.a,matrix.b));
     if(type==='Binary black hole'){
+      const orbit=binaryHoleOrbit(time);
       for(const side of [-1,1]){
         ctx.save();
-        ctx.translate(side*span*.24,0);
+        ctx.translate(side*span*orbit.x,side*span*orbit.y);
         paintQuasarJets(ctx,span*.62,time,phase+side*.9,.76);
         ctx.restore();
       }
       if(disk)disk(ctx,0,0,time);
       else paintAccretionDisk(ctx,span,time,phase,palette,()=>{
-        for(const [side,radius] of [[-1,span*.155],[1,span*.117]]){
+        const shadows=[[-1,span*.155],[1,span*.117]];
+        if(orbit.y<0)shadows.reverse();
+        for(const [side,radius] of shadows){
           ctx.save();
-          ctx.translate(side*span*.24,0);
+          ctx.translate(side*span*orbit.x,side*span*orbit.y);
           disc(ctx,0,0,radius,'#020309');
           paintPhotonRing(ctx,radius*1.04,true);
           ctx.restore();
@@ -3513,8 +3540,9 @@ function paintSingularityPass({ctx,width,height},scene,elapsed,exitProgress,stil
       }
       const span=size*(.15+.81*approach);
       const axis=span*.94*approach;
-      const entryX=type==='Binary black hole'?Math.cos(angle)*span*.24*approach:0;
-      const entryY=type==='Binary black hole'?Math.sin(angle)*span*.24*approach:0;
+      const orbit=type==='Binary black hole'?binaryHoleOrbit(time):null;
+      const entryX=orbit?(Math.cos(angle)*orbit.x-Math.sin(angle)*orbit.y)*span*approach:0;
+      const entryY=orbit?(Math.sin(angle)*orbit.x+Math.cos(angle)*orbit.y)*span*approach:0;
       drawCompact(width*.5-Math.cos(pole)*axis-entryX,height*.48-Math.sin(pole)*axis-entryY,span);
     }
     if(inside>0)paintJetInterior(ctx,width,height,color,dust,time,inside);

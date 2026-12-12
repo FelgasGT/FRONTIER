@@ -2994,10 +2994,12 @@ function systemArt(star, surveyed) {
     return;
   }
   const movingOrbits=surveyed&&star.planets.length>0&&!approach&&!stellarMotionPreference.matches;
-  const movesWithOrbit=key=>key?.startsWith('body-')||key?.startsWith('moon-')||key?.startsWith('station-');
+  const binaryHole=star.type==='Binary black hole';
+  const movingTargets=movingOrbits||(binaryHole&&surveyed&&!approach&&!stellarMotionPreference.matches);
+  const movesWithOrbit=key=>(binaryHole&&(key==='primary'||key==='companion-0'))||key?.startsWith('body-')||key?.startsWith('moon-')||key?.startsWith('station-');
   const hits=new Map();
   const mark=(key,x,y,r,transform=ctx.getTransform())=>{
-    if(!surveyed||(hits.has(key)&&!(movingOrbits&&movesWithOrbit(key))))return;
+    if(!surveyed||(hits.has(key)&&!(movingTargets&&movesWithOrbit(key))))return;
     const point=transform.transformPoint({x,y});
     hits.set(key,{x:point.x,y:point.y,r:Math.max(9*ctx.canvas.width/width,r*Math.hypot(transform.a,transform.b))});
   };
@@ -3095,7 +3097,7 @@ function systemArt(star, surveyed) {
   };
   positionBodies(stellarMotionPreference.matches?0:(performance.now()-stellarMotionEpoch)/1000);
   const comet=surveyed?FrontierComet(F,state.seed,star):null;
-  const updateOrbitLabels=orbitalLabelTracker(art,hits,movingOrbits,movesWithOrbit);
+  const updateOrbitLabels=orbitalLabelTracker(art,hits,movingTargets,movesWithOrbit);
   const hasDyson=objects?.bodies.some(body=>body.key==='oddity-dyson')??false;
   const guideArcs=foreground=>{
     if(diskRadius||photo||!bodies.length)return null;
@@ -3327,20 +3329,22 @@ function systemArt(star, surveyed) {
     for(const draw of plasmaLayers)draw(time);
   };
   const paintForeground=time=>{
+    if(binaryHole){
+      const orbit=binaryHoleOrbit(time);
+      const span=diskSpan*compactFraming*visualSize;
+      ctx.save();
+      ctx.translate(x,y);
+      ctx.rotate(planeAngle);
+      mark('primary',-span*orbit.x,-span*orbit.y,span*.155);
+      mark('companion-0',span*orbit.x,span*orbit.y,span*.117);
+      ctx.restore();
+    }
     for(const shedder of companionShedders)paintSheddingGiant(ctx,...shedder,time);
     for(const corona of companionCoronas)paintStellarBursts(ctx,...corona,time);
     paintOrbitalLayer(true,time);
   };
   if (compactMode) {
-    if(star.type==='Binary black hole'){
-      ctx.save();
-      ctx.translate(x,y);
-      ctx.rotate(planeAngle);
-      const span=diskSpan*compactFraming*visualSize;
-      mark('primary',-span*.24,0,span*.155);
-      mark('companion-0',span*.24,0,span*.117);
-      ctx.restore();
-    }else mark('primary',x,y,compactMode==='disk'?horizonRadius*orbitalScale:12*visualSize);
+    if(!binaryHole)mark('primary',x,y,compactMode==='disk'?horizonRadius*orbitalScale:12*visualSize);
     startCompactMotion({...art,center:{x,y}},star.type,star.id,blackHoleActive(star),size,paintForeground,compactFraming*visualSize/size,showCoreCompanion,hasDyson||movingOrbits||plasmaLayers.length,paintBackground);
     return;
   }

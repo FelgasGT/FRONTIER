@@ -26,6 +26,7 @@ uniform int kind;
 uniform bool shedding;
 uniform vec3 tintRGB;
 uniform float orientation;
+uniform vec2 binaryAxis;
 out vec4 frag;
 mat2 rot(float a){float c=cos(a),s=sin(a);return mat2(c,s,-s,c);}
 float noise3(vec3 p){
@@ -94,8 +95,12 @@ vec4 gasDisk(vec2 p,float t){
   float opacity=haze*clamp((shedding?.73:.42)+v*.31,0.,.96);
   return vec4(c*opacity,opacity);
 }
-// One or two lens profiles share a disk. Vertical compression at the waist
-// preserves the saddle between the unequal binary horizons.
+// Circular crown with a smooth tangent into the outer disk.
+float crown(float dx,float radius,float height){
+  float u=dx/radius;
+  float roundTop=sqrt(.18*log(1.+exp((1.-u*u)/.18)));
+  return max(0.,radius*roundTop+height*exp(-.38*u*u));
+}
 vec4 lens(vec2 p,float t){
   bool pair=kind==16;
   bool dormant=kind==12;
@@ -103,12 +108,15 @@ vec4 lens(vec2 p,float t){
   float r=length(p);
   float x=p.x,y=p.y;
   float horizon=dormant?.16:.22;
-  float a=length(p+vec2(.24,0.))-.155;
-  float b=length(p-vec2(.24,0.))-.117;
+  float a=length(p+binaryAxis)-.155;
+  float b=length(p-binaryAxis)-.117;
   float d=pair?min(a,b):r-horizon;
   float pixel=2.24/side;
   float shade=1.-smoothstep(-pixel,pixel,d);
+  // Keep the nearer photon ring visible across the more distant shadow.
+  float rimDistance=pair?(binaryAxis.y<0.?b:a):d;
   float photon=exp(-abs(d-.005)/max(.0022,pixel*.67));
+  if(pair)photon=max(photon,exp(-abs(rimDistance-.005)/max(.0022,pixel*.67)));
   if(dormant){
     float ripple=fb(vec3(normalize(p+1e-6)*4.,r*17.+seed+t*.06));
     float echo=exp(-abs(d-.15-.026*ripple)*46.)*max(0.,.15+ripple)*.21;
@@ -116,26 +124,32 @@ vec4 lens(vec2 p,float t){
     return vec4(shine,max(shade,shine.b));
   }
   float depth=quasar?.30:pair?.12:kind==14?.145:.094;
-  float rho=length(vec2(x,y/depth));
-  // +y is behind the horizon. Keep the transition entirely on the near side.
-  float front=smoothstep(0.,max(.004,pixel),-y);
-  float rise=pair?max(.194*exp(-sq((x+.24)/.28)),.150*exp(-sq((x-.24)/.24))):
-     .273*exp(-sq(x/.40));
-  float wrap=y>0.?rise:rise*(pair?.88:.81);
+  float separation=abs(binaryAxis.x)/.24;
+  float offset=pair?-.019*binaryAxis.x/.24:0.;
+  float inner=pair?.136+.24*separation:horizon;
+  // Tidal displacement follows each centre and fades into the outer disk.
+  float bend=pair?.76*binaryAxis.y*(exp(-sq((x-binaryAxis.x)/.18))-exp(-sq((x+binaryAxis.x)/.19))):0.;
+  float mid=y-bend;
+  float rho=length(vec2(x,mid/depth));
+  float front=smoothstep(0.,max(.004,pixel),-mid);
+  float sideY=y>0.?1.:-1.;
+  float wrap=crown(x,y>0.?.285:.222,0.);
+  if(pair){
+    float ca=crown(x+binaryAxis.x,y>0.?.196:.16,-binaryAxis.y*sideY);
+    float cb=crown(x-binaryAxis.x,y>0.?.154:.122,binaryAxis.y*sideY);
+    wrap=max(ca,cb)+.014*sq(max(0.,1.-abs(ca-cb)/.056));
+  }
   float arc=(abs(y)-wrap)/(.012+.23*wrap);
   float belt=exp(-abs(arc)*1.62)*(y>0.?1.:.48);
-  float lensed=length(vec2(x,arc*.12));
+  float lensed=abs(arc)*.12+.05*abs(x);
   float shroud=1.-smoothstep(.36,.98,abs(x));
   float farSide=belt*shroud*(1.-shade);
-  // Outer shadow edges are -.395 and +.357. Offset the shared opening
-  // toward the larger hole and flatten it relative to the outer disk.
-  float inner=pair?.376:horizon;
-  float edge=pair?length(vec2(x+.019,y/.10)):rho;
+  float edge=pair?length(vec2(x-offset,mid*inner/(.038+.088*(1.-separation)))):rho;
   float rim=max(fwidth(edge)*.5,.004);
   float opening=smoothstep(inner-rim,inner+rim,edge);
   float band=opening*(1.-smoothstep(.44,1.03,rho));
   band*=mix((1.-shade)*.65,orientation,front);
-  if(pair)band+=.26*exp(-sq(y/.022))*exp(-sq(x/.17))*orientation*(1.-shade);
+  if(pair)band+=.26*exp(-sq(mid/.022))*exp(-sq(x/.17))*orientation*(1.-shade)*separation;
   if(farSide+band<.001&&d>.05)return vec4(0.);
   float rad=mix(rho,lensed,step(band,farSide));
   float spin=t*.34+seed+log(.17+rad)*2.1;
@@ -143,7 +157,7 @@ vec4 lens(vec2 p,float t){
   float streak=fb(vec3(flow*3.,rad*32.+seed));
   float flame=fb(vec3(flow*12.,rad*98.)+streak*.56);
   float matter=clamp(.65+.57*streak+.44*flame+.18*sin(rad*147.+streak*2.3),.10,1.6);
-  float fall=exp(-2.2*max(0.,rad-.28));
+  float fall=exp(-2.2*max(0.,rho-.28));
   float emission=(farSide*.91+band*fall)*(.98-.44*x);
   float fire=emission*matter*1.6;
   vec3 blaze=mix(tintRGB*tintRGB,tintRGB,smoothstep(.12,.76,fire));
@@ -474,7 +488,7 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
     gl.useProgram(program);
     const uniform=name=>gl.getUniformLocation(program,name);
     const kind=uniform('kind'), side=uniform('side'), clock=uniform('time');
-    const seed=uniform('seed'), shedding=uniform('shedding');
+    const seed=uniform('seed'), shedding=uniform('shedding'),axis=uniform('binaryAxis');
     const tint=uniform('tintRGB'),orientation=uniform('orientation');
     // Shared tileable 3D noise. Surface coordinates rotate with the star.
     const texture=gl.createTexture();
@@ -508,6 +522,10 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       gl.uniform1f(seed,sprite.seed);
       gl.uniform1i(shedding,sprite.shedding?1:0);
       gl.uniform1f(clock,t);
+      if(sprite.kind===16){
+        const orbit=binaryHoleOrbit(t);
+        gl.uniform2f(axis,orbit.x,-orbit.y); // shader y points up
+      }
       gl.uniform3fv(tint,sprite.rgb);
       gl.uniform1f(orientation,sprite.orientation);
       if(sprite.base&&uploaded!==sprite.base){
@@ -519,7 +537,7 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       if(gl.isContextLost())return;
       sprite.ctx.drawImage(layer,0,limit-height,size,height,0,0,size,height);
       const cost=(performance.now()-start)/1000;
-      sprite.interval=Math.min(.48,Math.max(sprite.minimum,cost*3,sprite.interval*.80));
+      sprite.interval=sprite.kind===16?0:Math.min(.48,Math.max(sprite.minimum,cost*3,sprite.interval*.80));
     };
   }
   function prepare(radius,type,id,shedding=false,hex='#ffffff',orientation=0,scale=1,world=null){
@@ -542,7 +560,7 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       ctx.globalCompositeOperation='copy';
       const minimum=image.height!==size?1/32:size<=128?.12:.05;
       const rgb=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255);
-      sprite={image,ctx,base:world?.paint(size),coverage:world?.coverage,kind,shedding,rgb,orientation,seed:Frontier.random(id+'/texture')*26,last:-Infinity,minimum,interval:minimum};
+      sprite={image,ctx,base:world?.paint(size),coverage:world?.coverage,kind,shedding,rgb,orientation,seed:Frontier.random(id+'/texture')*26,last:-Infinity,minimum,interval:kind===16?0:minimum};
     }
     if(sprite.orientation!==orientation){
       sprite.orientation=orientation;
