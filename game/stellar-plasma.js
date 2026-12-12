@@ -126,9 +126,9 @@ vec4 lens(vec2 p,float t){
   float depth=quasar?.30:pair?.12:kind==14?.145:.094;
   float separation=abs(binaryAxis.x)/.24;
   float offset=pair?-.019*binaryAxis.x/.24:0.;
-  float inner=pair?.136+.24*separation:horizon;
+  float inner=pair?.376:horizon;
   // Tidal displacement follows each centre and fades into the outer disk.
-  float bend=pair?.76*binaryAxis.y*(exp(-sq((x-binaryAxis.x)/.18))-exp(-sq((x+binaryAxis.x)/.19))):0.;
+  float bend=pair?.06*binaryAxis.y*(exp(-sq((x-binaryAxis.x)/.18))-exp(-sq((x+binaryAxis.x)/.19))):0.;
   float mid=y-bend;
   float rho=length(vec2(x,mid/depth));
   float front=smoothstep(0.,max(.004,pixel),-mid);
@@ -144,7 +144,7 @@ vec4 lens(vec2 p,float t){
   float lensed=abs(arc)*.12+.05*abs(x);
   float shroud=1.-smoothstep(.36,.98,abs(x));
   float farSide=belt*shroud*(1.-shade);
-  float edge=pair?length(vec2(x-offset,mid*inner/(.038+.088*(1.-separation)))):rho;
+  float edge=pair?length(vec2(x-offset,mid*inner/.038)):rho;
   float rim=max(fwidth(edge)*.5,.004);
   float opening=smoothstep(inner-rim,inner+rim,edge);
   float band=opening*(1.-smoothstep(.44,1.03,rho));

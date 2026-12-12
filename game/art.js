@@ -2726,18 +2726,18 @@ function paintAccretionDisk(ctx,span,time,phase,palette,paintShadows,frontOpacit
   if(frontOpacity<=0)return;
   ctx.strokeStyle=heat;
   for (let strand=0; strand<29; strand++) {
-    const t=strand/28, inner=orbit?.136+.24*separation:.22;
+    const t=strand/28, inner=orbit ? .376 : .22;
     const r=span*(inner+(1-inner)*t);
     const offset=orbit?-.019*orbit.x/.24*span*(1-t):0;
     ctx.globalAlpha=(.58+.27*Math.sin(strand*2.4-time*2+phase))*frontOpacity;
     ctx.lineWidth=.9+t*.52;
-    const depth=span*(orbit?.038+t*.047+.088*(1-separation)*(1-t):.032+t*.113);
+    const depth=span*(orbit ? .038+t*.047 : .032+t*.113);
     ctx.beginPath();
     if(orbit){
       for(let j=0;j<=64;j++){
         const angle=Math.PI*j/64,x=(offset+r*Math.cos(angle))/span;
         const left=(x+orbit.x)/.19,right=(x-orbit.x)/.18;
-        const bend=.76*orbit.y*(Math.exp(-right*right)-Math.exp(-left*left));
+        const bend=.06*orbit.y*(Math.exp(-right*right)-Math.exp(-left*left));
         ctx.lineTo(x*span,depth*Math.sin(angle)+span*bend);
       }
     }else ctx.ellipse(offset,0,r,depth,0,0,Math.PI);
