@@ -77,6 +77,23 @@ const FrontierLanding = (() => {
         {x:640,y:70,w:170,h:106,hull:68,label:'PROCESSING'},
         {x:170,y:505,w:245,h:100,hull:58,label:'HAUL ROAD'},
       ],
+      // Things standing up off the ground. x,y,w,h is the footprint; hull is the height in metres.
+      props:[
+        {kind:'tower',x:300,y:120,w:40,h:40,hull:90,hit:'Hit the comms tower'},
+        {kind:'crane',x:985,y:470,w:30,h:30,hull:82,jib:[-150,22],hit:'Hit the loading crane'},
+        {kind:'mast',x:662,y:356,w:16,h:16,hull:50,hit:'Hit a floodlight mast'},
+        {kind:'mast',x:918,y:356,w:16,h:16,hull:50,hit:'Hit a floodlight mast'},
+        {kind:'silo',x:220,y:300,w:60,h:60,hull:36,hit:'Hit a fuel silo'},
+        {kind:'silo',x:292,y:340,w:48,h:48,hull:30,hit:'Hit a fuel silo'},
+        {kind:'gantry',x:809,y:62,w:168,h:20,hull:30,hit:'Hit the ore conveyor'},
+        {kind:'dish',x:110,y:250,w:52,h:52,hull:18,hit:'Hit the radar dish'},
+        {kind:'containers',x:1010,y:600,w:66,h:30,hull:12,hit:'Clipped a container stack'},
+        {kind:'containers',x:1010,y:636,w:66,h:30,hull:9,hit:'Clipped a container stack'},
+        {kind:'containers',x:935,y:650,w:30,h:66,hull:12,hit:'Clipped a container stack'},
+        {kind:'rock',x:70,y:380,w:42,h:38,hull:9,hit:'Clipped a boulder'},
+        {kind:'rock',x:720,y:625,w:34,h:30,hull:8,hit:'Clipped a boulder'},
+        {kind:'rock',x:1090,y:300,w:38,h:34,hull:10,hit:'Clipped a boulder'},
+      ],
     },
     hangar:{
       name:'Haven Fuel Depot & Waystation',site:'0:0:0/fuel_depot',start:station.start,station,
@@ -147,7 +164,144 @@ const FrontierLanding = (() => {
     ctx.globalAlpha=1;
     course.structures.forEach(item=>platform(ctx,item));
     paintPad(ctx,course.pad,'M 04');
+    for(const p of course.props||[])groundProp(ctx,p);
     return {tiles:[{c:raster,x:0,y:0,w:width,h:height}]};
+  }
+  // The sun is up and to the left, as for the ship: a prop of height m throws its shadow m·(0.7, 0.45) along the ground.
+  const SUN=[.7,.45];
+  // The shadow is the footprint swept from the ground to the top, drawn solid on a layer and laid down once.
+  function castShadow(ctx,p,shape){
+    const layer=canvasOf(width,height),x=layer.getContext('2d');
+    x.fillStyle='#100c0a';
+    const steps=Math.max(6,Math.ceil(p.hull/3));
+    for(let i=0;i<=steps;i++){const m=p.hull*i/steps;x.save();x.translate(SUN[0]*m,SUN[1]*m);shape(x,1-i/steps);x.restore();}
+    ctx.save();ctx.globalAlpha=.4;ctx.filter='blur(2px)';ctx.drawImage(layer,0,0);ctx.restore();
+  }
+  // Low things and every footing are painted into the ground picture; tall parts are drawn each frame.
+  function groundProp(ctx,p){
+    const {x,y,w,h}=p;
+    if(p.kind==='rock'){
+      castShadow(ctx,p,c=>{c.beginPath();c.ellipse(x,y,w/2,h/2,.4,0,TAU);c.fill();});
+      const g=ctx.createRadialGradient(x-w*.18,y-h*.2,2,x,y,w*.6);g.addColorStop(0,'#a07a5c');g.addColorStop(.6,'#6b4c39');g.addColorStop(1,'#3e2c22');
+      ctx.fillStyle=g;ctx.beginPath();
+      for(let i=0;i<9;i++){const a=i/9*TAU,r=.42+.12*hash(i,x|0,31);ctx.lineTo(x+Math.cos(a)*w*r,y+Math.sin(a)*h*r);}
+      ctx.closePath();ctx.fill();ctx.strokeStyle='#2a1e1766';ctx.stroke();
+      return;
+    }
+    if(p.kind==='containers'){
+      castShadow(ctx,p,c=>c.fillRect(x-w/2,y-h/2,w,h));
+      const across=w>h,n=3,colors=['#a3502f','#2f6a78','#b9893a','#5d6b3a'];
+      for(let i=0;i<n;i++){
+        const cw=across?w/n:w,ch=across?h:h/n,cx=across?x-w/2+i*cw:x-w/2,cy=across?y-h/2:y-h/2+i*ch;
+        ctx.fillStyle=colors[(i+(x|0))%colors.length];ctx.fillRect(cx+1,cy+1,cw-2,ch-2);
+        ctx.fillStyle='#0000002e';for(let s=3;s<(across?cw:ch)-2;s+=4)across?ctx.fillRect(cx+s,cy+2,1.5,ch-4):ctx.fillRect(cx+2,cy+s,cw-4,1.5);
+        ctx.fillStyle='#ffffff22';ctx.fillRect(cx+1,cy+1,cw-2,2);
+      }
+      return;
+    }
+    if(p.kind==='dish'){
+      castShadow(ctx,p,c=>{c.beginPath();c.arc(x,y,w/2,0,TAU);c.fill();});
+      box(ctx,x,y,18,18,'#3a3532');
+      const g=ctx.createRadialGradient(x-8,y-8,2,x,y,w/2);g.addColorStop(0,'#e9e4d8');g.addColorStop(.7,'#a39d90');g.addColorStop(1,'#5f5a52');
+      ctx.fillStyle=g;ctx.beginPath();ctx.arc(x,y,w/2,0,TAU);ctx.fill();
+      ctx.strokeStyle='#6d675e';ctx.lineWidth=1.5;for(let i=0;i<4;i++){const a=i/4*TAU+.4;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+Math.cos(a)*w*.46,y+Math.sin(a)*w*.46);ctx.stroke();}
+      ctx.fillStyle='#3a3532';ctx.beginPath();ctx.arc(x,y,4,0,TAU);ctx.fill();
+      return;
+    }
+    // Tall things: a concrete footing and a shadow down the ground.
+    const r=Math.max(w,h)/2;
+    if(p.kind==='silo')castShadow(ctx,p,c=>{c.beginPath();c.arc(x,y,r,0,TAU);c.fill();});
+    else if(p.kind==='gantry'){castShadow(ctx,p,c=>c.fillRect(x-w/2,y-h/2,w,h));}
+    else castShadow(ctx,p,(c,k)=>{const s=r*(.35+.65*k);c.fillRect(x-s,y-s,s*2,s*2);});
+    if(p.kind==='crane'){const [jx,jy]=p.jib,m=p.hull;ctx.save();ctx.strokeStyle='rgba(16,12,10,.32)';ctx.lineWidth=7;ctx.beginPath();ctx.moveTo(x+SUN[0]*m,y+SUN[1]*m);ctx.lineTo(x+jx+SUN[0]*m,y+jy+SUN[1]*m);ctx.stroke();ctx.restore();}
+    if(p.kind==='mast'){const pool=ctx.createRadialGradient(x,y,4,x,y,90);pool.addColorStop(0,'rgba(255,226,170,.16)');pool.addColorStop(1,'rgba(255,226,170,0)');ctx.fillStyle=pool;ctx.fillRect(x-90,y-90,180,180);}
+    if(p.kind==='gantry')for(const ex of [x-w/2+8,x+w/2-8])box(ctx,ex,y,18,h+8,'#4d453c','#2a241e');
+    else box(ctx,x,y,w+10,h+10,'#5a5047','#2f2822');
+  }
+  // Where a point m metres up shows on screen: higher things sit a little further from the view's centre and look bigger,
+  // matching how the ship is drawn.
+  function lift(run,x,y,m){
+    const {course,cam}=run,S=course.scale||1,cx=cam.x+width/S/2,cy=cam.y+height/S/2,k=m/course.ceiling;
+    return {x:cx+(x-cx)*(1+k*.08),y:cy+(y-cy)*(1+k*.08),s:1+k*.32};
+  }
+  function standingProp(ctx,run,p){
+    const {x,y,w,h,hull:H}=p,t=run.time;
+    if(p.kind==='tower'||p.kind==='crane'){
+      const half=w/2,top=p.kind==='tower'?6:9,levels=7;
+      const ring=i=>{const m=H*i/levels,q=lift(run,x,y,m),r=(half+(top-half)*i/levels)*q.s;return [[q.x-r,q.y-r],[q.x+r,q.y-r],[q.x+r,q.y+r],[q.x-r,q.y+r]];};
+      const rings=Array.from({length:levels+1},(_,i)=>ring(i));
+      ctx.lineCap='round';
+      for(let i=0;i<levels;i++){
+        const a=rings[i],b=rings[i+1];
+        ctx.strokeStyle='#2b241e';ctx.lineWidth=1.6;ctx.beginPath();
+        for(let c=0;c<4;c++){const n=(c+1)%4;ctx.moveTo(...a[c]);ctx.lineTo(...b[n]);ctx.moveTo(...a[n]);ctx.lineTo(...b[c]);}
+        ctx.stroke();
+        ctx.strokeStyle=p.kind==='crane'?'#d6a23e':'#9c8c78';ctx.lineWidth=2.6;ctx.beginPath();
+        for(let c=0;c<4;c++){ctx.moveTo(...a[c]);ctx.lineTo(...b[c]);}
+        ctx.stroke();
+        ctx.lineWidth=1.4;ctx.beginPath();ctx.moveTo(...b[0]);for(const c of [1,2,3,0])ctx.lineTo(...b[c]);ctx.stroke();
+      }
+      const q=lift(run,x,y,H);
+      if(p.kind==='crane'){
+        const [jx,jy]=p.jib,end=lift(run,x+jx,y+jy,H),back=lift(run,x-jx*.32,y-jy*.32,H);
+        ctx.strokeStyle='#2b241e';ctx.lineWidth=9*q.s;ctx.beginPath();ctx.moveTo(back.x,back.y);ctx.lineTo(end.x,end.y);ctx.stroke();
+        ctx.strokeStyle='#e0ac45';ctx.lineWidth=6*q.s;ctx.stroke();
+        ctx.strokeStyle='#6d5320';ctx.lineWidth=1;ctx.beginPath();
+        for(let i=0;i<=12;i++){const f=i/12;ctx.moveTo(q.x+(end.x-q.x)*f,q.y+(end.y-q.y)*f-3*q.s);ctx.lineTo(q.x+(end.x-q.x)*f,q.y+(end.y-q.y)*f+3*q.s);}ctx.stroke();
+        box(ctx,back.x,back.y,16*q.s,16*q.s,'#4b4f54','#23272b');
+        box(ctx,q.x,q.y,14*q.s,12*q.s,'#3a4552','#1d242b');ctx.fillStyle='#9fd3ff';ctx.fillRect(q.x-4*q.s,q.y-4*q.s,8*q.s,3*q.s);
+        // The hook hangs on its cable, swinging a little.
+        const sway=Math.sin(t*.9)*6,hook=lift(run,x+jx*.82+sway,y+jy*.82,22);const tr=lift(run,x+jx*.82,y+jy*.82,H);
+        ctx.strokeStyle='#1d1a17';ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(tr.x,tr.y);ctx.lineTo(hook.x,hook.y);ctx.stroke();
+        box(ctx,hook.x,hook.y,7*hook.s,7*hook.s,'#d6a23e','#3b2e12');
+      }else{
+        box(ctx,q.x,q.y,16*q.s,16*q.s,'#5c544b','#2b241e');
+        ctx.strokeStyle='#cfc8bb';ctx.lineWidth=2;ctx.beginPath();ctx.arc(q.x+6*q.s,q.y-2*q.s,7*q.s,-.6,2.2);ctx.stroke();
+      }
+      // A red warning beacon on top.
+      const blink=Math.pow(.5+.5*Math.cos(t*3+x),8);
+      ctx.save();ctx.globalAlpha=.3+.7*blink;ctx.fillStyle='#ff4a33';ctx.shadowColor='#ff4a33';ctx.shadowBlur=18*blink;
+      ctx.beginPath();ctx.arc(q.x,q.y,3.5*q.s,0,TAU);ctx.fill();ctx.restore();
+      return;
+    }
+    if(p.kind==='mast'){
+      const b=lift(run,x,y,0),q=lift(run,x,y,H);
+      ctx.strokeStyle='#2a2420';ctx.lineWidth=6;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(b.x,b.y);ctx.lineTo(q.x,q.y);ctx.stroke();
+      ctx.strokeStyle='#8d8273';ctx.lineWidth=3;ctx.stroke();
+      ctx.save();ctx.translate(q.x,q.y);ctx.scale(q.s,q.s);
+      box(ctx,0,0,24,8,'#3a3430','#1c1815');
+      ctx.globalCompositeOperation='lighter';
+      const glow=ctx.createRadialGradient(0,0,1,0,0,26);glow.addColorStop(0,'rgba(255,236,190,.85)');glow.addColorStop(1,'rgba(255,220,150,0)');
+      ctx.fillStyle=glow;ctx.fillRect(-26,-26,52,52);
+      for(const lx of [-7,0,7]){ctx.fillStyle='#fff6dc';ctx.fillRect(lx-2.5,-2,5,4);}
+      ctx.restore();
+      return;
+    }
+    if(p.kind==='silo'){
+      const r=w/2,b=lift(run,x,y,0),q=lift(run,x,y,H),rt=r*q.s,dx=q.x-b.x,dy=q.y-b.y,len=Math.hypot(dx,dy)||1,nx=-dy/len,ny=dx/len;
+      const body=ctx.createLinearGradient(b.x-nx*r,b.y-ny*r,b.x+nx*r,b.y+ny*r);
+      body.addColorStop(0,'#5d5548');body.addColorStop(.45,'#d9d0bd');body.addColorStop(1,'#6a6252');
+      ctx.fillStyle=body;ctx.beginPath();ctx.arc(b.x,b.y,r,0,TAU);ctx.fill();
+      ctx.beginPath();ctx.moveTo(b.x+nx*r,b.y+ny*r);ctx.lineTo(q.x+nx*rt,q.y+ny*rt);ctx.lineTo(q.x-nx*rt,q.y-ny*rt);ctx.lineTo(b.x-nx*r,b.y-ny*r);ctx.closePath();ctx.fill();
+      // An orange band partway up, as on Haven's tanks.
+      const m=lift(run,x,y,H*.55),rm=r*m.s;ctx.strokeStyle='#d0912e';ctx.lineWidth=7*m.s;ctx.beginPath();ctx.arc(m.x,m.y,rm-3*m.s,0,TAU);ctx.stroke();
+      const cap=ctx.createRadialGradient(q.x-rt*.35,q.y-rt*.35,2,q.x,q.y,rt);cap.addColorStop(0,'#f4eddc');cap.addColorStop(.8,'#c4bba6');cap.addColorStop(1,'#80786a');
+      ctx.fillStyle=cap;ctx.beginPath();ctx.arc(q.x,q.y,rt,0,TAU);ctx.fill();
+      ctx.strokeStyle='#7d7465';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(q.x,q.y,rt*.62,0,TAU);ctx.stroke();
+      box(ctx,q.x,q.y,8*q.s,8*q.s,'#4a453d');
+      return;
+    }
+    if(p.kind==='gantry'){
+      // An ore conveyor on two legs, ore riding along its belt.
+      const ends=[x-w/2+8,x+w/2-8];
+      for(const ex of ends){const b=lift(run,ex,y,0),q=lift(run,ex,y,H);ctx.strokeStyle='#2b241e';ctx.lineWidth=12;ctx.beginPath();ctx.moveTo(b.x,b.y);ctx.lineTo(q.x,q.y);ctx.stroke();ctx.strokeStyle='#7a6c5a';ctx.lineWidth=7;ctx.stroke();}
+      const a=lift(run,x-w/2,y-h/2,H),c=lift(run,x+w/2,y+h/2,H);
+      box(ctx,(a.x+c.x)/2,(a.y+c.y)/2,c.x-a.x,c.y-a.y,'#3d3833','#1f1b17');
+      box(ctx,(a.x+c.x)/2,(a.y+c.y)/2,c.x-a.x-6,(c.y-a.y)*.5,'#25211d');
+      ctx.fillStyle='#a07a5c';
+      for(let i=0;i<14;i++){const f=((i/14+t*.07)%1),px=a.x+3+(c.x-a.x-6)*f;ctx.fillRect(px,(a.y+c.y)/2-2+2*hash(i,1,41),4,4);}
+      ctx.fillStyle='#d9a13a';for(const ex of [a.x,c.x-4])ctx.fillRect(ex,a.y,4,c.y-a.y);
+    }
   }
 
   // ---------- Painting the station ----------
@@ -400,6 +554,7 @@ const FrontierLanding = (() => {
   }
 
   const has=(set,...codes)=>codes.some(code=>set.has(code));
+  const CRASH=/^(Contact|Scraped|Hit|Clipped)|lateral speed/;
   function update(run,dt){
     const {ship,flight,keys,bindings,vertical,course}=run,st=course.station;
     run.time+=dt;
@@ -420,7 +575,11 @@ const FrontierLanding = (() => {
       const contact=stationContact(run,shipWidth);
       if(contact)return contact;
       traffic(run,dt);
-    }else if(course.structures.some(item=>run.altitude<item.hull&&overlaps(ship,shipWidth,item)))return 'Contact with a settlement structure';
+    }else{
+      if(course.structures.some(item=>run.altitude<item.hull&&overlaps(ship,shipWidth,item)))return 'Contact with a settlement structure';
+      const prop=(course.props||[]).find(item=>run.altitude<item.hull&&overlaps(ship,shipWidth,item));
+      if(prop)return prop.hit;
+    }
     if(run.altitude>0)return '';
     if(!st){
       const pad=canTouchDown(run,course.pad);
@@ -526,7 +685,9 @@ const FrontierLanding = (() => {
       const sx=(run.sky.width-width)*(cam.x/Math.max(1,course.w-VW)),sy=(run.sky.height-height)*(cam.y/Math.max(1,course.h-VH));
       ctx.drawImage(run.sky,-sx,-sy);
     }else ctx.clearRect(0,0,width,height);
-    ctx.save();ctx.scale(S,S);ctx.translate(-cam.x,-cam.y);
+    ctx.save();
+    if(run.shake>0)ctx.translate((Math.random()-.5)*run.shake*16,(Math.random()-.5)*run.shake*16);
+    ctx.scale(S,S);ctx.translate(-cam.x,-cam.y);
     for(const t of raster.tiles)if(t.x<cam.x+VW&&t.x+t.w>cam.x&&t.y<cam.y+VH&&t.y+t.h>cam.y)ctx.drawImage(t.c,t.x,t.y,t.w,t.h);
     const overBay=st&&bayAt(st,ship),target=st?overBay?.pad:course.pad;
     const pad=target&&canTouchDown(run,target);
@@ -555,24 +716,42 @@ const FrontierLanding = (() => {
       ctx.fillStyle=st?'rgba(190,225,255,'+a+')':'rgba(205,160,115,'+a+')';
       ctx.beginPath();ctx.arc(p.x,p.y,p.s*(1+p.t*2.2),0,TAU);ctx.fill();
     }
-    // Light falls from the upper left: the higher the ship, the further the shadow slides, the softer and fainter.
-    const sil=silhouette(run),size=sil.width,drift=st?[.55,.75]:[.7,.45];
-    ctx.globalAlpha=clamp(.8-k*.42,.3,.8);
-    ctx.filter='blur('+(altitude*.14).toFixed(1)+'px)';
-    ctx.translate(ship.x+altitude*drift[0],ship.y+altitude*drift[1]);ctx.scale(1-k*.06,1-k*.06);
-    ctx.drawImage(sil,-size/2,-size/2);
+    const wr=run.wreck;
+    if(wr){
+      // A scorch spreads where the wreck came down.
+      const burn=ctx.createRadialGradient(wr.x0,wr.y0,0,wr.x0,wr.y0,ship.L*.9);
+      burn.addColorStop(0,'rgba(12,8,6,'+Math.min(.55,wr.t*.6)+')');burn.addColorStop(1,'rgba(12,8,6,0)');
+      ctx.fillStyle=burn;ctx.fillRect(wr.x0-ship.L,wr.y0-ship.L,ship.L*2,ship.L*2);
+    }else{
+      // Light falls from the upper left: the higher the ship, the further the shadow slides, the softer and fainter.
+      const sil=silhouette(run),size=sil.width,drift=st?[.55,.75]:[.7,.45];
+      ctx.globalAlpha=clamp(.8-k*.42,.3,.8);
+      ctx.filter='blur('+(altitude*.14).toFixed(1)+'px)';
+      ctx.translate(ship.x+altitude*drift[0],ship.y+altitude*drift[1]);ctx.scale(1-k*.06,1-k*.06);
+      ctx.drawImage(sil,-size/2,-size/2);
+    }
     ctx.restore();
+    // Props lower than the ship are drawn under it, taller ones over it.
+    const props=course.props||[];
+    for(const p of props)if(p.hull<=altitude)standingProp(ctx,run,p);
     const speed=Math.hypot(ship.vx,ship.vy);
-    if(speed>8){
+    if(speed>8&&!wr){
       ctx.strokeStyle='#8de4e4bc';ctx.lineWidth=2;ctx.setLineDash([4,6]);ctx.beginPath();
       ctx.moveTo(ship.x+ship.vx*.48,ship.y+ship.vy*.48);ctx.lineTo(ship.x+ship.vx*.94,ship.y+ship.vy*.94);ctx.stroke();ctx.setLineDash([]);
     }
     // The ship: nearer the camera it looks bigger and sits a touch further from the view's centre.
     const cx=cam.x+VW/2,cy=cam.y+VH/2,lean=1+k*.08,grow=1+k*.32;
     ctx.save();
-    ctx.translate(cx+(ship.x-cx)*lean,cy+(ship.y-cy)*lean);ctx.scale(grow,grow);ctx.translate(-ship.x,-ship.y);
-    flight.paint(ctx,ship);
+    if(wr){
+      const ln=1+wr.k0*.08,gr=1+wr.k0*.32;
+      ctx.translate(cx+(wr.x0-cx)*ln,cy+(wr.y0-cy)*ln);ctx.scale(gr,gr);ctx.translate(-wr.x0,-wr.y0);
+      flight.drawWreck(ctx,wr);
+    }else{
+      ctx.translate(cx+(ship.x-cx)*lean,cy+(ship.y-cy)*lean);ctx.scale(grow,grow);ctx.translate(-ship.x,-ship.y);
+      flight.paint(ctx,ship);
+    }
     ctx.restore();
+    for(const p of props)if(p.hull>altitude)standingProp(ctx,run,p);
     ctx.restore();
     altitudeTape(ctx,run);
     if(st)commsPanel(ctx,run);
@@ -680,13 +859,26 @@ const FrontierLanding = (() => {
     function frame(now){
       const dt=previous?Math.min(.032,(now-previous)/1000):0;
       previous=now;
-      // Hold position until the pilot takes control; this also keeps backgrounded tabs from advancing.
-      // Traffic still calls in while the ship holds.
-      const engaged=run.engaged||keys.size||vertical.size;
-      if(engaged){run.engaged=true;run.outcome=update(run,dt);}
-      else if(st){run.time+=dt;traffic(run,dt);}
+      if(!run.outcome){
+        // Hold position until the pilot takes control; this also keeps backgrounded tabs from advancing.
+        // Traffic still calls in while the ship holds.
+        const engaged=run.engaged||keys.size||vertical.size;
+        if(engaged){run.engaged=true;run.outcome=update(run,dt);}
+        else if(st){run.time+=dt;traffic(run,dt);}
+        // Hitting something, or slamming down, blows the ship apart.
+        if(run.outcome&&CRASH.test(run.outcome)&&flight.wreck){
+          run.wreck=Object.assign(flight.wreck(run.ship,1),{x0:run.ship.x,y0:run.ship.y,k0:run.altitude/course.ceiling});
+          run.shake=1;flight.boom?.(1.1);clear();
+        }
+      }else run.time+=dt;
+      if(run.wreck&&!run.wreck.done&&!flight.stepWreck(run.wreck,dt))run.wreck.done=true;
+      run.shake=Math.max(0,(run.shake||0)-dt*1.4);
       draw(run);
-      if(!run.outcome){raf=requestAnimationFrame(frame);return;}
+      const burning=run.wreck&&!run.wreck.done;
+      if(!run.outcome||burning)raf=requestAnimationFrame(frame);
+      // The verdict waits a moment so the blast can be seen.
+      if(!run.outcome||run.shown||(run.wreck&&run.wreck.t<1.1))return;
+      run.shown=true;
       clear();
       const landed=run.outcome==='landed';
       verdict.textContent=landed?(st?'Clean touchdown in bay '+run.assigned:'Clean touchdown'):run.outcome;

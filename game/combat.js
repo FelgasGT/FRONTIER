@@ -200,6 +200,8 @@ const ShipCombat = (() => {
   // common scale: escorts and capital ships come out far longer than the Pathfinder. Handling still uses the
   // fitting's nominal length, so this changes looks and hit area, not turn rate.
   const TURRET_SIZE = 28;
+  // A turret is sized to its hull: G1 a little over a quarter of the hull's width, the heavier grades larger.
+  const turretSize = (c, weapon) => clamp(widthOf(c) * (weapon.mining || weapon.type === 'Missile' ? .3 : [.28, .32, .36][weapon.tier] ?? .3), 14, 110);
   // Shield colours by type: a full 360° bubble is violet, a directional arc is red.
   const shieldRGB = s => s.arc >= 360 ? '178,132,255' : '255,86,86';
   const shieldHex = s => s.arc >= 360 ? '#b484ff' : '#ff5a5a';
@@ -459,7 +461,7 @@ const ShipCombat = (() => {
     g = {
       options, practice: Boolean(options.practice), t: 0, last: performance.now(), frame: 0, paused: false, ended: null, ending: 0,
       player: playerCraft(options.state, options.practice, Boolean(mining)), hostiles, enemy: hostiles[0] || null,
-      shots: [], missiles: [], particles: [], texts: [], keys: new Set(), pointer: { x: 0, y: 0, sx: 0, sy: 0, down: false },
+      shots: [], missiles: [], particles: [], wrecks: [], texts: [], keys: new Set(), pointer: { x: 0, y: 0, sx: 0, sy: 0, down: false },
       zoom: 1, shake: 0, absorbed: 0, autofire: false, spool: 0, spooling: false, hintUntil: 14, respawn: 0, binds: settings().keys,
       dummyLog: [], mining, rocks: [], frags: [], ore: [], haul: {}, pulses: [], charges: [], scan: null, lock: null,
     };
@@ -744,9 +746,11 @@ const ShipCombat = (() => {
     // One of several hostiles going down breaks up on the spot; the last one ends the fight below.
     for (const h of g.hostiles) if (h.hull <= 0 && !h.gone && h.kind !== 'Dummy') {
       h.gone = true; h.latched = null;
+      wreck(h, h.kind === 'Fauna' && g.hostiles.length > 3 ? .6 : 1);
       const left = g.hostiles.filter(x => x.hull > 0).length;
       if (left || g.mining) { boom(h.x, h.y, clamp(h.L / 220, .25, 1.6)); g.kills = (g.kills || 0) + 1; if (h.kind === 'Pirate' && g.mining) { g.raidKills = (g.raidKills || 0) + 1; say(left ? 'Raider down. One more out there.' : 'Raiders destroyed. The ring is quiet again.'); } if (h.fauna === 'gnawer') say(left ? left + (left === 1 ? ' gnawer' : ' gnawers') + ' left.' : 'Swarm cleared.'); }
     }
+    g.wrecks = g.wrecks.filter(wr => stepWreck(wr, dt));
     g.particles = g.particles.filter(q => (q.life -= dt) > 0);
     for (const q of g.particles) { q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 1 - dt * (q.drag ?? 1.5); q.vy *= 1 - dt * (q.drag ?? 1.5); }
     g.texts = g.texts.filter(t => (t.life -= dt) > 0);
@@ -2011,9 +2015,110 @@ const ShipCombat = (() => {
     g.flash = Math.max(g.flash || 0, .4 * size);
     Sound.noise(.6 * size, 400, .25 * size);
   }
+  // A ship coming apart: a flash, a shock ring, burning pieces cut from the hull's own art, sparks and a smoke pall.
+  // It keeps its own particles, so the landing practice can use it too.
+  function wreckage(c, scale = 1) {
+    const w = widthOf(c), R = Math.max(c.L, w) * .5, k = scale * clamp(R / 70, .5, 2.4), n = 6 + Math.floor(rand(0, 3));
+    const ghost = { ...c, input: { thrust: 0, strafe: 0, turn: 0 }, weapons: (c.weapons || []).map(x => ({ ...x, flash: 0, starved: false, dry: false })) };
+    const base = rand(0, TAU), cut = Array.from({ length: n + 1 }, (_, i) => base + i / n * TAU + (i && i < n ? rand(-.22, .22) : 0));
+    const pieces = [], puffs = [];
+    for (let i = 0; i < n; i++) {
+      const mid = (cut[i] + cut[i + 1]) / 2, v = rand(22, 90) * k;
+      pieces.push({ a0: cut[i], a1: cut[i + 1], x: 0, y: 0, vx: Math.cos(mid) * v, vy: Math.sin(mid) * v, r: 0, vr: rand(-2.4, 2.4), burn: rand(.8, 1.8), emit: 0 });
+    }
+    const add = (count, kind, v0, v1, l0, l1, r0, r1) => {
+      for (let i = 0; i < count; i++) {
+        const a = rand(0, TAU), v = rand(v0, v1) * k, life = rand(l0, l1);
+        puffs.push({ kind, x: c.x + rand(-.3, .3) * R, y: c.y + rand(-.3, .3) * R, vx: Math.cos(a) * v + c.vx * .4, vy: Math.sin(a) * v + c.vy * .4, life, max: life, r: rand(r0, r1) * k });
+      }
+    };
+    add(34 * k, 'fire', 20, 200, .35, 1.1, 5, 12);
+    add(36 * k, 'spark', 160, 520, .3, .8, 1, 2);
+    add(24 * k, 'smoke', 8, 70, 1.4, 3.2, 9, 22);
+    return { t: 0, x: c.x, y: c.y, vx: c.vx * .5, vy: c.vy * .5, R, k, ghost, pieces, puffs };
+  }
+  function stepWreck(wr, dt) {
+    wr.t += dt; wr.x += wr.vx * dt; wr.y += wr.vy * dt;
+    for (const p of wr.pieces) {
+      p.x += p.vx * dt; p.y += p.vy * dt; p.r += p.vr * dt; p.vx *= 1 - dt * .35; p.vy *= 1 - dt * .35;
+      // Burning pieces trail fire, then smoke.
+      if (wr.t < p.burn + 1.2 && (p.emit -= dt) <= 0) {
+        p.emit = .045;
+        const hot = wr.t < p.burn, life = hot ? rand(.25, .55) : rand(.8, 1.6), mid = (p.a0 + p.a1) / 2 + p.r, d = wr.R * .45;
+        wr.puffs.push({ kind: hot ? 'fire' : 'smoke', x: wr.x + p.x + Math.cos(mid) * d, y: wr.y + p.y + Math.sin(mid) * d, vx: rand(-15, 15), vy: rand(-15, 15), life, max: life, r: rand(hot ? 3 : 6, hot ? 7 : 12) * wr.k });
+      }
+    }
+    for (const q of wr.puffs) {
+      const drag = q.kind === 'fire' ? 2.2 : q.kind === 'smoke' ? .8 : 1.2;
+      q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 1 - dt * drag; q.vy *= 1 - dt * drag; q.life -= dt;
+    }
+    wr.puffs = wr.puffs.filter(q => q.life > 0);
+    return wr.t < 4.5 || wr.puffs.length;
+  }
+  // Soft round glows for fire and smoke, made once per colour.
+  const glows = {};
+  function glowSprite(color) {
+    if (glows[color]) return glows[color];
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const x = c.getContext('2d'), grad = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, color); grad.addColorStop(.45, color + '99'); grad.addColorStop(1, color + '00');
+    x.fillStyle = grad; x.fillRect(0, 0, 64, 64);
+    return glows[color] = c;
+  }
+  // The hull's picture, clean and scorched, for the pieces to be cut from.
+  function wreckArt(wr) {
+    const size = Math.ceil(wr.R * 2.6), make = () => { const c = document.createElement('canvas'); c.width = c.height = size; return c; };
+    const clean = make(), x = clean.getContext('2d');
+    x.translate(size / 2 - wr.ghost.x, size / 2 - wr.ghost.y); drawCraft(x, wr.ghost, true);
+    const burnt = make(), y = burnt.getContext('2d');
+    y.drawImage(clean, 0, 0); y.globalCompositeOperation = 'source-atop'; y.fillStyle = 'rgba(28,16,9,.72)'; y.fillRect(0, 0, size, size);
+    return wr.art = { clean, burnt, size };
+  }
+  function drawWreck(ctx, wr) {
+    const { t, R } = wr, art = wr.art || wreckArt(wr), half = art.size / 2;
+    ctx.save();
+    for (const q of wr.puffs) if (q.kind === 'smoke') {
+      const r = q.r * (2.4 - q.life / q.max); ctx.globalAlpha = .45 * q.life / q.max; ctx.drawImage(glowSprite('#3a3532'), q.x - r, q.y - r, r * 2, r * 2);
+    }
+    // The hull in pieces, blackening as they burn and fading once they have drifted clear.
+    const fade = clamp((4.5 - t) / 1.5, 0, 1), char = clamp(t / 1.6, 0, 1);
+    for (const p of wr.pieces) {
+      ctx.save();
+      ctx.translate(wr.x + p.x, wr.y + p.y); ctx.rotate(p.r);
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, half * 1.5, p.a0, p.a1); ctx.closePath(); ctx.clip();
+      ctx.globalAlpha = fade; ctx.drawImage(art.clean, -half, -half);
+      ctx.globalAlpha = fade * char; ctx.drawImage(art.burnt, -half, -half);
+      ctx.restore();
+    }
+    ctx.globalCompositeOperation = 'lighter';
+    if (t < .35) {
+      const f = 1 - t / .35, r = R * 3.4; ctx.globalAlpha = f; ctx.drawImage(glowSprite('#fff2d6'), wr.x - r, wr.y - r, r * 2, r * 2);
+      ctx.globalAlpha = f * .7; ctx.drawImage(glowSprite('#ff9a40'), wr.x - r * 1.6, wr.y - r * 1.6, r * 3.2, r * 3.2);
+    }
+    if (t < .9) {
+      ctx.globalAlpha = (1 - t / .9) * .55; ctx.strokeStyle = '#ffd9a8'; ctx.lineWidth = (1 - t / .9) * 7 * wr.k + 1;
+      ctx.beginPath(); ctx.arc(wr.x, wr.y, R * (.6 + t * 4.5), 0, TAU); ctx.stroke();
+    }
+    for (const q of wr.puffs) {
+      if (q.kind === 'smoke') continue;
+      const a = q.life / q.max;
+      if (q.kind === 'spark') {
+        ctx.globalAlpha = a; ctx.strokeStyle = '#ffe2a8'; ctx.lineWidth = q.r;
+        ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(q.x - q.vx * .03, q.y - q.vy * .03); ctx.stroke();
+      } else {
+        const r = q.r * (2.2 - a); ctx.globalAlpha = a * .9;
+        ctx.drawImage(glowSprite(a > .7 ? '#fff0c8' : a > .4 ? '#ffb257' : '#e0602a'), q.x - r, q.y - r, r * 2, r * 2);
+      }
+    }
+    ctx.restore();
+  }
+  function wreck(c, scale = 1) {
+    g.wrecks.push(wreckage(c, scale));
+    g.shake = Math.max(g.shake, .6 * scale);
+  }
   function dummyDown() {
     const e = g.enemy;
-    boom(e.x, e.y, 1.4);
+    boom(e.x, e.y, 1.4); wreck(e);
     e.hull = 0;
     g.respawn = 3;
     g.kills = (g.kills || 0) + 1;
@@ -2033,7 +2138,10 @@ const ShipCombat = (() => {
       say(swarm ? 'The swarm is broken.' : 'The ' + e.name.toLowerCase().replace(/^the /, '') + (e.kind === 'Alien' || e.kind === 'Fauna' ? ' is coming apart.' : ' is breaking up.'));
       for (let i = 0; i < (swarm ? 1 : 5); i++) setTimeout(() => g && boom(e.x + rand(-30, 30) * e.L / 200, e.y + rand(-30, 30) * e.L / 200, (1 + i * .2) * clamp(e.L / 220, .4, 2.2)), i * 260);
     }
-    if (outcome === 'defeat') { say('Hull failure. Emergency jump.'); boom(p.x, p.y, .8); }
+    if (outcome === 'defeat') {
+      say('Hull failure. Emergency jump.'); boom(p.x, p.y, 1.2); wreck(p, 1.3); g.shake = 1.6;
+      for (let i = 1; i < 4; i++) setTimeout(() => g && boom(p.x + rand(-.4, .4) * p.L, p.y + rand(-.4, .4) * p.L, .5 + i * .15), i * 220);
+    }
     if (outcome === 'retreat') { say(g.spooling || g.spool >= 1 ? 'Jump drive engaged.' : g.mining && g.practice ? 'Mining run ended.' : g.practice ? 'Practice ended.' : 'Jump drive engaged.'); Sound.tone(80, 900, .8, 'sawtooth', .1); }
   }
   const haulText = haul => Object.entries(haul).sort((a, b) => b[1] - a[1]).map(([mineral, n]) => n + ' × ' + mineral).join(', ');
@@ -2122,6 +2230,7 @@ const ShipCombat = (() => {
     for (const h of g.hostiles) if (live(h) && !h.latched) drawCraft(ctx, h);
     if (p.hull > 0 || g.ended !== 'defeat') drawCraft(ctx, p);
     for (const h of g.hostiles) if (live(h) && h.latched) drawCraft(ctx, h);
+    for (const wr of g.wrecks) drawWreck(ctx, wr);
     if (g.mining) miningOverlay(ctx, cam);
     ctx.globalCompositeOperation = 'lighter';
     for (const s of g.shots) {
@@ -2569,7 +2678,7 @@ const ShipCombat = (() => {
   }
   function turret(ctx, c, weapon, w) {
     const base = artPoint(c, weapon.mount[0], weapon.mount[1]);
-    const size = TURRET_SIZE;
+    const size = turretSize(c, weapon);
     ctx.save();
     ctx.translate(base.x - c.x, base.y - c.y);
     ctx.rotate(c.a + weapon.angle + Math.PI / 2);
@@ -2606,7 +2715,7 @@ const ShipCombat = (() => {
   // Alien weapons are living organs: a pulsing node that swells as it readies and flares when it fires.
   function organ(ctx, c, weapon) {
     const p = artPoint(c, weapon.mount[0], weapon.mount[1]), x = p.x - c.x, y = p.y - c.y, color = weapon.gun.color;
-    const ready = 1 - clamp(weapon.cooldown * weapon.gun.rate, 0, 1), r = TURRET_SIZE * (.08 + .05 * ready) * (1 + .1 * Math.sin(g.t * 5 + weapon.mount[0] * 9));
+    const ready = 1 - clamp(weapon.cooldown * weapon.gun.rate, 0, 1), r = turretSize(c, weapon) * (.08 + .05 * ready) * (1 + .1 * Math.sin(g.t * 5 + weapon.mount[0] * 9));
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = .12 + .2 * ready + .5 * weapon.flash; disc(ctx, x, y, r * 1.9, color);
     ctx.globalAlpha = .55 + .35 * weapon.flash; disc(ctx, x, y, r, color);
@@ -3049,6 +3158,10 @@ const ShipCombat = (() => {
       fly(ship,dt,true,brake);
     },
     paint:(ctx,ship)=>drawCraft(ctx,ship,true),
+    wreck:(ship,scale=1)=>wreckage(ship,scale),
+    stepWreck,
+    drawWreck,
+    boom:(size=1)=>{try{Sound.noise(.7*size,380,.3*size);Sound.tone(90,40,.6*size,'sawtooth',.05);}catch{}},
     tone:(...args)=>{try{Sound.tone(...args);}catch{}},
   };
   return { open, close, renderPractice, landingFlight, mineralIconURL, get active() { return Boolean(g); }, get session() { return g; } };
