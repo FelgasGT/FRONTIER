@@ -1929,8 +1929,8 @@ function animateOrbitalLayer({ctx,width,height},draw) {
 function orbitalObjects(star) {
   const pair=star.type==='Binary black hole';
   const stars=pair
-    ? [{key:'primary',name:'Primary black hole',type:'Black hole',mass:star.secondaryMass==null?null:star.primaryMass},
-      {key:'companion-0',name:'Secondary black hole',type:'Black hole',mass:star.secondaryMass}]
+    ? [{key:'primary',name:'Primary black hole',type:'Accreting black hole',mass:star.secondaryMass==null?null:star.primaryMass},
+      {key:'companion-0',name:'Secondary black hole',type:'Accreting black hole',mass:star.secondaryMass}]
     : (star.type==='Rogue system'?[]:[{...star,key:'primary',name:star.type,mass:star.primaryMass}])
       .concat(star.companions.map((body,i)=>({...body,key:'companion-'+i,name:body.type})));
   const bodies=star.planets.flatMap((body,i)=>[
@@ -3078,9 +3078,9 @@ function systemArt(star, surveyed) {
     : compactMode==='disk' ? horizonRadius
     : star.systemKind==='double_neutron_star' ? 4.9/framing
     : compactMode ? (compactMode==='polar'?4.9:8.85)*compactFraming/framing : starRadius;
-  // Binary shadows are enlarged for visibility. Use at least one solar diameter
-  // for the planet comparison, then apply the same 1:10 floor to the primary shadow.
-  const referenceDiameter=binaryHole?Math.max(1391410,star.diameterKm??0):(star.diameterKm??1391410);
+  // Compact objects are enlarged for visibility. Compare planets to at least
+  // one solar diameter, preserving larger physical horizons and the 1:10 floor.
+  const referenceDiameter=compactMode?Math.max(1391410,star.diameterKm??0):(star.diameterKm??1391410);
   const bodies = star.planets.map((planet, i) => {
     const orbit = diskRadius ? diskRadius*cradleOrbit(planet,star,i) : orbitStart + i * orbitStep;
     const normalRadius=F.giantBody(planet.type)?5:3.4;
