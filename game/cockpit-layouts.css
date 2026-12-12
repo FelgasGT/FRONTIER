@@ -25,6 +25,7 @@ html[data-cockpit=claude][data-cockpit-layout=panoramic-blue] #cockpit-layout-se
 /* Variant 1: Original (Olive-Gunmetal · Brass · Amber Phosphor CRT) */
 html[data-cockpit=claude][data-cockpit-layout^="panoramic"] {
   --pan-top: 52px;
+  --pan-alert: clamp(162px, 22cqw, 420px);
   --pan-metal:
     repeating-linear-gradient(0deg, rgba(255, 240, 210, 0.03) 0 1px, transparent 1px 4px),
     linear-gradient(180deg, #3c3f34 0%, #2a2d25 14%, #1d201a 72%, #131511 100%);
@@ -207,6 +208,7 @@ html[data-cockpit=claude][data-cockpit-layout=panoramic-blue] {
 html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art {
   --pan-h: clamp(148px, 27%, 224px);
   --pan-scope-pct: clamp(172px, 34%, 272px);
+  container-type: inline-size;
 }
 
 html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbit-cockpit {
@@ -234,16 +236,16 @@ html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-dash {
   box-shadow: inset 0 2px 0 var(--pan-trim-sheen), 0 -8px 24px rgba(0, 0, 0, 0.65);
 }
 
-/* Overhead Brow Left: Horizontal 4-Column Fuel/Hull/Heat/Hold */
+/* Ship systems, materials, occupancy and wallet share the overhead brow. */
 html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-strips {
   top: 7px;
   bottom: auto;
   left: 14px;
   right: auto;
-  width: clamp(290px, 46cqw, 560px);
+  width: min(1360px, calc(100% - var(--pan-alert) - 86px));
   height: 38px;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(8, minmax(max-content, 1fr)) minmax(86px, 1fr);
+  gap: 0 clamp(7px, .95cqw, 18px);
   padding: 4px 10px;
   border: 1px solid var(--pan-trim);
   border-radius: 4px;
@@ -258,6 +260,7 @@ html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-strip {
 }
 html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-strip span {
   font-size: .56rem;
+  letter-spacing: .06em;
   color: var(--pan-label-ink);
   grid-column: 1;
   grid-row: 1;
@@ -279,20 +282,52 @@ html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-strip b {
 }
 html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-strip i { border-radius: 2px; }
 
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-strip-edit { inset: -1px 0; }
+.claude-strip-alloy { --strip: #e7ad78; }
+.claude-strip-crystal { --strip: #7ee1ed; }
+.claude-strip-exotics { --strip: #d5a5ff; }
+.claude-strip-crew { --strip: #a7e7cc; pointer-events: auto; }
+.pan-wallet {
+  display: grid;
+  align-content: center;
+  justify-items: end;
+  min-height: 0;
+  min-width: 0;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: 0;
+  border-left: 1px solid var(--pan-trim-soft);
+  color: #ffda84;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  pointer-events: auto;
+  white-space: nowrap;
+}
+.pan-wallet span {
+  color: var(--pan-label-ink);
+  text-transform: uppercase;
+  font-weight: 800;
+  font-size: .56rem;
+  letter-spacing: .06em;
+}
+.pan-wallet strong { font-size: .71rem; }
+.pan-wallet:hover { color: #ffefcb; background: var(--pan-row-stripe); }
+
 /* Overhead Brow Right: Alerts Annunciator + Camera Mode Button */
 html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-notify-wrap {
-  top: 9px;
+  top: calc((var(--pan-top) - 34px) / 2);
   left: auto;
   right: 14px;
   transform: none;
-  width: clamp(210px, 34cqw, 420px);
+  width: var(--pan-alert);
 }
 html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art:has(> .orbital-photo-open) .claude-notify-wrap {
   right: 60px;
 }
 html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art > .orbital-photo-open {
   position: absolute;
-  top: 9px;
+  top: calc((var(--pan-top) - 34px) / 2);
   right: 14px;
   z-index: 6;
   width: 38px;
@@ -859,21 +894,29 @@ html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral:ha
   background: var(--pan-crt);
 }
 
+/* Keep the camera, rail and survey panel aligned to the same instrument height. */
+@container (max-width: 1180px) {
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art > :is(.orbit-cockpit,.orbital-photo-open,.orbital-spectral) { --pan-top: 74px; }
+}
+@container (max-width: 575px) {
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art > :is(.orbit-cockpit,.orbital-photo-open,.orbital-spectral) { --pan-top: 94px; }
+}
+/* Stack instruments in two banks when there is too little space for one row. */
+@container flight-cockpit (max-width: 1180px) {
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-strips {
+    height: 60px;
+    grid-template-columns: repeat(4, minmax(max-content, 1fr)) minmax(86px, .91fr);
+    row-gap: 6px;
+  }
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .pan-wallet { grid-column: 5; grid-row: 1 / 3; gap: 4px; }
+}
+
 /* Responsive adjustments */
 @container flight-cockpit (max-width: 1120px) {
   html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbit-cockpit > * {
     --pan-scope: clamp(148px, 31cqh, 214px);
     --pan-right: calc(var(--pan-label) + 166px);
     --pan-label: clamp(114px, 15cqw, 150px);
-  }
-  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-strips {
-    width: calc(52% - 18px);
-  }
-  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-notify-wrap {
-    width: calc(48% - 20px);
-  }
-  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art:has(> .orbital-photo-open) .claude-notify-wrap {
-    width: calc(48% - 66px);
   }
   html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-buttons {
     display: grid;
@@ -894,17 +937,33 @@ html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral:ha
   }
   html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-strips {
     width: calc(100% - 28px);
+    column-gap: 6px;
+    padding-inline: 6px;
   }
   html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art:has(> .orbital-photo-open) .claude-strips {
     width: calc(100% - 74px);
   }
   html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-notify-wrap,
   html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art:has(> .orbital-photo-open) .claude-notify-wrap {
-    top: calc(var(--pan-top) + 8px);
+    top: 82px;
     right: 12px;
     width: clamp(180px, 48cqw, 260px);
   }
   html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-buttons { display: none; }
+}
+@container flight-cockpit (max-width: 575px) {
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-strips {
+    height: 80px;
+    grid-template-columns: repeat(3,minmax(0,1fr));
+    row-gap: 4px;
+  }
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-strip { gap: 1px 2px; }
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-strip :is(span, output) { font-size: .51rem; letter-spacing: 0; }
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .pan-wallet { grid-area: auto; gap: 0; }
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .pan-wallet span { font-size: .49rem; }
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .pan-wallet strong { font-size: .58rem; }
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art .claude-notify-wrap,
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art:has(> .orbital-photo-open) .claude-notify-wrap { top: 102px; }
 }
 @media (max-width: 760px) {
   #cockpit-layout-select {

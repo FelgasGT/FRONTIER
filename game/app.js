@@ -1515,26 +1515,46 @@ cockpitPicker.addEventListener('change',()=>{
   cockpitLayouts.apply(cockpitLayout);
   if(serverReady&&view==='chart')renderChart();
 });
+const flightStrips=[['fuel','Fuel'],['hull','Hull'],['heat','Heat'],['hold','Hold']];
+const panoramicStrips=[...flightStrips,['alloy','Alloy'],['crystal','Crystal'],['exotics','Exotics'],['crew','Crew']];
 function claudeStripReadings(){
-  const capacity=F.capacity(state),fuel=shownFuel();
-  const hull=F.modules.stats(state).hull,hp=Math.max(0,Math.round(state.hullHP??hull));
-  const limits=logistics.holdLimits(state),cargo=state.cargo?.materials||[0,0,0];
-  const held=cargo.reduce((a,b)=>a+b,0),room=limits.reduce((a,b)=>a+b,0)||1;
+  const stats=F.modules.stats(state),fuel=shownFuel();
+  const hp=Math.max(0,Math.round(state.hullHP??stats.hull));
+  const cargo=state.cargo?.materials||[0,0,0];
+  const held=cargo.reduce((a,b)=>a+b,0),room=stats.limits.reduce((a,b)=>a+b,0);
   const heat=Math.round(F.thermalReading(state,harvestNow()).heat);
-  return {fuel:[fuel/capacity,fuel+'/'+capacity],hull:[hp/hull,hp+'/'+hull],heat:[heat/100,heat+'%'],hold:[held/room,held+'/'+room]};
+  const fraction=(current,limit)=>[limit?current/limit:0,current+'/'+limit];
+  return {fuel:fraction(fuel,F.capacity(state)),hull:fraction(hp,stats.hull),heat:[heat/100,heat+'%'],hold:fraction(held,room),
+    alloy:fraction(cargo[0],stats.limits[0]),crystal:fraction(cargo[1],stats.limits[1]),exotics:fraction(cargo[2],stats.limits[2]),
+    crew:fraction(F.peopleAboard(state),stats.people)};
+}
+const compactBalance=new Intl.NumberFormat('en',{notation:'compact',maximumFractionDigits:2});
+function cockpitMorrows(amount){
+  return amount>=10000000?compactBalance.format(amount)+' Mr':formatMorrows(amount);
 }
 function claudeStripsMarkup(){
   const r=claudeStripReadings();
-  return '<div class="claude-strips" role="group" aria-label="Ship systems">'+[['fuel','Fuel'],['hull','Hull'],['heat','Heat'],['hold','Hold']].map(([key,label])=>
-    '<div class="claude-strip claude-strip-'+key+'" data-strip="'+key+'"><span>'+label+'</span>'+
+  const strips=panoramicCockpit()?panoramicStrips:flightStrips;
+  const balance=FrontierPorts.wallet(state);
+  const wallet=panoramicCockpit()?'<button type="button" class="pan-wallet" data-view="economy" title="Open Economy · '+formatMorrows(balance)+'">'+
+    '<span>Morrows</span><strong data-balance="'+balance+'">'+cockpitMorrows(balance)+'</strong></button>':'';
+  return '<div class="claude-strips" role="group" aria-label="Ship systems">'+strips.map(([key,label])=>
+    '<div class="claude-strip claude-strip-'+key+'" data-strip="'+key+'"'+(key==='crew'?' title="People aboard (including passengers and survivors) / seat capacity"':'')+'><span>'+label+'</span>'+
     '<b role="meter" aria-label="'+label+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.round(100*Math.min(1,r[key][0]))+'">'+
     '<i style="width:'+Math.min(100,100*r[key][0])+'%"></i></b><output>'+r[key][1]+'</output>'+
     (key==='fuel'&&F.debugMode(state)&&!flight&&!state.scoop&&!state.interstice&&!state.battle
-      ?'<button type="button" class="claude-strip-edit" data-action="debug-open-fuel" aria-label="Set fuel in Debug Mode" title="Debug: set fuel"></button>':'')+'</div>').join('')+'</div>';
+      ?'<button type="button" class="claude-strip-edit" data-action="debug-open-fuel" aria-label="Set fuel in Debug Mode" title="Debug: set fuel"></button>':'')+'</div>').join('')+wallet+'</div>';
 }
 function updateClaudeStrips(){
   if(!claudeCockpit())return;
   const r=claudeStripReadings();
+  const balance=String(FrontierPorts.wallet(state));
+  for(const wallet of document.querySelectorAll('.pan-wallet strong')){
+    if(wallet.dataset.balance===balance)continue;
+    wallet.dataset.balance=balance;
+    wallet.textContent=cockpitMorrows(balance);
+    wallet.parentElement.title='Open Economy · '+formatMorrows(balance);
+  }
   for(const strip of document.querySelectorAll('.claude-strip')){
     const [value,text]=r[strip.dataset.strip];
     const fill=strip.querySelector('i'),meter=strip.querySelector('b'),output=strip.querySelector('output');
