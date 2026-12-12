@@ -927,7 +927,7 @@ const ShipCombat = (() => {
     if (landing) return;
     // Soft walls keep the fight together.
     const d = Math.hypot(c.x, c.y), limit = 2600;
-    if (d > limit) { c.vx -= c.x / d * 160 * dt; c.vy -= c.y / d * 160 * dt; }
+    if (d > limit && !g.mining) { c.vx -= c.x / d * 160 * dt; c.vy -= c.y / d * 160 * dt; }
     if (thrust > 0 && Math.random() < .5) exhaust(c);
   }
   // Hulls bump off each other; a hard ram scrapes the plating on the side that hit.
@@ -1023,11 +1023,13 @@ const ShipCombat = (() => {
       const dir = c.a + w.angle;
       w.cooldown = 1 / gun.rate * (player ? 1 : rand(.9, 1.15) * HOSTILE_PACE);
       if (gun.missile) {
+        if (player) noise(VIS.missile);
         for (let i = 0; i < (gun.volley || 1); i++) launch(c, target, base, dir + (gun.volley ? (i - (gun.volley - 1) / 2) * .28 : 0), gun.damage(w.power), gun);
         if (!player) say(gun.volley ? 'Barb swarm inbound.' : 'Missile inbound.');
         continue;
       }
       w.flash = 1;
+      if (player) noise(VIS.fire / gun.rate);
       const muzzle = { x: base.x + Math.cos(dir) * 13, y: base.y + Math.sin(dir) * 13 };
       // The Chain Bumper hits with the ship behind it: heavier hulls ram harder and shove the target further.
       const heft = gun.ram ? clamp(Math.sqrt(c.mass / 50), .75, 2) : 1;
@@ -1077,6 +1079,7 @@ const ShipCombat = (() => {
       return;
     }
     p.cap.hp -= gun.drain * dt; p.cap.warned = false; w.starved = false;
+    if (player) noise(VIS.fire * dt);
     const end = hit || { x: tip.x + dx * gun.range, y: tip.y + dy * gun.range };
     w.beam = { x0: tip.x, y0: tip.y, x1: end.x, y1: end.y, hit: Boolean(hit) };
     w.beamTick = (w.beamTick ?? 0) - dt;
@@ -1395,8 +1398,10 @@ const ShipCombat = (() => {
   }
   function rockPattern(ctx, rock) {
     const key = rock.material + '-pat';
-    if (!TEX[key] || TEX[key].ctx !== ctx) TEX[key] = { ctx, pat: ctx.createPattern(rockTexture(rock.material), 'repeat') };
-    const pat = TEX[key].pat, s = rock.material === 'Metallic' ? .6 : .72;
+    const pats = TEX[key] ||= new WeakMap();
+    let pat = pats.get(ctx);
+    if (!pat) pats.set(ctx, pat = ctx.createPattern(rockTexture(rock.material), 'repeat'));
+    const s = rock.material === 'Metallic' ? .6 : .72;
     pat.setTransform?.(new DOMMatrix([s, 0, 0, s, rock.seed * 400, rock.seed * 977 % 400]));
     return pat;
   }
@@ -1459,16 +1464,10 @@ const ShipCombat = (() => {
     m.cells = new Map(); m.cellAt = ''; m.unloadT = 0;
     const Ports = globalThis.FrontierPorts, st = g.options.state;
     m.hold = { room: Ports ? Math.max(0, Ports.freightLimit(st) - Ports.freightUsed(st)) : 60, used: 0, units: 0 };
-    // Some runs draw pirates. The console passes the odds for this system; 'always' is the simulator's sure thing.
-    const odds = m.pirates === 'always' ? 1 : Number(m.pirates) || 0;
-    if (Math.random() < odds) {
-      // A light miner draws one raider; a heavy ship sometimes draws a wingman too.
-      const heavy = (globalThis.Frontier.modules.stats(g.options.state).mass || 40) >= 55, count = heavy && Math.random() < .3 ? 2 : 1;
-      const classes = Array.from({ length: count }, (_, i) => i ? ENEMY_CLASSES.Pirate[0] : pickClass('Pirate', g.options.state, g.practice));
-      // Load their art now, so they never arrive as blank shapes.
-      for (const cls of classes) image(cls.src);
-      m.raid = { at: m.pirates === 'always' ? rand(20, 34) : rand(40, 120), count, classes };
-    }
+    // Pirates come for miners who make themselves seen. The console passes how pirate-ridden this system is;
+    // 'always' is the simulator's sure thing and ignores visibility.
+    m.vis = 0; m.raiders = 0;
+    if (m.pirates === 'always') scheduleRaid(rand(20, 34));
     fillAround(0, 260);
     if (m.nest && m.material === 'Metallic' && g.rocks.length) {
       const nest = g.rocks.reduce((a, b) => b.area > a.area ? b : a);
@@ -1707,6 +1706,7 @@ const ShipCombat = (() => {
     say('Charge planted. ' + CHARGE_FUSE + ' seconds: back off.');
   }
   function detonate(x, y, planted) {
+    noise(VIS.blast);
     boom(x, y, 2.2); boom(x, y, 1.2);
     (g.waves ||= []).push({ x, y, t: 0 });
     g.shake = Math.max(g.shake, 1);
@@ -1874,9 +1874,51 @@ const ShipCombat = (() => {
       if (close) wake(rock);
     }
     g.lastBite = null;
+    visibilityStep(dt);
     raidStep();
   }
   const RAID_WARNING = 15, RAID_POWER = .65;
+  // ---------- Visibility ----------
+  // Guns and blasts show on long-range scan. The meter climbs while the ship fires and with every charge that goes
+  // off, and slowly drains in quiet. Past 80% each second carries a chance that pirates notice; at 100% they are
+  // coming, within a few minutes. Below 80% nobody comes.
+  const VIS = { fire: .015, missile: .02, blast: .12, drain: .008, alert: .8 };
+  function noise(amount) {
+    const m = g.mining;
+    if (!m || g.ended || !m.pirates) return;
+    m.vis = clamp(m.vis + amount, 0, 1);
+    m.loudT = g.t;
+  }
+  function scheduleRaid(at) {
+    const m = g.mining;
+    // A light miner draws one raider; a heavy ship sometimes draws a wingman too.
+    const heavy = (globalThis.Frontier.modules.stats(g.options.state).mass || 40) >= 55, count = heavy && Math.random() < .3 ? 2 : 1;
+    const classes = Array.from({ length: count }, (_, i) => i ? ENEMY_CLASSES.Pirate[0] : pickClass('Pirate', g.options.state, g.practice));
+    // Load their art now, so they never arrive as blank shapes.
+    for (const cls of classes) image(cls.src);
+    m.raid = { at: Math.max(at, g.t + RAID_WARNING + 1), count, classes };
+  }
+  function visibilityStep(dt) {
+    const m = g.mining;
+    if (!m.pirates || g.ended) return;
+    // Fire keeps the meter from draining for a moment, so steady work does not bleed it off between shots.
+    if (g.t - (m.loudT ?? -9) > 1.5) m.vis = Math.max(0, m.vis - VIS.drain * dt);
+    const raid = m.raid;
+    // A raid that has come and gone clears the way for another, if the pilot keeps making noise.
+    if (raid?.done && !g.hostiles.some(h => h.raider && h.hull > 0)) { m.raid = null; m.vis = Math.min(m.vis, .6); return; }
+    if (raid && !raid.done) {
+      // Hitting 100% with a raid already coming only brings it no later than a few minutes out.
+      if (m.vis >= 1 && raid.at - g.t > 180 && !raid.warned) raid.at = g.t + rand(60, 180);
+      return;
+    }
+    if (raid) return;
+    if (m.vis >= 1) { scheduleRaid(g.t + rand(60, 180)); say('Visibility 100%: pirates have your position. Expect company within a few minutes.'); return; }
+    if (m.vis < VIS.alert) return;
+    // The system's pirate odds scale the risk: quiet home space is safer, pirate country much worse.
+    const odds = m.pirates === 'always' ? 1 : Number(m.pirates) || 0, risk = clamp(odds / .15, .4, 2.5);
+    const perSecond = risk * (.006 + .03 * (m.vis - VIS.alert) / (1 - VIS.alert));
+    if (Math.random() < perSecond * dt) scheduleRaid(g.t + rand(25, 50));
+  }
   // Pirates watch the rings for miners. A raid shows on long-range scan a few seconds out, then comes in from the dark.
   function raidStep() {
     const m = g.mining, raid = m.raid, p = g.player;
@@ -1889,13 +1931,14 @@ const ShipCombat = (() => {
     // A klaxon blip every second while they close.
     if (raid.warned && g.t < raid.at && Math.floor(raid.at - g.t) !== raid.tick) { raid.tick = Math.floor(raid.at - g.t); Sound.tone(660, 660, .08, 'square', .035); }
     if (g.t < raid.at) return;
-    raid.done = true;
+    raid.done = true; m.raiders = (m.raiders || 0) + raid.count;
     const state = g.options.state;
     raid.arrived = g.t;
     for (let i = 0; i < raid.count; i++) {
       const cls = raid.classes?.[i] || (i ? ENEMY_CLASSES.Pirate[0] : pickClass('Pirate', state, g.practice)), c = enemyCraft('Pirate', cls);
       // Raiders run light rigs built for picking off miners, not for a stand-up fight.
       for (const w of c.weapons) w.power *= RAID_POWER;
+      c.raider = true;
       const a = raid.from + (i ? .35 : 0), d = 1500 + i * 220;
       Object.assign(c, { x: p.x + Math.cos(a) * d, y: p.y + Math.sin(a) * d, a: a + Math.PI, vx: -Math.cos(a) * 160, vy: -Math.sin(a) * 160 });
       g.hostiles.push(c);
@@ -2014,7 +2057,7 @@ const ShipCombat = (() => {
   function finish() {
     if (!g) return;
     const result = { outcome: g.ended || 'retreat', hull: Math.max(1, Math.ceil(g.player.hull)), absorbed: Math.round(g.absorbed), ammo: { ...g.player.ammo }, haul: { ...g.haul } };
-    result.raidKills = g.raidKills || 0; result.raiders = g.mining?.raid?.done ? g.mining.raid.count : 0;
+    result.raidKills = g.raidKills || 0; result.raiders = g.mining?.raiders || 0;
     const callback = g.practice ? null : g.options.onEnd;
     close();
     callback?.(result);
@@ -2068,7 +2111,11 @@ const ShipCombat = (() => {
     for (const q of g.particles) if (q.smoke) { ctx.globalAlpha = .35 * q.life / q.max; disc(ctx, q.x, q.y, q.r * (2 - q.life / q.max), q.color); }
     ctx.globalAlpha = 1;
     const p = g.player;
-    if (g.mining) { drawFrags(ctx); for (const rock of g.rocks) drawRock(ctx, rock, cam); }
+    if (g.mining) {
+      g.rockBudget = 6; drawFrags(ctx); for (const rock of g.rocks) drawRock(ctx, rock, cam);
+      // Pictures of rock that has been out of sight a while are let go.
+      if (g.t - (g.spriteSweep || 0) > 2) { g.spriteSweep = g.t; for (const r of g.rocks) if (r.sprite && g.t - (r.sprite.used ?? g.t) > 4) r.sprite = null; }
+    }
     for (const q of g.particles) if (q.chip) { ctx.globalAlpha = Math.min(1, 1.5 * q.life / q.max); ctx.fillStyle = q.color; ctx.fillRect(q.x - q.r / 2, q.y - q.r / 2, q.r, q.r); }
     ctx.globalAlpha = 1;
     // Latched gnawers ride on top of the hull they are chewing.
@@ -2116,20 +2163,87 @@ const ShipCombat = (() => {
     }
     ctx.closePath();
   }
+  // Where a chunk's ore flecks sit. The cached picture draws them; the live overlay makes them glitter.
+  function fleckSpots(rock, ch, fn) {
+    if ((ch.spin * 7.3 % 1) >= .35 + rock.richness * .5) return;
+    const r = chunkR(ch);
+    for (let i = 0; i < 4; i++) {
+      const a = ch.spin * (5 + i * 3.1), d = r * (.12 + .55 * ((ch.spin * (i + 2) * 3.7) % 1));
+      fn(ch.x + Math.cos(a) * d, ch.y + Math.sin(a) * d, Math.max(.7, r * (.035 + .025 * (i % 2))), i);
+    }
+  }
+  // Each rock keeps a picture of itself at about screen resolution. It is painted again only when the rock loses
+  // chunk health, gets scanned, turns far enough that its lighting would show, or the zoom changes a lot.
+  function rockSprite(rock, k) {
+    if (rock.extN !== rock.chunks.length) {
+      let ext = 4;
+      for (const ch of rock.chunks) ext = Math.max(ext, Math.hypot(ch.x, ch.y) + chunkR(ch) * (rock.material === 'Dusty' ? 1.35 : 1.1));
+      rock.ext = ext + 3; rock.extN = rock.chunks.length;
+    }
+    const size = Math.ceil(rock.ext * 2 * k);
+    if (size > 900) { if (rock.sprite) rock.sprite = null; return null; }
+    let hp = 0; for (const ch of rock.chunks) hp += ch.hp;
+    const sig = rock.chunks.length + '/' + Math.round(hp) + '/' + (rock.scanned ? 1 : 0) + '/' + rock.cols[0];
+    let sp = rock.sprite;
+    const fresh = sp && sp.sig === sig;
+    if (fresh && Math.abs(Math.log(sp.k / k)) < .25 && Math.abs(wrap(rock.a - sp.a)) < .3) return sp;
+    // Zoom and turning can wait a frame or two; damage cannot.
+    if (fresh && g.rockBudget <= 0) return sp;
+    g.rockBudget--;
+    sp ||= rock.sprite = { c: document.createElement('canvas') };
+    sp.c.width = sp.c.height = size;
+    const x = sp.c.getContext('2d');
+    x.setTransform(k, 0, 0, k, size / 2, size / 2);
+    paintRockBody(x, rock, (g.dpr || 1) / k, -2.2 - rock.a);
+    Object.assign(sp, { sig, k, a: rock.a, ext: size / 2 / k });
+    return sp;
+  }
   function drawRock(ctx, rock, cam) {
     const sx = (rock.x - cam.x) * cam.scale, sy = (rock.y - cam.y) * cam.scale, R = rock.r, pad = R * cam.scale + 20;
     if (Math.abs(sx) > g.w / 2 + pad || Math.abs(sy) > g.h / 2 + pad) return;
-    const [light, mid, dark] = rock.cols, px = 1 / cam.scale;
+    const sp = rockSprite(rock, cam.scale * (g.dpr || 1)), px = 1 / cam.scale;
     ctx.save();
     ctx.translate(rock.x, rock.y);
     ctx.rotate(rock.a);
+    if (sp) { sp.used = g.t; ctx.drawImage(sp.c, -sp.ext, -sp.ext, sp.ext * 2, sp.ext * 2); }
+    else paintRockBody(ctx, rock, px, -2.2 - rock.a);
+    // Live touches over the picture: ore glitter once scanned, hit flashes and glints.
+    const tint = rock.scanned && rock.minerals[0] && MINERAL_TINT[rock.minerals[0].mineral];
+    for (const ch of rock.chunks) {
+      if (tint) fleckSpots(rock, ch, (fx, fy, fr, i) => {
+        const a = .7 * Math.sin(g.t * 2.5 + ch.spin * 11 + i);
+        if (a > .03) { ctx.globalAlpha = a; disc(ctx, fx - fr * .3, fy - fr * .5, fr * .45, '#ffffff'); }
+      });
+      if (ch.flash > 0) { ctx.globalAlpha = ch.flash * .5; ctx.fillStyle = '#fff4dc'; ctx.beginPath(); chunkPath(ctx, ch, .97); ctx.fill(); }
+      if (ch.glint) {
+        ctx.globalAlpha = .25 + .55 * Math.max(0, Math.sin(g.t * 2 + ch.spin * 9));
+        disc(ctx, ch.x + chunkR(ch) * .2, ch.y - chunkR(ch) * .2, Math.max(1, chunkR(ch) * .12), '#ffffff');
+      }
+    }
+    ctx.globalAlpha = 1;
+    // A gnawer nest glows through its bore holes.
+    if (rock.nest && !rock.woke) {
+      ctx.globalCompositeOperation = 'lighter';
+      rock.chunks.forEach((ch, i) => {
+        if (i % 3) return;
+        ctx.globalAlpha = .35 + .3 * Math.sin(g.t * 3 + i);
+        disc(ctx, ch.x, ch.y, Math.max(2, ch.r * .18), '#ffa640');
+      });
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+  }
+  // The rock itself in its own frame: rim, textured body, each chunk shaded as a lump, ore flecks, wear.
+  function paintRockBody(ctx, rock, px, la) {
+    const [light, mid, dark] = rock.cols, R = rock.r;
     if (rock.material === 'Dusty') {
       ctx.globalAlpha = .2; ctx.fillStyle = mid; ctx.beginPath();
       for (const ch of rock.chunks) chunkPath(ctx, ch, 1.3);
       ctx.fill(); ctx.globalAlpha = 1;
     }
     // Rim, then body, lit from the upper left of the screen.
-    const la = -2.2 - rock.a, lx = Math.cos(la) * R, ly = Math.sin(la) * R;
+    const lx = Math.cos(la) * R, ly = Math.sin(la) * R;
     const fill = ctx.createLinearGradient(lx, ly, -lx, -ly);
     fill.addColorStop(0, light); fill.addColorStop(.5, mid); fill.addColorStop(1, dark);
     ctx.fillStyle = dark; ctx.beginPath();
@@ -2157,14 +2271,10 @@ const ShipCombat = (() => {
         ctx.beginPath(); ctx.ellipse(ch.x + hx * r * .45, ch.y + hy * r * .45, r * .22, r * .09, Math.atan2(hy, hx) + Math.PI / 2, 0, TAU); ctx.fill();
         ctx.globalAlpha = 1;
       }
-      // Ore shows as flecks in the mineral's colour: faint until a scan, then they glitter.
-      if (tint && (ch.spin * 7.3 % 1) < .35 + rock.richness * .5) {
-        for (let i = 0; i < 4; i++) {
-          const a = ch.spin * (5 + i * 3.1), d = r * (.12 + .55 * ((ch.spin * (i + 2) * 3.7) % 1)), fx = ch.x + Math.cos(a) * d, fy = ch.y + Math.sin(a) * d, fr = Math.max(.7, r * (.035 + .025 * (i % 2)));
-          ctx.globalAlpha = rock.scanned ? .95 : .45;
-          ctx.fillStyle = tint; ctx.beginPath(); ctx.moveTo(fx, fy - fr * 1.6); ctx.lineTo(fx + fr, fy); ctx.lineTo(fx, fy + fr * 1.6); ctx.lineTo(fx - fr, fy); ctx.closePath(); ctx.fill();
-          if (rock.scanned) { ctx.globalAlpha = .7 * Math.max(0, Math.sin(g.t * 2.5 + ch.spin * 11 + i)); disc(ctx, fx - fr * .3, fy - fr * .5, fr * .45, '#ffffff'); }
-        }
+      // Ore shows as flecks in the mineral's colour: faint until a scan, bright after.
+      if (tint) {
+        ctx.globalAlpha = rock.scanned ? .95 : .45; ctx.fillStyle = tint;
+        fleckSpots(rock, ch, (fx, fy, fr) => { ctx.beginPath(); ctx.moveTo(fx, fy - fr * 1.6); ctx.lineTo(fx + fr, fy); ctx.lineTo(fx, fy + fr * 1.6); ctx.lineTo(fx - fr, fy); ctx.closePath(); ctx.fill(); });
         ctx.globalAlpha = 1;
       }
       ctx.beginPath(); chunkPath(ctx, ch, .97);
@@ -2185,25 +2295,8 @@ const ShipCombat = (() => {
         ctx.beginPath(); chunkPath(ctx, ch, .97);
       }
       ctx.globalAlpha = .3; ctx.stroke();
-      if (ch.flash > 0) { ctx.globalAlpha = ch.flash * .5; ctx.fillStyle = '#fff4dc'; ctx.fill(); }
-      if (ch.glint) {
-        ctx.globalAlpha = .25 + .55 * Math.max(0, Math.sin(g.t * 2 + ch.spin * 9));
-        disc(ctx, ch.x + chunkR(ch) * .2, ch.y - chunkR(ch) * .2, Math.max(1, chunkR(ch) * .12), '#ffffff');
-      }
       ctx.globalAlpha = 1;
     }
-    // A gnawer nest glows through its bore holes.
-    if (rock.nest && !rock.woke) {
-      ctx.globalCompositeOperation = 'lighter';
-      rock.chunks.forEach((ch, i) => {
-        if (i % 3) return;
-        ctx.globalAlpha = .35 + .3 * Math.sin(g.t * 3 + i);
-        disc(ctx, ch.x, ch.y, Math.max(2, ch.r * .18), '#ffa640');
-      });
-      ctx.globalCompositeOperation = 'source-over';
-    }
-    ctx.globalAlpha = 1;
-    ctx.restore();
   }
   // Broken-off chunks tumbling away.
   function drawFrags(ctx) {
@@ -2301,19 +2394,23 @@ const ShipCombat = (() => {
     ctx.fillStyle = color;
     const x0 = Math.floor((ox - g.w / 2 / scale) / span) - 1, x1 = Math.ceil((ox + g.w / 2 / scale) / span) + 1;
     const y0 = Math.floor((oy - g.h / 2 / scale) / span) - 1, y1 = Math.ceil((oy + g.h / 2 / scale) / span) + 1;
+    // Zoomed out, fewer motes per cell: the field reads the same and the frame stays cheap.
+    const per = scale < .45 ? 1 : scale < .75 ? 2 : 3;
+    ctx.beginPath();
     for (let i = x0; i <= x1; i++) for (let j = y0; j <= y1; j++) {
       let s = (i * 73856093 ^ j * 19349663 ^ Math.round(depth * 1000)) >>> 0;
-      for (let k = 0; k < 3; k++) {
+      for (let k = 0; k < per; k++) {
         s = (s * 1103515245 + 12345) >>> 0; const fx = (s % 1000) / 1000;
         s = (s * 1103515245 + 12345) >>> 0; const fy = (s % 1000) / 1000;
         const sx = g.w / 2 + ((i + fx) * span - ox) * scale, sy = g.h / 2 + ((j + fy) * span - oy) * scale;
-        ctx.fillRect(sx, sy, size, size);
+        ctx.rect(sx, sy, size, size);
       }
     }
+    ctx.fill();
   }
   function boundary(ctx) {
     const p = g.player, d = Math.hypot(p.x, p.y);
-    if (d < 2000) return;
+    if (d < 2000 || g.mining) return;
     ctx.strokeStyle = 'rgba(255,170,90,' + clamp((d - 2000) / 600, 0, .5) + ')';
     ctx.setLineDash([24, 18]); ctx.lineWidth = 3;
     ctx.beginPath(); ctx.arc(0, 0, 2600, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
@@ -2705,7 +2802,7 @@ const ShipCombat = (() => {
     }
     const rows = Object.entries(g.haul).sort((a, b) => b[1] - a[1]);
     const hw = 200, hx = w - hw - 16, hy0 = 64, total = rows.reduce((s, [, n]) => s + n, 0), hold = g.mining.hold;
-    ctx.fillStyle = '#0a1019c0'; ctx.fillRect(hx - 8, hy0 - 18, hw + 16, 44 + 16 * Math.max(1, rows.length));
+    ctx.fillStyle = '#0a1019c0'; ctx.fillRect(hx - 8, hy0 - 18, hw + 16, 57 + 16 * Math.max(1, rows.length));
     const room = Math.max(1, Math.min(hold.room, RUN_CAP)), fill = hold.room ? clamp(Math.max(hold.used / hold.room, hold.units / RUN_CAP), 0, 1) : 1;
     ctx.textAlign = 'left'; ctx.fillStyle = '#ffd59a'; ctx.fillText('Ore hold', hx, hy0);
     ctx.textAlign = 'right'; ctx.fillStyle = fill >= 1 ? '#ff8a7a' : '#c9d4e4'; ctx.fillText(fill >= 1 ? 'Full' : Math.round(fill * 100) + '% · ' + hold.used + '/' + room, hx + hw, hy0); ctx.textAlign = 'left';
@@ -2720,6 +2817,22 @@ const ShipCombat = (() => {
       ctx.textAlign = 'right'; ctx.fillText(String(n), hx + hw, hy + 18 + i * 16); ctx.textAlign = 'left';
     });
     ctx.fillStyle = '#7c8799'; ctx.fillText(g.rocks.length + ' rocks · ' + (p.prospector ? 'Prospector on' : 'no Prospector'), hx, hy + 30 + 16 * Math.max(1, rows.length) - 10);
+    // Visibility: how loud the ship is on pirate scanners.
+    const m = g.mining;
+    if (m.pirates) {
+      const vy = hy0 - 18 + 57 + 16 * Math.max(1, rows.length) + 6, v = m.vis, hot = v >= VIS.alert;
+      const pulse = hot ? .5 + .5 * Math.sin(g.t * (v >= 1 ? 9 : 5)) : 0;
+      ctx.fillStyle = '#0a1019c0'; ctx.fillRect(hx - 8, vy, hw + 16, 46);
+      if (hot) { ctx.strokeStyle = 'rgba(255,90,70,' + (.35 + .45 * pulse) + ')'; ctx.lineWidth = 1.5; ctx.strokeRect(hx - 7.5, vy + .5, hw + 15, 45); }
+      ctx.textAlign = 'left'; ctx.fillStyle = hot ? '#ff9a8a' : '#9fd3ff'; ctx.fillText('Visibility', hx, vy + 16);
+      ctx.textAlign = 'right'; ctx.fillText(Math.floor(v * 100) + '%', hx + hw, vy + 16); ctx.textAlign = 'left';
+      ctx.fillStyle = '#ffffff1f'; ctx.fillRect(hx, vy + 22, hw, 6);
+      ctx.fillStyle = v >= VIS.alert ? (v >= 1 ? '#ff4a3a' : '#ff6a5a') : v > .5 ? '#ffb257' : '#6fb8ff'; ctx.fillRect(hx, vy + 22, hw * v, 6);
+      // The line pirates start listening at.
+      ctx.fillStyle = '#ffd0c8'; ctx.fillRect(hx + hw * VIS.alert - .5, vy + 19, 1.5, 12);
+      ctx.fillStyle = '#7c8799';
+      ctx.fillText(m.raid && !m.raid.done ? 'Pirates are coming' : v >= VIS.alert ? 'Pirates may notice you' : 'Firing and blasts raise it', hx, vy + 41);
+    }
   }
 
   // ---------- Simulator view ----------
@@ -2778,7 +2891,7 @@ const ShipCombat = (() => {
       choose('kind', pick.kind, Object.entries(RING_KINDS).map(([id, k]) => [id, k.name + (id === 'debris' ? ' · dust' : '')]), 'Ring type') +
       '<label><span>Gnawer nest</span><select data-mine="nest"' + (material !== 'Metallic' ? ' disabled' : '') + '>' +
       '<option value=""' + (!pick.nest ? ' selected' : '') + '>No nest</option><option value="1"' + (pick.nest ? ' selected' : '') + '>Nest</option></select></label>' +
-      choose('pirates', pick.pirates || 'chance', [['none', 'No pirates'], ['chance', 'Pirate chance'], ['always', 'Pirates come']], 'Pirates') +
+      choose('pirates', pick.pirates || 'chance', [['none', 'No pirates'], ['chance', 'By visibility'], ['always', 'Pirates come']], 'Pirates') +
       '</div><p class="subtle">' + material + ' rock carries ' + Object.keys(ROCK[material].minerals).join(', ') + '.' + (material !== 'Metallic' ? ' Gnawer nests live in Metallic rings.' : '') + '</p>' +
       '<div class="actions"><button type="button" class="primary" data-mine-go>Start mining run</button></div>' +
       '<p class="subtle">Mining kit in the practice loadout: ' + (tools.join(', ') || 'none, so only your guns will chip the rock') + '. ' +
