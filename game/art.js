@@ -2717,11 +2717,12 @@ function paintAccretionDisk(ctx,span,time,phase,palette,paintShadows,frontOpacit
   if(frontOpacity<=0)return;
   ctx.strokeStyle=heat;
   for (let strand=0; strand<29; strand++) {
-    const t=strand/28, r=span*(paintShadows?.29+t*.71:.22+t*.78);
+    const t=strand/28, r=span*(paintShadows?.376+t*.624:.22+t*.78);
+    const offset=paintShadows?-.019*span*(1-t):0;
     ctx.globalAlpha=(.58+.27*Math.sin(strand*2.4-time*2+phase))*frontOpacity;
     ctx.lineWidth=.9+t*.52;
-    const depth=span*(paintShadows?.025+t*.060:.032+t*.113);
-    ctx.beginPath(); ctx.ellipse(0,0,r,depth,0,0,Math.PI);ctx.stroke();
+    const depth=span*(paintShadows?.0376+t*.0474:.032+t*.113);
+    ctx.beginPath(); ctx.ellipse(offset,0,r,depth,0,0,Math.PI);ctx.stroke();
   }
   ctx.globalAlpha=1;
 }
