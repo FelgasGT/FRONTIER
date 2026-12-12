@@ -253,29 +253,37 @@ $('economy').addEventListener('submit',async event=>{
   }
 });
 
-let portContactId=null,portTab='missions';
+let portContactId=null,portTab='missions',portMarketQuery='',portMarketQuantity='1',portRequest=false;
 function portContactSystem(){
   const record=F.originFor(state);
   return worldStore.surveyed(state.seed,record);
 }
-function displayPortContact(){
+function displayPortContact(speak=false){
   const dialog=$('port-contact-dialog');
   const star=portContactSystem();
   const site=FrontierPorts.sites(state.seed,star).find(item=>item.id===portContactId);
   if(!site){if(dialog.open)dialog.close();return;}
   const profile=FrontierPorts.profile(star,site);
   const docked=state.portDock===site.id;
-  const tabs={missions:'Missions',bounties:'Bounties',trading:'Trading',freight:'Freight',service:'Fuel & maintenance'};
+  const tabs={missions:'Missions',bounties:'Bounties',trading:'Market',freight:'Freight',service:'Fuel & maintenance'};
   $('port-contact-heading').textContent=site.name;
+  const standing=FrontierPorts.standing(state,site);
   $('port-contact-profile').textContent=profile.focus+' · '+(F.factionNames[profile.owner]??profile.owner)+
-    ' · Population '+profile.population.toLocaleString()+' · Reputation '+FrontierPorts.standing(state,site);
+    ' · Population '+profile.population.toLocaleString()+' · Standing '+(standing>0?'+':'')+standing;
+  $('port-contact-status').textContent=docked?'Docked':site.category==='space_station'?'Orbital station':'Surface site';
+  $('port-contact-wallet').textContent=formatMorrows(FrontierPorts.wallet(state));
+  $('port-contact-hold').textContent=FrontierPorts.freightUsed(state)+' / '+FrontierPorts.freightLimit(state);
+  FrontierPortComms.hello(site,standing,docked);
   const content=$('port-contact-content');
   const nav='<nav aria-label="Port services">'+Object.entries(tabs).map(([id,label])=>
     '<button type="button" data-port-tab="'+id+'" aria-pressed="'+(id===portTab)+'">'+label+'</button>').join('')+'</nav>';
-  let panel='';
+  let panel='',rows=[];
+  const briefing={docked};
   if(portTab==='missions'){
     const offers=FrontierPorts.offers(state,star,site,Date.now());
     const groups=(state.passengerGroups??[]).filter(g=>g.contract==='port');
+    briefing.offers=offers.length;
+    briefing.arrivals=groups.filter(g=>g.target===star.id&&site.services.includes('passenger_dropoff')&&(g.kind!=='prisoners'||site.lawLevel==='regulated')).length;
     panel=offers.map(offer=>'<div class="port-list"><span><strong>'+offer.label+'</strong><br>'+
       portEscape(offer.destination)+' · '+offer.people+' passengers · '+offer.reward+' Mr</span>'+
       '<button data-port-command="port-passenger-accept" data-offer="'+portEscape(offer.id)+'">Accept</button></div>').join('')||
@@ -284,7 +292,7 @@ function displayPortContact(){
       (g.layover&&!g.stopLogged?'<button data-port-course="'+portEscape(g.layover)+'">Optional stop · '+portEscape(g.layoverName)+' · +'+g.bonus+' Mr</button> ':'')+
       (g.layover===star.id&&!g.stopLogged?'<button data-port-command="port-passenger-stop" data-offer="'+portEscape(g.id)+'">Log sightseeing stop</button> ':'')+
       '<button data-port-course="'+portEscape(g.target)+'">Set destination</button></p>').join('');
-    if(groups.some(g=>g.target===star.id)&&site.services.includes('passenger_dropoff'))
+    if(briefing.arrivals)
       panel+='<button data-port-command="port-passenger-complete">Disembark passengers</button>';
     if(site.services.includes('market')){
       const sale=FrontierPorts.surveySale(state);
@@ -298,14 +306,15 @@ function displayPortContact(){
     panel+='<button data-port-command="port-bounty">'+(target?'Claim bounty':'Accept bounty')+'</button>';
   }
   if(portTab==='trading'){
-    const goods=FrontierPorts.market(state,star,site,state.portMarket,Date.now());
-    panel='<p>'+formatMorrows(FrontierPorts.wallet(state))+' · Freight '+FrontierPorts.freightUsed(state)+' / '+FrontierPorts.freightLimit(state)+
-      '</p><label>Quantity <input id="port-quantity" type="number" min="1" max="100" step="1" value="1"></label><p id="port-quote" role="status">Focus a price to preview the total and freight space.</p>'+
+    rows=FrontierPorts.market(state,star,site,state.portMarket,Date.now());
+    panel='<div class="port-market-tools"><label>Find commodity<input id="port-market-search" type="search" value="'+portEscape(portMarketQuery)+'" placeholder="Search market"></label>'+
+      '<label>Quantity<input id="port-quantity" type="number" min="1" max="100" step="1" value="'+portEscape(portMarketQuantity)+'"></label></div>'+
+      '<p id="port-quote">Focus or hover over a price for a quote.</p>'+
       '<div class="port-market-scroll"><table><thead><tr><th>Commodity</th><th>Stock</th><th>Demand</th><th>Aboard</th><th>Volume</th><th>Buy</th><th>Sell</th></tr></thead><tbody>'+
-      goods.map(g=>'<tr><th scope="row">'+g.name+(g.rare?' ✧':'')+'</th><td>'+g.stock+'</td><td>'+g.demandUnits+'</td><td>'+g.held+
+      rows.map(g=>'<tr data-port-market-row="'+g.id+'"><th scope="row">'+portEscape(g.name)+(g.rare?' ✧':'')+'</th><td>'+g.stock+'</td><td>'+g.demandUnits+'</td><td>'+g.held+
         '</td><td>'+g.volume+'</td><td><button aria-label="Buy '+g.name+' for '+g.buy+' Morrows" data-port-command="port-trade" data-side="buy" data-goods="'+g.id+'"'+
         (g.stock?'':' disabled')+'>'+g.buy+'</button></td><td><button aria-label="Sell '+g.name+' for '+g.sell+' Morrows" data-port-command="port-trade" data-side="sell" data-goods="'+g.id+'"'+
-        (g.held&&g.demandUnits&&g.affordableUnits?'':' disabled')+'>'+g.sell+'</button></td></tr>').join('')+'</tbody></table></div>';
+        (g.held&&g.demandUnits&&g.affordableUnits?'':' disabled')+'>'+g.sell+'</button></td></tr>').join('')+'</tbody></table></div><p id="port-no-commodities" hidden>No matching commodities.</p>';
   }
   if(portTab==='freight'){
     const ships=(state.home?.ships??[]).filter(ship=>ship.id!==state.activeShip);
@@ -337,23 +346,41 @@ function displayPortContact(){
         (service==='refuel'?'Refuel':service==='rearm'?'Restock ammo':'Repair hull')+' · '+formatMorrows(quote.cost)+'</button>';
     }
   }
-  content.innerHTML=nav+'<section>'+panel+'</section>';
+  const scroll=content.querySelector('.port-market-scroll')?.scrollTop;
+  content.innerHTML=nav+'<section class="port-workspace" aria-label="'+tabs[portTab]+'">'+panel+'</section>';
+  if(scroll)content.querySelector('.port-market-scroll')?.scrollTo(0,scroll);
+  if(speak)FrontierPortComms.briefing(site,portTab,briefing);
+  FrontierPortComms.render(site,profile);
   const quantity=$('port-quantity');
   if(quantity){
-    const rows=FrontierPorts.market(state,star,site,state.portMarket,Date.now());
+    const search=$('port-market-search');
+    const filter=()=>{
+      portMarketQuery=search.value;
+      const query=portMarketQuery.trim().toLowerCase();
+      let matches=0;
+      for(const row of content.querySelectorAll('[data-port-market-row]')){
+        row.hidden=!row.querySelector('th').textContent.toLowerCase().includes(query);
+        if(!row.hidden)matches++;
+      }
+      $('port-no-commodities').hidden=matches>0;
+    };
+    search.addEventListener('input',filter);
+    filter();
     const quote=$('port-quote');
     let active;
     const update=()=>{
-      const amount=Number(quantity.value);
+      portMarketQuantity=quantity.value;
+      const amount=Number(portMarketQuantity);
       const item=rows.find(row=>row.id===active?.dataset.goods);
-      if(!item||!Number.isInteger(amount)||amount<1)return;
+      if(!item)return;
+      if(!Number.isInteger(amount)||amount<1||amount>100){quote.textContent='Choose a quantity between 1 and 100.';return;}
       const buying=active.dataset.side==='buy';
       const free=FrontierPorts.freightLimit(state)-FrontierPorts.freightUsed(state);
       const remaining=free+(buying?-1:1)*item.volume*amount;
       quote.textContent=(buying?'Buy ':'Sell ')+amount+' × '+item.name+' · '+
         formatMorrows(amount*(buying?item.buy:item.sell))+' · '+
         (Number(item.id)<3?'Construction material':remaining+' freight space remaining')+
-        (!buying?' · Port will buy up to '+Math.min(item.affordableUnits,item.demandUnits):'');
+        (!buying?' · You can sell up to '+Math.min(item.held,item.affordableUnits,item.demandUnits):'');
     };
     const marketTable=content.querySelector('table');
     const show=event=>{
@@ -369,8 +396,9 @@ function contactPort(index){
   portContactId=FrontierPorts.sites(state.seed,portContactSystem())[index]?.id;
   if(!portContactId)return;
   portTab='missions';
-  $('port-contact-feedback').textContent='';
-  displayPortContact();
+  portMarketQuery='';
+  portMarketQuantity='1';
+  displayPortContact(true);
   $('port-contact-dialog').showModal();
 }
 $('landing-practice').addEventListener('click',event=>{
@@ -381,8 +409,9 @@ $('port-contact-dialog').addEventListener('click',async event=>{
   const control=event.target.closest('button');
   if(!control)return;
   if(control.dataset.portTab){
+    if(portTab===control.dataset.portTab)return;
     portTab=control.dataset.portTab;
-    displayPortContact();
+    displayPortContact(true);
     $('port-contact-content').querySelector('[aria-pressed=true]')?.focus();
   }
   if(control.dataset.portCourse){
@@ -391,6 +420,7 @@ $('port-contact-dialog').addEventListener('click',async event=>{
     renderChart();
   }
   if(control.dataset.portCommand){
+    if(portRequest)return;
     const command={type:control.dataset.portCommand,site:portContactId};
     const course=command.type==='port-dock'&&FrontierLanding.courseAt(command.site);
     for(const field of ['side','goods','offer','service'])if(control.dataset[field])command[field]=control.dataset[field];
@@ -400,14 +430,27 @@ $('port-contact-dialog').addEventListener('click',async event=>{
       quantity:Number($('freight-quantity').value),buyLimit:Number($('freight-buy').value),sellLimit:Number($('freight-sell').value)
     });
     const send=async ()=>{
-      const accepted=await change(command);
-      $('port-contact-feedback').textContent=$('feedback').textContent;
-      displayPortContact();
-      return accepted;
+      const canSend=serverReady&&!commandBusy&&!refreshing&&!portRequest;
+      portRequest=true;
+      if(control.isConnected)control.disabled=true;
+      try{
+        const accepted=canSend&&await change(command);
+        FrontierPortComms.result(command,accepted,canSend?$('feedback').textContent:'Flight controls are busy. Try again in a moment.');
+        const restoreFocus=portContactId===command.site&&$('port-contact-dialog').contains(document.activeElement);
+        displayPortContact();
+        if(restoreFocus){
+          const replacement=[...$('port-contact-content').querySelectorAll('[data-port-command]:not(:disabled)')].find(button=>
+            Object.entries(control.dataset).every(([key,value])=>button.dataset[key]===value));
+          (replacement??$('port-contact-content').querySelector('nav [aria-pressed=true]'))?.focus({preventScroll:true});
+        }
+        return accepted;
+      }finally{portRequest=false;if(control.isConnected)control.disabled=false;}
     };
     if(course&&!state.battle&&!state.scoop&&!state.interstice&&!state.home?.docked){
       const site=FrontierPorts.sites(state.seed,portContactSystem()).find(item=>item.id===command.site);
       if(site&&FrontierPorts.standing(state,site)>-25){
+        FrontierPortComms.say(command.site,'Clearance granted for a manual approach. I’ll be here when you’re on the pad.');
+        FrontierPortComms.render(site,FrontierPorts.profile(portContactSystem(),site));
         FrontierLanding.open(course,state,{land:send});
         return;
       }

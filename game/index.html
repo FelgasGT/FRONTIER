@@ -8,7 +8,7 @@
 <title>FRONTIER | Flight console</title>
 <link rel="icon" href="icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css?v=176">
+<link rel="stylesheet" href="style.css?v=177">
 <link rel="stylesheet" href="cockpit-layouts.css?v=3">
 <script src="engine.js?v=83" defer></script>
 <script src="logistics.js?v=34" defer></script>
@@ -33,7 +33,8 @@
 <script src="career.js?v=4" defer></script>
 <script src="cockpit-layouts.js?v=1" defer></script>
 <script src="landing.js?v=1" defer></script>
-<script src="app.js?v=301" defer></script>
+<script src="port-comms.js?v=1" defer></script>
+<script src="app.js?v=302" defer></script>
 </head>
 <body>
 <header class="top" id="flight-header">
@@ -149,8 +150,31 @@
     <p id="landing-keys" class="landing-keys"></p>
   </dialog>
   <dialog id="port-contact-dialog" class="pilot-dialog port-dialog" aria-labelledby="port-contact-heading">
-    <header><div aria-hidden="true" class="port-portrait">♟</div><div><h2 id="port-contact-heading"></h2><p id="port-contact-profile"></p></div><form method="dialog"><button aria-label="Close contact">×</button></form></header>
-    <div id="port-contact-content"></div><p id="port-contact-feedback" role="status"></p>
+    <header class="port-contact-header">
+      <div class="port-contact-location">
+        <span id="port-contact-status"></span>
+        <h2 id="port-contact-heading"></h2>
+        <p id="port-contact-profile"></p>
+      </div>
+      <dl class="port-account">
+        <div><dt>Balance</dt><dd id="port-contact-wallet"></dd></div>
+        <div><dt>Freight hold</dt><dd id="port-contact-hold"></dd></div>
+      </dl>
+      <form method="dialog"><button aria-label="Close contact" type="submit">×</button></form>
+    </header>
+    <div class="port-contact-layout">
+      <aside class="port-comms" aria-label="Port communications">
+        <div class="port-representative">
+          <div id="port-portrait" class="port-portrait" aria-hidden="true"></div>
+          <div class="port-representative-id">
+            <strong id="port-representative-name"></strong>
+            <span id="port-representative-role"></span>
+          </div>
+        </div>
+        <ol id="port-transcript" class="port-transcript" role="log" aria-label="Representative dialogue" tabindex="0"></ol>
+      </aside>
+      <div id="port-contact-content"></div>
+    </div>
   </dialog>
   <p id="feedback" role="status" aria-live="polite"></p>
 </main>
