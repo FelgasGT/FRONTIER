@@ -99,6 +99,8 @@ const FrontierOddities=(()=>{
       ctx.restore();
     }
     ctx.save();ctx.translate(x,y);ctx.rotate(-1.25+Math.sin(time*3.71)*.43);
+    const plume=StellarPlasma.plume('mirror','mirror','#c1eff1');
+    if(plume)paintJetPair(ctx,plume,0,time,0,w*.7,r*5.25);
     for(const direction of [-1,1]){
       const length=w*.7;
       const light=ctx.createLinearGradient(0,0,direction*length,0);
@@ -111,7 +113,9 @@ const FrontierOddities=(()=>{
         ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(direction*length,-r*2.4);
         ctx.lineTo(direction*length,r*2.4);ctx.closePath();ctx.fill();ctx.restore();
       }
-      ctx.beginPath();ctx.moveTo(0,-r*.12);ctx.lineTo(direction*length,-r*2.7);ctx.lineTo(direction*length,r*2.7);ctx.lineTo(0,r*.12);ctx.fill();
+      if(!plume){
+        ctx.beginPath();ctx.moveTo(0,-r*.12);ctx.lineTo(direction*length,-r*2.7);ctx.lineTo(direction*length,r*2.7);ctx.lineTo(0,r*.12);ctx.fill();
+      }
       for(let index=0;index<10;index++){
         const key=index*2+(direction===1?1:0);
         const clock=time*(.50+(key%4)*.06)+F.random('mirror-glyph/'+key);

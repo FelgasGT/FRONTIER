@@ -508,35 +508,17 @@ function plasmaCore(ctx,type,id,time,radius,color){
   return true;
 }
 
-function paintBeamFronts(ctx,pulsar,angle,span,radius,palette,time,phase,widthScale){
+// Project a pair of opposed jets in the local frame. Both share the same
+// frame of plasma, with the opposite pole rotated through 180 degrees.
+function paintJetPair(ctx,plume,angle,time,root,length,width,depth=0){
   ctx.save();
   ctx.rotate(angle);
   ctx.globalCompositeOperation='lighter';
-  const n=pulsar?11:5;
-  for(const side of [-1,1]){
+  for(const side of [1,-1]){
     ctx.save();
-    ctx.scale(side,1);
-    for(let i=0;i<n;i++){
-      const u=(i+(time*(pulsar?2.45:.86)+phase)%1)/n;
-      const d=radius+span*1.75*u;
-      const w=(radius*.6+span*(pulsar?.115:.057)*Math.sqrt(u))*widthScale;
-      const amp=Math.sin(Math.PI*u)**.91;
-      if(pulsar){
-        const edge=ctx.createLinearGradient(0,-w,0,w);
-        edge.addColorStop(0,palette.tail+'00');edge.addColorStop(.50,palette.core);edge.addColorStop(1,palette.tail+'00');
-        ctx.strokeStyle=edge;
-        ctx.beginPath();
-        ctx.moveTo(d-w*.23,-w);
-        ctx.quadraticCurveTo(d+w*.31,0,d-w*.23,w);
-        ctx.lineWidth=Math.max(.31,span*.009);
-        ctx.globalAlpha=amp*.78;ctx.stroke();
-        ctx.lineWidth*=4;ctx.globalAlpha*=.2;ctx.stroke();
-      }else{
-        const offset=Math.sin(d*.14+phase)*w*.36;
-        ctx.globalAlpha=amp*.33;
-        glow(ctx,d,offset,w*1.68,palette.jet+'b3');
-      }
-    }
+    ctx.scale(side,side);
+    ctx.translate(root,0);
+    plume(ctx,time,length*(1+side*.05*depth)-root,width*(1+side*.1*depth));
     ctx.restore();
   }
   ctx.restore();
@@ -2273,6 +2255,25 @@ function paintPolarBeams(ctx, type, id, time, phase, span, radius, palette=polar
   const orientation = (roll('orientation')-.5)*1.20;
   const rotationRate = Math.PI*2000/polarSpinPeriod(type,id);
   const spin = phase + time * rotationRate;
+  const plume=StellarPlasma.plume(pulsar?'pulsar':'neutron',phase,palette.jet);
+  if(plume){
+    const sample=(at,alpha)=>{
+      const {angle,depth}=polarBeamProjection(inclination,tilt,orientation,at);
+      ctx.globalAlpha=alpha;
+      paintJetPair(ctx,plume,angle,time,radius*.74,span*1.86,(pulsar?16:12)*widthScale,depth);
+    };
+    ctx.save();
+    // Exposure trails for fast rotators, with a bright instantaneous beam.
+    const blur=Math.min(Math.PI*2,rotationRate*.033);
+    const count=blur>.55?9:3;
+    for(let i=1;i<=count;i++)sample(spin-i*blur/count,.44/count);
+    sample(spin-rotationRate*.085,.085);
+    sample(spin,blur>.55?.81:1);
+    ctx.restore();
+    const {angle,depth}=polarBeamProjection(inclination,tilt,orientation,spin);
+    paintPolarDust(ctx,angle,depth,span,radius,time,phase,palette,widthScale);
+    return;
+  }
   for(const [delay,opacity] of [[.16,.045],[.09,.075],[.045,.105]]){
     paintPolarBeamSample(ctx,pulsar,inclination,tilt,orientation,spin-delay*rotationRate,span,radius,opacity,palette,widthScale);
   }
@@ -2284,7 +2285,6 @@ function paintPolarBeams(ctx, type, id, time, phase, span, radius, palette=polar
   }
   const {angle,depth}=polarBeamProjection(inclination,tilt,orientation,spin);
   paintPolarDust(ctx,angle,depth,span,radius,time,phase,palette,widthScale);
-  if(StellarPlasma.enabled&&!StellarPlasma.failed)paintBeamFronts(ctx,pulsar,angle,span,radius,palette,time,phase,widthScale);
 }
 
 function paintPolarDust(ctx,angle,depth,span,radius,time,phase,palette,widthScale=1){
@@ -2436,7 +2436,9 @@ function paintThorneZytkow(ctx,x,y,radius,color,time,surface) {
   ctx.save();
   ctx.translate(x,y);
   ctx.rotate(-.16+Math.sin(time*.33)*.08);
-  for(const side of [-1,1]){
+  const plume=StellarPlasma.plume('giant',surface?.id??'tzo',color);
+  if(plume)paintJetPair(ctx,plume,Math.PI*.5,time,radius*.95,radius*7.3,radius*.77);
+  else for(const side of [-1,1]){
     const root=side*radius;
     const length=radius*7.3;
     const light=ctx.createLinearGradient(0,root,0,side*length);
@@ -2482,23 +2484,21 @@ function paintQuasarJets(ctx,span,time,phase,intensity=1,outflow=false) {
   const scale=Math.hypot(matrix.a,matrix.b);
   const reach=2*Math.hypot(ctx.canvas.width,ctx.canvas.height)/scale;
   const width=span*.085;
+  const plume=StellarPlasma.plume('hole',phase,'#a6abff');
+  if(plume){
+    if(intensity){
+      ctx.save();
+      ctx.globalAlpha=intensity;
+      const extent=Math.max(span*3.6,reach*.52);
+      paintJetPair(ctx,plume,-Math.PI*.5,time,span*.10,extent,width*2.35);
+      ctx.restore();
+    }
+    return;
+  }
   ctx.save();
   ctx.rotate(-Math.PI/2);
   for(const side of [-1,1]){
     const root=side*span*.10, tip=side*reach;
-    if(intensity&&StellarPlasma.enabled&&!StellarPlasma.failed){
-      ctx.save();
-      ctx.globalCompositeOperation='lighter';
-      for(let i=0;i<32;i++){
-        const f=(i/32+time*.17)%1;
-        const d=(.25+3.8*f)*span;
-        const spread=width*(.32+f*1.35);
-        const shift=spread*Math.sin(i*12+time*1.1);
-        ctx.globalAlpha=Math.sin(f*Math.PI)**.5*intensity*.36;
-        glow(ctx,side*d,shift,spread*1.75,'#879dff');
-      }
-      ctx.restore();
-    }
     const light=ctx.createLinearGradient(root,0,tip,0);
     light.addColorStop(0,'#e5eaff');
     light.addColorStop(.045,'#c7c0ffdb');
@@ -2877,7 +2877,6 @@ function paintCompactMotion(ctx, x, y, type, id, time, maxRadius, active = true,
       },diskFrontOpacity);
     } else if(disk){
       disk(ctx,0,0,time);
-      if(type==='Quasar')paintQuasarHighlights(ctx,span,time||0,phase);
     } else if (active) {
       if(id==='0:0:520:0')paintCachedCoreDisk(ctx,span,phase,palette,diskFrontOpacity);
       else paintAccretionDisk(ctx,span,time,phase,palette,undefined,diskFrontOpacity);
@@ -2961,7 +2960,9 @@ function paintProtostarJets(ctx,x,y,r,planeAngle,time=0) {
   ctx.translate(x,y);
   const tilt=planeAngle+Math.sin(time*.47)*.085;
   ctx.rotate(tilt);
-  for(const side of [-1,1]){
+  const plume=StellarPlasma.plume('protostar',planeAngle,'#ffc980');
+  if(plume)paintJetPair(ctx,plume,Math.PI*.5,time,r*.96,r*11.6,r*.56);
+  else for(const side of [-1,1]){
     const length=r*11.6;
     const jet=ctx.createLinearGradient(0,side*r,0,side*length);
     jet.addColorStop(0,'#fff2cbe0');

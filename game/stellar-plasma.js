@@ -6,7 +6,8 @@ const StellarPlasma=(()=>{
   const types=['Yellow dwarf','Blue supergiant','Red supergiant','Red dwarf','Orange giant',
     'Blue giant','White dwarf','Wolf–Rayet','Protostar','Brown dwarf','Thorne–Żytkow object',
     'Light-Eater','Black hole','Accreting black hole','Supermassive black hole','Quasar',
-    'Binary black hole','Disk dust','Compact core','Mirror-Flare Pulsar'];
+    'Binary black hole','Disk dust','Compact core','Mirror-Flare Pulsar',
+    'Jet: hole','Jet: pulsar','Jet: neutron','Jet: protostar','Jet: giant','Jet: mirror'];
   const preference='frontier.star-renderer';
   let enabled=true,device=null,failed=false;
   try {enabled=localStorage.getItem(preference)!=='classic';} catch {}
@@ -116,7 +117,8 @@ vec4 lens(vec2 p,float t){
   }
   float depth=quasar?.30:pair?.12:kind==14?.145:.094;
   float rho=length(vec2(x,y/depth));
-  float front=smoothstep(-.045,.012,-y);
+  // +y is behind the horizon. Keep the transition entirely on the near side.
+  float front=smoothstep(0.,max(.004,pixel),-y);
   float rise=pair?max(.194*exp(-sq((x+.24)/.28)),.150*exp(-sq((x-.24)/.24))):
      .273*exp(-sq(x/.40));
   float wrap=y>0.?rise:rise*(pair?.88:.81);
@@ -127,7 +129,7 @@ vec4 lens(vec2 p,float t){
   float farSide=belt*shroud*(1.-shade);
   float band=smoothstep(.15,.31,rho)*(1.-smoothstep(.44,1.03,rho));
   band*=mix((1.-shade)*.65,orientation,front);
-  if(pair)band+=.26*exp(-sq(y/.022))*exp(-sq(x/.17))*orientation;
+  if(pair)band+=.26*exp(-sq(y/.022))*exp(-sq(x/.17))*orientation*(1.-shade*(1.-front));
   if(farSide+band<.001&&d>.05)return vec4(0.);
   float rad=mix(rho,lensed,step(band,farSide));
   float spin=t*.34+seed+log(.17+rad)*2.1;
@@ -144,6 +146,40 @@ vec4 lens(vec2 p,float t){
   c+=tintRGB*.16*exp(-abs(d)*22.);
   if(quasar)c+=vec3(.49,.65,1.)*exp(-sq(d/.09))*(1.-shade);
   return vec4(c,clamp(max(shade,max(max(c.r,c.g),c.b)),0.,1.));
+}
+// A narrow texture in jet coordinates. Plasma advects away from the pole,
+ // with separate flow speeds for the spine, the sheath and its shock fronts.
+vec4 jet(vec2 uv,float t){
+  bool hole=kind==20, pulse=kind==21, proto=kind==23, giant=kind==24, mirror=kind==25;
+  float u=uv.x;
+  float speed=hole?.21:pulse?.52:proto?.115:giant?.14:.29;
+  float travel=u-t*speed;
+  float width=hole?.19+.44*(1.-exp(-u*6.)):
+    proto?.44+.18*u:giant?.23+.49*(1.-exp(-u*5.)):.08+.86*sqrt(u)*smoothstep(-.07,.6,u);
+  float phase=travel*26.+seed;
+  float sway=(.105*sin(phase*.42)+.061*sin(phase*.86+seed))*smoothstep(.0,.24,u);
+  float y=(uv.y*2.-1.)/width-sway;
+  if(abs(y)>2.7)return vec4(0.);
+  vec3 p=vec3(y*3.,travel*17.,seed+t*.16);
+  float fog=fb(p);
+  float twist=phase+fog*.82;
+  float grain=fb(vec3(y*13.+fog*1.6,(u-t*speed*.74)*43.,seed+.23*t));
+  float mist=max(.0,.56+fog*.72+grain*.42);
+  float stream=exp(-abs(y+.12*fog)*4.);
+  float halo=exp(-sq(y*1.35));
+  float corkscrew=exp(-abs(y-.40*sin(twist))*15.)*(.54+.43*cos(twist));
+  float strand=exp(-abs(y+.33*sin(twist+grain*.63))*19.);
+  float knots=pow(.5+.5*cos(phase*(pulse?2.45:1.55)+y*y*2.+fog*.8),5.);
+  float sheath=exp(-sq(y*.88))*mist*mist;
+  float spine=stream*(.64+.26*fog+.4*grain)+halo*(.32+.25*fog);
+  float light=spine+sheath*(proto||giant?.89:.46)+(.63*corkscrew+.27*strand)*mist;
+  light+=knots*halo*(pulse?1.:.44);
+  float fade=hole?1.-.4*u:1.-smoothstep(.16,1.,u);
+  float strength=fade*(.91+.51*exp(-u*9.))*(mirror?.5:1.);
+  vec3 c=tintRGB*light+vec3(.69,.78,1.)*pow(max(0.,light-.85),1.6)*.57;
+  if(proto||giant)c+=vec3(.54,.18,.035)*sheath;
+  c*=strength*(1.-smoothstep(.82,1.,abs(uv.y*2.-1.)));
+  return vec4(c,max(c.r,max(c.g,c.b)));
 }
 vec3 plasma(vec3 n,float t){
   if(kind==9)return cloudDeck(n,t);
@@ -234,6 +270,7 @@ float stream(vec2 p,float a,float tilt,float extent,float t,float z){
       +.22*exp(-abs(rho-.047)*75.));
 }
 void main(){
+  if(kind>=20){frag=jet(gl_FragCoord.xy/vec2(side,side*.25),time);return;}
   vec2 p=(gl_FragCoord.xy/side-.5)*3.54;
   float r=length(p), t=time;
   if(kind==11){frag=voidStar(p,t);return;}
@@ -354,9 +391,9 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
     // Keep fine detail even on slower devices by throttling the star independently of orbital motion.
     return (sprite,t)=>{
       const start=performance.now();
-      const size=sprite.image.width;
+      const size=sprite.image.width,height=sprite.image.height;
       gl.clear(gl.COLOR_BUFFER_BIT);
-      gl.viewport(0,0,size,size);
+      gl.viewport(0,0,size,height);
       gl.uniform1i(kind,sprite.kind);
       gl.uniform1f(side,size);
       gl.uniform1f(seed,sprite.seed);
@@ -366,7 +403,7 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       gl.uniform1f(orientation,sprite.orientation);
       gl.drawArrays(gl.TRIANGLES,0,3);
       if(gl.isContextLost())return;
-      sprite.ctx.drawImage(layer,0,limit-size,size,size,0,0,sprite.image.width,sprite.image.height);
+      sprite.ctx.drawImage(layer,0,limit-height,size,height,0,0,size,height);
       const cost=(performance.now()-start)/1000;
       sprite.interval=Math.min(.48,Math.max(sprite.minimum,cost*3,sprite.interval*.80));
     };
@@ -384,10 +421,11 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
     let sprite=sprites.get(key);
     if(!sprite){
       const image=document.createElement('canvas');
-      image.width=image.height=size;
+      image.width=size;
+      image.height=type.startsWith('Jet:')?size/4:size;
       const ctx=image.getContext('2d');
       ctx.globalCompositeOperation='copy';
-      const minimum=size<=128?.12:.05;
+      const minimum=image.height!==size?1/32:size<=128?.12:.05;
       const rgb=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255);
       sprite={image,ctx,kind,shedding,rgb,orientation,seed:Frontier.random(id+'/texture')*26,last:-Infinity,minimum,interval:minimum};
     }
@@ -408,5 +446,17 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       ctx.drawImage(sprite.image,x-span/2,y-span/2,span,span);
     };
   }
-  return {prepare,select,supports:type=>enabled&&!failed&&types.slice(0,11).includes(type),get enabled(){return enabled;},get failed(){return failed;}};
+  // Draw one reusable plume along local +x. Projection and spin remain on
+  // the orbital clock even when the GPU updates the gas at a lower rate.
+  function plume(style,phase,color){
+    const paint=prepare(145,'Jet: '+style,phase,false,color);
+    if(!paint)return null;
+    return (ctx,time,length,halfWidth)=>{
+      ctx.save();
+      ctx.scale(length,halfWidth*2);
+      paint(ctx,.5,0,time,1/3.54);
+      ctx.restore();
+    };
+  }
+  return {prepare,plume,select,supports:type=>enabled&&!failed&&types.slice(0,11).includes(type),get enabled(){return enabled;},get failed(){return failed;}};
 })();

@@ -3013,18 +3013,42 @@ function systemArt(star, surveyed) {
     }
   };
   const hasDyson=objects?.bodies.some(body=>body.key==='oddity-dyson')??false;
+  const guideArcs=foreground=>{
+    if(diskRadius||photo||!bodies.length)return null;
+    const arcs=new Path2D();
+    for(const {orbit} of bodies){
+      arcs.moveTo(foreground?orbit:-orbit,0);
+      arcs.ellipse(0,0,orbit,orbit*.31,0,foreground?0:Math.PI,foreground?Math.PI:Math.PI*2);
+    }
+    return arcs;
+  };
+  const farGuides=guideArcs(false),nearGuides=guideArcs(true);
   const paintOrbitalLayer = (foreground,time=0,guidesOnly=false) => {
     ctx.save();
     ctx.translate(x,y);
     ctx.rotate(planeAngle);
     ctx.scale(orbitalScale,orbitalScale);
     ctx.globalAlpha*=planetClarity;
-    if (!foreground && (!movingOrbits||guidesOnly) && !diskRadius && !photo) {
-      ctx.strokeStyle = '#8297c72c';
-      ctx.lineWidth = Math.min(1,1/orbitalScale);
-      for (const {orbit} of bodies) {
-        ctx.beginPath(); ctx.ellipse(0,0,orbit,orbit*.31,0,0,Math.PI*2); ctx.stroke();
+    // Cache the far half with the sky. The near half passes over the star
+    // but underneath the planets on this side of the orbital plane.
+    const arcs=foreground?nearGuides:farGuides;
+    if(arcs&&(foreground||!movingOrbits||guidesOnly)){
+      const width=Math.min(1,1/orbitalScale);
+      const guide='#8297c72c';
+      ctx.strokeStyle=guide;
+      // Preserve the faint guides in space, increase contrast only on the luminous surface.
+      if(foreground&&!compactMode&&star.type!=='Rogue system'){
+        const edge=closeBinaryFit?referenceRadius*2:starRadius;
+        const acrossStar=(inner,outer)=>{
+          const g=ctx.createRadialGradient(0,0,edge*.90,0,0,edge*1.12);
+          g.addColorStop(0,inner);g.addColorStop(1,outer);
+          return g;
+        };
+        ctx.strokeStyle=acrossStar('#070d2133','#070d2100');
+        ctx.lineWidth=width*2.35;ctx.stroke(arcs);
+        ctx.strokeStyle=acrossStar('#e1edf967',guide);
       }
+      ctx.lineWidth=width;ctx.stroke(arcs);
     }
     if(guidesOnly){ctx.restore();return;}
     if(bodyReveal<1)ctx.filter='grayscale('+(1-bodyReveal)+') brightness('+(.115+.885*bodyReveal)+')';
