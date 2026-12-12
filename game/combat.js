@@ -3049,6 +3049,7 @@ const ShipCombat = (() => {
       fly(ship,dt,true,brake);
     },
     paint:(ctx,ship)=>drawCraft(ctx,ship,true),
+    tone:(...args)=>{try{Sound.tone(...args);}catch{}},
   };
   return { open, close, renderPractice, landingFlight, mineralIconURL, get active() { return Boolean(g); }, get session() { return g; } };
 })();

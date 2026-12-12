@@ -3,61 +3,74 @@
 const FrontierLanding = (() => {
   const width=1120,height=720;
   const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
+  const TAU=Math.PI*2;
+  const canvasOf=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
+  // A repeatable 0–1 value for a spot on the map, so every tile paints the same detail at the same place.
+  const hash=(x,y,salt=0)=>{let h=Math.imul(x|0,374761393)^Math.imul(y|0,668265263)^Math.imul(salt,2246822519);h=Math.imul(h^h>>>13,1274126177);return((h^h>>>16)>>>0)/4294967296;};
   const seeded=seed=>()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};
+  const inRect=(p,r)=>p.x>=r.x0&&p.x<=r.x1&&p.y>=r.y0&&p.y<=r.y1;
+  const touches=(r,R)=>r.x1>=R.x0&&r.x0<=R.x1&&r.y1>=R.y0&&r.y0<=R.y1;
 
-  // ---------- The orbital hangar: a deck maze inside the station ----------
-  // Cells of open deck between bulkheads. The ship comes in through the access lock at the bottom left and has to
-  // find berth H 02, a double-size bay at the top right. Guide lights run along the way in.
-  const COLS=9,ROWS=6,CELL=270,WALL=40,EDGE=40;
-  const BERTH=[[0,COLS-2],[0,COLS-1],[1,COLS-2],[1,COLS-1]],ENTRY=[ROWS-1,0];
-  function buildDeck(){
-    const random=seeded(7741),east=[],south=[];
-    for(let r=0;r<ROWS;r++){east.push(Array(COLS).fill(true));south.push(Array(COLS).fill(true));}
-    // A depth-first carve gives corridors with real dead ends; a few extra openings add loops.
-    const seen=new Set([ENTRY+'']),stack=[ENTRY];
-    while(stack.length){
-      const [r,c]=stack[stack.length-1];
-      const next=[[r-1,c],[r+1,c],[r,c-1],[r,c+1]].filter(([a,b])=>a>=0&&b>=0&&a<ROWS&&b<COLS&&!seen.has(a+','+b));
-      if(!next.length){stack.pop();continue;}
-      const [a,b]=next[Math.floor(random()*next.length)];
-      if(a===r)east[r][Math.min(b,c)]=false;else south[Math.min(a,r)][c]=false;
-      seen.add(a+','+b);stack.push([a,b]);
-    }
-    for(let i=0;i<2;i++){
-      const r=Math.floor(random()*ROWS),c=Math.floor(random()*COLS);
-      if(random()<.5&&c<COLS-1)east[r][c]=false;else if(r<ROWS-1)south[r][c]=false;
-    }
-    east[0][COLS-2]=east[1][COLS-2]=false;south[0][COLS-2]=south[0][COLS-1]=false;
-    const walls=[];
-    const add=(x,y,w,h)=>walls.push({x,y,w,h,hull:100,label:''});
-    for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
-      if(east[r][c]&&c<COLS-1)add(EDGE+(c+1)*CELL,EDGE+(r+.5)*CELL,WALL,CELL+WALL);
-      if(south[r][c]&&r<ROWS-1)add(EDGE+(c+.5)*CELL,EDGE+(r+1)*CELL,CELL+WALL,WALL);
-    }
-    const W=EDGE*2+COLS*CELL,H=EDGE*2+ROWS*CELL;
-    add(W/2,EDGE,W,WALL*2);add(W/2,H-EDGE,W,WALL*2);add(EDGE,H/2,WALL*2,H);add(W-EDGE,H/2,WALL*2,H);
-    // The way in, cell by cell, for the guide lights.
-    const open=(r,c,a,b)=>a===r?!east[r][Math.min(b,c)]:!south[Math.min(a,r)][c];
-    const from=new Map([[ENTRY+'',null]]),queue=[ENTRY];
-    while(queue.length){
-      const [r,c]=queue.shift();
-      if(r===BERTH[2][0]&&c===BERTH[2][1])break;
-      for(const [a,b] of [[r-1,c],[r+1,c],[r,c-1],[r,c+1]]){
-        if(a<0||b<0||a>=ROWS||b>=COLS||from.has(a+','+b)||!open(r,c,a,b))continue;
-        from.set(a+','+b,[r,c]);queue.push([a,b]);
+  // ---------- Haven: the fuel depot as a station you fly into ----------
+  // Laid out like the depot's own picture: a grey machinery spine, a fuel tank at each corner with solar arrays
+  // beyond. Inside, the docking mouth on the south face opens into the main chamber; two tunnels run out each side,
+  // with hangar bays on both walls of every tunnel. Bays are numbered by tunnel: 11–16 port upper, 21–26 port lower,
+  // 31–36 starboard upper, 41–46 starboard lower; odd numbers on the north wall, counting out from the chamber.
+  const WALL=40,TUN=230,BAY_W=270,BAY_D=250,PER_SIDE=3,SPINE=370,TANK_W=380,TANK_H=760,ARRAY_W=220;
+  const INNER_CEIL=40,ARRAY_HEIGHT=30,PARKED_HEIGHT=22,SCALE=.8;
+  function buildStation(){
+    const WING=PER_SIDE*BAY_W+(PER_SIDE+1)*WALL;
+    const CX=250+ARRAY_W+40+TANK_W+20+WING+SPINE,Y0=420;
+    const blocks=[Y0+WALL,Y0+WALL+850],wingBottom=Y0+1740,spineTop=Y0-260,spineBottom=wingBottom+400;
+    const rect=(x0,y0,x1,y1,extra={})=>({x0,y0,x1,y1,...extra});
+    const footprint=[],rooms=[],bays=[],tanks=[],arrays=[],struts=[],pipes=[],tunnels=[];
+    footprint.push(rect(CX-SPINE,spineTop,CX+SPINE,spineBottom));
+    footprint.push(rect(CX-SPINE-WING,Y0,CX-SPINE,wingBottom));
+    footprint.push(rect(CX+SPINE,Y0,CX+SPINE+WING,wingBottom));
+    const chamber=rect(CX-310,blocks[0]+290,CX+310,blocks[1]+520);
+    const entry=rect(CX-150,chamber.y1-10,CX+150,spineBottom+6);
+    rooms.push(chamber,entry);
+    for(const side of [-1,1])for(let k=0;k<2;k++){
+      const number=(side<0?1:3)+k,ty0=blocks[k]+290,ty1=ty0+TUN;
+      const xIn=CX+side*300,xOut=CX+side*(SPINE+WING-WALL);
+      const tunnel=rect(Math.min(xIn,xOut),ty0,Math.max(xIn,xOut),ty1,{number,side,y:(ty0+ty1)/2,first:number*10+1,last:number*10+PER_SIDE*2});
+      tunnels.push(tunnel);rooms.push(tunnel);
+      for(let i=0;i<PER_SIDE;i++){
+        const near=CX+side*(SPINE+WALL+i*(BAY_W+WALL)),far=near+side*BAY_W,bx0=Math.min(near,far),bx1=Math.max(near,far);
+        for(const north of [true,false]){
+          const by0=north?blocks[k]:ty1+WALL,by1=by0+BAY_D;
+          const room=rect(bx0,by0,bx1,by1),door=north?rect(bx0+30,by1-4,bx1-30,ty0+4):rect(bx0+30,ty1-4,bx1-30,by0+4);
+          rooms.push(room,door);
+          bays.push({id:number*10+i*2+(north?1:2),room,door,north,tunnel:number,
+            pad:{x:(bx0+bx1)/2,y:(by0+by1)/2+(north?-6:6),w:200,h:190,heading:north?-Math.PI/2:Math.PI/2}});
+        }
       }
+      // A fuel tank on the wing's end, struts and fuel lines to it, and a solar array beyond.
+      const cy=blocks[k]+405,wingEnd=CX+side*(SPINE+WING);
+      const tx0=side<0?wingEnd-20-TANK_W:wingEnd+20;
+      tanks.push(rect(tx0,cy-TANK_H/2,tx0+TANK_W,cy+TANK_H/2,{side}));
+      for(const dy of [-230,0,230])struts.push(rect(Math.min(wingEnd,wingEnd+side*24),cy+dy-26,Math.max(wingEnd,wingEnd+side*24),cy+dy+26));
+      const ax=side<0?tx0-40-ARRAY_W:tx0+TANK_W+40;
+      for(const dy of [-180,180])arrays.push(rect(ax,cy+dy-150,ax+ARRAY_W,cy+dy+150,{side,truss:side<0?[ax+ARRAY_W,tx0]:[tx0+TANK_W,ax]}));
+      for(const dy of [-120,120])pipes.push({x0:wingEnd-side*120,y0:cy+dy,x1:tx0+TANK_W*.5,y1:cy+dy});
     }
-    const route=[];
-    for(let at=BERTH[2];at;at=from.get(at+''))route.unshift({x:EDGE+(at[1]+.5)*CELL,y:EDGE+(at[0]+.5)*CELL});
-    return {walls,east,south,route,w:W,h:H};
+    // Fuel mains along the spine, from the tanks' lines up to the tower.
+    // They dive under the deck where a tunnel passes.
+    for(const s of [-1,1]){
+      let y=spineTop+120;
+      for(const t of tunnels.filter(t=>t.side===s).sort((a,b)=>a.y0-b.y0)){pipes.push({x0:CX+s*(SPINE-26),y0:y,x1:CX+s*(SPINE-26),y1:t.y0-14});y=t.y1+14;}
+      pipes.push({x0:CX+s*(SPINE-26),y0:y,x1:CX+s*(SPINE-26),y1:wingBottom+60});
+    }
+    const W=CX*2,H=spineBottom+620;
+    return {W,H,CX,Y0,spineTop,spineBottom,wingBottom,chamber,entry,footprint,rooms,bays,tanks,arrays,struts,pipes,tunnels,
+      solids:[...footprint,...tanks,...struts],start:[CX,spineBottom+430]};
   }
-  const deck=buildDeck();
-  const cellCentre=([r,c])=>[EDGE+(c+.5)*CELL,EDGE+(r+.5)*CELL];
+  const station=buildStation();
 
   const courses={
     surface:{
       name:'Eos II Strip-Mining Rig', site:'0:0:1/strip_mine/Eos II', start:[530,615],
-      pad:{x:790,y:240,w:224,h:200}, altitude:42, w:width, h:height, ceiling:65,
+      pad:{x:790,y:240,w:224,h:200,heading:-Math.PI/2}, altitude:42, w:width, h:height, ceiling:65,
       structures:[
         {x:445,y:275,w:145,h:195,hull:72,label:'CRUSHER'},
         {x:965,y:120,w:144,h:300,hull:85,label:'ORE STORAGE'},
@@ -66,9 +79,9 @@ const FrontierLanding = (() => {
       ],
     },
     hangar:{
-      name:'Haven Fuel Depot & Waystation',site:'0:0:0/fuel_depot',start:cellCentre(ENTRY),
-      pad:{x:EDGE+(COLS-1)*CELL,y:EDGE+CELL,w:242,h:202},altitude:26, w:deck.w, h:deck.h, ceiling:48,
-      structures:deck.walls,route:deck.route,
+      name:'Haven Fuel Depot & Waystation',site:'0:0:0/fuel_depot',start:station.start,station,
+      altitude:52, w:station.W, h:station.H, ceiling:65, scale:SCALE,
+      marks:[[INNER_CEIL,'DECK'],[ARRAY_HEIGHT,'ARRAY']],
     }
   };
   const courseAt=site=>Object.keys(courses).find(kind=>courses[kind].site===site);
@@ -77,20 +90,21 @@ const FrontierLanding = (() => {
     ctx.fillRect(x-w/2,y-h/2,w,h);
     if(edge){ctx.strokeStyle=edge;ctx.strokeRect(x-w/2+.5,y-h/2+.5,w-1,h-1);}
   };
-  const label=(ctx,value,x,y,color='#ded8bb',size=13)=>{
+  const label=(ctx,value,x,y,color='#ded8bb',size=13,weight=600)=>{
     ctx.fillStyle=color;
-    ctx.font='600 '+size+'px monospace';
+    ctx.font=weight+' '+size+'px monospace';
     ctx.fillText(value,x,y);
   };
 
-  function platform(ctx,{x,y,w,h,label:name},hangar){
+  // ---------- Eos II surface ----------
+  function platform(ctx,{x,y,w,h,label:name}){
     box(ctx,x+9,y+8,w,h,'#10151ab0');
-    box(ctx,x,y,w,h,hangar?'#323b43':'#4a4034',hangar?'#657787':'#796850');
-    box(ctx,x,y,w-12,h-12,hangar?'#29323a':'#362e26',hangar?'#1e262e':'#262019');
+    box(ctx,x,y,w,h,'#4a4034','#796850');
+    box(ctx,x,y,w-12,h-12,'#362e26','#262019');
     const left=x-w/2,top=y-h/2;
     for(let i=14;i<w-14;i+=23){
-      box(ctx,left+i,top+9,13,5,hangar?'#596a72':'#76614a');
-      box(ctx,left+i,top+h-9,13,4,hangar?'#4c6069':'#544636');
+      box(ctx,left+i,top+9,13,5,'#76614a');
+      box(ctx,left+i,top+h-9,13,4,'#544636');
     }
     for(let i=23;i<h-16;i+=24){
       box(ctx,left+8,top+i,4,3,'#e1aa63');
@@ -98,24 +112,23 @@ const FrontierLanding = (() => {
     }
     if(!name)return;
     const plateWidth=Math.min(w-32,Math.max(58,name.length*8+14));
-    box(ctx,x,y,plateWidth,26,hangar?'#111b24':'#241b17','#74777a77');
+    box(ctx,x,y,plateWidth,26,'#241b17','#74777a77');
     ctx.textAlign='center';
-    label(ctx,name,x,y+4,hangar?'#b8c2c8':'#c8af86',11);
+    label(ctx,name,x,y+4,'#c8af86',11);
     ctx.textAlign='start';
   }
-  function paintPad(ctx,{x,y,w,h},name){
+  function paintPad(ctx,{x,y,w,h,heading=-Math.PI/2},name,size=29){
     box(ctx,x+7,y+6,w+20,h+20,'#13181cd9');
     box(ctx,x,y,w+14,h+14,'#536065','#9a9d8e');
     box(ctx,x,y,w,h,'#202c32','#a6c1b999');
     ctx.strokeStyle='#d5b67590';ctx.lineWidth=2;ctx.setLineDash([8,10]);ctx.strokeRect(x-w/2+12,y-h/2+12,w-24,h-24);ctx.setLineDash([]);
-    ctx.strokeStyle='#88b1b16e';ctx.beginPath();ctx.moveTo(x-15,y-20);ctx.lineTo(x,y-38);ctx.lineTo(x+15,y-20);ctx.stroke();
-    ctx.textAlign='center';label(ctx,name,x,y+9,'#94b6b380',29);ctx.textAlign='start';
+    ctx.save();ctx.translate(x,y);ctx.rotate(heading+Math.PI/2);
+    ctx.strokeStyle='#88b1b16e';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-15,-20);ctx.lineTo(0,-38);ctx.lineTo(15,-20);ctx.stroke();
+    ctx.restore();
+    ctx.textAlign='center';label(ctx,name,x,y+size*.32+(size>40?(heading>0?-22:22):0),'#94b6b380',size);ctx.textAlign='start';
   }
-
   function paintField(course){
-    const raster=document.createElement('canvas');
-    raster.width=width;raster.height=height;
-    const ctx=raster.getContext('2d');
+    const raster=canvasOf(width,height),ctx=raster.getContext('2d');
     const shade=ctx.createLinearGradient(0,0,width,height);
     shade.addColorStop(0,'#6d4c38');shade.addColorStop(1,'#382b26');
     ctx.fillStyle=shade;ctx.fillRect(0,0,width,height);
@@ -132,110 +145,229 @@ const FrontierLanding = (() => {
       box(ctx,x,y,s*1.75,s,random()>.56?'#c99f77':'#13161b');
     }
     ctx.globalAlpha=1;
-    course.structures.forEach(item=>platform(ctx,item,false));
+    course.structures.forEach(item=>platform(ctx,item));
     paintPad(ctx,course.pad,'M 04');
-    return raster;
+    return {tiles:[{c:raster,x:0,y:0,w:width,h:height}]};
   }
 
-  // The deck, painted once: plated floor under work lights, bulkheads with conduit and status lamps, the berth.
-  function paintHangar(course){
-    const W=course.w,H=course.h,raster=document.createElement('canvas');
-    raster.width=W;raster.height=H;
-    const ctx=raster.getContext('2d'),random=seeded(5023);
-    ctx.fillStyle='#161d24';ctx.fillRect(0,0,W,H);
-    // Deck plates with seams, bevels and corner bolts.
-    const P=60;
-    for(let y=0;y<H;y+=P)for(let x=0;x<W;x+=P){
-      const tone=random();
-      ctx.fillStyle=tone<.2?'#28313a':tone<.75?'#2c3640':'#313c47';ctx.fillRect(x,y,P,P);
-      ctx.fillStyle='#3d4955';ctx.fillRect(x+1,y+1,P-2,1);ctx.fillRect(x+1,y+1,1,P-2);
-      ctx.fillStyle='#141a20';ctx.fillRect(x,y+P-1,P,1);ctx.fillRect(x+P-1,y,1,P);
-      ctx.fillStyle='#4b5865';for(const [bx,by] of [[5,5],[P-7,5],[5,P-7],[P-7,P-7]])ctx.fillRect(x+bx,y+by,2,2);
-      if(random()<.12){ctx.globalAlpha=.25;ctx.fillStyle='#0b1014';ctx.beginPath();ctx.ellipse(x+random()*P,y+random()*P,6+random()*16,4+random()*9,random()*3,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;}
+  // ---------- Painting the station ----------
+  // The station is painted once into tiles at view resolution. Each tile paints the whole station clipped to itself;
+  // everything random comes from the map position, so the tiles meet without seams.
+  const rectPath=(ctx,rects)=>{ctx.beginPath();for(const r of rects)ctx.rect(r.x0,r.y0,r.x1-r.x0,r.y1-r.y0);};
+  function paintDeck(ctx,R,st){
+    const P=50;
+    for(let y=Math.floor(R.y0/P)*P;y<R.y1;y+=P)for(let x=Math.floor(R.x0/P)*P;x<R.x1;x+=P){
+      const tone=hash(x,y,1);
+      ctx.fillStyle=tone<.2?'#2a333c':tone<.8?'#2e3842':'#333e49';ctx.fillRect(x,y,P,P);
+      ctx.fillStyle='#3f4b57';ctx.fillRect(x+1,y+1,P-2,1);ctx.fillRect(x+1,y+1,1,P-2);
+      ctx.fillStyle='#151b21';ctx.fillRect(x,y+P-1,P,1);ctx.fillRect(x+P-1,y,1,P);
+      ctx.fillStyle='#4e5c69';ctx.fillRect(x+4,y+4,2,2);ctx.fillRect(x+P-6,y+P-6,2,2);
+      if(hash(x,y,2)<.08){ctx.globalAlpha=.22;ctx.fillStyle='#0b1014';ctx.beginPath();ctx.ellipse(x+P*hash(x,y,3),y+P*hash(x,y,4),5+14*hash(x,y,5),4+8*hash(x,y,6),hash(x,y,7)*3,0,TAU);ctx.fill();ctx.globalAlpha=1;}
     }
-    // Grated service panels in some bays.
-    for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
-      if(BERTH.some(([a,b])=>a===r&&b===c)||random()>.45)continue;
-      const [cx,cy]=cellCentre([r,c]),gw=120,gh=120;
-      ctx.fillStyle='#0c1116';ctx.fillRect(cx-gw/2,cy-gh/2,gw,gh);
-      ctx.fillStyle='#2b3640';
-      if(random()<.5)for(let i=4;i<gw;i+=8)ctx.fillRect(cx-gw/2+i,cy-gh/2+3,3,gh-6);
-      else for(let i=4;i<gh;i+=8)ctx.fillRect(cx-gw/2+3,cy-gh/2+i,gw-6,3);
-      ctx.strokeStyle='#3c4955';ctx.lineWidth=2;ctx.strokeRect(cx-gw/2+1,cy-gh/2+1,gw-2,gh-2);
+    // Work lights pool on the deck.
+    for(const r of st.rooms){
+      if(r.x1-r.x0<120||r.y1-r.y0<120||!touches(r,R))continue;
+      const cx=(r.x0+r.x1)/2,cy=(r.y0+r.y1)/2,rad=Math.min(260,Math.max(r.x1-r.x0,r.y1-r.y0)*.6);
+      const pool=ctx.createRadialGradient(cx,cy,10,cx,cy,rad);
+      pool.addColorStop(0,'rgba(180,215,255,.13)');pool.addColorStop(1,'rgba(180,215,255,0)');
+      ctx.fillStyle=pool;ctx.fillRect(cx-rad,cy-rad,rad*2,rad*2);
     }
-    // Bay codes stencilled on the deck.
-    ctx.textAlign='center';
-    for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
-      if(BERTH.some(([a,b])=>a===r&&b===c))continue;
-      const [cx,cy]=cellCentre([r,c]);
-      label(ctx,String.fromCharCode(65+r)+'-'+String(c+1).padStart(2,'0'),cx+70,cy+104,'#9fb4c41c',24);
-    }
-    // The berth: lighter plating inside a hazard-striped apron.
-    const pad=course.pad,ax=pad.x-210,ay=pad.y-200,aw=420,ah=400;
-    ctx.fillStyle='#1f2b33';ctx.fillRect(ax,ay,aw,ah);
-    ctx.save();ctx.beginPath();ctx.rect(ax,ay,aw,ah);ctx.rect(ax+16,ay+16,aw-32,ah-32);ctx.clip('evenodd');
-    ctx.fillStyle='#d9a13a';ctx.fillRect(ax,ay,aw,ah);ctx.fillStyle='#14181c';
-    for(let i=-ah;i<aw+ah;i+=28){ctx.beginPath();ctx.moveTo(ax+i,ay);ctx.lineTo(ax+i+14,ay);ctx.lineTo(ax+i+14-ah,ay+ah);ctx.lineTo(ax+i-ah,ay+ah);ctx.fill();}
-    ctx.restore();
-    label(ctx,'BERTH H 02',pad.x,ay+ah-30,'#d9e4ea40',20);
-    // Work lights: soft pools in each bay.
-    for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
-      const [cx,cy]=cellCentre([r,c]),pool=ctx.createRadialGradient(cx,cy,10,cx,cy,190);
-      pool.addColorStop(0,'rgba(175,215,255,.16)');pool.addColorStop(1,'rgba(175,215,255,0)');
-      ctx.fillStyle=pool;ctx.fillRect(cx-190,cy-190,380,380);
-    }
-    paintPad(ctx,pad,'H 02');
-    // Bulkheads cast a soft shadow on the deck, then their tops are drawn with plating, a conduit and lamps.
-    ctx.save();ctx.filter='blur(9px)';ctx.fillStyle='rgba(0,0,0,.6)';
-    for(const w of course.structures)ctx.fillRect(w.x-w.w/2-8+5,w.y-w.h/2-8+7,w.w+16,w.h+16);
-    ctx.restore();
-    for(const w of course.structures)bulkhead(ctx,w,random);
-    // Posts where bulkheads meet hide the joins.
-    const {east,south}=deck,wallAt=(grid,r,c)=>r>=0&&c>=0&&r<ROWS&&c<COLS&&grid[r][c];
-    for(let r=0;r<=ROWS;r++)for(let c=0;c<=COLS;c++){
-      const border=r===0||c===0||r===ROWS||c===COLS;
-      if(!border&&!wallAt(east,r-1,c-1)&&!wallAt(east,r,c-1)&&!wallAt(south,r-1,c-1)&&!wallAt(south,r-1,c))continue;
-      const x=EDGE+c*CELL,y=EDGE+r*CELL;
-      box(ctx,x,y,WALL+8,WALL+8,'#2c353e','#55636f');
-      box(ctx,x,y,WALL-10,WALL-10,'#38434d');
-      ctx.fillStyle='#6d7d8a';ctx.fillRect(x-2,y-2,4,4);
-    }
-    // The access lock in the outer hull behind the start bay.
-    const [sx]=cellCentre(ENTRY),ly=H-EDGE;
-    ctx.save();ctx.beginPath();ctx.rect(sx-110,ly-14,220,28);ctx.clip();
-    ctx.fillStyle='#d9a13a';ctx.fillRect(sx-110,ly-14,220,28);ctx.fillStyle='#14181c';
-    for(let i=-40;i<260;i+=24){ctx.beginPath();ctx.moveTo(sx-110+i,ly-14);ctx.lineTo(sx-98+i,ly-14);ctx.lineTo(sx-126+i,ly+14);ctx.lineTo(sx-138+i,ly+14);ctx.fill();}
-    ctx.restore();
-    box(ctx,sx,ly,120,20,'#11181ee8');label(ctx,'ACCESS LOCK',sx,ly+5,'#ffd27a',12);
-    ctx.textAlign='start';
-    return raster;
   }
-  function bulkhead(ctx,w,random){
-    const across=w.w<w.h,len=across?w.h:w.w,thick=across?w.w:w.h,x0=w.x-w.w/2,y0=w.y-w.h/2;
-    ctx.save();ctx.translate(w.x,w.y);if(across)ctx.rotate(Math.PI/2);
-    const L=len/2,T=thick/2;
-    const face=ctx.createLinearGradient(0,-T,0,T);
-    face.addColorStop(0,'#5f6f7c');face.addColorStop(.18,'#43515d');face.addColorStop(.82,'#323d47');face.addColorStop(1,'#1e262d');
-    ctx.fillStyle=face;ctx.fillRect(-L,-T,len,thick);
-    // A conduit runs along the top with clamps.
-    ctx.fillStyle='#252e36';ctx.fillRect(-L,-4,len,8);
-    ctx.fillStyle='#71838f';ctx.fillRect(-L,-3,len,2);
-    // Panel seams, bolts and status lamps.
-    for(let s=-L+70;s<L-20;s+=75){
-      ctx.fillStyle='#161c22';ctx.fillRect(s,-T,2,thick);
-      ctx.fillStyle='#7b8b97';ctx.fillRect(s-6,-T+4,2,2);ctx.fillRect(s-6,T-6,2,2);ctx.fillRect(s+6,-T+4,2,2);ctx.fillRect(s+6,T-6,2,2);
-      ctx.fillStyle='#2f3942';ctx.fillRect(s-3,-6,8,12);
+  // Station machinery seen from above: grey plates crowded with vents, boxes and conduit, like the depot's spine.
+  function paintHull(ctx,R){
+    ctx.fillStyle='#575c61';ctx.fillRect(R.x0,R.y0,R.x1-R.x0,R.y1-R.y0);
+    const C=46;
+    for(let y=Math.floor(R.y0/C)*C;y<R.y1;y+=C)for(let x=Math.floor(R.x0/C)*C;x<R.x1;x+=C){
+      const a=hash(x,y,11),b=hash(x,y,12),c=hash(x,y,13);
+      ctx.fillStyle=a<.3?'#4f5459':a<.7?'#5b6066':'#656a70';ctx.fillRect(x,y,C,C);
+      ctx.fillStyle='#3a3e43';ctx.fillRect(x,y+C-1,C,1);ctx.fillRect(x+C-1,y,1,C);
+      ctx.fillStyle='#777d83';ctx.fillRect(x,y,C-1,1);
+      if(b<.4){const w=10+26*c,h=8+20*hash(x,y,14),ox=x+4+(C-8-w)*hash(x,y,15),oy=y+4+(C-8-h)*hash(x,y,16);
+        ctx.fillStyle='#2f3337';ctx.fillRect(ox+2,oy+2,w,h);ctx.fillStyle=b<.15?'#7a8087':'#686d73';ctx.fillRect(ox,oy,w,h);
+        if(b<.1){ctx.fillStyle='#2b2f33';for(let i=3;i<w-2;i+=4)ctx.fillRect(ox+i,oy+2,2,h-4);}}
+      else if(b<.5){ctx.fillStyle='#3c4146';ctx.beginPath();ctx.arc(x+C/2,y+C/2,7+8*c,0,TAU);ctx.fill();ctx.fillStyle='#80868c';ctx.beginPath();ctx.arc(x+C/2-1,y+C/2-1,4+6*c,0,TAU);ctx.fill();}
+      else if(b<.53){ctx.fillStyle=c<.5?'#ffb84a':'#7ff0ff';ctx.shadowColor=ctx.fillStyle;ctx.shadowBlur=6;ctx.fillRect(x+C/2,y+C/2,3,3);ctx.shadowBlur=0;}
+      else if(b<.6){ctx.fillStyle='#a88a3a';ctx.fillRect(x+2,y+C/2-3,C-4,6);ctx.fillStyle='#e0c470';ctx.fillRect(x+2,y+C/2-3,C-4,1.5);}
     }
-    for(let s=-L+35;s<L-20;s+=150){
-      const col=random()<.8?'#6dffb0':'#ff6a5a';
-      ctx.shadowColor=col;ctx.shadowBlur=8;ctx.fillStyle=col;ctx.fillRect(s,T-9,4,3);ctx.shadowBlur=0;
+  }
+  function paintTank(ctx,t){
+    const w=t.x1-t.x0,h=t.y1-t.y0,x=t.x0,y=t.y0,rad=w/2;
+    ctx.save();
+    ctx.fillStyle='rgba(0,0,0,.5)';ctx.filter='blur(10px)';ctx.beginPath();ctx.roundRect(x+10,y+14,w,h,rad);ctx.fill();ctx.filter='none';
+    ctx.beginPath();ctx.roundRect(x,y,w,h,rad);ctx.clip();
+    const body=ctx.createLinearGradient(x,0,x+w,0);
+    body.addColorStop(0,'#7a7466');body.addColorStop(.18,'#d8d0bc');body.addColorStop(.38,'#f3ecda');body.addColorStop(.7,'#d2c9b3');body.addColorStop(1,'#6d675a');
+    ctx.fillStyle=body;ctx.fillRect(x,y,w,h);
+    // Panel seams and rivet rows.
+    ctx.fillStyle='rgba(60,52,40,.28)';
+    for(let s=y+40;s<y+h;s+=58)ctx.fillRect(x,s,w,1.5);
+    for(let s=x+w*.25;s<x+w;s+=w*.25)ctx.fillRect(s,y,1.5,h);
+    ctx.fillStyle='rgba(70,60,45,.35)';
+    for(let s=y+40;s<y+h;s+=58)for(let r=x+12;r<x+w;r+=16)ctx.fillRect(r,s-4,2,2);
+    // Orange bands, as on the depot's tanks.
+    for(const f of [.24,.71]){
+      const band=ctx.createLinearGradient(x,0,x+w,0);
+      band.addColorStop(0,'#8a5a1c');band.addColorStop(.35,'#e4a640');band.addColorStop(.7,'#d0912e');band.addColorStop(1,'#7a4c15');
+      ctx.fillStyle=band;ctx.fillRect(x,y+h*f-18,w,36);
+      ctx.fillStyle='rgba(255,240,200,.35)';ctx.fillRect(x,y+h*f-18,w,2);
     }
+    // Grime.
+    for(let i=0;i<40;i++){const a=hash(i,t.x0|0,21),b=hash(i,t.y0|0,22);ctx.globalAlpha=.06+.08*hash(i,7,23);ctx.fillStyle='#3a3226';ctx.beginPath();ctx.ellipse(x+w*a,y+h*b,8+30*hash(i,3,24),5+14*hash(i,4,25),0,0,TAU);ctx.fill();}
+    ctx.globalAlpha=1;
     ctx.restore();
-    // Fine edge highlight in screen space, so light always falls from the top left.
-    ctx.strokeStyle='#8ea0ad55';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x0+.5,y0+w.h);ctx.lineTo(x0+.5,y0+.5);ctx.lineTo(x0+w.w,y0+.5);ctx.stroke();
+    // The filler hub on the end cap.
+    const hx=x+w/2,hy=y+h-70;
+    ctx.fillStyle='#4a4840';ctx.beginPath();ctx.arc(hx,hy,34,0,TAU);ctx.fill();
+    ctx.fillStyle='#8d887a';ctx.beginPath();ctx.arc(hx,hy,26,0,TAU);ctx.fill();
+    ctx.fillStyle='#2c2b27';ctx.beginPath();ctx.arc(hx,hy,12,0,TAU);ctx.fill();
+    ctx.fillStyle='#c9c2ae';for(let i=0;i<8;i++){const a=i/8*TAU;ctx.fillRect(hx+Math.cos(a)*30-1.5,hy+Math.sin(a)*30-1.5,3,3);}
+    ctx.strokeStyle='rgba(255,250,235,.35)';ctx.lineWidth=2;ctx.beginPath();ctx.roundRect(x+1,y+1,w-2,h-2,rad);ctx.stroke();
+  }
+  function paintArray(ctx,a){
+    const [t0,t1]=a.truss,cy=(a.y0+a.y1)/2;
+    ctx.fillStyle='#3b3f44';ctx.fillRect(Math.min(t0,t1),cy-7,Math.abs(t1-t0),14);
+    ctx.strokeStyle='#6c737a';ctx.lineWidth=1.5;ctx.beginPath();
+    for(let x=Math.min(t0,t1);x<Math.max(t0,t1);x+=14){ctx.moveTo(x,cy-7);ctx.lineTo(x+7,cy+7);ctx.lineTo(x+14,cy-7);}ctx.stroke();
+    ctx.fillStyle='rgba(0,0,0,.45)';ctx.fillRect(a.x0+8,a.y0+10,a.x1-a.x0,a.y1-a.y0);
+    ctx.fillStyle='#9aa1a6';ctx.fillRect(a.x0-4,a.y0-4,a.x1-a.x0+8,a.y1-a.y0+8);
+    const cells=ctx.createLinearGradient(a.x0,a.y0,a.x1,a.y1);
+    cells.addColorStop(0,'#2b4f93');cells.addColorStop(.5,'#1a3368');cells.addColorStop(1,'#132653');
+    ctx.fillStyle=cells;ctx.fillRect(a.x0,a.y0,a.x1-a.x0,a.y1-a.y0);
+    ctx.fillStyle='#5f7fbf55';
+    for(let x=a.x0+22;x<a.x1;x+=22)ctx.fillRect(x,a.y0,1.5,a.y1-a.y0);
+    for(let y=a.y0+30;y<a.y1;y+=30)ctx.fillRect(a.x0,y,a.x1-a.x0,1.5);
+    ctx.fillStyle='#c9d1d6';ctx.fillRect(a.x0,cy-2,a.x1-a.x0,4);
+    const glint=ctx.createLinearGradient(a.x0,a.y0,a.x1,a.y1);
+    glint.addColorStop(0,'rgba(255,255,255,0)');glint.addColorStop(.45,'rgba(200,225,255,.16)');glint.addColorStop(.55,'rgba(200,225,255,0)');
+    ctx.fillStyle=glint;ctx.fillRect(a.x0,a.y0,a.x1-a.x0,a.y1-a.y0);
+  }
+  function paintPipe(ctx,p){
+    const horizontal=p.y0===p.y1,len=horizontal?Math.abs(p.x1-p.x0):Math.abs(p.y1-p.y0);
+    ctx.save();ctx.translate(p.x0,p.y0);ctx.rotate(horizontal?(p.x1>p.x0?0:Math.PI):(p.y1>p.y0?Math.PI/2:-Math.PI/2));
+    ctx.fillStyle='rgba(0,0,0,.4)';ctx.fillRect(0,-5,len,18);
+    const g=ctx.createLinearGradient(0,-9,0,9);g.addColorStop(0,'#f2d27a');g.addColorStop(.4,'#c99a30');g.addColorStop(1,'#6e5215');
+    ctx.fillStyle=g;ctx.fillRect(0,-9,len,18);
+    for(let s=40;s<len;s+=90){ctx.fillStyle='#5a4512';ctx.fillRect(s-3,-12,6,24);ctx.fillStyle='#e8c35e';ctx.fillRect(s-3,-12,6,2);}
+    ctx.restore();
+  }
+  function hazard(ctx,r,size=22){
+    ctx.save();ctx.beginPath();ctx.rect(r.x0,r.y0,r.x1-r.x0,r.y1-r.y0);ctx.clip();
+    ctx.fillStyle='#d9a13a';ctx.fillRect(r.x0,r.y0,r.x1-r.x0,r.y1-r.y0);ctx.fillStyle='#16191c';
+    const span=(r.x1-r.x0)+(r.y1-r.y0);
+    for(let i=-span;i<span;i+=size*2){ctx.beginPath();ctx.moveTo(r.x0+i,r.y0);ctx.lineTo(r.x0+i+size,r.y0);ctx.lineTo(r.x0+i+size-span,r.y0+span);ctx.lineTo(r.x0+i-span,r.y0+span);ctx.fill();}
+    ctx.restore();
+  }
+  function sign(ctx,text,x,y,size,color='#e8eef2',alpha=.85){
+    ctx.save();ctx.globalAlpha=alpha;ctx.textAlign='center';ctx.font='800 '+size+'px monospace';
+    ctx.lineWidth=Math.max(3,size*.12);ctx.strokeStyle='rgba(10,14,18,.75)';ctx.strokeText(text,x,y);
+    ctx.fillStyle=color;ctx.fillText(text,x,y);ctx.restore();
+  }
+  function paintStationTile(st,R){
+    const pw=Math.ceil((R.x1-R.x0)*SCALE),ph=Math.ceil((R.y1-R.y0)*SCALE);
+    const frame=c=>{const x=c.getContext('2d');x.setTransform(SCALE,0,0,SCALE,-R.x0*SCALE,-R.y0*SCALE);return x;};
+    const flat=x=>x.setTransform(1,0,0,1,0,0);
+    const out=canvasOf(pw,ph),o=frame(out);
+    // Deck inside the rooms.
+    o.save();rectPath(o,st.rooms);o.clip();paintDeck(o,R,st);o.restore();
+    // The station's solid structure: its footprint less the rooms.
+    const mask=canvasOf(pw,ph),m=frame(mask);
+    m.fillStyle='#000';rectPath(m,st.footprint);m.fill();m.globalCompositeOperation='destination-out';rectPath(m,st.rooms);m.fill();
+    // Walls throw a soft shadow on the deck.
+    flat(o);o.save();o.globalCompositeOperation='source-atop';o.filter='blur(7px)';o.globalAlpha=.7;o.drawImage(mask,4,6);o.restore();
+    const hull=canvasOf(pw,ph),h=frame(hull);paintHull(h,R);flat(h);h.globalCompositeOperation='destination-in';h.drawImage(mask,0,0);
+    o.drawImage(hull,0,0);
+    // Bevels: a lit top-left edge and a dark bottom-right one.
+    for(const [dx,dy,col] of [[2,2,'rgba(190,200,210,.55)'],[-2,-2,'rgba(10,12,16,.7)']]){
+      const rim=canvasOf(pw,ph),r=rim.getContext('2d');
+      r.drawImage(mask,0,0);r.globalCompositeOperation='source-in';r.fillStyle=col;r.fillRect(0,0,pw,ph);
+      r.globalCompositeOperation='destination-out';r.drawImage(mask,dx,dy);o.drawImage(rim,0,0);
+    }
+    o.setTransform(SCALE,0,0,SCALE,-R.x0*SCALE,-R.y0*SCALE);
+    paintDetails(o,st,R);
+    return out;
+  }
+  function paintDetails(ctx,st,R){
+    // Struts, fuel lines, tanks and arrays on the outside.
+    for(const s of st.struts){ctx.fillStyle='#43484e';ctx.fillRect(s.x0,s.y0,s.x1-s.x0,s.y1-s.y0);ctx.fillStyle='#6d747b';ctx.fillRect(s.x0,s.y0,s.x1-s.x0,2);}
+    for(const a of st.arrays)if(touches({x0:a.x0-60,y0:a.y0,x1:a.x1+60,y1:a.y1},R))paintArray(ctx,a);
+    for(const t of st.tanks)if(touches({x0:t.x0-20,y0:t.y0-20,x1:t.x1+30,y1:t.y1+30},R))paintTank(ctx,t);
+    for(const p of st.pipes)paintPipe(ctx,p);
+    const {CX,spineTop,chamber,entry,spineBottom}=st;
+    // The tower: a dish and antenna mast at the spine's head, and the station's name on the roof below it.
+    ctx.fillStyle='#3d4247';ctx.beginPath();ctx.arc(CX,spineTop+150,92,0,TAU);ctx.fill();
+    const dish=ctx.createRadialGradient(CX-30,spineTop+120,10,CX,spineTop+150,84);
+    dish.addColorStop(0,'#d9dde0');dish.addColorStop(.7,'#8b9298');dish.addColorStop(1,'#50565c');
+    ctx.fillStyle=dish;ctx.beginPath();ctx.arc(CX,spineTop+150,82,0,TAU);ctx.fill();
+    ctx.strokeStyle='#5d646a';ctx.lineWidth=3;ctx.beginPath();for(let i=0;i<6;i++){const a=i/6*TAU;ctx.moveTo(CX,spineTop+150);ctx.lineTo(CX+Math.cos(a)*82,spineTop+150+Math.sin(a)*82);}ctx.stroke();
+    ctx.fillStyle='#2b2f33';ctx.fillRect(CX-4,spineTop-40,8,190);
+    sign(ctx,'HAVEN',CX,spineTop+340,96,'#e8e1cf',.9);
+    sign(ctx,'FUEL DEPOT · WAYSTATION',CX,spineTop+390,24,'#d9a13a',.85);
+    // The docking mouth: hazard-striped jambs and a painted approach on the roof.
+    hazard(ctx,{x0:entry.x0-34,y0:spineBottom-260,x1:entry.x0,y1:spineBottom});
+    hazard(ctx,{x0:entry.x1,y0:spineBottom-260,x1:entry.x1+34,y1:spineBottom});
+    sign(ctx,'DOCKING',CX-262,spineBottom-120,26,'#ffd27a');sign(ctx,'DOCKING',CX+262,spineBottom-120,26,'#ffd27a');
+    sign(ctx,'▲',CX-262,spineBottom-70,34,'#ffd27a');sign(ctx,'▲',CX+262,spineBottom-70,34,'#ffd27a');
+    // Inside: entry chevrons, the chamber directory and a sign at every tunnel mouth.
+    for(let y=entry.y1-90;y>chamber.y1;y-=110)sign(ctx,'▲',CX,y,40,'#9fd3ff',.35);
+    const midY=(chamber.y0+chamber.y1)/2;
+    ctx.strokeStyle='rgba(159,211,255,.22)';ctx.lineWidth=6;ctx.beginPath();ctx.arc(CX,midY,150,0,TAU);ctx.stroke();
+    sign(ctx,'MAIN CHAMBER',CX,midY-30,26,'#c8d6e0',.7);
+    sign(ctx,'◄ PORT 11–26',CX,midY+14,24,'#ffd27a',.85);
+    sign(ctx,'31–46 STARBOARD ►',CX,midY+48,24,'#ffd27a',.85);
+    for(const t of st.tunnels){
+      const x=CX+t.side*215,txt=t.side<0?'◄ '+t.first+'–'+t.last:t.first+'–'+t.last+' ►';
+      sign(ctx,txt,x,t.y+12,30,'#ffd27a',.95);
+      sign(ctx,'TUNNEL '+t.number,x,t.y-34,16,'#c8d6e0',.7);
+      // A dashed centreline down each tunnel, and the tunnel's range at its far end.
+      ctx.fillStyle='rgba(217,161,58,.55)';
+      for(let x2=t.x0+30;x2<t.x1-30;x2+=56)if(Math.abs(x2-CX)>330)ctx.fillRect(x2,t.y-2,28,4);
+      sign(ctx,t.first+'–'+t.last,t.side<0?t.x0+70:t.x1-70,t.y+10,26,'#c8d6e0',.55);
+    }
+    // Every bay: a striped threshold, its number with an arrow on the tunnel floor, and the number on its pad.
+    for(const b of st.bays){
+      if(!touches({x0:b.room.x0-20,y0:Math.min(b.room.y0,b.door.y0)-80,x1:b.room.x1+20,y1:Math.max(b.room.y1,b.door.y1)+80},R))continue;
+      const t=st.tunnels.find(t=>t.number===b.tunnel);
+      hazard(ctx,{x0:b.door.x0,y0:b.north?b.room.y1-12:b.room.y0,x1:b.door.x1,y1:b.north?b.room.y1:b.room.y0+12},14);
+      sign(ctx,(b.north?'▲ ':'▼ ')+b.id,(b.room.x0+b.room.x1)/2,t.y+(b.north?-58:76),30,'#ffffff',.85);
+      paintPad(ctx,b.pad,String(b.id),56);
+    }
+  }
+  function paintStation(course){
+    const st=course.station,step=Math.floor(1024/SCALE),tiles=[];
+    const parts=[...st.solids,...st.arrays];
+    for(let y=0;y<st.H;y+=step)for(let x=0;x<st.W;x+=step){
+      const R={x0:x,y0:y,x1:Math.min(st.W,x+step),y1:Math.min(st.H,y+step)};
+      if(!parts.some(r=>touches({x0:r.x0-120,y0:r.y0-120,x1:r.x1+120,y1:r.y1+120},R)))continue;
+      tiles.push({c:paintStationTile(st,R),x:R.x0,y:R.y0,w:R.x1-R.x0,h:R.y1-R.y0});
+    }
+    return {tiles};
+  }
+  // Space behind the station: the system's sky and its star, drifting a little as the view moves.
+  function paintSky(state){
+    const w=Math.ceil(width*1.35),h=Math.ceil(height*1.35),c=canvasOf(w,h),ctx=c.getContext('2d');
+    const F=globalThis.Frontier;
+    let star=null;try{star=F?.recordAt?.(state.seed,'0:0:0');}catch{}
+    try{
+      if(typeof backdrop==='function')backdrop(ctx,w,h,220,'landing/'+(star?.id||'haven'));
+      else{ctx.fillStyle='#060a14';ctx.fillRect(0,0,w,h);}
+      const type=star?.type,x=w*.14,y=h*.84,r=Math.min(w,h)*.3;
+      let painted=false;
+      if(type){
+        const model=typeof StellarPlasma!=='undefined'&&StellarPlasma.prepare?.(r,type,star.id);
+        if(model){model(ctx,x,y,0);painted=true;}
+        else if(typeof paintStellarCorona==='function'&&typeof paintBody==='function'){paintStellarCorona(ctx,x,y,r,type);paintBody(ctx,x,y,r,type,star.id);painted=true;}
+      }
+      if(!painted){
+        const sun=ctx.createRadialGradient(x,y,0,x,y,r*1.6);sun.addColorStop(0,'#fff6d8');sun.addColorStop(.35,'#ffc66b');sun.addColorStop(1,'rgba(255,150,60,0)');
+        ctx.fillStyle=sun;ctx.fillRect(0,0,w,h);
+      }
+    }catch(error){console.warn('Landing sky',error);}
+    const v=ctx.createRadialGradient(w/2,h/2,Math.min(w,h)*.3,w/2,h/2,Math.max(w,h)*.75);
+    v.addColorStop(0,'#0000');v.addColorStop(1,'#000a');ctx.fillStyle=v;ctx.fillRect(0,0,w,h);
+    return c;
   }
 
-  // Separating axes for the fitted hull and each structure in the overhead view.
+  // ---------- Flight ----------
   function overlaps(ship,w,rect){
     const fx=Math.cos(ship.a),fy=Math.sin(ship.a),sx=-fy,sy=fx;
     const halfLength=ship.L*.44,halfWidth=w*.42;
@@ -247,21 +379,29 @@ const FrontierLanding = (() => {
       [Math.abs(dx*sx+dy*sy),halfWidth+rx*Math.abs(sx)+ry*Math.abs(sy)],
     ].every(([distance,reach])=>distance<reach);
   }
+  // Points around the hull's outline, for checking it against the station's walls.
+  function hullPoints(ship,w){
+    const fx=Math.cos(ship.a),fy=Math.sin(ship.a),hl=ship.L*.44,hw=w*.42,pts=[];
+    for(const [a,b] of [[1,0],[1,.6],[1,-.6],[.5,1],[.5,-1],[0,1],[0,-1],[-.5,1],[-.5,-1],[-1,1],[-1,-1],[-1,0]])
+      pts.push({x:ship.x+fx*hl*a-fy*hw*b,y:ship.y+fy*hl*a+fx*hw*b});
+    return pts;
+  }
+  const interior=(st,p)=>st.rooms.some(r=>inRect(p,r));
+  const bayAt=(st,p)=>st.bays.find(b=>inRect(p,b.room));
 
-  function canTouchDown(run){
-    const {ship,course}=run,{x,y,w,h}=course.pad;
-    const sideways=Math.abs(Math.sin(ship.a));
-    const along=Math.abs(Math.cos(ship.a));
+  function canTouchDown(run,pad){
+    const {ship}=run,{x,y,w,h}=pad,heading=pad.heading??-Math.PI/2;
+    const sideways=Math.abs(Math.sin(ship.a)),along=Math.abs(Math.cos(ship.a));
     const halfWidth=run.flight.width(ship)*.47,halfLength=ship.L*.47;
     const inside=Math.abs(ship.x-x)+along*halfLength+sideways*halfWidth<=w/2&&
       Math.abs(ship.y-y)+sideways*halfLength+along*halfWidth<=h/2;
-    return {inside,aligned:Math.abs(Math.atan2(Math.sin(ship.a+Math.PI/2),Math.cos(ship.a+Math.PI/2)))<.35,
+    return {inside,aligned:Math.abs(Math.atan2(Math.sin(ship.a-heading),Math.cos(ship.a-heading)))<.35,
       slow:Math.hypot(ship.vx,ship.vy)<19};
   }
 
   const has=(set,...codes)=>codes.some(code=>set.has(code));
   function update(run,dt){
-    const {ship,flight,keys,bindings,vertical,hangar,course}=run;
+    const {ship,flight,keys,bindings,vertical,course}=run,st=course.station;
     run.time+=dt;
     flight.step(ship,keys,bindings,dt,has(vertical,'KeyX'));
     const lift=Number(has(vertical,'Space','ArrowUp'))-Number(has(vertical,'ShiftLeft','ShiftRight','ArrowDown'));
@@ -269,38 +409,93 @@ const FrontierLanding = (() => {
     const sink=clamp(run.altitude*1.3,2.5,10);
     const target=lift>0?13:lift<0?-sink:0;
     run.verticalSpeed+=clamp(target-run.verticalSpeed,-24*dt,24*dt);
-    run.altitude=clamp(run.altitude+run.verticalSpeed*dt,0,course.ceiling);
-    if(run.altitude>=course.ceiling&&run.verticalSpeed>0)run.verticalSpeed=0;
+    const inside=Boolean(st&&interior(st,ship)),ceiling=inside?INNER_CEIL:course.ceiling;
+    run.inside=inside;
+    run.altitude=clamp(run.altitude+run.verticalSpeed*dt,0,ceiling);
+    if(run.altitude>=ceiling&&run.verticalSpeed>0)run.verticalSpeed=0;
     wash(run,dt);
     const shipWidth=flight.width(ship);
     if(ship.x<35||ship.x>course.w-35||ship.y<25||ship.y>course.h-28)return 'Left the approach zone';
-    if(course.structures.some(item=>run.altitude<item.hull&&overlaps(ship,shipWidth,item)))return hangar?'Contact with a hangar bulkhead':'Contact with a settlement structure';
+    if(st){
+      const contact=stationContact(run,shipWidth);
+      if(contact)return contact;
+      traffic(run,dt);
+    }else if(course.structures.some(item=>run.altitude<item.hull&&overlaps(ship,shipWidth,item)))return 'Contact with a settlement structure';
     if(run.altitude>0)return '';
-    const pad=canTouchDown(run);
-    if(!pad.inside)return 'Touchdown outside the assigned pad';
+    if(!st){
+      const pad=canTouchDown(run,course.pad);
+      if(!pad.inside)return 'Touchdown outside the assigned pad';
+      if(!pad.aligned)return 'Hull misaligned at touchdown';
+      if(!pad.slow)return 'Touchdown with too much lateral speed';
+      return 'landed';
+    }
+    // Out in space there is nothing to touch down on.
+    if(!inside)return '';
+    const bay=bayAt(st,ship);
+    if(!bay)return 'Set down outside a hangar bay';
+    if(bay.id!==run.assigned)return 'Set down in bay '+bay.id+'. Traffic assigned bay '+run.assigned;
+    const pad=canTouchDown(run,bay.pad);
+    if(!pad.inside)return 'Touchdown off the pad in bay '+bay.id;
     if(!pad.aligned)return 'Hull misaligned at touchdown';
     if(!pad.slow)return 'Touchdown with too much lateral speed';
     return 'landed';
   }
-  // Thruster wash: low over the ground the lift jets throw dust (or, on a deck, a shimmer of hot air) outward.
+  function stationContact(run,w){
+    const {course,altitude}=run,st=course.station;
+    for(const p of hullPoints(run.ship,w)){
+      const open=interior(st,p);
+      if(!open&&st.solids.some(r=>inRect(p,r)))return run.inside?'Scraped a bulkhead':'Contact with the station hull';
+      if(open&&altitude>INNER_CEIL+.01)return 'Hit the top of the docking mouth: come in under '+INNER_CEIL+' m';
+      if(altitude<ARRAY_HEIGHT&&st.arrays.some(a=>inRect(p,a)))return 'Clipped a solar array';
+      if(altitude<PARKED_HEIGHT&&run.parked.some(b=>inRect(p,b.hull)))return 'Contact with a parked ship';
+    }
+    return '';
+  }
+  // Haven Traffic: assigns the bay, welcomes the ship aboard, and calls out a wrong turn.
+  function say(run,text){
+    run.comms={text,t:run.time};
+    run.flight.tone?.(880,1180,.07,'sine',.03);
+    setTimeout(()=>run.flight.tone?.(1180,1180,.06,'sine',.025),90);
+  }
+  function traffic(run,dt){
+    const {ship,course,assigned}=run,st=course.station,want=st.bays.find(b=>b.id===assigned);
+    if(!run.cleared&&run.time>1.2){
+      run.cleared=true;
+      say(run,run.callsign+', Haven Traffic. You are cleared to dock in bay '+assigned+'. Enter by the docking mouth on our south face, under '+INNER_CEIL+' metres.');
+    }
+    if(!run.cleared)return;
+    if(run.inside&&!run.welcomed){run.welcomed=true;say(run,'Welcome aboard Haven. Bay '+assigned+': follow the signs from the main chamber.');}
+    const tunnel=st.tunnels.find(t=>inRect(ship,t)&&Math.abs(ship.x-st.CX)>320);
+    if(tunnel&&tunnel.number!==want.tunnel&&run.wrongTunnel!==tunnel.number){
+      run.wrongTunnel=tunnel.number;
+      say(run,'Negative, that is tunnel '+tunnel.number+', bays '+tunnel.first+' to '+tunnel.last+'. Your bay is '+assigned+'.');
+    }
+    if(tunnel&&tunnel.number===want.tunnel)run.wrongTunnel=0;
+    const bay=bayAt(st,ship);
+    if(bay&&bay.id!==assigned){
+      run.wrongBayT=(run.wrongBayT||0)+dt;
+      if(run.wrongBayT>1.2&&run.wrongBay!==bay.id){run.wrongBay=bay.id;say(run,'You are over bay '+bay.id+(run.parked.some(p=>p.bay===bay)?', and it is occupied':'')+'. Bay '+assigned+' is yours.');}
+    }else run.wrongBayT=0;
+  }
+  // Thruster wash: low over a deck the lift jets throw dust (or a shimmer of hot air) outward.
   function wash(run,dt){
-    const {ship,altitude}=run,reach=24;
+    const {ship,altitude,course}=run,reach=24;
     for(const p of run.wash){p.t+=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=1-dt*1.6;p.vy*=1-dt*1.6;}
     run.wash=run.wash.filter(p=>p.t<p.life);
-    if(altitude>=reach)return;
+    if(altitude>=reach||course.station&&!run.inside)return;
     const strength=1-altitude/reach;
     run.washAcc=(run.washAcc||0)+dt*70*strength;
     while(run.washAcc>=1&&run.wash.length<220){
       run.washAcc--;
-      const a=Math.random()*Math.PI*2,r=ship.L*(.2+.2*Math.random()),v=(60+120*Math.random())*(.5+strength);
+      const a=Math.random()*TAU,r=ship.L*(.2+.2*Math.random()),v=(60+120*Math.random())*(.5+strength);
       run.wash.push({x:ship.x+Math.cos(a)*r,y:ship.y+Math.sin(a)*r,vx:Math.cos(a)*v+ship.vx*.5,vy:Math.sin(a)*v+ship.vy*.5,t:0,life:.6+.7*Math.random(),s:3+5*Math.random()});
     }
   }
 
-  // The ship's own outline, blacked out, for a shadow that matches the hull.
+  // ---------- Drawing ----------
   function silhouette(run){
     const {ship,flight}=run,size=Math.ceil(Math.max(ship.L,flight.width(ship))*1.5);
-    const c=run.shadowCanvas||(run.shadowCanvas=document.createElement('canvas'));
+    const c=run.shadowCanvas||(run.shadowCanvas=canvasOf(size,size));
     if(c.width!==size){c.width=c.height=size;}
     const x=c.getContext('2d');
     x.setTransform(1,0,0,1,0,0);x.globalCompositeOperation='source-over';x.clearRect(0,0,size,size);
@@ -309,44 +504,62 @@ const FrontierLanding = (() => {
     x.globalCompositeOperation='source-over';
     return c;
   }
-
+  // A ship already berthed: a stubby cream hauler with its bow into the bay.
+  function parkedShip(ctx,p,time){
+    ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.heading+Math.PI/2);
+    ctx.fillStyle='rgba(0,0,0,.45)';ctx.beginPath();ctx.roundRect(-36+5,-74+7,72,148,26);ctx.fill();
+    for(const s of [-1,1]){ctx.fillStyle='#4d5157';ctx.fillRect(s*38-9,8,18,52);ctx.fillStyle='#ff9a4a';ctx.globalAlpha=.25+.2*Math.sin(time*3+s);ctx.fillRect(s*38-6,58,12,4);ctx.globalAlpha=1;}
+    const body=ctx.createLinearGradient(-36,0,36,0);body.addColorStop(0,'#77715f');body.addColorStop(.4,'#ece4cf');body.addColorStop(1,'#7b7462');
+    ctx.fillStyle=body;ctx.beginPath();ctx.roundRect(-34,-74,68,148,26);ctx.fill();
+    ctx.fillStyle='#d9a13a';ctx.fillRect(-34,-8,68,10);
+    ctx.fillStyle='#24384c';ctx.beginPath();ctx.roundRect(-14,-62,28,22,8);ctx.fill();
+    ctx.fillStyle='#8fb7d6';ctx.fillRect(-10,-58,8,4);
+    ctx.fillStyle='#5b5f63';ctx.fillRect(-22,22,44,34);
+    ctx.restore();
+  }
   function draw(run){
-    const {ctx,ship,raster,course,hangar,time,altitude,flight,cam}=run;
-    // The camera follows the ship through the deck, a little ahead of where it is going.
-    const goalX=clamp(ship.x+ship.vx*.35-width/2,0,course.w-width),goalY=clamp(ship.y+ship.vy*.35-height/2,0,course.h-height);
+    const {ctx,ship,raster,course,altitude,flight,cam}=run,st=course.station,S=course.scale||1,VW=width/S,VH=height/S;
+    // The camera follows the ship, a little ahead of where it is going.
+    const goalX=clamp(ship.x+ship.vx*.35-VW/2,0,course.w-VW),goalY=clamp(ship.y+ship.vy*.35-VH/2,0,course.h-VH);
     if(cam.snap){cam.x=goalX;cam.y=goalY;cam.snap=false;}else{cam.x+=(goalX-cam.x)*.12;cam.y+=(goalY-cam.y)*.12;}
-    ctx.drawImage(raster,cam.x,cam.y,width,height,0,0,width,height);
-    ctx.save();ctx.translate(-cam.x,-cam.y);
-    const {x,y,w,h}=course.pad;
-    const pad=canTouchDown(run);
-    const cleared=pad.inside&&pad.aligned&&pad.slow;
-    const light=cleared?'#93ffbf':'#f3c470';
-    ctx.shadowColor=light;ctx.shadowBlur=10;
-    for(const i of [-1,1])for(const j of [-1,1]){
-      const px=x+i*(w/2-9),py=y+j*(h/2-9);
-      box(ctx,px-i*8,py,22,3,light);box(ctx,px,py-j*8,3,22,light);
+    if(run.sky){
+      const sx=(run.sky.width-width)*(cam.x/Math.max(1,course.w-VW)),sy=(run.sky.height-height)*(cam.y/Math.max(1,course.h-VH));
+      ctx.drawImage(run.sky,-sx,-sy);
+    }else ctx.clearRect(0,0,width,height);
+    ctx.save();ctx.scale(S,S);ctx.translate(-cam.x,-cam.y);
+    for(const t of raster.tiles)if(t.x<cam.x+VW&&t.x+t.w>cam.x&&t.y<cam.y+VH&&t.y+t.h>cam.y)ctx.drawImage(t.c,t.x,t.y,t.w,t.h);
+    const overBay=st&&bayAt(st,ship),target=st?overBay?.pad:course.pad;
+    const pad=target&&canTouchDown(run,target);
+    const cleared=Boolean(pad&&pad.inside&&pad.aligned&&pad.slow&&(!st||overBay?.id===run.assigned));
+    if(st)stationLights(ctx,run);
+    if(target){
+      const {x,y,w,h}=target,light=cleared?'#93ffbf':'#f3c470';
+      ctx.shadowColor=light;ctx.shadowBlur=10;
+      for(const i of [-1,1])for(const j of [-1,1]){
+        const px=x+i*(w/2-9),py=y+j*(h/2-9);
+        box(ctx,px-i*8,py,22,3,light);box(ctx,px,py-j*8,3,22,light);
+      }
+      ctx.shadowBlur=0;
     }
-    ctx.shadowBlur=0;
-    if(course.route)guideLights(ctx,run);
-    // Ground under the ship: engine glow, then wash, then the hull's shadow.
+    for(const p of run.parked)parkedShip(ctx,p,run.time);
+    // Under the ship: engine glow, wash and the hull's shadow. On the station they fall only on decks and arrays.
     const k=altitude/course.ceiling;
+    ctx.save();
+    if(st){rectPath(ctx,[...st.rooms,...st.arrays]);ctx.clip();}
     const glow=ctx.createRadialGradient(ship.x,ship.y,0,ship.x,ship.y,ship.L*(.5+k*.6));
     const glowA=clamp(1-altitude/30,0,1)*.35;
-    glow.addColorStop(0,hangar?'rgba(140,220,255,'+glowA+')':'rgba(255,180,110,'+glowA+')');glow.addColorStop(1,'rgba(0,0,0,0)');
+    glow.addColorStop(0,st?'rgba(140,220,255,'+glowA+')':'rgba(255,180,110,'+glowA+')');glow.addColorStop(1,'rgba(0,0,0,0)');
     ctx.fillStyle=glow;ctx.fillRect(ship.x-ship.L*1.2,ship.y-ship.L*1.2,ship.L*2.4,ship.L*2.4);
     for(const p of run.wash){
-      const a=(1-p.t/p.life)*(hangar?.16:.32);
-      ctx.fillStyle=hangar?'rgba(190,225,255,'+a+')':'rgba(205,160,115,'+a+')';
-      ctx.beginPath();ctx.arc(p.x,p.y,p.s*(1+p.t*2.2),0,Math.PI*2);ctx.fill();
+      const a=(1-p.t/p.life)*(st?.16:.32);
+      ctx.fillStyle=st?'rgba(190,225,255,'+a+')':'rgba(205,160,115,'+a+')';
+      ctx.beginPath();ctx.arc(p.x,p.y,p.s*(1+p.t*2.2),0,TAU);ctx.fill();
     }
-    // Light falls from the upper left on the surface and from deck lamps overhead in the hangar: the higher the
-    // ship, the further the shadow slides, the softer and fainter it gets.
-    const sil=silhouette(run),size=sil.width,drift=hangar?[.55,.75]:[.7,.45];
-    ctx.save();
+    // Light falls from the upper left: the higher the ship, the further the shadow slides, the softer and fainter.
+    const sil=silhouette(run),size=sil.width,drift=st?[.55,.75]:[.7,.45];
     ctx.globalAlpha=clamp(.8-k*.42,.3,.8);
-    ctx.filter='blur('+(altitude*(hangar?.16:.12)).toFixed(1)+'px)';
-    const shrink=1-k*.06;
-    ctx.translate(ship.x+altitude*drift[0],ship.y+altitude*drift[1]);ctx.scale(shrink,shrink);
+    ctx.filter='blur('+(altitude*.14).toFixed(1)+'px)';
+    ctx.translate(ship.x+altitude*drift[0],ship.y+altitude*drift[1]);ctx.scale(1-k*.06,1-k*.06);
     ctx.drawImage(sil,-size/2,-size/2);
     ctx.restore();
     const speed=Math.hypot(ship.vx,ship.vy);
@@ -354,42 +567,62 @@ const FrontierLanding = (() => {
       ctx.strokeStyle='#8de4e4bc';ctx.lineWidth=2;ctx.setLineDash([4,6]);ctx.beginPath();
       ctx.moveTo(ship.x+ship.vx*.48,ship.y+ship.vy*.48);ctx.lineTo(ship.x+ship.vx*.94,ship.y+ship.vy*.94);ctx.stroke();ctx.setLineDash([]);
     }
-    // The ship itself: nearer the camera it looks bigger and sits a touch further from the view's centre.
-    const cx=cam.x+width/2,cy=cam.y+height/2,lean=1+k*.08,grow=1+k*.32;
+    // The ship: nearer the camera it looks bigger and sits a touch further from the view's centre.
+    const cx=cam.x+VW/2,cy=cam.y+VH/2,lean=1+k*.08,grow=1+k*.32;
     ctx.save();
     ctx.translate(cx+(ship.x-cx)*lean,cy+(ship.y-cy)*lean);ctx.scale(grow,grow);ctx.translate(-ship.x,-ship.y);
     flight.paint(ctx,ship);
     ctx.restore();
     ctx.restore();
     altitudeTape(ctx,run);
-    const near=Math.hypot(ship.x-x,ship.y-y)<420;
-    const status=cleared?'Ready to set down':hangar&&!near?'Follow the guide lights to berth H 02':
-      !pad.inside?'Center over the pad':!pad.aligned?'Point bow toward pad chevron':'Brake lateral drift';
+    if(st)commsPanel(ctx,run);
     const vs=run.verticalSpeed;
+    let status;
+    if(!st)status=cleared?'Ready to set down':!pad.inside?'Center over the pad':!pad.aligned?'Point bow toward pad chevron':'Brake lateral drift';
+    else status=!run.cleared?'Contacting Haven Traffic':
+      !run.inside?(altitude>INNER_CEIL?'Bay '+run.assigned+' · descend below '+INNER_CEIL+' m to enter':'Bay '+run.assigned+' · enter the docking mouth'):
+      !overBay||overBay.id!==run.assigned?'Find bay '+run.assigned:cleared?'Ready to set down':
+      !pad.inside?'Center over the pad':!pad.aligned?'Point bow toward the bay wall':'Brake lateral drift';
     const readings=[Math.ceil(altitude)+' m'+(vs>.5?' ▲':vs<-.5?' ▼':''),Math.round(speed)+' m/s',status];
     for(let i=0;i<readings.length;i++)if(run.readouts[i].textContent!==readings[i])run.readouts[i].textContent=readings[i];
   }
-  // Amber chevrons along the way in, lit in a running sequence toward the berth.
-  function guideLights(ctx,run){
-    const route=run.course.route,pad=run.course.pad,pts=[...route,{x:pad.x,y:pad.y+pad.h/2+60}];
-    let along=0;
-    for(let i=0;i<pts.length-1;i++){
-      const a=pts[i],b=pts[i+1],len=Math.hypot(b.x-a.x,b.y-a.y),dx=(b.x-a.x)/len,dy=(b.y-a.y)/len,ang=Math.atan2(dy,dx);
-      for(let s=30;s<len;s+=60){
-        const px=a.x+dx*s,py=a.y+dy*s,d=along+s;
-        if(px<run.cam.x-20||px>run.cam.x+width+20||py<run.cam.y-20||py>run.cam.y+height+20)continue;
-        const pulse=Math.max(0,Math.sin(run.time*5-d/70));
-        ctx.save();ctx.translate(px,py);ctx.rotate(ang);
-        ctx.globalAlpha=.18+.7*pulse*pulse;ctx.fillStyle='#ffb84a';ctx.shadowColor='#ffb84a';ctx.shadowBlur=10*pulse;
-        ctx.beginPath();ctx.moveTo(8,0);ctx.lineTo(-4,-8);ctx.lineTo(-1,0);ctx.lineTo(-4,8);ctx.closePath();ctx.fill();
-        ctx.restore();
-      }
-      along+=len;
+  // Moving lights: approach buoys leading to the mouth, the mast beacon, and a status lamp by every bay door.
+  function stationLights(ctx,run){
+    const st=run.course.station,t=run.time;
+    ctx.save();
+    for(let i=0;i<4;i++){
+      const y=st.spineBottom+110+i*85,on=Math.max(0,Math.sin(t*5+i*.9));
+      for(const s of [-1,1]){ctx.globalAlpha=.25+.75*on;ctx.fillStyle='#7ff0ff';ctx.shadowColor='#7ff0ff';ctx.shadowBlur=14*on;ctx.beginPath();ctx.arc(st.CX+s*190,y,5,0,TAU);ctx.fill();}
     }
+    const beacon=Math.pow(.5+.5*Math.cos(t*3.4),10);
+    ctx.globalAlpha=.2+.8*beacon;ctx.fillStyle='#ff5533';ctx.shadowColor='#ff5533';ctx.shadowBlur=24*beacon;ctx.beginPath();ctx.arc(st.CX,st.spineTop-40,7,0,TAU);ctx.fill();
+    for(const b of st.bays){
+      const taken=run.parked.some(p=>p.bay===b),y=b.north?b.room.y1-20:b.room.y0+20,col=taken?'#ff5a4a':'#ffc65a';
+      ctx.globalAlpha=taken?.9:.5+.3*Math.sin(t*2+b.id);ctx.fillStyle=col;ctx.shadowColor=col;ctx.shadowBlur=10;
+      for(const x of [b.door.x0-14,b.door.x1+14]){ctx.beginPath();ctx.arc(x,y,5,0,TAU);ctx.fill();}
+    }
+    ctx.restore();
   }
-  // Height scale on the right: the ship's height, which way it is moving, and the tops of what it could clip.
+  function commsPanel(ctx,run){
+    const c=run.comms;
+    if(!c)return;
+    const age=run.time-c.t,fade=clamp((10-age)/1.2,0,1);
+    if(fade<=0)return;
+    const w=640,h=76,x=(width-w)/2,y=height-h-14,shown=c.text.slice(0,Math.floor(age*70));
+    ctx.save();ctx.globalAlpha=fade;
+    ctx.fillStyle='#08111aeb';ctx.fillRect(x,y,w,h);ctx.strokeStyle='#6fb8ff88';ctx.lineWidth=1.5;ctx.strokeRect(x+.5,y+.5,w-1,h-1);
+    if(run.portrait?.naturalWidth){const pw=run.portrait.naturalWidth/3,ph=run.portrait.naturalHeight/3;ctx.drawImage(run.portrait,0,0,pw,ph,x+9,y+9,58,58);}
+    else{ctx.fillStyle='#172a38';ctx.fillRect(x+9,y+9,58,58);}
+    ctx.font='700 11px monospace';ctx.fillStyle='#9fd3ff';ctx.fillText('IONA VOSS · HAVEN TRAFFIC',x+80,y+21);
+    ctx.font='600 13px system-ui,sans-serif';ctx.fillStyle='#e6eef4';
+    let line='',ly=y+41;
+    for(const word of shown.split(' ')){const next=line?line+' '+word:word;if(ctx.measureText(next).width>w-96){ctx.fillText(line,x+80,ly);ly+=17;line=word;}else line=next;}
+    ctx.fillText(line,x+80,ly);
+    ctx.restore();
+  }
+  // Height scale on the right: the ship's height, which way it is moving, and the heights that matter here.
   function altitudeTape(ctx,run){
-    const {course,altitude,verticalSpeed:vs,hangar}=run,x=width-46,top=120,bottom=height-90,span=bottom-top;
+    const {course,altitude,verticalSpeed:vs}=run,x=width-46,top=120,bottom=height-110,span=bottom-top;
     const yAt=m=>bottom-m/course.ceiling*span;
     ctx.save();
     ctx.fillStyle='#0b141bd0';ctx.fillRect(x-14,top-22,56,span+44);
@@ -397,8 +630,9 @@ const FrontierLanding = (() => {
     ctx.fillStyle='#55707a';ctx.fillRect(x,top,2,span);
     ctx.font='600 10px monospace';ctx.textAlign='left';
     for(let m=0;m<=course.ceiling;m+=10){ctx.fillStyle='#55707a';ctx.fillRect(x-4,yAt(m),10,1);ctx.fillStyle='#8aa3ad';ctx.fillText(String(m),x+9,yAt(m)+3);}
-    ctx.fillStyle='#8aa3ad';ctx.fillText(hangar?'DECK':'GND',x-10,bottom+16);ctx.fillText(hangar?'CEIL':'MAX',x-10,top-8);
-    for(const s of course.structures)if(s.hull<=course.ceiling){ctx.fillStyle='#e1aa63';ctx.fillRect(x-8,yAt(s.hull),16,2);}
+    ctx.fillStyle='#8aa3ad';ctx.fillText(course.station?'DECK':'GND',x-10,bottom+16);ctx.fillText('MAX',x-10,top-8);
+    for(const s of course.structures||[])if(s.hull<=course.ceiling){ctx.fillStyle='#e1aa63';ctx.fillRect(x-8,yAt(s.hull),16,2);}
+    for(const [m,name] of course.marks||[]){ctx.fillStyle='#e1aa63';ctx.fillRect(x-8,yAt(m),16,2);ctx.font='600 8px monospace';ctx.fillText(name,x-11,yAt(m)-4);}
     const y=yAt(altitude);
     ctx.fillStyle='#d5f3ea';ctx.beginPath();ctx.moveTo(x-12,y);ctx.lineTo(x-3,y-5);ctx.lineTo(x-3,y+5);ctx.closePath();ctx.fill();
     if(Math.abs(vs)>.5){ctx.strokeStyle='#93ffbf';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x-8,y);ctx.lineTo(x-8,y-vs*3);ctx.stroke();}
@@ -408,7 +642,7 @@ const FrontierLanding = (() => {
   function open(kind,state,{land=null}={}){
     const course=courses[kind],dialog=document.getElementById('landing-dialog');
     if(!course||dialog.open)return;
-    const hangar=kind==='hangar',flight=ShipCombat.landingFlight,bindings=flight.controls();
+    const st=course.station,flight=ShipCombat.landingFlight,bindings=flight.controls();
     const keys=new Set(),vertical=new Set(),scope=new AbortController(),{signal}=scope;
     const key=(name)=>bindings[name].toUpperCase();
     dialog.querySelector('h2').textContent=course.name;
@@ -416,7 +650,11 @@ const FrontierLanding = (() => {
     dialog.querySelector('.landing-keys').textContent=key('thrust')+'/'+key('reverse')+' thrust · '+key('left')+'/'+key('right')+' turn · '+key('strafeLeft')+'/'+key('strafeRight')+' strafe · Space rise · Shift descend · X brake';
     const canvas=dialog.querySelector('canvas'),result=dialog.querySelector('.landing-result');
     const verdict=result.querySelector('strong'),retry=result.querySelector('[data-landing-retry]'),finish=result.querySelector('[data-landing-finish]');
-    const raster=hangar?paintHangar(course):paintField(course),ctx=canvas.getContext('2d');
+    // The station takes about a second to paint, so the picture is kept for the next approach.
+    const raster=st?(course.painted||=paintStation(course)):paintField(course),ctx=canvas.getContext('2d');
+    const sky=st?paintSky(state):null;
+    const portrait=st?Object.assign(new Image(),{src:'port-representatives.webp?v=2'}):null;
+    const callsign=state.shipName||globalThis.Frontier?.logistics?.hulls?.[state.hull??0]?.name||'Pilot';
     const readouts=dialog.querySelectorAll('.landing-readouts output');
     let run,raf=0,previous=0,completing=false;
     const clear=()=>{keys.clear();vertical.clear();};
@@ -425,24 +663,33 @@ const FrontierLanding = (() => {
       clear();
       const ship=flight.craft(state);
       [ship.x,ship.y]=course.start;
-      run={ship,flight,bindings,keys,vertical,course,hangar,raster,ctx,readouts,altitude:course.altitude,
-        time:0,verticalSpeed:0,wash:[],cam:{x:0,y:0,snap:true},outcome:''};
+      // Traffic picks a free bay; a few others already have ships in them.
+      let assigned=null;const parked=[];
+      if(st){
+        const order=[...st.bays].sort(()=>Math.random()-.5);
+        assigned=order[0].id;
+        for(const bay of order.slice(1,6)){const p=bay.pad;parked.push({bay,x:p.x,y:p.y,heading:p.heading,hull:{x0:p.x-44,y0:p.y-78,x1:p.x+44,y1:p.y+78}});}
+      }
+      run={ship,flight,bindings,keys,vertical,course,raster,sky,ctx,readouts,altitude:course.altitude,portrait,callsign,
+        time:0,verticalSpeed:0,wash:[],cam:{x:0,y:0,snap:true},outcome:'',assigned,parked};
       previous=0;
       result.hidden=true;
       canvas.focus();
       raf=requestAnimationFrame(frame);
     }
     function frame(now){
-      // Hold position until the pilot takes control. This also keeps backgrounded tabs from advancing.
       const dt=previous?Math.min(.032,(now-previous)/1000):0;
       previous=now;
+      // Hold position until the pilot takes control; this also keeps backgrounded tabs from advancing.
+      // Traffic still calls in while the ship holds.
       const engaged=run.engaged||keys.size||vertical.size;
       if(engaged){run.engaged=true;run.outcome=update(run,dt);}
+      else if(st){run.time+=dt;traffic(run,dt);}
       draw(run);
       if(!run.outcome){raf=requestAnimationFrame(frame);return;}
       clear();
       const landed=run.outcome==='landed';
-      verdict.textContent=landed?'Clean touchdown':run.outcome;
+      verdict.textContent=landed?(st?'Clean touchdown in bay '+run.assigned:'Clean touchdown'):run.outcome;
       finish.hidden=!(land&&landed);
       result.hidden=false;
       (finish.hidden?retry:finish).focus();
