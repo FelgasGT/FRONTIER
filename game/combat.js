@@ -1597,6 +1597,8 @@ const ShipCombat = (() => {
   }
   // The Seismic Charge's fuse, and how far its blast reaches past the rock it is planted in.
   const CHARGE_FUSE = 3, BLAST = 280;
+  // The shockwave ring runs well past the blast's reach so it reads at any zoom.
+  const WAVE_TIME = 1.1, WAVE_REACH = BLAST * 1.9;
   // A Seismic Charge pulverises the chunks round it and blows the rest apart into pieces, the softer the rock the
   // more. Small rocks go in one blast.
   function shatter(rock, x, y) {
@@ -1728,7 +1730,7 @@ const ShipCombat = (() => {
     const due = g.charges.filter(c => c.fuse <= 0);
     g.charges = g.charges.filter(c => c.fuse > 0);
     for (const c of due) detonate(c.x, c.y, c.rock.gone ? null : c.rock);
-    if (g.waves) g.waves = g.waves.filter(w => (w.t += dt) < .5);
+    if (g.waves) g.waves = g.waves.filter(w => (w.t += dt) < WAVE_TIME);
     for (const f of g.frags) { f.x += f.vx * dt; f.y += f.vy * dt; f.a += f.va * dt; f.vx *= 1 - dt * .8; f.vy *= 1 - dt * .8; f.life -= dt; }
     g.frags = g.frags.filter(f => f.life > 0);
     // Loose ore drifts until the ship's tractor field pulls it into the hold.
@@ -1769,14 +1771,14 @@ const ShipCombat = (() => {
     // The Prospector pings on its own and reads every rock the wave passes.
     if (p.prospector && p.hull > 0) {
       g.pulseCd = (g.pulseCd ?? .6) - dt;
-      if (g.pulseCd <= 0) { g.pulseCd = 3.2; g.pulses.push({ x: p.x, y: p.y, r: 0, found: 0, ore: 0 }); }
+      if (g.pulseCd <= 0) { g.pulseCd = 6.5; g.pulses.push({ x: p.x, y: p.y, r: 0, found: 0, ore: 0 }); }
     }
     for (const q of g.pulses) {
-      q.r += 1100 * dt;
+      q.r += 420 * dt;
       for (const rock of g.rocks) if (!rock.scanned && Math.hypot(rock.x - q.x, rock.y - q.y) - rock.r < q.r && q.r < PROSPECTOR_RANGE) {
         reveal(rock, true); q.found++; if (rock.minerals.length) q.ore++;
       }
-      if (q.r >= PROSPECTOR_RANGE && !q.told && q.found) { q.told = true; say('Prospector: ' + q.found + (q.found === 1 ? ' rock' : ' rocks') + ' read, ' + q.ore + ' carrying ore.'); }
+      if (q.r >= PROSPECTOR_RANGE && !q.told && q.ore) { q.told = true; say('Prospector: ' + q.found + (q.found === 1 ? ' rock' : ' rocks') + ' read, ' + q.ore + ' carrying ore.'); }
     }
     g.pulses = g.pulses.filter(q => q.r < PROSPECTOR_RANGE + 200);
     for (const rock of g.rocks) if (rock.nest && !rock.woke && p.hull > 0) {
@@ -2066,8 +2068,8 @@ const ShipCombat = (() => {
     const p = g.player, px = 1 / cam.scale;
     ctx.save();
     for (const q of g.pulses) {
-      ctx.globalAlpha = clamp(1 - q.r / PROSPECTOR_RANGE, 0, 1) * .5;
-      ctx.strokeStyle = '#8fe3ff'; ctx.lineWidth = 2 * px;
+      ctx.globalAlpha = clamp(1 - q.r / PROSPECTOR_RANGE, 0, 1) * .14;
+      ctx.strokeStyle = '#8fe3ff'; ctx.lineWidth = 1.2 * px;
       ctx.beginPath(); ctx.arc(q.x, q.y, Math.min(q.r, PROSPECTOR_RANGE), 0, TAU); ctx.stroke();
     }
     ctx.globalAlpha = 1;
@@ -2085,11 +2087,24 @@ const ShipCombat = (() => {
       ctx.globalAlpha = 1; ctx.lineWidth = 3 * px;
       ctx.beginPath(); ctx.arc(r.x, r.y, r.r + 18 * px, -Math.PI / 2, -Math.PI / 2 + k * TAU); ctx.stroke();
     }
+    ctx.globalCompositeOperation = 'lighter';
     for (const w of g.waves || []) {
-      const k = clamp(w.t / .5, 0, 1);
-      ctx.globalAlpha = (1 - k) * .8; ctx.strokeStyle = '#ffd08a'; ctx.lineWidth = (10 - 8 * k) * px + 2;
-      ctx.beginPath(); ctx.arc(w.x, w.y, BLAST * (.15 + .85 * Math.sqrt(k)), 0, TAU); ctx.stroke();
+      const k = clamp(w.t / WAVE_TIME, 0, 1), r = WAVE_REACH * (.08 + .92 * (1 - (1 - k) ** 2.2)), fade = (1 - k) ** 1.3;
+      // A hot flash fills the middle for the first instant.
+      if (k < .25) {
+        const glow = ctx.createRadialGradient(w.x, w.y, 0, w.x, w.y, r);
+        glow.addColorStop(0, 'rgba(255,240,200,' + (.55 * (1 - k / .25)) + ')'); glow.addColorStop(1, 'rgba(255,150,60,0)');
+        ctx.globalAlpha = 1; ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(w.x, w.y, r, 0, TAU); ctx.fill();
+      }
+      // A broad orange halo, then a bright core line on the wavefront.
+      ctx.strokeStyle = '#ff9a3a'; ctx.globalAlpha = .35 * fade; ctx.lineWidth = (34 - 18 * k) * px + 4;
+      ctx.beginPath(); ctx.arc(w.x, w.y, r, 0, TAU); ctx.stroke();
+      ctx.strokeStyle = '#ffe2a8'; ctx.globalAlpha = .95 * fade; ctx.lineWidth = (9 - 5 * k) * px + 2;
+      ctx.beginPath(); ctx.arc(w.x, w.y, r, 0, TAU); ctx.stroke();
+      ctx.strokeStyle = '#fff6e0'; ctx.globalAlpha = .5 * fade; ctx.lineWidth = 2.5 * px;
+      ctx.beginPath(); ctx.arc(w.x, w.y, r * .86, 0, TAU); ctx.stroke();
     }
+    ctx.globalCompositeOperation = 'source-over';
     for (const c of g.charges) {
       ctx.globalAlpha = Math.sin(g.t * (8 + (CHARGE_FUSE - c.fuse) * 12)) > 0 ? 1 : .35;
       disc(ctx, c.x, c.y, 5 * px + 2, '#ff6a3a');
