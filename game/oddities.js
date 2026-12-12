@@ -140,7 +140,7 @@ const FrontierOddities=(()=>{
     }
     const remnant=ctx.createRadialGradient(-r*.25,-r*.26,0,0,0,r);
     remnant.addColorStop(0,'#292c3c');remnant.addColorStop(.65,'#11131e');remnant.addColorStop(1,'#070910');
-    disc(ctx,0,0,r,remnant);
+    if(!plasmaCore(ctx,'Mirror-Flare Pulsar','mirror',time,r,'#beb5ff'))disc(ctx,0,0,r,remnant);
     ctx.strokeStyle='#c2dfdbb5';ctx.lineWidth=1;
     ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.stroke();ctx.restore();
     if(!label)return;

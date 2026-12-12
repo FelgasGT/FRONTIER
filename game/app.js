@@ -2355,6 +2355,7 @@ function paintOrbitalContact(ctx,star,x,y,planeAngle,fit,mark=()=>{},animationCt
   const components=[[star,'primary',-gap/2,r1],[companion,'companion-0',gap/2,r2]].map(([body,key,x,r])=>{
     const id=orbitalObjectId(star,{key});
     return {key,x,r,type:body.type,color:F.classes[body.type],
+      plasma:StellarPlasma.prepare(r,body.type,id,sheddingGiant(body.type,id)),
       surface:r>=8?stellarSurface(id,body.type):null,
       flares:r>=4?solarFlares(state.seed,{...body,id}):[]};
   });
@@ -2364,7 +2365,8 @@ function paintOrbitalContact(ctx,star,x,y,planeAngle,fit,mark=()=>{},animationCt
   };
   ctx.save();
   transform(ctx);
-  paintContactBinary(ctx,outline,components);
+  const textured=components.every(component=>component.plasma);
+  if(!textured)paintContactBinary(ctx,outline,components);
   for(const component of components)mark(component.key,component.x,0,component.r);
   ctx.restore();
   const outside=new Path2D(outline);
@@ -2373,10 +2375,21 @@ function paintOrbitalContact(ctx,star,x,y,planeAngle,fit,mark=()=>{},animationCt
   return time=>{
     animationCtx.save();
     transform(animationCtx);
+    if(textured){
+      const [a,b]=components;
+      const bridge=animationCtx.createLinearGradient(a.x,0,b.x,0);
+      bridge.addColorStop(0,a.color);bridge.addColorStop(1,b.color);
+      animationCtx.fillStyle=bridge;animationCtx.fill(outline);
+      for(const part of components)part.plasma(animationCtx,part.x,0,time);
+      animationCtx.save();
+      animationCtx.clip(outline);
+      glow(animationCtx,a.x+a.r,0,Math.min(a.r,b.r)*.43,'#fff8dfde');
+      animationCtx.restore();
+    }
     animationCtx.clip(outside,'evenodd');
     for(const {x,r,color,surface,flares} of components){
       if(flares.length)paintSolarFlares(animationCtx,x,0,r,flares,time,color);
-      if(surface)paintStellarBursts(animationCtx,x,0,r,color,surface,time);
+      if(!textured&&surface)paintStellarBursts(animationCtx,x,0,r,color,surface,time);
     }
     animationCtx.restore();
   };
@@ -2418,16 +2431,18 @@ function wireRingScanner(slider,populations,ringId,stellarDisk) {
   tune(false);
 }
 
-function focusedPlasma(art,x,y,r,body,key,animate,ring=null){
+function focusedPlasma(art,x,y,r,body,key,animate,ring=null,extra=null){
   const plasma=StellarPlasma.prepare(r,body.type,key,body.shedding??sheddingGiant(body.type,key));
   if(!plasma)return false;
   const {ctx}=art;
   const flares=solarFlares(state.seed,{...body,id:key});
   if(ring)paintRings(ctx,x,y,r,ring,false,key,body.type);
   const draw=time=>{
+    if(body.type==='Wolf–Rayet')paintWolfRayetLayers(ctx,x,y,r,stellarSurface(key,body.type),time);
     if(flares.length)paintSolarFlares(ctx,x,y,r,flares,time,F.classes[body.type]);
     plasma(ctx,x,y,time);
     if(ring)paintRings(ctx,x,y,r,ring,true,key,body.type);
+    extra?.(time??0);
   };
   if(stellarMotionPreference.matches)draw(null);
   else animate(art,draw);
@@ -2461,7 +2476,10 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
       else if(object.key==='oddity-dyson'){
         const dark=star.type==='Black hole';
         FrontierOddities.shell(ctx,width*.5,height*.44,r*1.40,time??0,dark,(ctx,radius)=>{
-          if(dark)disc(ctx,0,0,radius*.14,'#03050a');
+          const model=StellarPlasma.prepare(radius*.16,star.type,star.id);
+          if(dark&&!model)disc(ctx,0,0,radius*.14,'#03050a');
+          else if(dark)paintCompactMotion(ctx,0,0,star.type,star.id,time??0,radius*.85,false);
+          else if(model)model(ctx,0,0,time);
           else{
             const core=ctx.createRadialGradient(-radius*.025,-radius*.025,0,0,0,radius*.16);
             core.addColorStop(0,'#fff9e2');core.addColorStop(.58,'#ffe0a6');core.addColorStop(1,'#e68a40');
@@ -2557,7 +2575,11 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
     const radius=diskRadius*.09;
     if(star.disk==='asteroid-belt')paintCircumstellarBelt(ctx,x,y,diskRadius,diskAngle,star.id);
     else if(!star.jetProtostar)paintProtoplanetaryDisk(ctx,x,y,diskRadius,diskAngle,gaps,radius);
-    if(focusedPlasma(art,x,y,radius,star,star.id,animate))return;
+    const jets=star.jetProtostar?time=>{
+      paintProtostarJets(ctx,x,y,radius,diskAngle,time);
+      paintProtoplanetaryDisk(ctx,x,y,diskRadius,diskAngle,gaps,radius,true);
+    }:null;
+    if(focusedPlasma(art,x,y,radius,star,star.id,animate,null,jets))return;
     const surface=stellarSurface(star.id,star.type);
     paintStellarCorona(ctx,x,y,radius,star.type);
     if(surface)paintStellarStreamers(ctx,x,y,radius,F.classes[star.type],surface);
@@ -2566,10 +2588,6 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
       paintStellarSurface(ctx,x,y,radius,surface);
     }
     paintStellarDetail(ctx,x,y,radius,star.type,star.id,true);
-    const jets=star.jetProtostar?time=>{
-      paintProtostarJets(ctx,x,y,radius,diskAngle,time);
-      paintProtoplanetaryDisk(ctx,x,y,diskRadius,diskAngle,gaps,radius,true);
-    }:null;
     animateFocusedStellarActivity(art,x,y,radius,star.id,star,surface,animate,jets);
     return;
   }
@@ -3155,12 +3173,25 @@ function systemArt(star, surveyed) {
     const companionColor=F.classes[companion.type];
     mark('companion-'+index,cx,cy,companionRadius);
     if(compactMotionType(companion.type)){
-      paintCompactMotion(ctx,cx,cy,companion.type,companionId,0,companionRadius*3.5,true,planeAngle);
+      if(StellarPlasma.enabled&&!StellarPlasma.failed){
+        queuePlasma(time=>{
+          const scale=companionRadius/5;
+          art.ctx.save();
+          art.ctx.translate(cx,cy);art.ctx.scale(scale,scale);
+          paintCompactMotion(art.ctx,0,0,companion.type,companionId,time??0,17.5,true,planeAngle,undefined,false,companion.polarVariant);
+          art.ctx.restore();
+        });
+      }else paintCompactMotion(ctx,cx,cy,companion.type,companionId,0,companionRadius*3.5,true,planeAngle);
       return;
     }
     const plasma=StellarPlasma.prepare(companionRadius,companion.type,companionId,sheddingGiant(companion.type,companionId));
     if(plasma){
-      queuePlasma(time=>plasma(art.ctx,cx,cy,time));
+      const flares=solarFlares(state.seed,{...companion,id:companionId});
+      queuePlasma(time=>{
+        if(companion.type==='Wolf–Rayet')paintWolfRayetLayers(art.ctx,cx,cy,companionRadius,stellarSurface(companionId,companion.type),time);
+        if(flares.length)paintSolarFlares(art.ctx,cx,cy,companionRadius,flares,time,companionColor);
+        plasma(art.ctx,cx,cy,time);
+      });
       return;
     }
     const surface=companionRadius>=8?stellarSurface(companionId,companion.type):null;
@@ -3238,6 +3269,7 @@ function systemArt(star, surveyed) {
       const ring=star.disk&&!diskRadius;
       if(ring)paintRings(stellarLayer?.getContext('2d')??ctx,x,y,radius,star.disk,false,star.id,star.type);
       queuePlasma(time=>{
+        if(star.type==='Wolf–Rayet')paintWolfRayetLayers(ctx,x,y,radius,stellarSurface(star.id,star.type),time);
         plasma(ctx,x,y,time);
         if(ring)paintRings(ctx,x,y,radius,star.disk,true,star.id,star.type);
       });
@@ -3248,7 +3280,7 @@ function systemArt(star, surveyed) {
       if(diskRadius)paintProtoplanetaryDisk(ctx,x,y,diskRadius*orbitalScale,planeAngle,diskOrbits,radius,true);
     };
     if(size!==1)paintProtostarForeground(0);
-    const flares = diskRadius?[]:solarFlares(state.seed,star);
+    const flares = diskRadius&&!plasma?[]:solarFlares(state.seed,star);
     if ((plasmaLayers.length||movingOrbits||hasDyson||star.jetProtostar||flares.length||(surface&&!diskRadius)||companionCoronas.length||shedding||companionShedders.length) && size===1) {
       const draw = time => {
         paintBackground(time);
@@ -5124,7 +5156,7 @@ function renderProfile() {
   if(profileTab==='display'){
     const active=StellarPlasma.enabled?'plasma':'classic';
     $('profile-display').innerHTML='<h3>Star rendering</h3>'+
-      '<p>Choose how yellow dwarfs and red and blue supergiants look on this device.</p>'+
+      '<p>Choose how stars, flares and compact objects look on this device.</p>'+
       '<div class="profile-tabs">'+['plasma','classic'].map(mode=>button(mode==='plasma'?'Plasma':'Classic','star-renderer',mode,'','aria-pressed="'+(mode===active)+'"')).join('')+'</div>'+
       (StellarPlasma.failed&&StellarPlasma.enabled?'<p>WebGL 2 unavailable. Using Classic.</p>':'');
   }

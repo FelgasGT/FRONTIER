@@ -564,10 +564,14 @@ const ShipCombat = (() => {
         if (typeof compactMotionType === 'function' && compactMotionType(type)) {
           paintCompactMotion(ctx, x, y, type, scene.id, 0, r * 2.2, scene.active ?? true);
         } else {
-          paintStellarCorona(ctx, x, y, r, type);
-          paintBody(ctx, x, y, r, type, scene.id);
-          const surface = typeof stellarSurface === 'function' ? stellarSurface(scene.id, type) : null;
-          if (surface) paintStellarSurface(ctx, x, y, r, surface);
+          const model = typeof StellarPlasma !== 'undefined' && StellarPlasma.prepare(r, type, scene.id);
+          if (model) model(ctx, x, y, 0);
+          else {
+            paintStellarCorona(ctx, x, y, r, type);
+            paintBody(ctx, x, y, r, type, scene.id);
+            const surface = typeof stellarSurface === 'function' ? stellarSurface(scene.id, type) : null;
+            if (surface) paintStellarSurface(ctx, x, y, r, surface);
+          }
         }
       }
     } catch (error) { console.warn('Combat backdrop', error); }

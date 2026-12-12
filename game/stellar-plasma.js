@@ -2,7 +2,11 @@
 
 // One shared context. Stars are composited between the rear and front orbital layers.
 const StellarPlasma=(()=>{
-  const types=['Yellow dwarf','Blue supergiant','Red supergiant'];
+  // GLSL kind values follow this order. The first eleven are ordinary stellar surfaces.
+  const types=['Yellow dwarf','Blue supergiant','Red supergiant','Red dwarf','Orange giant',
+    'Blue giant','White dwarf','Wolf–Rayet','Protostar','Brown dwarf','Thorne–Żytkow object',
+    'Light-Eater','Black hole','Accreting black hole','Supermassive black hole','Quasar',
+    'Binary black hole','Disk dust','Compact core','Mirror-Flare Pulsar'];
   const preference='frontier.star-renderer';
   let enabled=true,device=null,failed=false;
   try {enabled=localStorage.getItem(preference)!=='classic';} catch {}
@@ -19,6 +23,8 @@ uniform sampler3D field;
 uniform float time, seed, side;
 uniform int kind;
 uniform bool shedding;
+uniform vec3 tintRGB;
+uniform float orientation;
 out vec4 frag;
 mat2 rot(float a){float c=cos(a),s=sin(a);return mat2(c,s,-s,c);}
 float noise3(vec3 p){
@@ -40,10 +46,118 @@ float umbra(vec3 n,vec2 c,float r,float detail){
   d*=1.+detail*.25;
   return .54*exp(-sq(d))+.4*exp(-sq(d*2.2));
 }
+// Convective cells are sampled in rotating 3D coordinates. Cooler atmospheres
+// advect along latitude, with the storm also displacing the surrounding bands.
+vec3 cloudDeck(vec3 n,float t){
+  float limb=n.z;
+  n.xy=rot(orientation)*n.xy;
+  n.xz=rot(.028*t)*n.xz;
+  float lat=n.y+.035*sin(4.*n.x+seed)+.014*sin(seed+n.z*6.);
+  vec2 spot=(n.xy-vec2(.34,-.24))*vec2(4.6,10.);
+  float d=length(spot),storm=(1.-smoothstep(.15,2.,d))*smoothstep(.0,.4,n.z);
+  lat-=.095*spot.y*storm;
+  vec3 p=vec3(n.x*3.,lat*17.,n.z*3.)+seed;
+  float curls=fb(p+vec3(t*.035,0.,0.));
+  float bands=lat*19.+curls*.69;
+  float eddy=fb(vec3(rot(storm*3.+t*.026)*spot,seed));
+  float f=.46+.22*sin(bands)+.12*sin(bands*2.7)+.21*curls+.11*fb(p*3.);
+  f=mix(f,.35+.23*sin(12.*d+2.7*eddy)+.16*eddy,storm);
+  vec3 deck=mix(vec3(.16,.047,.044),vec3(.69,.285,.136),smoothstep(.13,.74,f));
+  deck=mix(deck,vec3(1.,.69,.40),smoothstep(.6,1.08,f));
+  return deck*(.34+.70*pow(limb,.55))+.064*vec3(1.,.6,.47)*(1.-limb);
+}
+vec4 voidStar(vec2 p,float t){
+  float r=length(p);
+  vec2 ray=p/max(r,.001);
+  vec2 swirl=rot(3.2*r+.28*t)*ray;
+  float n=fb(vec3(swirl*3.,r*2.+t*.16));
+  float thread=fb(vec3(swirl*10.,r*4.+t*.43)+n*.73);
+  float edge=r-1.+.069*n+.039*thread;
+  float tear=exp(-abs(edge)*28.)*max(0.,.45+n+thread);
+  float holes=pow(max(0.,n*.72+thread*.52),2.);
+  vec3 c=vec3(.26,.044,.078)*max(0.,.28+n+thread*.47)*smoothstep(.03,.91,r);
+  c+=vec3(1.,.081,.04)*(tear+.66*holes)+vec3(1.,.44,.32)*tear*tear;
+  float fade=1.-smoothstep(1.02,1.60,r);
+  return vec4(c*fade,fade*max(1.-smoothstep(-.02,.16,edge),clamp(c.r+.22+n*.44,0.,1.)));
+}
+vec4 gasDisk(vec2 p,float t){
+  float r=length(p);
+  if(r>1.||r<orientation-.04)return vec4(0.);
+  vec2 axis=rot(t*.043+1.6*log(r))*p/r;
+  float billows=fb(vec3(axis*5.,r*19.+seed));
+  float lanes=fb(vec3(axis*12.,r*69.+seed)+billows*.78);
+  float v=.56+.62*billows+.31*lanes+.12*sin(144.*r+billows*3.);
+  float haze=smoothstep(orientation-.024,orientation+.04,r)*(1.-smoothstep(.68,1.,r));
+  vec3 c=mix(vec3(.13,.047,.046),vec3(.83,.372,.16),smoothstep(.14,1.19,v));
+  c+=vec3(.43,.285,.12)*smoothstep(.55,1.22,v)*(1.-r);
+  float opacity=haze*clamp((shedding?.73:.42)+v*.31,0.,.96);
+  return vec4(c*opacity,opacity);
+}
+// One or two lens profiles share a disk. Vertical compression at the waist
+// preserves the saddle between the unequal binary horizons.
+vec4 lens(vec2 p,float t){
+  bool pair=kind==16;
+  bool dormant=kind==12;
+  bool quasar=kind==15;
+  float r=length(p);
+  float x=p.x,y=p.y;
+  float horizon=dormant?.16:.22;
+  float a=length(p+vec2(.24,0.))-.155;
+  float b=length(p-vec2(.24,0.))-.117;
+  float d=pair?min(a,b):r-horizon;
+  float pixel=2.24/side;
+  float shade=1.-smoothstep(-pixel,pixel,d);
+  float photon=exp(-abs(d-.005)/max(.0022,pixel*.67));
+  if(dormant){
+    float ripple=fb(vec3(normalize(p+1e-6)*4.,r*17.+seed+t*.06));
+    float echo=exp(-abs(d-.15-.026*ripple)*46.)*max(0.,.15+ripple)*.21;
+    vec3 shine=vec3(.56,.71,.99)*(echo+.15*photon);
+    return vec4(shine,max(shade,shine.b));
+  }
+  float depth=quasar?.30:pair?.12:kind==14?.145:.094;
+  float rho=length(vec2(x,y/depth));
+  float front=smoothstep(-.045,.012,-y);
+  float rise=pair?max(.194*exp(-sq((x+.24)/.28)),.150*exp(-sq((x-.24)/.24))):
+     .273*exp(-sq(x/.40));
+  float wrap=y>0.?rise:rise*(pair?.88:.81);
+  float arc=(abs(y)-wrap)/(.012+.23*wrap);
+  float belt=exp(-abs(arc)*1.62)*(y>0.?1.:.48);
+  float lensed=length(vec2(x,arc*.12));
+  float shroud=1.-smoothstep(.36,.98,abs(x));
+  float farSide=belt*shroud*(1.-shade);
+  float band=smoothstep(.15,.31,rho)*(1.-smoothstep(.44,1.03,rho));
+  band*=mix((1.-shade)*.65,orientation,front);
+  if(pair)band+=.26*exp(-sq(y/.022))*exp(-sq(x/.17))*orientation;
+  if(farSide+band<.001&&d>.05)return vec4(0.);
+  float rad=mix(rho,lensed,step(band,farSide));
+  float spin=t*.34+seed+log(.17+rad)*2.1;
+  vec2 flow=rot(spin)*normalize(vec2(x,y/depth)+1e-5);
+  float streak=fb(vec3(flow*3.,rad*32.+seed));
+  float flame=fb(vec3(flow*12.,rad*98.)+streak*.56);
+  float matter=clamp(.65+.57*streak+.44*flame+.18*sin(rad*147.+streak*2.3),.10,1.6);
+  float fall=exp(-2.2*max(0.,rad-.28));
+  float emission=(farSide*.91+band*fall)*(.98-.44*x);
+  float fire=emission*matter*1.6;
+  vec3 blaze=mix(tintRGB*tintRGB,tintRGB,smoothstep(.12,.76,fire));
+  blaze=mix(blaze,vec3(1.,.97,.91),smoothstep(.84,1.82,fire));
+  vec3 c=blaze*(1.-exp(-fire*2.5))+.55*photon*mix(tintRGB,vec3(1.),.4);
+  c+=tintRGB*.16*exp(-abs(d)*22.);
+  if(quasar)c+=vec3(.49,.65,1.)*exp(-sq(d/.09))*(1.-shade);
+  return vec4(c,clamp(max(shade,max(max(c.r,c.g),c.b)),0.,1.));
+}
 vec3 plasma(vec3 n,float t){
+  if(kind==9)return cloudDeck(n,t);
   float z=n.z; n.xz=rot(.016*t)*n.xz;
+  if(kind==18||kind==19){
+    vec3 crust=n*2.35+seed;
+    float seam=fb(crust+.35*drift(crust+t*.08));
+    float crack=exp(-abs(seam)*13.);
+    float limb=pow(z,.58);
+    if(kind==19)return vec3(.064,.046,.09)+tintRGB*(.105*limb+.34*crack);
+    return tintRGB*(.22+.61*limb+.32*seam)+vec3(.72,.86,1.)*(.25*limb+.65*crack);
+  }
   vec3 p=n+seed;
-  float cells=kind==2?4.1:kind==1?6.7:10.5;
+  float cells=kind==2?4.1:kind==1?6.7:kind==4||kind==10?2.8:kind==3?8.:kind==8?5.1:10.5;
   vec3 q=p*cells;
   float broad=fb(q*.63);
   q+=.78*drift(q*.82+.035*t)+.26*drift(q*2.1-.08*t);
@@ -68,6 +182,33 @@ vec3 plasma(vec3 n,float t){
     float f=.19+.53*pow(z,3.)+.61*heat+.16*filament;
     return mix(mix(vec3(.07,.18,.65),vec3(.31,.60,1.),smoothstep(-.26,.46,f)),
         vec3(.99,1.,1.),smoothstep(.34,1.,f));
+  }
+  if(kind==3){
+    float f=.31+.093*z+.66*heat+.32*filament;
+    return mix(mix(vec3(.24,.006,.014),vec3(.84,.076,.027),smoothstep(.0,.79,f)),
+      vec3(1.,.51,.19),smoothstep(.72,1.34,f));
+  }
+  if(kind==4){
+    float f=.33+.24*z+.44*heat+.24*broad;
+    return mix(mix(vec3(.62,.096,.008),vec3(1.,.368,.02),smoothstep(.04,.63,f)),
+      vec3(1.,.89,.38),smoothstep(.49,1.19,f));
+  }
+  if(kind==5||kind==6||kind==7){
+    bool dwarf=kind==6;
+    float f=.22+.47*z*z+.51*heat+.10*filament;
+    vec3 base=kind==7?vec3(.32,.23,.95):vec3(.073,.25,.82);
+    vec3 c=mix(base,vec3(.50,.75,1.),smoothstep(-.2,.53,f));
+    c=mix(c,vec3(1.),smoothstep(.43,1.16,f));
+    return dwarf?mix(c,vec3(.94,.99,1.),.61):c;
+  }
+  if(kind==8){
+    float f=.34+.32*z+.42*heat+.23*filament;
+    return mix(vec3(.84,.20,.045),vec3(1.,.966,.74),smoothstep(.05,1.,f));
+  }
+  if(kind==10){
+    float f=.39+.46*heat+.22*broad;
+    vec3 giant=mix(vec3(.37,.038,.019),vec3(1.,.51,.14),smoothstep(.01,.9,f));
+    return giant;
   }
   float f=.16+.17*z+.71*heat+.085*noise3(p*110.)+.045*sin(t*.4);
   return mix(mix(vec3(.19,.012,.014),vec3(.96,.208,.032),smoothstep(-.09,.72,f)),
@@ -95,9 +236,17 @@ float stream(vec2 p,float a,float tilt,float extent,float t,float z){
 void main(){
   vec2 p=(gl_FragCoord.xy/side-.5)*3.54;
   float r=length(p), t=time;
+  if(kind==11){frag=voidStar(p,t);return;}
+  if(kind>=12&&kind<=16){frag=lens(p*(1.12/1.77),t);return;}
+  if(kind==17){frag=gasDisk(p/1.77,t);return;}
   vec2 dir=p/max(.0001,r);
   float z=sqrt(max(0.,1.-r*r));
   vec3 tint=kind==0?vec3(1.,.54,.105):kind==1?vec3(.23,.52,1.):vec3(1.,.21,.06);
+  if(kind==3)tint=vec3(1.,.079,.012);
+  if(kind==4||kind==8||kind==10)tint=vec3(1.,.391,.079);
+  if(kind==5||kind==6)tint=vec3(.33,.56,1.);
+  if(kind==7)tint=vec3(.56,.46,1.);
+  if(kind>=18)tint=tintRGB;
   float edge=r-1.;
   vec3 aura=vec3(0.);
   if(r>=1.77){frag=vec4(0.);return;}
@@ -112,16 +261,28 @@ void main(){
     float haze=.19*exp(-d*4.6)+.28*exp(-d*falloff);
     float corona=exp(-d*falloff*1.65/(ray+.09))*(.18+.77*ray);
     aura=tint*(haze+corona);
+    if(kind==6)aura=tint*(haze+.5*corona);
+    if(kind==7)aura*=1.33;
+    if(kind==9)aura=vec3(.25,.09,.04)*exp(-d*19.);
     aura+=vec3(1.,.82,.57)*.22*exp(-abs(edge)*104.);
   }
   float profile=1.-smoothstep(-3.54/side,3.54/side,edge);
   vec3 light=vec3(0.);
   if(profile>0.){
     light=plasma(vec3(p,z),t);
-    light+=tint*.38*exp(-abs(edge)*31.);
+    if(kind==10){
+      light=mix(light,vec3(.35,.68,1.),.69*exp(-sq(r/.145)));
+      light+=vec3(.70,.81,1.)*exp(-sq(r/.039));
+    }
+    if(kind!=9)light+=tint*.38*exp(-abs(edge)*31.);
     light+=mix(tint,vec3(1.),.55)*.32*exp(-abs(edge)*129.);
   }
   vec3 col=mix(aura,light,profile);
+  if(kind==9)col=mix(aura*.44,light,profile);
+  if(kind==7){
+    float spiral=.5+.5*cos(r*26.-t*1.1+atan(p.y,p.x)*3.+fb(vec3(dir*4.,r*3.+seed))*4.);
+    col+=vec3(.32,.53,1.)*spiral*exp(-abs(edge)*3.)*.45;
+  }
   if(kind==1){
     float a=stream(p,-.77,.47,1.43,t,z)+stream(p,-.38,.66,1.32,t+1.,z)
            +.71*stream(p,-1.13,.37,1.21,t-2.,z);
@@ -132,7 +293,7 @@ void main(){
       col+=vec3(.28,.48,.86)*shell*sin(phase*3.14159);
     }
   }
-  if(kind==2 && shedding && p.x>-.6){
+  if((kind==2||kind==4||kind==5) && shedding){
     vec2 v=rot(.42+.24*sin(seed))*p;
     vec2 e=v-vec2(1.02+.1*sin(t*.17),.01);
     float fall=length(e*vec2(1.04,.84));
@@ -140,7 +301,7 @@ void main(){
     float fuzz=fb(pt*1.3+drift(pt*1.5)*.52);
     float dust=fb(pt*2.4+fuzz*.94-.09*t);
     float cloud=exp(-sq((fall-.37+fuzz*.19)*6.))*max(.0,.6+.75*dust+.5*fuzz);
-    col+=vec3(.57,.19,.10)*cloud*smoothstep(.71,1.09,r);
+    col+=(kind==5?vec3(.1,.31,.64):vec3(.57,.19,.10))*cloud*smoothstep(.71,1.09,r);
     col*=1.-.56*exp(-sq(fall*3.1))*clamp(.8+dust,0.,1.);
   }
   col*=1.-smoothstep(1.61,1.77,r);
@@ -177,6 +338,7 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
     const uniform=name=>gl.getUniformLocation(program,name);
     const kind=uniform('kind'), side=uniform('side'), clock=uniform('time');
     const seed=uniform('seed'), shedding=uniform('shedding');
+    const tint=uniform('tintRGB'),orientation=uniform('orientation');
     // Shared tileable 3D noise. Surface coordinates rotate with the star.
     const texture=gl.createTexture();
     gl.bindTexture(gl.TEXTURE_3D,texture);
@@ -200,6 +362,8 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       gl.uniform1f(seed,sprite.seed);
       gl.uniform1i(shedding,sprite.shedding?1:0);
       gl.uniform1f(clock,t);
+      gl.uniform3fv(tint,sprite.rgb);
+      gl.uniform1f(orientation,sprite.orientation);
       gl.drawArrays(gl.TRIANGLES,0,3);
       if(gl.isContextLost())return;
       sprite.ctx.drawImage(layer,0,limit-size,size,size,0,0,sprite.image.width,sprite.image.height);
@@ -207,15 +371,16 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       sprite.interval=Math.min(.48,Math.max(sprite.minimum,cost*3,sprite.interval*.80));
     };
   }
-  function prepare(radius,type,id,shedding=false){
+  function prepare(radius,type,id,shedding=false,hex='#ffffff',orientation=0,scale=1){
+    if(type==='Brown dwarf')orientation=brownDwarfBandAngle(id);
     const kind=types.indexOf(type);
-    if(kind<0||!enabled||failed||radius<2)return null;
+    if(kind<0||!enabled||failed||radius*scale<1)return null;
     if(!device){
       try {device=createDevice();}
       catch(error){failed=true;console.warn('Using classic stellar art',error);return null;}
     }
-    const size=Math.min(768,Math.max(64,Math.ceil(radius*4.25/64)*64));
-    const key=[kind,id,size,shedding].join(':');
+    const size=Math.min(768,Math.max(64,Math.ceil(radius*scale*4.25/64)*64));
+    const key=[kind,id,size,shedding,hex].join(':');
     let sprite=sprites.get(key);
     if(!sprite){
       const image=document.createElement('canvas');
@@ -223,20 +388,25 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       const ctx=image.getContext('2d');
       ctx.globalCompositeOperation='copy';
       const minimum=size<=128?.12:.05;
-      sprite={image,ctx,kind,shedding,seed:Frontier.random(id+'/texture')*26,last:-Infinity,minimum,interval:minimum};
+      const rgb=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255);
+      sprite={image,ctx,kind,shedding,rgb,orientation,seed:Frontier.random(id+'/texture')*26,last:-Infinity,minimum,interval:minimum};
+    }
+    if(sprite.orientation!==orientation){
+      sprite.orientation=orientation;
+      sprite.last=-Infinity;
     }
     sprites.delete(key);
     sprites.set(key,sprite);
-    if(sprites.size>6)sprites.delete(sprites.keys().next().value);
-    return (ctx,x,y,time)=>{
+    if(sprites.size>9)sprites.delete(sprites.keys().next().value);
+    return (ctx,x,y,time,displayRadius=radius)=>{
       const t=time??0;
       if(device&&Math.abs(t-sprite.last)>=sprite.interval){
         device(sprite,t);
         sprite.last=t;
       }
-      const span=3.54*radius;
+      const span=3.54*displayRadius;
       ctx.drawImage(sprite.image,x-span/2,y-span/2,span,span);
     };
   }
-  return {prepare,select,supports:type=>enabled&&!failed&&types.includes(type),get enabled(){return enabled;},get failed(){return failed;}};
+  return {prepare,select,supports:type=>enabled&&!failed&&types.slice(0,11).includes(type),get enabled(){return enabled;},get failed(){return failed;}};
 })();
