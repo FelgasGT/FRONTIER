@@ -1,0 +1,1241 @@
+<!doctype html>
+<html lang="en" data-cockpit="claude" data-cockpit-layout="panoramic">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FRONTIER | Event Simulator</title>
+<link rel="stylesheet" href="/style.css?v=194">
+<link rel="stylesheet" href="/cockpit-layouts.css?v=17">
+<script src="/engine.js?v=83" defer></script>
+<script src="/audio.js?v=28" defer></script>
+<style>
+  html, body {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background: #070b13;
+    color: #dce8f8;
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    overflow: hidden;
+  }
+  .sim-app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    width: 100%;
+    overflow: hidden;
+  }
+  .sim-topbar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.5rem;
+    padding: 0.6rem 1rem;
+    border-bottom: 1px solid rgba(130, 165, 210, 0.2);
+    background: #0b111e;
+  }
+  .sim-brand {
+    font-weight: 700;
+    font-size: 0.96rem;
+    letter-spacing: 0.04em;
+    color: #f0f6ff;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .sim-theme-group {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.2rem;
+    border-radius: 6px;
+    background: #10192b;
+    border: 1px solid rgba(130, 165, 210, 0.2);
+  }
+  .sim-theme-group button {
+    padding: 0.3rem 0.65rem;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: #9ab2cf;
+    font-size: 0.76rem;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .sim-theme-group button:hover { color: #eaf2ff; }
+  .sim-theme-group button[aria-pressed="true"] {
+    background: #1b2c47;
+    border-color: #69a7df;
+    color: #ffffff;
+  }
+  .sim-back-link {
+    padding: 0.34rem 0.75rem;
+    border-radius: 5px;
+    border: 1px solid rgba(130, 165, 210, 0.32);
+    background: #121d31;
+    color: #dcebff;
+    text-decoration: none;
+    font-size: 0.78rem;
+    font-weight: 600;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .sim-back-link:hover { border-color: #85dfcc; color: #fff; }
+
+  .sim-workspace {
+    flex: 1 1 0;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 280px minmax(0, 1fr);
+    overflow: hidden;
+  }
+  .sim-sidebar {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    border-right: 1px solid rgba(130, 165, 210, 0.18);
+    background: #0a101c;
+    overflow: hidden;
+  }
+  .sim-event-list {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0.65rem 0.7rem 0.9rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+  }
+  .sim-group h2 {
+    margin: 0 0 0.35rem;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #7c97b8;
+  }
+  .sim-group-items {
+    display: flex;
+    flex-direction: column;
+    gap: 0.24rem;
+  }
+  .sim-event-btn {
+    width: 100%;
+    text-align: left;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.42rem 0.58rem;
+    border: 1px solid rgba(115, 148, 190, 0.16);
+    border-radius: 4px;
+    background: rgba(16, 25, 43, 0.55);
+    color: #cfe0f6;
+    font-size: 0.8rem;
+    cursor: pointer;
+    transition: border-color 0.14s ease, background-color 0.14s ease;
+  }
+  .sim-event-btn:hover {
+    border-color: rgba(133, 223, 204, 0.45);
+    background: rgba(22, 37, 62, 0.85);
+  }
+  .sim-event-btn.is-active {
+    border-color: #85dfcc;
+    background: rgba(20, 52, 62, 0.75);
+    color: #ffffff;
+    font-weight: 600;
+  }
+  .sim-event-btn small {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.66rem;
+    color: #87a2c2;
+    white-space: nowrap;
+  }
+
+  .sim-sidebar-foot {
+    flex: 0 0 auto;
+    padding: 0.65rem 0.75rem;
+    border-top: 1px solid rgba(130, 165, 210, 0.18);
+    background: #0d1524;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+  .sim-height-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.72rem;
+    color: #96b0ce;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+  .sim-height-row strong { color: #e4f0ff; }
+  .sim-sidebar-foot input[type="range"] {
+    width: 100%;
+    margin: 0;
+    accent-color: #85dfcc;
+  }
+
+  .sim-main {
+    min-height: 0;
+    min-width: 0;
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    max-width: none;
+    display: flex;
+    flex-direction: column;
+    padding: 0.85rem 1.1rem;
+    gap: 0.7rem;
+    overflow: hidden;
+    background: radial-gradient(circle at 50% 35%, #111b30 0%, #070b14 100%);
+  }
+  .sim-toolbar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+  }
+  .sim-active-meta {
+    display: flex;
+    align-items: baseline;
+    gap: 0.55rem;
+    min-width: 0;
+  }
+  .sim-active-meta h1 {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 700;
+    letter-spacing: 0;
+    line-height: 1.2;
+    color: #f2f7ff;
+    white-space: nowrap;
+  }
+  .sim-active-meta span {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.74rem;
+    color: #8ea9c8;
+    white-space: nowrap;
+  }
+  .sim-toolbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+  }
+  .sim-toolbar-actions button {
+    padding: 0.38rem 0.75rem;
+    border-radius: 5px;
+    border: 1px solid rgba(130, 165, 210, 0.3);
+    background: #142138;
+    color: #e4f0ff;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .sim-toolbar-actions button:hover { border-color: #85dfcc; background: #1a2d4c; }
+  .sim-toolbar-actions button.primary {
+    border-color: #85dfcc;
+    background: #17444b;
+    color: #f0fffc;
+  }
+
+  .sim-stage-wrap {
+    flex: 1 1 0;
+    min-height: 0;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: auto;
+  }
+  .sim-cockpit-mock {
+    width: min(1160px, 100%);
+    height: calc(var(--sim-canopy-h, 390px) + 120px);
+    max-height: 100%;
+    min-height: 360px;
+    display: flex;
+    flex-direction: column;
+    border-radius: 10px;
+    border: 1px solid rgba(140, 175, 220, 0.24);
+    overflow: hidden;
+    box-shadow: 0 22px 54px rgba(0, 0, 0, 0.7);
+    background: #050810;
+  }
+  .sim-cockpit-top-bezel {
+    flex: 0 0 40px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0 1rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.72rem;
+    color: #8ea8c6;
+    background: linear-gradient(180deg, #121824 0%, #0b1019 100%);
+    border-bottom: 1px solid rgba(140, 175, 220, 0.18);
+  }
+  .sim-cockpit-bottom-bezel {
+    flex: 0 0 80px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.25rem;
+    padding: 0 1.1rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.72rem;
+    color: #7d96b4;
+    background: linear-gradient(180deg, #0b1019 0%, #111722 100%);
+    border-top: 1px solid rgba(140, 175, 220, 0.18);
+  }
+  .sim-canopy-slot {
+    flex: 1 1 0;
+    min-height: 240px;
+    position: relative;
+    background: radial-gradient(circle at 50% 45%, #0e182a 0%, #050810 100%);
+    overflow: hidden;
+  }
+  /* Override takeover positioning inside the simulator slot so it fills the exact canopy gap cleanly */
+  .sim-canopy-slot .system-inspection {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .sim-canopy-slot .system-art {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    overflow: hidden;
+  }
+  .sim-canopy-slot .contact-minigame-takeover {
+    position: absolute !important;
+    inset: 6px !important;
+    top: 6px !important;
+    bottom: 6px !important;
+    left: 6px !important;
+    right: 6px !important;
+    padding: 4px !important;
+  }
+  /* Color-match the simulated top/bottom cockpit bezels when in panoramic themes */
+  html[data-cockpit-layout^="panoramic"] .sim-cockpit-top-bezel,
+  html[data-cockpit-layout^="panoramic"] .sim-cockpit-bottom-bezel {
+    background: var(--pan-bezel, #191a16);
+    border-color: var(--pan-trim-soft, #5a4b2a);
+    color: var(--pan-muted, #bba77b);
+  }
+  html[data-cockpit-layout^="panoramic"] .sim-cockpit-top-bezel strong,
+  html[data-cockpit-layout^="panoramic"] .sim-cockpit-bottom-bezel strong {
+    color: var(--pan-heading, #ffe5b8);
+  }
+  @media (max-width: 860px) {
+    .sim-workspace { grid-template-columns: 1fr; grid-template-rows: 170px minmax(0, 1fr); }
+    .sim-sidebar { border-right: 0; border-bottom: 1px solid rgba(130, 165, 210, 0.18); }
+  }
+</style>
+</head>
+<body>
+<div class="sim-app">
+  <div class="sim-topbar" role="banner">
+    <div class="sim-brand">FRONTIER Event Simulator</div>
+    <div class="sim-theme-group" role="group" aria-label="Cockpit color theme">
+      <button type="button" data-theme="panoramic" aria-pressed="true">Amber</button>
+      <button type="button" data-theme="panoramic-green" aria-pressed="false">Green</button>
+      <button type="button" data-theme="panoramic-blue" aria-pressed="false">Blue</button>
+      <button type="button" data-theme="claude" aria-pressed="false">Claude</button>
+      <button type="button" data-theme="classic" aria-pressed="false">Classic</button>
+    </div>
+    <a class="sim-back-link" href="/">Back to Game</a>
+  </div>
+
+  <div class="sim-workspace">
+    <div class="sim-sidebar" role="navigation" aria-label="Event catalog">
+      <div class="sim-event-list" id="sim-event-list"></div>
+      <div class="sim-sidebar-foot">
+        <div class="sim-height-row">
+          <span>Canopy gap height</span>
+          <strong id="sim-height-val">390 px</strong>
+        </div>
+        <input id="sim-height-slider" type="range" min="250" max="580" step="10" value="390" aria-label="Simulated canopy gap height">
+      </div>
+    </div>
+
+    <div class="sim-main" role="main">
+      <div class="sim-toolbar">
+        <div class="sim-active-meta">
+          <h1 id="sim-active-title">Crashed ship</h1>
+          <span id="sim-active-sub">Probe triangulation · Outer orbit</span>
+        </div>
+        <div class="sim-toolbar-actions">
+          <button type="button" id="sim-btn-play">Play Minigame</button>
+          <button type="button" id="sim-btn-complete" class="primary">Preview Completed Popup</button>
+          <button type="button" id="sim-btn-seed">New Seed</button>
+        </div>
+      </div>
+
+      <div class="sim-stage-wrap">
+        <div class="sim-cockpit-mock" id="sim-cockpit-mock" style="--sim-canopy-h: 390px;">
+          <div class="sim-cockpit-top-bezel">
+            <strong>SIMULATED TOP COCKPIT BAR</strong>
+            <span id="sim-bezel-mode">PANORAMIC AMBER · CANOPY GAP 390px</span>
+          </div>
+          <div class="sim-canopy-slot">
+            <div class="system-inspection">
+              <div class="system-art" id="sim-stage"></div>
+            </div>
+          </div>
+          <div class="sim-cockpit-bottom-bezel">
+            <span><strong>SIMULATED BOTTOM COCKPIT CONSOLE</strong> · Verify zero bottom cutoff above this line</span>
+            <span id="sim-status-note">Ready</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+window.addEventListener('DOMContentLoaded', () => {
+  const F = window.Frontier;
+  const AudioFX = window.FlightAudio || { unlock() {}, play() {} };
+  const compass = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  const puzzleLabels = {
+    triangulate: 'Probe triangulation',
+    echo: 'Echo tracking',
+    reconstruct: 'Signal reconstruction',
+  };
+  const signalPhotos = {
+    wreck: '/events/derelict-wreck.jpg',
+    relay: '/events/derelict-wreck.jpg',
+    cache: '/events/buried-ruins.jpg',
+    ruins: '/events/buried-ruins.jpg',
+    beacon: '/events/distress-beacon.jpg',
+    rescue: '/events/distress-beacon.jpg',
+    dust: '/events/cosmic-anomaly.jpg',
+    echo: '/events/cosmic-anomaly.jpg',
+    fossil: '/events/stellar-fossil.jpg',
+    bio: '/events/alien-biosignature.jpg',
+    'patrol-pirate': '/events/pirate-patrol.jpg',
+    'patrol-alien': '/events/alien-patrol.jpg',
+  };
+
+  const EVENTS = [
+    { group: '1. Probe Triangulation', id: 'wreck', kind: 'wreck', name: 'Crashed ship', site: 'Outer orbit', mode: 'triangulate', photo: signalPhotos.wreck },
+    { group: '1. Probe Triangulation', id: 'cache', kind: 'cache', name: 'Buried cache', site: 'Vespera II', mode: 'triangulate', photo: signalPhotos.cache },
+    { group: '1. Probe Triangulation', id: 'relay', kind: 'relay', name: 'Derelict relay', site: 'Outer orbit', mode: 'triangulate', photo: signalPhotos.relay },
+
+    { group: '2. Echo Tracking', id: 'bio-microbial', kind: 'bio', life: 'Microbial', name: 'Microbial life', site: 'Kepler IV', mode: 'echo', photo: signalPhotos.bio },
+    { group: '2. Echo Tracking', id: 'bio-complex', kind: 'bio', life: 'Complex', name: 'Complex life', site: 'Aurelia III', mode: 'echo', photo: signalPhotos.bio },
+    { group: '2. Echo Tracking', id: 'bio-territorial', kind: 'bio', life: 'Territorial', name: 'Territorial life', site: 'Crag V', mode: 'echo', photo: signalPhotos.bio },
+    { group: '2. Echo Tracking', id: 'rescue-survivors', kind: 'rescue', survivors: true, name: 'Distress capsule (Survivors)', site: 'Outer orbit', mode: 'echo', photo: signalPhotos.rescue },
+    { group: '2. Echo Tracking', id: 'rescue-empty', kind: 'rescue', survivors: false, name: 'Distress capsule (Empty)', site: 'Outer orbit', mode: 'echo', photo: signalPhotos.rescue },
+    { group: '2. Echo Tracking', id: 'patrol-pirate', kind: 'patrol', enemy: 'Pirate', life: 'Patrol', name: 'Pirate patrol', site: 'Cinder Drift', mode: 'echo', photo: signalPhotos['patrol-pirate'] },
+    { group: '2. Echo Tracking', id: 'patrol-alien', kind: 'patrol', enemy: 'Alien', life: 'Patrol', name: 'Alien patrol', site: 'Void Rim', mode: 'echo', photo: signalPhotos['patrol-alien'] },
+
+    { group: '3. Signal Reconstruction', id: 'beacon', kind: 'beacon', name: 'Silent beacon', site: 'Vespera I', mode: 'reconstruct', photo: signalPhotos.beacon },
+    { group: '3. Signal Reconstruction', id: 'dust', kind: 'dust', name: 'Anomalous dust', site: 'Deep-system signal', mode: 'reconstruct', photo: signalPhotos.dust },
+    { group: '3. Signal Reconstruction', id: 'echo', kind: 'echo', name: 'Gravitational echo', site: 'Deep-system signal', mode: 'reconstruct', photo: signalPhotos.echo },
+    { group: '3. Signal Reconstruction', id: 'ruins', kind: 'ruins', name: 'Buried observatory', site: 'Solis III', mode: 'reconstruct', photo: signalPhotos.ruins },
+    { group: '3. Signal Reconstruction', id: 'fossil', kind: 'fossil', name: 'Stellar fossil', site: 'Deep-system signal', mode: 'reconstruct', photo: signalPhotos.fossil },
+  ];
+
+  let activeEvent = EVENTS[0];
+  let simSeed = 'sim-' + Math.random().toString(36).slice(2, 8);
+  let simView = 'minigame'; // 'minigame' | 'complete'
+  let simPuzzle = {};
+  let simOutcome = null;
+  let activeTheme = 'panoramic';
+  let canopyGapPx = 390;
+
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  function setTheme(theme) {
+    activeTheme = theme;
+    const html = document.documentElement;
+    if (theme === 'panoramic' || theme.startsWith('panoramic-')) {
+      html.dataset.cockpit = 'claude';
+      html.dataset.cockpitLayout = theme;
+    } else if (theme === 'claude') {
+      html.dataset.cockpit = 'claude';
+      delete html.dataset.cockpitLayout;
+    } else {
+      delete html.dataset.cockpit;
+      delete html.dataset.cockpitLayout;
+    }
+    document.querySelectorAll('[data-theme]').forEach(btn => {
+      btn.setAttribute('aria-pressed', String(btn.dataset.theme === theme));
+    });
+    updateBezelMeta();
+  }
+
+  function updateBezelMeta() {
+    const names = {
+      panoramic: 'PANORAMIC AMBER',
+      'panoramic-green': 'PANORAMIC GREEN',
+      'panoramic-blue': 'PANORAMIC BLUE',
+      claude: 'CLAUDE',
+      classic: 'CLASSIC',
+    };
+    const label = names[activeTheme] || activeTheme.toUpperCase();
+    document.getElementById('sim-bezel-mode').textContent = label + ' · CANOPY GAP ' + canopyGapPx + 'px';
+    document.getElementById('sim-cockpit-mock').style.setProperty('--sim-canopy-h', canopyGapPx + 'px');
+  }
+
+  function renderSidebar() {
+    const host = document.getElementById('sim-event-list');
+    const groups = new Map();
+    for (const ev of EVENTS) {
+      if (!groups.has(ev.group)) groups.set(ev.group, []);
+      groups.get(ev.group).push(ev);
+    }
+    host.innerHTML = [...groups.entries()].map(([gName, items]) =>
+      '<section class="sim-group"><h2>' + esc(gName) + '</h2><div class="sim-group-items">' +
+      items.map(ev =>
+        '<button type="button" class="sim-event-btn' + (ev.id === activeEvent.id ? ' is-active' : '') + '" data-ev="' + esc(ev.id) + '">' +
+        '<span>' + esc(ev.name) + '</span><small>' + esc(ev.mode) + '</small></button>'
+      ).join('') +
+      '</div></section>'
+    ).join('');
+  }
+
+  function currentSignal() {
+    return {
+      id: simSeed + '/' + activeEvent.id,
+      kind: activeEvent.kind === 'patrol' ? 'bio' : activeEvent.kind,
+      life: activeEvent.life,
+      name: activeEvent.name,
+      site: activeEvent.site,
+    };
+  }
+
+  function reconTargetFor(seed, signalId) {
+    const r = tag => F.random(seed + '/wave-recon-v2/' + signalId + '/' + tag);
+    const freq = Math.round((1.6 + r('freq') * 3.6) * 20) / 20;
+    const amp = Math.round(44 + r('amp') * 42);
+    const phase = Math.round(25 + r('phase') * 310);
+    const harmonic = 0.24 + r('harm') * 0.16;
+    const initFreq = freq > 3.4 ? Math.max(1.2, Math.round((freq - 1.55) * 20) / 20) : Math.min(5.8, Math.round((freq + 1.55) * 20) / 20);
+    const initAmp = amp > 65 ? Math.max(26, amp - 30) : Math.min(96, amp + 28);
+    const initPhase = (phase + 145) % 360;
+    return { freq, amp, phase, harmonic, initFreq, initAmp, initPhase };
+  }
+
+  async function fetchSimOutcome() {
+    const params = new URLSearchParams({
+      kind: activeEvent.kind,
+      site: activeEvent.site,
+    });
+    if (activeEvent.life) params.set('life', activeEvent.life);
+    if (activeEvent.enemy) params.set('enemy', activeEvent.enemy);
+    if (activeEvent.survivors) params.set('survivors', '1');
+    const r = await fetch('/api/sim-outcome?' + params.toString(), { cache: 'no-store' });
+    const data = await r.json();
+    if (data.photo && !data.photo.startsWith('/')) data.photo = '/' + data.photo;
+    return data;
+  }
+
+  async function showCompletedPopup() {
+    document.getElementById('sim-status-note').textContent = 'Rolling randomized outcome…';
+    simOutcome = await fetchSimOutcome();
+    simView = 'complete';
+    document.getElementById('sim-status-note').textContent = 'Outcome: ' + simOutcome.title;
+    renderStage();
+  }
+
+  function renderCompletedHTML(outcome) {
+    const modeLabel = puzzleLabels[outcome.mode] || 'Field investigation';
+    const manifest = [];
+    (outcome.materials || [0, 0, 0]).forEach((amount, idx) => {
+      if (amount > 0) manifest.push({ label: F.resources[idx], value: '+' + amount, note: 'Cargo hold' });
+    });
+    if (outcome.credits > 0) manifest.push({ label: 'Credits', value: '+' + outcome.credits + ' Mr', note: 'Wallet' });
+    if (outcome.good) manifest.push({ label: outcome.good.name, value: '+' + (outcome.good.qty || 1), note: 'Freight bay' });
+    if (outcome.fuel > 0) manifest.push({ label: 'Fuel', value: '+' + outcome.fuel, note: 'Main tank' });
+    if (outcome.hull > 0) manifest.push({ label: 'Hull plating', value: '+' + outcome.hull, note: 'Field repair' });
+    if (outcome.probeCost > 0) manifest.push({ label: 'Remote probe', value: '-' + outcome.probeCost + ' Crystal', note: 'Expended', isCost: true });
+    if (outcome.rescueOffer) {
+      const p = outcome.rescueOffer.people;
+      manifest.push({ label: p === 1 ? 'Survivor located' : 'Survivors located', value: String(p), note: 'Destination: ' + outcome.rescueOffer.name });
+    }
+
+    let actionsHtml = '';
+    if (outcome.rescueOffer) {
+      actionsHtml =
+        '<button type="button" class="primary" data-sim-act="sim-reroll">Take aboard (' + outcome.rescueOffer.people + ')</button>' +
+        '<button type="button" data-sim-act="sim-reroll">Leave &amp; strip pod</button>' +
+        '<button type="button" data-sim-act="sim-replay">Replay Minigame</button>';
+    } else if (outcome.patrolReady) {
+      actionsHtml =
+        '<button type="button" class="primary" data-sim-act="sim-reroll">Engage patrol (Roll Next)</button>' +
+        '<button type="button" data-sim-act="sim-replay">Replay Minigame</button>';
+    } else {
+      actionsHtml =
+        '<button type="button" class="primary" data-sim-act="sim-reroll">Roll Another Outcome</button>' +
+        '<button type="button" data-sim-act="sim-replay">Replay Minigame</button>';
+    }
+
+    return '<div class="contact-minigame-takeover event-complete-takeover" role="dialog" aria-modal="true">' +
+      '<div class="scan-console contact-takeover-shell event-complete-shell">' +
+        '<header class="scan-head contact-takeover-head event-complete-head">' +
+          '<div class="contact-takeover-title">' +
+            '<p class="event-complete-kicker">Event Completed · ' + esc(modeLabel) + '</p>' +
+            '<h3>' + esc(outcome.title) + '</h3>' +
+          '</div>' +
+          '<button type="button" class="contact-takeover-close" data-sim-act="sim-replay" aria-label="Close summary">×</button>' +
+        '</header>' +
+        '<div class="event-complete-body">' +
+          '<figure class="event-complete-media">' +
+            '<img class="event-complete-photo" src="' + esc(outcome.photo) + '" alt="' + esc(outcome.signalName) + '" referrerpolicy="no-referrer">' +
+            '<figcaption class="event-complete-caption">' +
+              '<strong>' + esc(outcome.signalName) + '</strong>' +
+              '<span>' + esc(outcome.site) + '</span>' +
+            '</figcaption>' +
+          '</figure>' +
+          '<div class="event-complete-info">' +
+            '<div class="event-complete-scroll">' +
+              '<p class="event-complete-desc">' + esc(outcome.description) + '</p>' +
+              (manifest.length
+                ? '<div class="event-complete-manifest">' +
+                    manifest.map(item =>
+                      '<div class="event-manifest-row' + (item.isCost ? ' is-cost' : '') + '">' +
+                        '<span class="event-manifest-label">' + esc(item.label) + '</span>' +
+                        '<strong class="event-manifest-val">' + esc(item.value) + '</strong>' +
+                        '<small class="event-manifest-note">' + esc(item.note) + '</small>' +
+                      '</div>'
+                    ).join('') +
+                  '</div>'
+                : '') +
+            '</div>' +
+            '<div class="actions contact-action-bar event-complete-actions">' + actionsHtml + '</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function renderStage() {
+    document.getElementById('sim-active-title').textContent = activeEvent.name;
+    document.getElementById('sim-active-sub').textContent = puzzleLabels[activeEvent.mode] + ' · ' + activeEvent.site;
+    const stage = document.getElementById('sim-stage');
+    if (simView === 'complete' && simOutcome) {
+      stage.innerHTML = renderCompletedHTML(simOutcome);
+      return;
+    }
+
+    const signal = currentSignal();
+    const mode = activeEvent.mode;
+    let stageMarkup = '';
+    let dockMarkup = '';
+    let statusReadout = activeEvent.name;
+
+    if (mode === 'triangulate') {
+      const buoys = simPuzzle.buoys ?? [];
+      const deployed = buoys.length;
+      const buoyLabels = ['α', 'β', 'γ'];
+      statusReadout = deployed < 3 ? 'Buoys ' + deployed + '/3' : 'Convergence live';
+      stageMarkup = '<canvas id="sim-puzzle-canvas" class="contact-puzzle-canvas contact-triangulate-canvas"></canvas>';
+      dockMarkup =
+        '<div class="tri-buoy-list">' +
+          buoyLabels.map((sym, i) => {
+            const b = buoys[i];
+            const cls = b ? ' is-active' : (i === deployed ? ' is-next' : '');
+            return '<div id="tri-buoy-' + i + '" class="tri-buoy-row' + cls + '">' +
+              '<span>BUOY ' + sym + '</span>' +
+              '<strong id="tri-buoy-val-' + i + '">' + (b ? (b.r * 65).toFixed(1) + ' kkm' : (i === deployed ? 'DROP' : 'IDLE')) + '</strong>' +
+            '</div>';
+          }).join('') +
+        '</div>' +
+        '<div class="echo-meter-box">' +
+          '<div class="echo-meter-head"><span id="tri-phase-out">' + (deployed < 3 ? 'Drop Buoy ' + buoyLabels[deployed] : 'Pinpoint 3-ring cross') + '</span><output id="contact-hover-coord" class="contact-coord-out">' + (deployed < 3 ? deployed + '/3' : 'READY') + '</output></div>' +
+          '<div class="echo-meter-track"><i id="tri-conv-fill" style="width:0%"></i></div>' +
+        '</div>' +
+        '<p id="tri-hint-note" class="tri-hint-note">Click chart to drop 3 buoys · drag buoys to adjust · click convergence.</p>' +
+        '<div class="actions contact-action-bar echo-side-actions">' +
+          '<button type="button" id="tri-reset-btn" data-sim-act="tri-reset">Reset buoys</button>' +
+          '<button type="button" data-sim-act="sim-complete">Skip</button>' +
+        '</div>';
+    } else if (mode === 'echo') {
+      const locks = simPuzzle.locks ?? [];
+      const initDeg = simPuzzle.angleDeg ?? 0;
+      const snapIdx = Math.round((((initDeg % 360) + 360) % 360) / 45) % 8;
+      const fixText = locks.length ? '● Fix 1: ' + compass[locks[0]] + '  ·  ◌ Fix 2: Hold on echo' : '◌ Fix 1: Hold beam on echo  ·  ◌ Fix 2: Standby';
+      statusReadout = locks.length ? 'Fix 1/2' : 'Fix 0/2';
+      stageMarkup = '<canvas id="sim-puzzle-canvas" class="contact-puzzle-canvas contact-echo-canvas"></canvas>';
+      dockMarkup =
+        '<div class="echo-slider-dock">' +
+          '<div class="echo-slider-head">' +
+            '<span id="echo-fix-summary">' + fixText + '</span>' +
+            '<output id="echo-heading-out" class="contact-coord-out">' + String(Math.round(initDeg) % 360).padStart(3, '0') + '° ' + compass[snapIdx] + ' · Scan 0%</output>' +
+            '<button type="button" class="echo-inline-exit" data-sim-act="sim-complete">Skip</button>' +
+          '</div>' +
+          '<input id="echo-angle-slider" class="echo-angle-slider" type="range" min="0" max="360" step="1" value="' + Math.round(initDeg) + '">' +
+          '<div class="echo-slider-ticks" aria-hidden="true"><span>N</span><span>NE</span><span>E</span><span>SE</span><span>S</span><span>SW</span><span>W</span><span>NW</span><span>N</span></div>' +
+          '<div class="echo-meter-track echo-scan-track"><i id="echo-scan-fill" style="width:0%"></i></div>' +
+        '</div>';
+    } else {
+      const tgt = reconTargetFor(simSeed, signal.id);
+      simPuzzle.recon ??= { freq: tgt.initFreq, amp: tgt.initAmp, phase: tgt.initPhase };
+      const rState = simPuzzle.recon;
+      statusReadout = 'Calibrating wave';
+      stageMarkup = '<canvas id="sim-puzzle-canvas" class="contact-puzzle-canvas contact-reconstruct-canvas"></canvas>';
+      dockMarkup =
+        '<div class="reconstruct-synth-dock">' +
+          '<div class="echo-slider-head recon-synth-head">' +
+            '<span id="recon-hint-text">Match dashed reference wave · Hold ≥94% coherence to decode</span>' +
+            '<output id="recon-coh-out" class="contact-coord-out">COH 0% · LOCK 0%</output>' +
+            '<button type="button" class="echo-inline-exit" data-sim-act="sim-complete">Skip</button>' +
+          '</div>' +
+          '<div class="recon-sliders">' +
+            '<label id="recon-ctrl-freq" class="recon-slider-cell">' +
+              '<span class="recon-slider-meta"><span>Frequency</span><strong id="recon-val-freq">' + rState.freq.toFixed(2) + ' Hz</strong></span>' +
+              '<input id="recon-freq-slider" class="echo-angle-slider recon-range" type="range" min="1.00" max="6.00" step="0.05" value="' + rState.freq.toFixed(2) + '">' +
+            '</label>' +
+            '<label id="recon-ctrl-amp" class="recon-slider-cell">' +
+              '<span class="recon-slider-meta"><span>Amplitude</span><strong id="recon-val-amp">' + Math.round(rState.amp) + '%</strong></span>' +
+              '<input id="recon-amp-slider" class="echo-angle-slider recon-range" type="range" min="20" max="100" step="1" value="' + Math.round(rState.amp) + '">' +
+            '</label>' +
+            '<label id="recon-ctrl-phase" class="recon-slider-cell">' +
+              '<span class="recon-slider-meta"><span>Phase</span><strong id="recon-val-phase">' + Math.round(rState.phase) + '°</strong></span>' +
+              '<input id="recon-phase-slider" class="echo-angle-slider recon-range" type="range" min="0" max="360" step="1" value="' + Math.round(rState.phase) + '">' +
+            '</label>' +
+          '</div>' +
+          '<div class="echo-meter-track echo-scan-track"><i id="recon-lock-fill" style="width:0%"></i></div>' +
+        '</div>';
+    }
+
+    stage.innerHTML =
+      '<div class="contact-minigame-takeover">' +
+        '<div class="contact-takeover-bg" style="background-image:url(\'' + esc(activeEvent.photo) + '\')"></div>' +
+        '<div class="scan-console contact-puzzle contact-takeover-shell contact-puzzle-' + mode + '" data-contact-mode="' + mode + '">' +
+          '<header class="scan-head contact-takeover-head">' +
+            '<img class="contact-takeover-thumb" src="' + esc(activeEvent.photo) + '" alt="">' +
+            '<div class="contact-takeover-title">' +
+              '<h3>' + esc(puzzleLabels[mode]) + '</h3>' +
+              '<p>' + esc(activeEvent.name + ' · ' + activeEvent.site) + '</p>' +
+            '</div>' +
+            '<strong id="contact-head-status" class="contact-head-status">' + esc(statusReadout) + '</strong>' +
+            '<button type="button" class="spectrum-debug-skip" data-sim-act="sim-complete">Skip</button>' +
+          '</header>' +
+          '<div class="contact-takeover-body">' +
+            '<div class="contact-scope-stage">' + stageMarkup + '</div>' +
+            '<div class="contact-takeover-dock">' + dockMarkup + '<p id="puzzle-status" class="scan-status"></p></div>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+
+    wireSimCanvas(signal, mode);
+  }
+
+  function wireSimCanvas(signal, mode) {
+    const canvas = document.getElementById('sim-puzzle-canvas');
+    if (!canvas) return;
+    const panel = canvas.closest('.contact-puzzle');
+    const context = canvas.getContext('2d');
+    const task = F.signalPuzzle(simSeed, signal);
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    const withAlpha = (color, alpha) => {
+      const hex = color?.match(/^#([0-9a-f]{6})$/i)?.[1];
+      if (!hex) return color;
+      return 'rgba(' + parseInt(hex.slice(0, 2), 16) + ',' + parseInt(hex.slice(2, 4), 16) + ',' + parseInt(hex.slice(4, 6), 16) + ',' + alpha + ')';
+    };
+    const readPalette = () => {
+      const style = getComputedStyle(panel);
+      const panAccent = style.getPropertyValue('--pan-accent').trim();
+      const panHeading = style.getPropertyValue('--pan-heading').trim();
+      const panMuted = style.getPropertyValue('--pan-muted').trim();
+      const panWell = style.getPropertyValue('--pan-canvas-well').trim();
+      const panScaleCool = style.getPropertyValue('--pan-scale-cool').trim();
+      const isClaude = document.documentElement.dataset.cockpit === 'claude' && !panAccent;
+      if (panAccent) {
+        return { bg: panWell || '#090806', grid: withAlpha(panMuted || panAccent, .14), axis: withAlpha(panAccent, .26), accent: panAccent, second: panScaleCool || panMuted || panHeading, good: panHeading || panAccent, bad: '#ff7066', hud: panMuted || panAccent };
+      }
+      if (isClaude) {
+        return { bg: '#06151c', grid: 'rgba(143,227,207,0.13)', axis: 'rgba(143,227,207,0.30)', accent: '#8fe3cf', second: '#9fd3e6', good: '#d6fff4', bad: '#ff7b7b', hud: '#9fd3e6' };
+      }
+      return { bg: '#060c18', grid: 'rgba(116,158,214,0.13)', axis: 'rgba(116,158,214,0.28)', accent: '#7ab8ff', second: '#c39bff', good: '#85dfcc', bad: '#ff7b7b', hud: '#a2bce0' };
+    };
+
+    if (mode === 'triangulate') {
+      const targetRow = task.row;
+      const targetCol = task.row + task.diagonal;
+      const tx = 0.14 + (targetCol / 4) * 0.72 + (F.random(simSeed + '/' + signal.id + '/tx') - 0.5) * 0.08;
+      const ty = 0.16 + (targetRow / 4) * 0.68 + (F.random(simSeed + '/' + signal.id + '/ty') - 0.5) * 0.08;
+      const buoyLabels = ['α', 'β', 'γ'];
+      simPuzzle.buoys ??= [];
+      let hoverPos = null, dragIndex = -1, lockFlash = 0, solved = false, missFlash = 0;
+
+      const chartBounds = (w, h) => {
+        const pad = Math.max(18, Math.round(Math.min(w, h) * 0.065));
+        return { x0: pad, y0: pad, cw: Math.max(10, w - pad * 2), ch: Math.max(10, h - pad * 2) };
+      };
+      const eventNorm = e => {
+        const rect = canvas.getBoundingClientRect();
+        const b = chartBounds(rect.width, rect.height);
+        return { x: Math.max(0.03, Math.min(0.97, (e.clientX - rect.left - b.x0) / b.cw)), y: Math.max(0.03, Math.min(0.97, (e.clientY - rect.top - b.y0) / b.ch)) };
+      };
+      const distAspect = (ax, ay, bx, by) => {
+        const rect = canvas.getBoundingClientRect();
+        const b = chartBounds(rect.width || 600, rect.height || 300);
+        return Math.hypot((ax - bx) * (b.cw / b.ch), ay - by);
+      };
+      const syncDock = () => {
+        const deployed = simPuzzle.buoys.length;
+        const head = document.getElementById('contact-head-status');
+        if (head) head.textContent = solved ? 'Signal locked' : deployed < 3 ? 'Buoys ' + deployed + '/3' : 'Convergence live';
+        buoyLabels.forEach((_, i) => {
+          const b = simPuzzle.buoys[i];
+          const rowEl = document.getElementById('tri-buoy-' + i);
+          const valEl = document.getElementById('tri-buoy-val-' + i);
+          if (rowEl) { rowEl.classList.toggle('is-active', Boolean(b)); rowEl.classList.toggle('is-next', !b && i === deployed); }
+          if (valEl) valEl.textContent = b ? (distAspect(b.x, b.y, tx, ty) * 65).toFixed(1) + ' kkm' : (i === deployed ? 'DROP' : 'IDLE');
+        });
+      };
+      canvas.addEventListener('pointerdown', e => {
+        if (solved) return;
+        AudioFX.unlock();
+        const pos = eventNorm(e);
+        const hitIdx = simPuzzle.buoys.findIndex(b => distAspect(b.x, b.y, pos.x, pos.y) < 0.085);
+        if (hitIdx >= 0) { dragIndex = hitIdx; canvas.setPointerCapture?.(e.pointerId); return; }
+        if (simPuzzle.buoys.length < 3) {
+          simPuzzle.buoys.push({ x: pos.x, y: pos.y, r: distAspect(pos.x, pos.y, tx, ty), born: performance.now() / 1000 });
+          AudioFX.play('tick');
+          syncDock();
+          return;
+        }
+        if (distAspect(pos.x, pos.y, tx, ty) <= 0.13) {
+          solved = true;
+          lockFlash = 1;
+          AudioFX.play('lock');
+          syncDock();
+          setTimeout(showCompletedPopup, 260);
+        } else {
+          missFlash = 1;
+          AudioFX.play('miss');
+        }
+      });
+      canvas.addEventListener('pointermove', e => {
+        const pos = eventNorm(e);
+        hoverPos = pos;
+        if (dragIndex >= 0 && simPuzzle.buoys[dragIndex]) {
+          simPuzzle.buoys[dragIndex].x = pos.x;
+          simPuzzle.buoys[dragIndex].y = pos.y;
+          simPuzzle.buoys[dragIndex].r = distAspect(pos.x, pos.y, tx, ty);
+          syncDock();
+        }
+        const fill = document.getElementById('tri-conv-fill');
+        const coord = document.getElementById('contact-hover-coord');
+        if (simPuzzle.buoys.length >= 3 && !solved) {
+          const prox = Math.max(0, Math.min(100, Math.round((1 - distAspect(pos.x, pos.y, tx, ty) / 0.42) * 100)));
+          if (fill) fill.style.width = prox + '%';
+          if (coord) coord.textContent = prox + '%';
+        }
+      });
+      canvas.addEventListener('pointerup', () => { dragIndex = -1; });
+      canvas.addEventListener('pointerleave', () => { hoverPos = null; dragIndex = -1; });
+
+      const tick = stamp => {
+        if (!canvas.isConnected) return;
+        const now = stamp / 1000;
+        const ratio = devicePixelRatio || 1;
+        const w = Math.max(1, Math.round(canvas.clientWidth * ratio));
+        const h = Math.max(1, Math.round(canvas.clientHeight * ratio));
+        if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+        const pal = readPalette();
+        const b = chartBounds(w, h);
+        const toX = nx => b.x0 + nx * b.cw;
+        const toY = ny => b.y0 + ny * b.ch;
+        const targetPxX = toX(tx), targetPxY = toY(ty);
+        if (missFlash > 0) missFlash = Math.max(0, missFlash - 0.04);
+
+        context.fillStyle = pal.bg;
+        context.fillRect(0, 0, w, h);
+        context.strokeStyle = pal.grid;
+        context.lineWidth = Math.max(1, ratio * 0.85);
+        for (let i = 0; i <= 8; i++) {
+          const gx = Math.round(b.x0 + (b.cw * i) / 8) + 0.5;
+          context.beginPath(); context.moveTo(gx, b.y0); context.lineTo(gx, b.y0 + b.ch); context.stroke();
+        }
+        for (let j = 0; j <= 4; j++) {
+          const gy = Math.round(b.y0 + (b.ch * j) / 4) + 0.5;
+          context.beginPath(); context.moveTo(b.x0, gy); context.lineTo(b.x0 + b.cw, gy); context.stroke();
+        }
+
+        context.save();
+        context.beginPath(); context.rect(b.x0, b.y0, b.cw, b.ch); context.clip();
+        simPuzzle.buoys.forEach((buoy, idx) => {
+          const bx = toX(buoy.x), by = toY(buoy.y);
+          const ringR = Math.hypot(bx - targetPxX, by - targetPxY);
+          const c = idx === 0 ? pal.accent : idx === 1 ? pal.second : pal.good;
+          context.strokeStyle = withAlpha(c, solved ? 0.9 : 0.72);
+          context.lineWidth = (solved ? 2.4 : 1.9) * ratio;
+          context.beginPath(); context.arc(bx, by, ringR, 0, Math.PI * 2); context.stroke();
+          context.fillStyle = c;
+          context.beginPath(); context.arc(bx, by, 5 * ratio, 0, Math.PI * 2); context.fill();
+        });
+        if (hoverPos && !solved) {
+          const hx = toX(hoverPos.x), hy = toY(hoverPos.y);
+          context.strokeStyle = withAlpha(pal.accent, 0.5);
+          context.lineWidth = 1.2 * ratio;
+          context.beginPath(); context.arc(hx, hy, 12 * ratio, 0, Math.PI * 2); context.stroke();
+        }
+        if (solved) {
+          context.strokeStyle = pal.good;
+          context.lineWidth = 2.6 * ratio;
+          context.beginPath(); context.arc(targetPxX, targetPxY, 16 * ratio, 0, Math.PI * 2); context.stroke();
+        }
+        context.restore();
+        requestAnimationFrame(tick);
+      };
+      syncDock();
+      requestAnimationFrame(tick);
+      return;
+    }
+
+    if (mode === 'echo') {
+      simPuzzle.locks ??= [];
+      let activeIndex = simPuzzle.locks.length;
+      let targetBearing = task.bearings[Math.min(1, activeIndex)];
+      let angleDeg = simPuzzle.angleDeg ?? (((targetBearing + 3) % 8) * 45);
+      simPuzzle.angleDeg = angleDeg;
+      const slider = document.getElementById('echo-angle-slider');
+      const headingOut = document.getElementById('echo-heading-out');
+      const scanFill = document.getElementById('echo-scan-fill');
+      const fixSummary = document.getElementById('echo-fix-summary');
+      const headStatus = document.getElementById('contact-head-status');
+      if (slider) slider.value = String(Math.round(angleDeg));
+
+      let pingTimer = 0, pingWaves = [{ age: 0, targetRad: (targetBearing * Math.PI) / 4 }];
+      let echoGlow = 0.8, scanCharge = 0, lockedNow = false, lastStamp = 0;
+
+      const angleDiffDeg = (a, b) => Math.abs((((a - b) % 360) + 540) % 360 - 180);
+      slider?.addEventListener('input', () => {
+        AudioFX.unlock();
+        angleDeg = Number(slider.value);
+        simPuzzle.angleDeg = angleDeg;
+      });
+      canvas.addEventListener('pointerdown', e => {
+        AudioFX.unlock();
+        const rect = canvas.getBoundingClientRect();
+        const cx = rect.width * 0.5, cy = rect.height * 0.52;
+        angleDeg = (((Math.atan2(e.clientY - rect.top - cy, e.clientX - rect.left - cx) * 180) / Math.PI + 90) + 360) % 360;
+        simPuzzle.angleDeg = angleDeg;
+        if (slider) slider.value = String(Math.round(angleDeg));
+      });
+
+      const tick = stamp => {
+        if (!canvas.isConnected) return;
+        const dt = lastStamp ? Math.min(0.1, (stamp - lastStamp) / 1000) : 0.016;
+        lastStamp = stamp;
+        const ratio = devicePixelRatio || 1;
+        const w = Math.max(1, Math.round(canvas.clientWidth * ratio));
+        const h = Math.max(1, Math.round(canvas.clientHeight * ratio));
+        if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+        const pal = readPalette();
+
+        pingTimer += dt;
+        if (pingTimer >= 1.9) {
+          pingTimer = 0;
+          pingWaves.push({ age: 0, targetRad: (targetBearing * Math.PI) / 4 });
+        }
+        for (const pw of pingWaves) {
+          const prev = pw.age;
+          pw.age += dt;
+          if (prev < 0.72 && pw.age >= 0.72) echoGlow = 1;
+        }
+        pingWaves = pingWaves.filter(pw => pw.age < 1.9);
+        echoGlow = Math.max(0.18, echoGlow - dt * 0.34);
+
+        const targetDeg = targetBearing * 45;
+        const onTarget = !lockedNow && angleDiffDeg(angleDeg, targetDeg) <= 17;
+        if (onTarget) {
+          scanCharge = Math.min(1, scanCharge + dt / 1.35);
+          if (scanCharge >= 1) {
+            AudioFX.play('lock');
+            simPuzzle.locks.push(targetBearing);
+            if (simPuzzle.locks.length >= 2) {
+              lockedNow = true;
+              setTimeout(showCompletedPopup, 220);
+            } else {
+              activeIndex = 1;
+              targetBearing = task.bearings[1];
+              scanCharge = 0;
+              echoGlow = 1;
+              pingWaves.push({ age: 0, targetRad: (targetBearing * Math.PI) / 4 });
+              if (fixSummary) fixSummary.textContent = '● Fix 1: ' + compass[simPuzzle.locks[0]] + '  ·  ◌ Fix 2: Hold on echo';
+              if (headStatus) headStatus.textContent = 'Fix 1/2';
+            }
+          }
+        } else if (!lockedNow) {
+          scanCharge = Math.max(0, scanCharge - dt * 0.65);
+        }
+
+        const pct = Math.round(scanCharge * 100);
+        const snapIdx = Math.round((((angleDeg % 360) + 360) % 360) / 45) % 8;
+        if (headingOut) headingOut.textContent = String(Math.round(angleDeg) % 360).padStart(3, '0') + '° ' + compass[snapIdx] + ' · Scan ' + pct + '%';
+        if (scanFill) scanFill.style.width = pct + '%';
+        if (panel) panel.dataset.echoLock = onTarget ? '1' : '0';
+
+        context.fillStyle = pal.bg;
+        context.fillRect(0, 0, w, h);
+        const cx = w * 0.5, cy = h * 0.52;
+        const radius = Math.min(w * 0.42, h * 0.40);
+        for (let r = 1; r <= 4; r++) {
+          context.strokeStyle = pal.grid;
+          context.lineWidth = Math.max(1, ratio * 0.9);
+          context.beginPath(); context.arc(cx, cy, (radius * r) / 4, 0, Math.PI * 2); context.stroke();
+        }
+        const fSize = Math.max(10, Math.min(13, Math.round(radius * 0.1)));
+        context.font = '600 ' + fSize + 'px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        context.fillStyle = pal.hud;
+        context.textAlign = 'center'; context.textBaseline = 'middle';
+        compass.forEach((lbl, i) => {
+          const rad = (i * Math.PI) / 4 - Math.PI / 2;
+          context.fillText(lbl, cx + Math.cos(rad) * (radius + fSize * 1.15), cy + Math.sin(rad) * (radius + fSize * 1.15));
+        });
+        for (const pw of pingWaves) {
+          const prog = Math.min(1, pw.age / 1.45);
+          context.strokeStyle = withAlpha(pal.accent, (1 - prog) * 0.45);
+          context.lineWidth = 1.6 * ratio;
+          context.beginPath(); context.arc(cx, cy, prog * radius, 0, Math.PI * 2); context.stroke();
+        }
+        const tRad = (targetBearing * Math.PI) / 4 - Math.PI / 2;
+        context.strokeStyle = withAlpha(onTarget ? pal.good : pal.accent, echoGlow);
+        context.lineWidth = 4.2 * ratio;
+        context.beginPath(); context.arc(cx, cy, radius * 0.68, tRad - 0.22, tRad + 0.22); context.stroke();
+
+        const bRad = ((angleDeg - 90) * Math.PI) / 180;
+        const cone = (17 * Math.PI) / 180;
+        context.fillStyle = withAlpha(onTarget ? pal.good : pal.accent, onTarget ? 0.22 : 0.11);
+        context.beginPath(); context.moveTo(cx, cy); context.arc(cx, cy, radius, bRad - cone, bRad + cone); context.closePath(); context.fill();
+        context.strokeStyle = onTarget ? pal.good : pal.accent;
+        context.lineWidth = 2.2 * ratio;
+        context.beginPath(); context.moveTo(cx, cy); context.lineTo(cx + Math.cos(bRad) * radius, cy + Math.sin(bRad) * radius); context.stroke();
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+      return;
+    }
+
+    // Mode: reconstruct — Dual-Trace Wave Phase Oscilloscope
+    const tgt = reconTargetFor(simSeed, signal.id);
+    const rState = simPuzzle.recon;
+    const freqSlider = document.getElementById('recon-freq-slider');
+    const ampSlider = document.getElementById('recon-amp-slider');
+    const phaseSlider = document.getElementById('recon-phase-slider');
+    const freqValEl = document.getElementById('recon-val-freq');
+    const ampValEl = document.getElementById('recon-val-amp');
+    const phaseValEl = document.getElementById('recon-val-phase');
+    const freqCtrlEl = document.getElementById('recon-ctrl-freq');
+    const ampCtrlEl = document.getElementById('recon-ctrl-amp');
+    const phaseCtrlEl = document.getElementById('recon-ctrl-phase');
+    const cohOutEl = document.getElementById('recon-coh-out');
+    const lockFillEl = document.getElementById('recon-lock-fill');
+    const hintEl = document.getElementById('recon-hint-text');
+    const headStatusEl = document.getElementById('contact-head-status');
+
+    let lockCharge = 0, solved = false, lastStamp = 0, dragStart = null;
+    const waveEval = (u, freq, ampPct, phaseDeg, scroll) => {
+      const ph = (phaseDeg * Math.PI) / 180;
+      const base = Math.sin(u * Math.PI * 2 * freq + ph - scroll);
+      const overtone = Math.sin(u * Math.PI * 4 * freq + ph * 2 - scroll * 2 + 0.6) * tgt.harmonic;
+      return ((base + overtone) / (1 + tgt.harmonic)) * (ampPct / 100);
+    };
+    const phaseDeltaDeg = (a, b) => Math.abs((((a - b) % 360) + 540) % 360 - 180);
+    const computeMatch = () => {
+      const fErr = Math.abs(rState.freq - tgt.freq);
+      const aErr = Math.abs(rState.amp - tgt.amp);
+      const pErr = phaseDeltaDeg(rState.phase, tgt.phase);
+      const coh = Math.round(Math.min(1, Math.max(0, 1 - fErr / 1.15) * 0.44 + Math.max(0, 1 - aErr / 36) * 0.24 + Math.max(0, 1 - pErr / 88) * 0.32) * 100);
+      return { coh, fLocked: fErr <= 0.16, aLocked: aErr <= 6, pLocked: pErr <= 13, allLocked: coh >= 94 && fErr <= 0.2 && aErr <= 8 && pErr <= 16 };
+    };
+    const syncSliders = () => {
+      if (freqSlider && document.activeElement !== freqSlider) freqSlider.value = rState.freq.toFixed(2);
+      if (ampSlider && document.activeElement !== ampSlider) ampSlider.value = String(Math.round(rState.amp));
+      if (phaseSlider && document.activeElement !== phaseSlider) phaseSlider.value = String(Math.round(rState.phase));
+      if (freqValEl) freqValEl.textContent = rState.freq.toFixed(2) + ' Hz';
+      if (ampValEl) ampValEl.textContent = Math.round(rState.amp) + '%';
+      if (phaseValEl) phaseValEl.textContent = String(Math.round(rState.phase) % 360).padStart(3, '0') + '°';
+    };
+    freqSlider?.addEventListener('input', () => { AudioFX.unlock(); rState.freq = Number(freqSlider.value); syncSliders(); });
+    ampSlider?.addEventListener('input', () => { AudioFX.unlock(); rState.amp = Number(ampSlider.value); syncSliders(); });
+    phaseSlider?.addEventListener('input', () => { AudioFX.unlock(); rState.phase = Number(phaseSlider.value); syncSliders(); });
+    canvas.addEventListener('pointerdown', e => {
+      if (solved) return;
+      AudioFX.unlock();
+      dragStart = { x: e.clientX, y: e.clientY, phase: rState.phase, amp: rState.amp };
+      canvas.setPointerCapture?.(e.pointerId);
+    });
+    canvas.addEventListener('pointermove', e => {
+      if (!dragStart || solved) return;
+      const rect = canvas.getBoundingClientRect();
+      rState.phase = (((dragStart.phase + ((e.clientX - dragStart.x) / Math.max(160, rect.width)) * 360) % 360) + 360) % 360;
+      rState.amp = Math.max(20, Math.min(100, dragStart.amp + ((dragStart.y - e.clientY) / Math.max(120, rect.height)) * 85));
+      syncSliders();
+    });
+    canvas.addEventListener('pointerup', () => { dragStart = null; });
+    canvas.addEventListener('wheel', e => {
+      if (solved) return;
+      e.preventDefault();
+      rState.freq = Math.max(1, Math.min(6, Math.round((rState.freq + (e.deltaY < 0 ? 0.05 : -0.05)) * 20) / 20));
+      syncSliders();
+    }, { passive: false });
+
+    const tick = stamp => {
+      if (!canvas.isConnected) return;
+      const dt = lastStamp ? Math.min(0.1, (stamp - lastStamp) / 1000) : 0.016;
+      lastStamp = stamp;
+      const now = stamp / 1000;
+      const ratio = devicePixelRatio || 1;
+      const w = Math.max(1, Math.round(canvas.clientWidth * ratio));
+      const h = Math.max(1, Math.round(canvas.clientHeight * ratio));
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+      const pal = readPalette();
+      const match = computeMatch();
+
+      if (!solved) {
+        if (match.allLocked) {
+          lockCharge = Math.min(1, lockCharge + dt / 0.85);
+          if (lockCharge >= 1) {
+            solved = true;
+            AudioFX.play('lock');
+            setTimeout(showCompletedPopup, 160);
+          }
+        } else {
+          lockCharge = Math.max(0, lockCharge - dt * 0.9);
+        }
+      }
+      const lockPct = Math.round(lockCharge * 100);
+      freqCtrlEl?.classList.toggle('is-locked', match.fLocked);
+      ampCtrlEl?.classList.toggle('is-locked', match.aLocked);
+      phaseCtrlEl?.classList.toggle('is-locked', match.pLocked);
+      if (panel) panel.dataset.reconLock = match.allLocked ? '1' : '0';
+      if (cohOutEl) cohOutEl.textContent = 'COH ' + match.coh + '% · LOCK ' + lockPct + '%';
+      if (lockFillEl) lockFillEl.style.width = lockPct + '%';
+      if (headStatusEl) headStatusEl.textContent = solved ? 'Decoded' : match.allLocked ? 'Locking ' + lockPct + '%' : 'COH ' + match.coh + '%';
+      if (hintEl) hintEl.textContent = solved ? 'Signal reconstructed · Decoding payload…' : match.allLocked ? 'Phase coherence achieved · Holding lock…' : 'Match dashed reference wave · Drag scope or use sliders below';
+
+      context.fillStyle = pal.bg;
+      context.fillRect(0, 0, w, h);
+      const midY = h * 0.5, ampPx = h * 0.36, padX = Math.max(16 * ratio, w * 0.035), spanW = w - padX * 2;
+      const scroll = reducedMotion ? 0 : now * 1.15;
+
+      context.strokeStyle = pal.grid;
+      context.lineWidth = Math.max(1, ratio * 0.85);
+      for (const frac of [0.16, 0.33, 0.5, 0.67, 0.84]) {
+        const gy = Math.round(h * frac) + 0.5;
+        context.beginPath(); context.moveTo(padX, gy); context.lineTo(w - padX, gy); context.stroke();
+      }
+      for (let c = 0; c <= 8; c++) {
+        const gx = Math.round(padX + (spanW * c) / 8) + 0.5;
+        context.beginPath(); context.moveTo(gx, h * 0.1); context.lineTo(gx, h * 0.9); context.stroke();
+      }
+      context.strokeStyle = pal.axis;
+      context.beginPath(); context.moveTo(padX, Math.round(midY) + 0.5); context.lineTo(w - padX, Math.round(midY) + 0.5); context.stroke();
+
+      const samples = 180, tgtPts = [], usrPts = [];
+      for (let i = 0; i <= samples; i++) {
+        const u = i / samples, x = padX + u * spanW;
+        tgtPts.push([x, midY - waveEval(u, tgt.freq, tgt.amp, tgt.phase, scroll) * ampPx]);
+        usrPts.push([x, midY - waveEval(u, rState.freq, rState.amp, rState.phase, scroll) * ampPx]);
+      }
+      context.beginPath();
+      tgtPts.forEach((p, i) => i ? context.lineTo(p[0], p[1]) : context.moveTo(p[0], p[1]));
+      for (let i = samples; i >= 0; i--) context.lineTo(usrPts[i][0], usrPts[i][1]);
+      context.closePath();
+      context.fillStyle = withAlpha(match.allLocked ? pal.good : pal.accent, match.allLocked ? 0.16 : 0.085);
+      context.fill();
+
+      context.strokeStyle = withAlpha(pal.second || pal.hud, match.allLocked ? 0.55 : 0.78);
+      context.lineWidth = 2 * ratio;
+      context.setLineDash([7 * ratio, 5 * ratio]);
+      context.beginPath();
+      tgtPts.forEach((p, i) => i ? context.lineTo(p[0], p[1]) : context.moveTo(p[0], p[1]));
+      context.stroke();
+      context.setLineDash([]);
+
+      const liveColor = match.allLocked ? pal.good : pal.accent;
+      context.save();
+      context.strokeStyle = liveColor;
+      context.lineWidth = (match.allLocked ? 3.2 : 2.5) * ratio;
+      context.shadowColor = liveColor;
+      context.shadowBlur = (match.allLocked ? 18 : 11) * ratio;
+      context.beginPath();
+      usrPts.forEach((p, i) => i ? context.lineTo(p[0], p[1]) : context.moveTo(p[0], p[1]));
+      context.stroke();
+      context.restore();
+
+      const fSize = Math.max(10, Math.min(13, Math.round(Math.min(w, h) * 0.036)));
+      context.font = '600 ' + fSize + 'px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      context.textBaseline = 'top';
+      context.textAlign = 'left';
+      context.fillStyle = pal.hud;
+      context.fillText('--- REF TRACE   ── LIVE SYNTH', padX, 8 * ratio);
+      context.textAlign = 'right';
+      context.fillStyle = match.allLocked ? pal.good : pal.hud;
+      context.fillText(solved ? 'DECODED' : match.allLocked ? 'PHASE LOCK ' + lockPct + '%' : 'COHERENCE ' + match.coh + '%', w - padX, 8 * ratio);
+      requestAnimationFrame(tick);
+    };
+    syncSliders();
+    requestAnimationFrame(tick);
+  }
+
+  document.addEventListener('click', e => {
+    const themeBtn = e.target.closest('[data-theme]');
+    if (themeBtn) { setTheme(themeBtn.dataset.theme); return; }
+    const evBtn = e.target.closest('[data-ev]');
+    if (evBtn) {
+      activeEvent = EVENTS.find(x => x.id === evBtn.dataset.ev) || EVENTS[0];
+      simPuzzle = {};
+      simView = 'minigame';
+      renderSidebar();
+      renderStage();
+      return;
+    }
+    const simAct = e.target.closest('[data-sim-act]');
+    if (simAct) {
+      const act = simAct.dataset.simAct;
+      if (act === 'sim-complete' || act === 'sim-reroll') showCompletedPopup();
+      else if (act === 'sim-replay') { simPuzzle = {}; simView = 'minigame'; renderStage(); }
+      else if (act === 'tri-reset') { simPuzzle.buoys = []; renderStage(); }
+    }
+  });
+
+  document.getElementById('sim-btn-play').addEventListener('click', () => {
+    simPuzzle = {};
+    simView = 'minigame';
+    renderStage();
+  });
+  document.getElementById('sim-btn-complete').addEventListener('click', showCompletedPopup);
+  document.getElementById('sim-btn-seed').addEventListener('click', () => {
+    simSeed = 'sim-' + Math.random().toString(36).slice(2, 8);
+    simPuzzle = {};
+    if (simView === 'complete') showCompletedPopup();
+    else renderStage();
+  });
+
+  const hSlider = document.getElementById('sim-height-slider');
+  const hVal = document.getElementById('sim-height-val');
+  hSlider.addEventListener('input', () => {
+    canopyGapPx = Number(hSlider.value);
+    hVal.textContent = canopyGapPx + ' px';
+    updateBezelMeta();
+  });
+
+  setTheme('panoramic');
+  renderSidebar();
+  renderStage();
+});
+</script>
+</body>
+</html>

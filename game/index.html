@@ -8,8 +8,8 @@
 <title>FRONTIER | Flight console</title>
 <link rel="icon" href="icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css?v=179">
-<link rel="stylesheet" href="cockpit-layouts.css?v=5">
+<link rel="stylesheet" href="style.css?v=194">
+<link rel="stylesheet" href="cockpit-layouts.css?v=17">
 <script src="engine.js?v=83" defer></script>
 <script src="logistics.js?v=34" defer></script>
 <script src="modules.js?v=27" defer></script>
@@ -35,7 +35,7 @@
 <script src="cockpit-layouts.js?v=1" defer></script>
 <script src="landing.js?v=1" defer></script>
 <script src="port-comms.js?v=2" defer></script>
-<script src="app.js?v=308" defer></script>
+<script src="app.js?v=323" defer></script>
 </head>
 <body>
 <header class="top" id="flight-header">
@@ -79,7 +79,7 @@
     </div>
     <div class="system-column">
       <aside class="panel inspect" id="inspect" aria-label="Selected system"></aside>
-      <div class="system-debug-controls"><button type="button" id="orbital-debug-mode" data-action="debug-mode" aria-pressed="false">Debug mode OFF</button><div id="orbital-debug-target"></div>
+      <div class="system-debug-controls"><button type="button" id="orbital-debug-mode" data-action="debug-mode" aria-pressed="false">Debug mode OFF</button><a href="event-simulator.html" class="sim-link-btn">Event Simulator</a><div id="orbital-debug-target"></div>
       <form id="debug-name-jump" class="debug-coordinate-jump" hidden>
         <label>System name <input name="systemName" type="text" required maxlength="100" style="width: 14rem"></label>
         <select id="debug-name-matches" aria-label="Destination chart" hidden></select>

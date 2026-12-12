@@ -759,14 +759,316 @@ html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-tuning .sca
 html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-tuning [data-scan-pass] {
   color: var(--pan-accent);
 }
-html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-tuning #spectrum-scope {
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-tuning .spectrum-sweeper[data-resonant="1"] .scan-head strong {
+  color: var(--pan-heading);
+  text-shadow: 0 0 8px var(--pan-accent-glow);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-tuning .spectrum-debug-skip,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle .spectrum-debug-skip {
+  border-color: var(--pan-trim);
+  background: var(--pan-btn-bg);
+  color: var(--pan-heading);
+  box-shadow: inset 0 1px 0 var(--pan-trim-sheen);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-tuning .spectrum-debug-skip:hover,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle .spectrum-debug-skip:hover {
+  background: var(--pan-btn-hover);
+  border-color: var(--pan-accent);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-tuning #spectrum-scope,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-canvas {
   border: 1px solid var(--pan-trim-soft);
   border-radius: 3px;
   background: var(--pan-canvas-well);
-  box-shadow: inset 0 0 14px rgba(0, 0, 0, 0.75);
+  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.82);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-tuning .spectrum-sweeper[data-resonant="1"] #spectrum-scope {
+  border-color: var(--pan-accent);
+  box-shadow: inset 0 0 22px var(--pan-crt-glow), 0 0 10px var(--pan-crt-glow);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-tuning .sweeper-readout-row,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle .contact-meta-line {
+  color: var(--pan-label-ink);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-tuning .sweeper-item {
+  color: var(--pan-muted);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-tuning .sweeper-item.is-locking {
+  color: var(--pan-accent);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-tuning .sweeper-item.is-resolved,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-tuning .sweeper-freq-out,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle .contact-coord-out,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle .contact-takeover-title h3,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle .contact-head-status {
+  color: var(--pan-heading);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-signal-card {
+  border: 1.5px solid var(--pan-trim);
+  border-radius: 5px;
+  background: var(--pan-crt);
+  color: var(--pan-ink);
+  box-shadow: 0 0 0 4px var(--pan-bezel), 0 0 0 5px var(--pan-bezel-line), 0 14px 32px rgba(0, 0, 0, 0.78), inset 0 0 26px var(--pan-crt-glow);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-signal-card > [data-orbital-dismiss] {
+  border: 1px solid var(--pan-trim);
+  border-radius: 3px;
+  background: var(--pan-btn-bg);
+  color: var(--pan-heading);
+  box-shadow: inset 0 1px 0 var(--pan-trim-sheen);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-signal-card > [data-orbital-dismiss]:hover {
+  border-color: var(--pan-accent);
+  background: var(--pan-btn-hover);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-signal-card .contact-card {
+  border-color: var(--pan-trim-soft);
+  border-radius: 4px;
+  background: var(--pan-panel-bg);
+  color: var(--pan-ink);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-signal-card .contact-card figure {
+  background: var(--pan-canvas-well);
+  border-bottom: 1px solid var(--pan-trim-soft);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-signal-card .contact-card figcaption {
+  color: var(--pan-heading);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-signal-card .contact-card .signal-row strong {
+  color: var(--pan-heading);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-signal-card .contact-card .signal-row p {
+  color: var(--pan-muted);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-signal-card .contact-card .signal-row button {
+  border: 1px solid var(--pan-cta-border);
+  border-radius: 3px;
+  background: var(--pan-cta-bg);
+  color: var(--pan-cta-ink);
+  font-weight: 800;
+  letter-spacing: .04em;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-signal-card .contact-card .signal-row button:disabled {
+  border-color: var(--pan-btn-dis-border);
+  background: var(--pan-btn-dis-bg);
+  color: var(--pan-btn-dis-ink);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-signal-card .contact-card .rescue-decision button {
+  border: 1px solid var(--pan-trim);
+  background: var(--pan-btn-bg);
+  color: var(--pan-heading);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-signal-card .contact-card .rescue-decision button.primary {
+  border-color: var(--pan-cta-border);
+  background: var(--pan-cta-bg);
+  color: var(--pan-cta-ink);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art:has(> .orbit-cockpit) > .contact-minigame-takeover {
+  top: calc(var(--pan-top, 52px) + 5px);
+  bottom: calc(var(--pan-h, clamp(148px, 27%, 224px)) + 6px);
+  left: 9px;
+  right: 9px;
+  padding: 5px;
+  background: transparent;
+  backdrop-filter: none;
+  overflow: hidden;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art:has(> .orbit-cockpit .cockpit-nav-unit) > .contact-minigame-takeover {
+  bottom: calc(var(--pan-scope-pct, clamp(172px, 34%, 272px)) + 12px);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-minigame-takeover .contact-takeover-bg {
+  display: none;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-takeover-shell {
+  border: 1.5px solid var(--pan-trim);
+  border-radius: 6px;
+  background: var(--pan-crt);
+  color: var(--pan-ink);
+  box-shadow: 0 0 0 4px var(--pan-bezel), 0 0 0 5px var(--pan-bezel-line), 0 14px 34px rgba(0, 0, 0, 0.8), inset 0 0 30px var(--pan-crt-glow);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-takeover-thumb {
+  border-color: var(--pan-trim);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-takeover-title p,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle .scan-status {
+  color: var(--pan-muted);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-takeover-close {
+  border-color: var(--pan-trim);
+  background: var(--pan-btn-bg);
+  color: var(--pan-heading);
+  box-shadow: inset 0 1px 0 var(--pan-trim-sheen);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-takeover-close:hover {
+  border-color: var(--pan-accent);
+  background: var(--pan-btn-hover);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-triangulate .contact-takeover-dock {
+  border-color: var(--pan-trim-soft);
+  background: var(--pan-panel-bg);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo .echo-fix-chip,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-triangulate .tri-buoy-row {
+  border-color: var(--pan-trim-soft);
+  background: var(--pan-canvas-well);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo .echo-fix-chip small,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo .echo-meter-head,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-triangulate .echo-meter-head,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-triangulate .tri-buoy-row,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-triangulate .tri-hint-note {
+  color: var(--pan-muted);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo .echo-fix-chip strong,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-triangulate .tri-buoy-row strong {
+  color: var(--pan-heading);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo .echo-fix-chip.is-active,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-triangulate .tri-buoy-row.is-next {
+  border-color: var(--pan-trim);
+  color: var(--pan-ink);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo .echo-fix-chip.is-locked,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-triangulate .tri-buoy-row.is-active {
+  border-color: var(--pan-accent);
+  background: var(--pan-key-hover-bg);
+  color: var(--pan-heading);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo .echo-fix-chip.is-locked strong,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-triangulate .tri-buoy-row.is-active strong {
+  color: var(--pan-accent);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo .echo-meter-track,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-triangulate .echo-meter-track {
+  background: var(--pan-trim-track);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo .echo-meter-track i,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-triangulate .echo-meter-track i {
+  background: var(--pan-prog-fill);
+  box-shadow: 0 0 8px var(--pan-accent-glow);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo .echo-slider-head,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo .echo-slider-ticks {
+  color: var(--pan-muted);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo .echo-angle-slider {
+  accent-color: var(--pan-slider);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo[data-echo-lock="1"] .echo-angle-slider {
+  accent-color: var(--pan-heading);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo .echo-inline-exit,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-reconstruct .echo-inline-exit {
+  border: 1px solid var(--pan-trim);
+  background: var(--pan-btn-bg);
+  color: var(--pan-heading);
+  box-shadow: inset 0 1px 0 var(--pan-trim-sheen);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo .echo-inline-exit:hover,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-reconstruct .echo-inline-exit:hover {
+  border-color: var(--pan-accent);
+  background: var(--pan-btn-hover);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-reconstruct .echo-slider-head {
+  color: var(--pan-muted);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-reconstruct .recon-slider-cell {
+  border-color: var(--pan-trim-soft);
+  background: var(--pan-canvas-well);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-reconstruct .recon-slider-cell.is-locked {
+  border-color: var(--pan-accent);
+  background: var(--pan-key-hover-bg);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-reconstruct .recon-slider-meta {
+  color: var(--pan-muted);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-reconstruct .recon-slider-meta strong {
+  color: var(--pan-heading);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-reconstruct .recon-slider-cell.is-locked .recon-slider-meta strong {
+  color: var(--pan-accent);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-reconstruct .recon-range {
+  accent-color: var(--pan-slider);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-reconstruct[data-recon-lock="1"] .recon-range {
+  accent-color: var(--pan-heading);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-reconstruct .echo-meter-track {
+  background: var(--pan-trim-track);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-reconstruct .echo-meter-track i {
+  background: var(--pan-prog-fill);
+  box-shadow: 0 0 8px var(--pan-accent-glow);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .event-complete-head {
+  border-bottom-color: var(--pan-trim-soft);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .event-complete-kicker {
+  color: var(--pan-accent);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .event-complete-head h3 {
+  color: var(--pan-heading);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .event-complete-media {
+  border-color: var(--pan-trim-soft);
+  background: var(--pan-canvas-well);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .event-complete-caption {
+  color: var(--pan-heading);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .event-complete-caption span,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .event-manifest-label,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .event-manifest-note {
+  color: var(--pan-muted);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .event-complete-desc {
+  color: var(--pan-ink);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .event-complete-manifest {
+  border-top-color: var(--pan-trim-soft);
+  border-bottom-color: var(--pan-trim-soft);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .event-manifest-val {
+  color: var(--pan-accent);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle .echo-compass-strip button,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-takeover-shell .contact-action-bar button {
+  border: 1px solid var(--pan-trim-soft);
+  border-radius: 3px;
+  background: var(--pan-key-bg);
+  color: var(--pan-heading);
+  box-shadow: inset 0 1px 0 var(--pan-trim-sheen);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle .echo-compass-strip button[aria-pressed="true"] {
+  border-color: var(--pan-accent);
+  background: var(--pan-key-hover-bg);
+  color: var(--pan-heading);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-takeover-shell .contact-action-bar button:hover:not(:disabled) {
+  border-color: var(--pan-accent);
+  background: var(--pan-btn-hover);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-takeover-shell .contact-action-bar button.primary {
+  border-color: var(--pan-cta-border);
+  background: var(--pan-cta-bg);
+  color: var(--pan-cta-ink);
+  font-weight: 800;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-takeover-shell .contact-action-bar button.primary.is-ready {
+  box-shadow: 0 0 16px var(--pan-accent-glow);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle .contact-action-bar button:disabled {
+  border-color: var(--pan-btn-dis-border);
+  background: var(--pan-btn-dis-bg);
+  color: var(--pan-btn-dis-ink);
 }
 html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-tuning input.spectrum-slider {
   accent-color: var(--pan-slider);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-tuning .spectrum-sweeper[data-resonant="1"] input.spectrum-slider {
+  accent-color: var(--pan-heading);
 }
 html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-tuning .spectrum-progress {
   height: 5px;
@@ -838,9 +1140,23 @@ html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .s
   color: var(--pan-accent);
   font-weight: 700;
 }
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .spectral-tracker[data-boost="1"] .spectral-strength {
+  color: var(--pan-heading);
+  text-shadow: 0 0 8px var(--pan-accent-glow);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .spectrum-debug-skip {
+  border-color: var(--pan-trim);
+  background: var(--pan-btn-bg);
+  color: var(--pan-heading);
+  box-shadow: inset 0 1px 0 var(--pan-trim-sheen);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .spectrum-debug-skip:hover {
+  background: var(--pan-btn-hover);
+  border-color: var(--pan-accent);
+}
 html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .spectral-text-control {
-  min-width: 24px;
-  min-height: 24px;
+  min-width: 26px;
+  min-height: 26px;
   padding: 0 .35rem;
   border: 1px solid var(--pan-trim-soft);
   border-radius: 3px;
@@ -858,7 +1174,11 @@ html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art .spectra
   background: var(--pan-canvas-well);
   border: 1px solid var(--pan-trim-soft);
   border-radius: 3px;
-  box-shadow: inset 0 0 14px rgba(0, 0, 0, 0.75);
+  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.82);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art .spectral-tracker[data-boost="1"] canvas.remote-spectrum {
+  border-color: var(--pan-accent);
+  box-shadow: inset 0 0 22px var(--pan-crt-glow), 0 0 10px var(--pan-crt-glow);
 }
 html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .spectral-temperature-scale,
 html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .spectral-mass-scale {
@@ -869,8 +1189,26 @@ html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .s
 html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .spectral-instrument input[type=range] {
   accent-color: var(--pan-slider);
 }
-html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .spectral-instrument progress.spectral-lock {
-  accent-color: var(--pan-slider);
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .spectral-tracker[data-boost="1"] input[type=range] {
+  accent-color: var(--pan-heading);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .spectral-seg {
+  border-color: var(--pan-trim-soft);
+  background: var(--pan-canvas-well);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .spectral-seg i {
+  background: var(--pan-prog-fill);
+  opacity: .72;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .spectral-seg.locked {
+  border-color: var(--pan-accent);
+  box-shadow: 0 0 8px var(--pan-crt-glow);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .spectral-seg.locked i {
+  opacity: .95;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .spectral-seg span {
+  color: var(--pan-heading);
 }
 html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral .reference-grid button {
   border: 1px solid var(--pan-trim-soft);
@@ -894,12 +1232,21 @@ html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral:ha
   background: var(--pan-crt);
 }
 
-/* Keep the camera, rail and survey panel aligned to the same instrument height. */
+/* Keep the camera, rail, survey panel and minigame frame aligned to the same instrument height. */
 @container (max-width: 1180px) {
-  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art > :is(.orbit-cockpit,.orbital-photo-open,.orbital-spectral) { --pan-top: 74px; }
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art > :is(.orbit-cockpit,.orbital-photo-open,.orbital-spectral,.contact-minigame-takeover) { --pan-top: 74px; }
+}
+@container (max-width: 1120px) {
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art > .contact-minigame-takeover { --pan-scope-pct: clamp(148px, 31%, 214px); }
+}
+@container (max-width: 740px) {
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art > .contact-minigame-takeover {
+    --pan-h: clamp(128px, 28%, 172px);
+    --pan-scope-pct: clamp(126px, 28%, 168px);
+  }
 }
 @container (max-width: 575px) {
-  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art > :is(.orbit-cockpit,.orbital-photo-open,.orbital-spectral) { --pan-top: 94px; }
+  html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art > :is(.orbit-cockpit,.orbital-photo-open,.orbital-spectral,.contact-minigame-takeover) { --pan-top: 94px; }
 }
 /* Stack instruments in two banks when there is too little space for one row. */
 @container flight-cockpit (max-width: 1180px) {

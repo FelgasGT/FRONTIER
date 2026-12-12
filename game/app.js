@@ -33,6 +33,7 @@ let fitCell=F.modules.equipmentBays(state)[0].start;
 let fitPoint=0;
 let moving=null;
 let puzzle = null;
+let completedEvent = null;
 let itinerary=null, itineraryStorageKey='', itinerarySteps=null;
 const mass = star => star.mass >= 1e9 ? (star.mass / 1e9).toFixed(1) + 'B' : star.mass >= 1e6 ? (star.mass / 1e6).toFixed(1) + 'M' : star.mass.toFixed(2);
 const materials = amounts => amounts.map((amount, i) => amount ? amount + ' ' + F.resources[i].toLowerCase() : '').filter(Boolean).join(' · ');
@@ -823,6 +824,12 @@ async function change(command,retryConflict=true,stopJob=null) {
   if (command.type === 'module-move') moving=null;
   baseAfterCommand(command);
   if (command.type !== 'scoop-finish' && !command.type.startsWith('bookmark-')) puzzle = null;
+  if (result.eventOutcome) {
+    completedEvent = { ...result.eventOutcome, systemId: state.location };
+    orbitalSignal = null;
+  } else if (isJump || command.type === 'engage' || command.type === 'clan-base-sortie') {
+    completedEvent = null;
+  }
   if(isJump){
     mirrorArrival=null;
     syncMirrorArrival(beforeArrival,result.encounter);
@@ -3091,9 +3098,14 @@ function systemArt(star, surveyed) {
       ctx.lineWidth=width;ctx.stroke(arcs);
     }
     if(guidesOnly){ctx.restore();return;}
-    if(bodyReveal<1)ctx.filter='grayscale('+(1-bodyReveal)+') brightness('+(.115+.885*bodyReveal)+')';
+    const bodyReveals = !surveyed && tuning?.bodyReveals ? tuning.bodyReveals : null;
+    if (!bodyReveals && bodyReveal < 1) ctx.filter = 'grayscale(' + (1 - bodyReveal) + ') brightness(' + (.115 + .885 * bodyReveal) + ')';
     for (const {planet,index,px,py,radius} of bodies) {
       if ((py>=0)!==foreground) continue;
+      if (bodyReveals) {
+        const r = Math.max(bodyReveal, bodyReveals[index] ?? 0);
+        ctx.filter = r < 1 ? 'grayscale(' + (1 - r) + ') brightness(' + (.115 + .885 * r) + ')' : 'none';
+      }
       paintBody(ctx,px,py,radius,planet.type,planet.name,planet.rings);
       mark('body-'+index,px,py,radius);
       const moons=planet.moons??[];
@@ -3386,140 +3398,592 @@ function spectrumPassCount(star,mode) {
   return Math.max(1,(bodies>=12?4:bodies>=6?3:2)-steady);
 }
 
+const sweeperBandMeta = {
+  signals: { label: 'Signals', short: 'SIG', range: [4, 24], color: '#ff9e64' },
+  rocky:   { label: 'Rocky',   short: 'RCK', range: [28, 54], color: '#6ae8d8' },
+  giants:  { label: 'Giants',  short: 'GNT', range: [58, 80], color: '#b59bff' },
+  stellar: { label: 'Stellar', short: 'STL', range: [84, 96], color: '#ffd978' },
+};
+
+function classifySweeperBody(planet) {
+  return F.giantBody(planet.type) ? 'giants' : 'rocky';
+}
+
+function sweeperSignatures(star, mode, difficulty) {
+  const roll = tag => F.random(state.seed + '/' + star.id + '/sweeper/' + mode + '/' + tag);
+  const clusters = [];
+  if (mode === 'faint') {
+    const a = 15 + roll('faint-a') * 24;
+    const b = 56 + roll('faint-b') * 28;
+    clusters.push(
+      { id: 'faint-0', band: 'signals', label: 'Carrier', center: a, baseCenter: a, width: 5.5, driftAmp: 2.2, driftRate: .42, driftPhase: roll('fp0') * Math.PI * 2, height: .78, bodyIndices: [] },
+      { id: 'faint-1', band: 'giants',  label: 'Harmonic', center: b, baseCenter: b, width: 5.2, driftAmp: 2.6, driftRate: .54, driftPhase: roll('fp1') * Math.PI * 2, height: .86, bodyIndices: [] },
+    );
+  } else {
+    const system = worldStore.surveyed(state.seed, star);
+    const rockyIndices = [];
+    const giantIndices = [];
+    (system.planets ?? []).forEach((planet, idx) => {
+      if (classifySweeperBody(planet) === 'giants') giantIndices.push(idx);
+      else rockyIndices.push(idx);
+    });
+    const hasSignals = (system.signals?.length ?? 0) > 0;
+    const desired = Math.max(2, Math.min(4, difficulty + 1));
+    const placeIn = (bandKey, tag) => {
+      const [lo, hi] = sweeperBandMeta[bandKey].range;
+      return lo + 3 + roll(tag) * Math.max(2, (hi - lo) - 6);
+    };
+    const driftScale = difficulty >= 4 ? 2.4 : difficulty === 3 ? 1.5 : .6;
+
+    if (hasSignals) {
+      const c = placeIn('signals', 'sig');
+      clusters.push({ id: 'signals', band: 'signals', label: 'Signals', center: c, baseCenter: c, width: 5.4, driftAmp: driftScale, driftRate: .46, driftPhase: roll('dp-sig') * Math.PI * 2, height: .76 + roll('hs') * .16, bodyIndices: [] });
+    }
+    if (rockyIndices.length) {
+      const c = placeIn('rocky', 'rck');
+      clusters.push({ id: 'rocky', band: 'rocky', label: rockyIndices.length === 1 ? '1 Rocky' : rockyIndices.length + ' Rocky', center: c, baseCenter: c, width: 5.8, driftAmp: driftScale * .9, driftRate: .38, driftPhase: roll('dp-rck') * Math.PI * 2, height: .82 + roll('hr') * .14, bodyIndices: rockyIndices });
+    }
+    if (giantIndices.length) {
+      const c = placeIn('giants', 'gnt');
+      clusters.push({ id: 'giants', band: 'giants', label: giantIndices.length === 1 ? '1 Giant' : giantIndices.length + ' Giants', center: c, baseCenter: c, width: 5.6, driftAmp: driftScale * 1.05, driftRate: .51, driftPhase: roll('dp-gnt') * Math.PI * 2, height: .84 + roll('hg') * .12, bodyIndices: giantIndices });
+    }
+    const sc = placeIn('stellar', 'stl');
+    clusters.push({ id: 'stellar', band: 'stellar', label: 'Stellar', center: sc, baseCenter: sc, width: 5.2, driftAmp: driftScale * .7, driftRate: .33, driftPhase: roll('dp-stl') * Math.PI * 2, height: .92, bodyIndices: [] });
+
+    // Trim only if system has more clusters than desired while always keeping planet-bearing clusters
+    while (clusters.length > desired) {
+      const drop = clusters.findIndex(item => item.band === 'signals');
+      if (drop >= 0) clusters.splice(drop, 1);
+      else break;
+    }
+    // Guarantee at least 2 clusters for bare stars
+    if (clusters.length < 2) {
+      const c = placeIn('rocky', 'corona');
+      clusters.unshift({ id: 'corona', band: 'rocky', label: 'Corona', center: c, baseCenter: c, width: 5.6, driftAmp: driftScale, driftRate: .44, driftPhase: roll('dp-cor') * Math.PI * 2, height: .78, bodyIndices: [] });
+    }
+  }
+  const noisePeaks = Array.from({ length: 7 }, (_, i) => ({
+    center: 6 + roll('n-pos-' + i) * 88,
+    height: .12 + roll('n-h-' + i) * .22,
+    width: 2.2 + roll('n-w-' + i) * 3.4,
+    phase: roll('n-p-' + i) * Math.PI * 2,
+  }));
+  const startPos = Math.round((8 + roll('start-pos') * 14) * 2) / 2;
+  const totalBodies = mode === 'scan' ? (worldStore.surveyed(state.seed, star).planets?.length ?? 0) : 0;
+  return { clusters, noisePeaks, startPos, totalBodies };
+}
+
 function spectrumPanel(star, mode) {
-  const attempt=puzzle?.mode===mode?puzzle:null;
-  const position=attempt?.position??50;
-  const progress=Math.round((attempt?.progress??0)*100);
-  return '<div class="scan-console spectrum-drag spectrum-track" data-scan-mode="'+mode+'"><div class="scan-head"><h3>'+
-    spectrumLabels[mode]+'</h3><strong id="coherence">'+progress+'% locked</strong></div>'+
-    '<canvas class="spectrum-scope" id="spectrum-scope" aria-hidden="true"></canvas>'+
-    '<input type="range" id="spectrum-drag" class="spectrum-slider" min="0" max="100" step="0.5" value="'+position+
-    '" aria-label="Follow the drifting frequency" aria-valuetext="'+progress+'% locked">'+
-    '<div class="spectrum-progress" aria-hidden="true"><i style="width:'+progress+'%"></i></div>'+
+  const difficulty = spectrumPassCount(star, mode);
+  const sig = sweeperSignatures(star, mode, difficulty);
+  const attempt = puzzle?.mode === mode && puzzle.system === star.id ? puzzle : null;
+  const pos = attempt?.position ?? sig.startPos;
+  const resolvedSet = new Set(attempt?.resolvedIds ?? []);
+  const resolvedCount = resolvedSet.size;
+  const total = sig.clusters.length;
+  const progress = Math.round(((attempt?.progress ?? (resolvedCount / Math.max(1, total))) * 100));
+  const debugSkip = F.debugMode(state)
+    ? '<button type="button" id="spectrum-debug-skip" class="spectrum-debug-skip" title="Skip spectrum tuning (Debug mode)">Skip scan</button>'
+    : '';
+  const clusterSummary = sig.clusters.map(c => {
+    const done = resolvedSet.has(c.id);
+    return '<span class="sweeper-item' + (done ? ' is-resolved' : '') + '" data-cluster-id="' + c.id + '">' +
+      (done ? '✓ ' : '◌ ') + c.label + '</span>';
+  }).join('<span class="sweeper-sep" aria-hidden="true"> · </span>');
+  return '<div class="scan-console spectrum-drag spectrum-track spectrum-sweeper" data-scan-mode="' + mode + '">' +
+    '<div class="scan-head">' +
+      '<h3>' + spectrumLabels[mode] + '</h3>' +
+      '<strong id="coherence">' + resolvedCount + '/' + total + ' bands · ' + progress + '%</strong>' +
+      debugSkip +
+    '</div>' +
+    '<div class="sweeper-stage">' +
+      '<canvas class="spectrum-scope" id="spectrum-scope" role="img" aria-label="Multi-band spectrum analyzer. Drag across the spectrum or use the slider to lock onto each emission peak."></canvas>' +
+    '</div>' +
+    '<div class="sweeper-controls">' +
+      '<input type="range" id="spectrum-drag" class="spectrum-slider" min="0" max="100" step="0.25" value="' + pos + '" aria-label="Spectrum sweep frequency" aria-valuetext="' + resolvedCount + ' of ' + total + ' bands resolved">' +
+      '<div class="sweeper-readout-row">' +
+        '<div id="sweeper-clusters" class="sweeper-clusters">' + clusterSummary + '</div>' +
+        '<output id="sweeper-freq-out" class="sweeper-freq-out">' + (110 + pos * 2.4).toFixed(1) + ' MHz</output>' +
+      '</div>' +
+    '</div>' +
+    '<div class="spectrum-progress" aria-hidden="true"><i style="width:' + progress + '%"></i></div>' +
     '<p id="puzzle-status" class="scan-status" role="status"></p></div>';
 }
 
-// The signal drifts as two blended sine waves; pilots keep the slider on it to build the lock.
-function spectrumDrift(star,mode,difficulty) {
-  const roll=tag=>F.random(state.seed+'/'+star.id+'/spectrum-drift/'+mode+'/'+tag);
-  const speed=.75+difficulty*.14;
-  const w1=(.55+roll('w1')*.25)*speed, w2=(1.3+roll('w2')*.5)*speed;
-  const p1=roll('p1')*Math.PI*2, p2=roll('p2')*Math.PI*2;
-  const a1=20+difficulty*3, a2=7+difficulty*2;
-  return t=>{
-    const raw=50+a1*Math.sin(t*w1+p1)+a2*Math.sin(t*w2+p2);
-    return Math.max(4,Math.min(96,raw));
-  };
-}
-
 function wireSpectrum(star) {
-  const slider=$('spectrum-drag');
-  const canvas=$('spectrum-scope');
-  if(!slider||!canvas||slider.dataset.wired)return;
-  slider.dataset.wired='1';
-  const panel=slider.closest('[data-scan-mode]');
-  const mode=panel.dataset.scanMode;
-  const difficulty=spectrumPassCount(star,mode);
-  const scan=F.spectrum(state,star.id,spectrumMode(mode));
-  const target=spectrumDrift(star,mode,difficulty);
-  // Steady hands and survey arrays widen the window; busy systems fill more slowly.
-  const tolerance=scan.width+4;
-  const fillSeconds=2.5+difficulty*1.5;
-  const drainSeconds=1.4;
-  const history=3; // seconds of upcoming signal shown above the "now" line
-  const bar=panel.querySelector('.spectrum-progress i');
-  const context=canvas.getContext('2d');
-  let last=null, frame=0, sound=0;
-  const ensure=()=>{
-    if(puzzle?.mode!==mode)puzzle={mode};
-    puzzle.system=star.id;
-    puzzle.position??=Number(slider.value);
-    puzzle.progress??=0;
+  const slider = $('spectrum-drag');
+  const canvas = $('spectrum-scope');
+  if (!slider || !canvas || slider.dataset.wired) return;
+  slider.dataset.wired = '1';
+  const panel = slider.closest('[data-scan-mode]');
+  const mode = panel.dataset.scanMode;
+  const difficulty = spectrumPassCount(star, mode);
+  const scan = F.spectrum(state, star.id, spectrumMode(mode));
+  const sig = sweeperSignatures(star, mode, difficulty);
+  const skipButton = $('spectrum-debug-skip');
+  const freqOut = $('sweeper-freq-out');
+  const clustersEl = $('sweeper-clusters');
+  const coherenceEl = $('coherence');
+  const bar = panel.querySelector('.spectrum-progress i');
+  const context = canvas.getContext('2d');
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // Steady hands and survey arrays widen the passband window and speed cluster lock.
+  const passbandHalf = 3.2 + scan.width * .32;
+  const lockSeconds = .68 + (difficulty - 1) * .12;
+  const drainSeconds = 1.9;
+
+  let last = null, sound = 0, engaged = false, dragging = false, hoverU = null;
+
+  const ensure = () => {
+    if (puzzle?.mode !== mode || puzzle.system !== star.id) {
+      puzzle = {
+        mode,
+        system: star.id,
+        position: Number(slider.value),
+        resolvedIds: [],
+        holds: {},
+        progress: 0,
+        bodyReveals: sig.totalBodies ? new Array(sig.totalBodies).fill(0) : null,
+      };
+    }
+    puzzle.system = star.id;
+    puzzle.position ??= Number(slider.value);
+    puzzle.resolvedIds ??= [];
+    puzzle.holds ??= {};
+    puzzle.progress ??= 0;
+    if (sig.totalBodies && !puzzle.bodyReveals) puzzle.bodyReveals = new Array(sig.totalBodies).fill(0);
+    engaged = true;
     return puzzle;
   };
-  const revealBodies=(attempt,progress)=>{
-    if(mode!=='scan'||!slider.isConnected||puzzle!==attempt||view!=='chart'||surveyedAt(star.id))return;
-    // Keep the last bit of color for the server-confirmed survey.
-    const reveal=Math.min(.96,progress);
-    if(Math.abs(reveal-(attempt.bodyReveal??0))<.012)return;
-    attempt.bodyReveal=reveal;
-    systemArt(star,false);
-  };
-  const draw=(now,inside)=>{
-    const ratio=devicePixelRatio||1;
-    const w=Math.max(1,Math.round(canvas.clientWidth*ratio)), h=Math.max(1,Math.round(canvas.clientHeight*ratio));
-    if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
-    const x=f=>f/100*w, rowY=s=>h-(s/history)*h;
-    context.clearRect(0,0,w,h);
-    context.strokeStyle='#6f89b326';
-    context.lineWidth=ratio;
-    for(let f=10;f<100;f+=10){context.beginPath();context.moveTo(x(f),0);context.lineTo(x(f),h);context.stroke();}
-    // Tolerance band and trace, from "now" (bottom) to the future (top).
-    const steps=48;
-    context.beginPath();
-    for(let i=0;i<=steps;i++){const s=i/steps*history;const f=target(now+s);context.lineTo(x(f-tolerance),rowY(s));}
-    for(let i=steps;i>=0;i--){const s=i/steps*history;const f=target(now+s);context.lineTo(x(f+tolerance),rowY(s));}
-    context.closePath();
-    context.fillStyle='#5fd6ff1f';
-    context.fill();
-    context.beginPath();
-    for(let i=0;i<=steps;i++){const s=i/steps*history;context.lineTo(x(target(now+s)),rowY(s));}
-    context.strokeStyle='#9cefe3';
-    context.lineWidth=1.6*ratio;
-    context.shadowColor='#5fd6ff';
-    context.shadowBlur=6*ratio;
-    context.stroke();
-    context.shadowBlur=0;
-    // Pilot's tuner at the "now" line.
-    const px=x(Number(slider.value));
-    context.strokeStyle=inside?'#7dffb0':'#ff9a6a';
-    context.lineWidth=2*ratio;
-    context.beginPath();context.moveTo(px,h);context.lineTo(px,h-h*.35);context.stroke();
-    context.fillStyle=context.strokeStyle;
-    context.beginPath();context.arc(px,h-2*ratio,3.2*ratio,0,Math.PI*2);context.fill();
-  };
-  const show=attempt=>{
-    const percent=Math.round((attempt?.progress??0)*100);
-    $('coherence').textContent=percent+'% locked';
-    slider.setAttribute('aria-valuetext',percent+'% locked');
-    bar.style.width=percent+'%';
-  };
-  const lockIn=async attempt=>{
-    attempt.locked=true;
-    FlightAudio.play('lock');
-    revealBodies(attempt,1);
-    await change({type:mode,frequency:scan.center});
-    if(puzzle===attempt&&slider.isConnected){attempt.locked=false;attempt.progress=0;show(attempt);}
-  };
-  const tick=stamp=>{
-    if(!slider.isConnected)return;
-    const now=stamp/1000;
-    const dt=last==null?0:Math.min(.1,now-last);
-    last=now;
-    const offset=Math.abs(Number(slider.value)-target(now));
-    const inside=offset<=tolerance;
-    const attempt=puzzle?.mode===mode&&puzzle.system===star.id?puzzle:null;
-    const active=attempt&&!attempt.locked&&state.location===star.id&&view==='chart'&&!commandBusy;
-    if(active){
-      const before=attempt.progress;
-      attempt.progress=inside?Math.min(1,before+dt/fillSeconds):Math.max(0,before-dt/drainSeconds);
-      if(attempt.progress!==before){show(attempt);revealBodies(attempt,attempt.progress);}
-      if(inside&&now-sound>.35){sound=now;FlightAudio.play('tune',Math.round(100-offset/tolerance*15));}
-      if(attempt.progress>=1){lockIn(attempt);}
+
+  const syncClusterUI = (attempt, activeClusterId) => {
+    const resolvedSet = new Set(attempt?.resolvedIds ?? []);
+    if (clustersEl) {
+      for (const node of clustersEl.querySelectorAll('[data-cluster-id]')) {
+        const cid = node.dataset.clusterId;
+        const cluster = sig.clusters.find(c => c.id === cid);
+        if (!cluster) continue;
+        const done = resolvedSet.has(cid);
+        const locking = !done && cid === activeClusterId;
+        node.classList.toggle('is-resolved', done);
+        node.classList.toggle('is-locking', locking);
+        const prefix = done ? '✓ ' : locking ? '◉ ' : '◌ ';
+        const nextText = prefix + cluster.label;
+        if (node.textContent !== nextText) node.textContent = nextText;
+      }
     }
-    draw(now,inside);
-    frame=requestAnimationFrame(tick);
+    const resolvedCount = resolvedSet.size;
+    const total = sig.clusters.length;
+    const partial = attempt ? sig.clusters.reduce((sum, c) => sum + (resolvedSet.has(c.id) ? 1 : (attempt.holds?.[c.id] ?? 0)), 0) / Math.max(1, total) : 0;
+    const pct = Math.min(100, Math.round(partial * 100));
+    if (attempt) attempt.progress = partial;
+    if (coherenceEl) {
+      const tag = attempt?.locked || resolvedCount >= total
+        ? 'Survey locked'
+        : activeClusterId
+          ? 'Locking · ' + resolvedCount + '/' + total
+          : resolvedCount + '/' + total + ' bands · ' + pct + '%';
+      coherenceEl.textContent = tag;
+    }
+    slider.setAttribute('aria-valuetext', resolvedCount + ' of ' + total + ' bands locked, ' + pct + '%');
+    bar.style.width = pct + '%';
+    panel.dataset.resonant = activeClusterId ? '1' : '0';
   };
-  slider.oninput=()=>{
+
+  const revealClusterBodies = (attempt, full = false) => {
+    if (mode !== 'scan' || !slider.isConnected || puzzle !== attempt || view !== 'chart' || surveyedAt(star.id)) return;
+    if (!attempt.bodyReveals) attempt.bodyReveals = new Array(sig.totalBodies).fill(0);
+    const resolvedSet = new Set(attempt.resolvedIds ?? []);
+    let changed = false;
+    if (full) {
+      for (let i = 0; i < attempt.bodyReveals.length; i++) {
+        if (attempt.bodyReveals[i] !== 1) { attempt.bodyReveals[i] = 1; changed = true; }
+      }
+      attempt.bodyReveal = 1;
+    } else {
+      for (const c of sig.clusters) {
+        const level = resolvedSet.has(c.id) ? 1 : (attempt.holds?.[c.id] ?? 0) * .72;
+        for (const idx of c.bodyIndices) {
+          if (Math.abs((attempt.bodyReveals[idx] ?? 0) - level) > .02) {
+            attempt.bodyReveals[idx] = level;
+            changed = true;
+          }
+        }
+      }
+      const overall = (resolvedSet.size / Math.max(1, sig.clusters.length)) * .22;
+      if (Math.abs((attempt.bodyReveal ?? 0) - overall) > .015) {
+        attempt.bodyReveal = overall;
+        changed = true;
+      }
+    }
+    if (changed) systemArt(star, false);
+  };
+
+  const withAlpha = (color, alpha) => {
+    const hex = color?.match(/^#([0-9a-f]{6})$/i)?.[1];
+    if (!hex) return color;
+    const r = parseInt(hex.slice(0, 2), 16), g = parseInt(hex.slice(2, 4), 16), b = parseInt(hex.slice(4, 6), 16);
+    return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')';
+  };
+
+  const readPalette = () => {
+    const style = getComputedStyle(panel);
+    const panAccent = style.getPropertyValue('--pan-accent').trim();
+    const panHeading = style.getPropertyValue('--pan-heading').trim();
+    const panMuted = style.getPropertyValue('--pan-muted').trim();
+    const panWell = style.getPropertyValue('--pan-canvas-well').trim();
+    if (panAccent) {
+      return {
+        bg: panWell || '#090806',
+        grid: 'rgba(255, 255, 255, 0.075)',
+        bandSep: 'rgba(255, 255, 255, 0.14)',
+        trace: panAccent,
+        locked: panHeading || '#fff2dc',
+        hud: panMuted || '#d6b27c',
+        isPanoramic: true,
+      };
+    }
+    return {
+      bg: '#08111f',
+      grid: 'rgba(130, 174, 224, 0.10)',
+      bandSep: 'rgba(130, 174, 224, 0.22)',
+      trace: '#7ab8ff',
+      locked: '#7df6c2',
+      hud: '#9db7d8',
+      isPanoramic: false,
+    };
+  };
+
+  const clusterCenterAt = (cluster, now) => {
+    if (reducedMotion || !cluster.driftAmp) return cluster.baseCenter;
+    const [lo, hi] = sweeperBandMeta[cluster.band].range;
+    return Math.max(lo + 2, Math.min(hi - 2, cluster.baseCenter + Math.sin(now * cluster.driftRate + cluster.driftPhase) * cluster.driftAmp));
+  };
+
+  const draw = (now, pos, attempt, activeCluster, centers) => {
+    const ratio = devicePixelRatio || 1;
+    const w = Math.max(1, Math.round(canvas.clientWidth * ratio));
+    const h = Math.max(1, Math.round(canvas.clientHeight * ratio));
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+
+    const pal = readPalette();
+    const resolvedSet = new Set(attempt?.resolvedIds ?? []);
+    const baseY = h * .86;
+    const topPad = h * .20;
+    const spanY = baseY - topPad;
+
+    // 1. CRT well & soft radial glow
+    context.fillStyle = pal.bg;
+    context.fillRect(0, 0, w, h);
+    const vig = context.createRadialGradient(w * .5, h * .55, h * .1, w * .5, h * .55, Math.max(w, h) * .72);
+    vig.addColorStop(0, activeCluster ? withAlpha(pal.locked, .09) : withAlpha(pal.trace, .04));
+    vig.addColorStop(1, 'rgba(0, 0, 0, 0.44)');
+    context.fillStyle = vig;
+    context.fillRect(0, 0, w, h);
+
+    // 2. Band zones & horizontal grid lines
+    context.lineWidth = Math.max(1, ratio * .75);
+    context.strokeStyle = pal.grid;
+    for (let j = 1; j <= 3; j++) {
+      const gy = Math.round(topPad + (spanY * j) / 4) + .5;
+      context.beginPath(); context.moveTo(0, gy); context.lineTo(w, gy); context.stroke();
+    }
+    const fontSize = Math.max(8, Math.round(9.5 * ratio));
+    context.font = '600 ' + fontSize + 'px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    context.textBaseline = 'top';
+    for (const [key, meta] of Object.entries(sweeperBandMeta)) {
+      const x0 = (meta.range[0] / 100) * w;
+      const x1 = (meta.range[1] / 100) * w;
+      if (meta.range[0] > 4) {
+        context.strokeStyle = pal.bandSep;
+        context.setLineDash([2 * ratio, 3 * ratio]);
+        context.beginPath(); context.moveTo(Math.round(x0) + .5, 0); context.lineTo(Math.round(x0) + .5, baseY); context.stroke();
+        context.setLineDash([]);
+      }
+      context.fillStyle = pal.hud;
+      context.globalAlpha = .58;
+      context.textAlign = 'center';
+      context.fillText(meta.label.toUpperCase(), (x0 + x1) * .5, 4 * ratio);
+    }
+    context.globalAlpha = 1;
+
+    // 3. Evaluate continuous spectral emission curve
+    const bins = 144;
+    const ys = new Float32Array(bins + 1);
+    for (let i = 0; i <= bins; i++) {
+      const f = (i / bins) * 100;
+      let val = .04 + (reducedMotion ? 0 : .018 * Math.sin(f * 1.9 + now * 6.5) + .012 * Math.cos(f * 3.7 - now * 9.2));
+      for (const n of sig.noisePeaks) {
+        const d = (f - n.center) / n.width;
+        val += n.height * Math.exp(-d * d * 1.4) * (.85 + .15 * Math.sin(now * 2.1 + n.phase));
+      }
+      for (const c of sig.clusters) {
+        const cc = centers.get(c.id);
+        const d = (f - cc) / (c.width * .56);
+        const done = resolvedSet.has(c.id);
+        const pulse = done ? 1.05 : activeCluster?.id === c.id ? 1.04 + .08 * Math.sin(now * 10) : .92 + .08 * Math.sin(now * 3 + c.driftPhase);
+        val += c.height * pulse * Math.exp(-d * d * 1.25);
+      }
+      ys[i] = baseY - Math.min(1.02, Math.max(.02, val)) * spanY;
+    }
+
+    // 4. Fill spectral gradient & glowing curve
+    context.save();
+    context.beginPath();
+    context.moveTo(0, baseY);
+    for (let i = 0; i <= bins; i++) context.lineTo((i / bins) * w, ys[i]);
+    context.lineTo(w, baseY);
+    context.closePath();
+    const fill = context.createLinearGradient(0, topPad, 0, baseY);
+    fill.addColorStop(0, activeCluster ? withAlpha(pal.locked, .30) : withAlpha(pal.trace, .24));
+    fill.addColorStop(1, withAlpha(pal.trace, .02));
+    context.fillStyle = fill;
+    context.fill();
+
+    context.beginPath();
+    for (let i = 0; i <= bins; i++) {
+      const px = (i / bins) * w;
+      if (i === 0) context.moveTo(px, ys[i]); else context.lineTo(px, ys[i]);
+    }
+    context.strokeStyle = activeCluster ? pal.locked : pal.trace;
+    context.lineWidth = 1.75 * ratio;
+    context.shadowColor = activeCluster ? pal.locked : pal.trace;
+    context.shadowBlur = (activeCluster ? 9 : 5) * ratio;
+    context.stroke();
+    context.restore();
+
+    // 5. Highlight individual target cluster peaks + lock rings
+    for (const c of sig.clusters) {
+      const cc = centers.get(c.id);
+      const px = (cc / 100) * w;
+      const done = resolvedSet.has(c.id);
+      const hold = done ? 1 : (attempt?.holds?.[c.id] ?? 0);
+      const peakY = baseY - Math.min(1, c.height + .06) * spanY;
+      const bandColor = pal.isPanoramic ? (done ? pal.locked : pal.trace) : (done ? pal.locked : sweeperBandMeta[c.band].color);
+
+      context.save();
+      context.strokeStyle = bandColor;
+      context.globalAlpha = done ? .88 : activeCluster?.id === c.id ? .92 : .42;
+      context.lineWidth = (done ? 1.5 : 1) * ratio;
+      context.setLineDash(done ? [] : [2 * ratio, 3 * ratio]);
+      context.beginPath();
+      context.moveTo(px, peakY + 5 * ratio);
+      context.lineTo(px, baseY);
+      context.stroke();
+      context.setLineDash([]);
+
+      // Peak beacon marker & circular hold ring
+      const r = (done ? 4.2 : 3.5) * ratio;
+      context.fillStyle = bandColor;
+      context.shadowColor = bandColor;
+      context.shadowBlur = (done || hold > .05 ? 10 : 4) * ratio;
+      context.beginPath();
+      context.arc(px, peakY, r, 0, Math.PI * 2);
+      context.fill();
+
+      if (hold > .02 && !done) {
+        context.strokeStyle = pal.locked;
+        context.lineWidth = 2 * ratio;
+        context.beginPath();
+        context.arc(px, peakY, r + 4.5 * ratio, -Math.PI / 2, -Math.PI / 2 + hold * Math.PI * 2);
+        context.stroke();
+      }
+      context.restore();
+    }
+
+    // 6. Tunable passband window & cursor reticle
+    const cursorX = (pos / 100) * w;
+    const halfPx = (passbandHalf / 100) * w;
+    context.save();
+    context.fillStyle = activeCluster ? pal.locked : pal.trace;
+    context.globalAlpha = activeCluster ? .16 : .09;
+    context.fillRect(cursorX - halfPx, topPad, halfPx * 2, baseY - topPad);
+
+    context.globalAlpha = activeCluster ? .95 : .78;
+    context.strokeStyle = activeCluster ? pal.locked : pal.trace;
+    context.lineWidth = 1.6 * ratio;
+    context.beginPath();
+    context.moveTo(cursorX, topPad - 2 * ratio);
+    context.lineTo(cursorX, baseY + 3 * ratio);
+    context.stroke();
+
+    // Small bracket chevrons at passband edges
+    const bLen = 4 * ratio;
+    context.lineWidth = 1.1 * ratio;
+    context.globalAlpha = .58;
+    context.beginPath();
+    context.moveTo(cursorX - halfPx, topPad + bLen); context.lineTo(cursorX - halfPx, topPad); context.lineTo(cursorX - halfPx + bLen, topPad);
+    context.moveTo(cursorX + halfPx, topPad + bLen); context.lineTo(cursorX + halfPx, topPad); context.lineTo(cursorX + halfPx - bLen, topPad);
+    context.moveTo(cursorX - halfPx, baseY - bLen); context.lineTo(cursorX - halfPx, baseY); context.lineTo(cursorX - halfPx + bLen, baseY);
+    context.moveTo(cursorX + halfPx, baseY - bLen); context.lineTo(cursorX + halfPx, baseY); context.lineTo(cursorX + halfPx - bLen, baseY);
+    context.stroke();
+    context.restore();
+
+    // Baseline axis & ticks
+    context.strokeStyle = pal.bandSep;
+    context.lineWidth = Math.max(1, ratio * .85);
+    context.beginPath(); context.moveTo(0, Math.round(baseY) + .5); context.lineTo(w, Math.round(baseY) + .5); context.stroke();
+
+    if (hoverU != null && !dragging) {
+      context.save();
+      context.strokeStyle = pal.hud;
+      context.globalAlpha = .22;
+      context.lineWidth = Math.max(1, ratio * .75);
+      context.beginPath(); context.moveTo(hoverU * w, topPad); context.lineTo(hoverU * w, baseY); context.stroke();
+      context.restore();
+    }
+
+    if (!reducedMotion) {
+      context.fillStyle = 'rgba(0, 0, 0, 0.11)';
+      const step = Math.max(2, Math.round(3 * ratio));
+      for (let sy = 0; sy < h; sy += step) context.fillRect(0, sy, w, Math.max(1, Math.round(ratio * .6)));
+    }
+  };
+
+  const lockIn = async (attempt, skipped = false) => {
+    if (attempt.locked || commandBusy) return;
+    attempt.locked = true;
+    attempt.resolvedIds = sig.clusters.map(c => c.id);
+    attempt.progress = 1;
+    syncClusterUI(attempt, null);
+    FlightAudio.play('lock');
+    revealClusterBodies(attempt, true);
+    await change({ type: mode, frequency: scan.center });
+    if (puzzle === attempt && slider.isConnected) {
+      attempt.locked = false;
+      if (!skipped) {
+        attempt.resolvedIds = [];
+        attempt.holds = {};
+        attempt.progress = 0;
+      }
+      syncClusterUI(attempt, null);
+    }
+  };
+
+  const applyPosition = nextPos => {
+    if (state.location !== star.id || view !== 'chart') return;
+    const attempt = ensure();
+    const clamped = Math.max(0, Math.min(100, Math.round(nextPos * 4) / 4));
+    slider.value = String(clamped);
+    attempt.position = clamped;
+    if (freqOut) freqOut.textContent = (110 + clamped * 2.4).toFixed(1) + ' MHz';
+  };
+
+  const pointerToPos = event => {
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width) return;
+    const u = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    hoverU = u;
+    applyPosition(u * 100);
+  };
+
+  canvas.addEventListener('pointerdown', event => {
+    if (event.button !== 0 && event.pointerType === 'mouse') return;
     FlightAudio.unlock();
-    if(state.location!==star.id||view!=='chart')return;
-    const attempt=ensure();
-    attempt.position=Number(slider.value);
+    dragging = true;
+    canvas.setPointerCapture?.(event.pointerId);
+    pointerToPos(event);
+  });
+  canvas.addEventListener('pointermove', event => {
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width) hoverU = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    if (dragging) pointerToPos(event);
+  });
+  const endDrag = event => {
+    if (!dragging) return;
+    dragging = false;
+    if (event?.pointerId != null) {
+      try { canvas.releasePointerCapture?.(event.pointerId); } catch {}
+    }
   };
-  slider.onpointerdown=()=>{FlightAudio.unlock();ensure();};
-  show(puzzle?.mode===mode?puzzle:null);
-  frame=requestAnimationFrame(tick);
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+  canvas.addEventListener('pointerleave', () => { if (!dragging) hoverU = null; });
+  canvas.addEventListener('wheel', event => {
+    event.preventDefault();
+    FlightAudio.unlock();
+    const step = (event.deltaY < 0 ? 1 : -1) * 1.4;
+    applyPosition(Number(slider.value) + step);
+  }, { passive: false });
+
+  slider.oninput = () => { FlightAudio.unlock(); applyPosition(Number(slider.value)); };
+  slider.onpointerdown = () => { FlightAudio.unlock(); ensure(); };
+  if (skipButton) {
+    skipButton.onclick = () => {
+      if (!F.debugMode(state) || commandBusy) return;
+      FlightAudio.unlock();
+      lockIn(ensure(), true);
+    };
+  }
+
+  const tick = stamp => {
+    if (!slider.isConnected) return;
+    const now = stamp / 1000;
+    const dt = last == null ? 0 : Math.min(.1, now - last);
+    last = now;
+    const pos = Number(slider.value);
+    const attempt = puzzle?.mode === mode && puzzle.system === star.id ? puzzle : null;
+    const resolvedSet = new Set(attempt?.resolvedIds ?? []);
+    const centers = new Map();
+    let activeCluster = null;
+    let bestDist = Infinity;
+
+    for (const c of sig.clusters) {
+      const cc = clusterCenterAt(c, now);
+      centers.set(c.id, cc);
+      if (!resolvedSet.has(c.id)) {
+        const dist = Math.abs(pos - cc);
+        if (dist <= passbandHalf && dist < bestDist) {
+          bestDist = dist;
+          activeCluster = c;
+        }
+      }
+    }
+
+    const active = (engaged || attempt) && attempt && !attempt.locked && state.location === star.id && view === 'chart' && !commandBusy;
+    if (active) {
+      let dirtyBodies = false;
+      for (const c of sig.clusters) {
+        if (resolvedSet.has(c.id)) continue;
+        const prev = attempt.holds[c.id] ?? 0;
+        if (activeCluster && activeCluster.id === c.id) {
+          const proximity = 1 - Math.min(1, bestDist / passbandHalf);
+          const boost = .85 + proximity * .75;
+          const next = Math.min(1, prev + (dt * boost) / lockSeconds);
+          attempt.holds[c.id] = next;
+          if (Math.abs(next - prev) > .01) dirtyBodies = true;
+          if (now - sound > .30) {
+            sound = now;
+            FlightAudio.play('tune', Math.round(52 + proximity * 48));
+          }
+          if (next >= 1) {
+            attempt.resolvedIds.push(c.id);
+            resolvedSet.add(c.id);
+            FlightAudio.play('lock');
+            dirtyBodies = true;
+          }
+        } else if (prev > 0) {
+          const next = Math.max(0, prev - dt / drainSeconds);
+          attempt.holds[c.id] = next;
+          if (Math.abs(next - prev) > .01) dirtyBodies = true;
+        }
+      }
+      if (dirtyBodies) revealClusterBodies(attempt);
+      syncClusterUI(attempt, activeCluster?.id ?? null);
+      if (attempt.resolvedIds.length >= sig.clusters.length) lockIn(attempt);
+    } else {
+      syncClusterUI(attempt, activeCluster?.id ?? null);
+    }
+
+    draw(now, pos, attempt, activeCluster, centers);
+    requestAnimationFrame(tick);
+  };
+
+  syncClusterUI(puzzle?.mode === mode && puzzle.system === star.id ? puzzle : null, null);
+  requestAnimationFrame(tick);
 }
+
 
 const remoteTemperatureScale={Y:375,T:900,L:1800,M:3100,K:4475,G:5650,F:6750,A:8750,B:20250,O:40500};
 const temperatureScalePosition=index=>5+index*10;
@@ -3549,102 +4013,395 @@ function remoteSignalWave(peak,roll) {
 
 const massScalePosition=solarMass=>Math.max(3,Math.min(97,100*(Math.log10(Math.max(.01,solarMass))+2)/11));
 
+function remoteTrackingPath(record, anchorPeak) {
+  const roll = tag => F.random(state.seed + '/' + record.id + '/spectral-track/' + tag);
+  const w1 = .62 + roll('w1') * .28;
+  const w2 = 1.38 + roll('w2') * .52;
+  const p1 = roll('p1') * Math.PI * 2;
+  const p2 = roll('p2') * Math.PI * 2;
+  // Center the drifting emission beam near the star's real spectral band while keeping generous room to track.
+  const center = Math.max(24, Math.min(76, anchorPeak * .65 + 50 * .35));
+  const a1 = 15 + roll('a1') * 7;
+  const a2 = 5.5 + roll('a2') * 3.5;
+  return t => Math.max(8, Math.min(92, center + a1 * Math.sin(t * w1 + p1) + a2 * Math.sin(t * w2 + p2)));
+}
+
 function deepPanel() {
-  const scale=Object.keys(remoteTemperatureScale).map(type=>'<span title="'+type+' class">'+type+'</span>').join('');
-  return '<div class="scan-console spectral-instrument spectrum-drag"><div class="spectral-heading"><h3>Spectral Survey</h3>'+
-    '<output id="spectral-strength" class="spectral-strength">0% coherent</output>'+
-    button('×','puzzle-close','','','class="spectral-text-control" aria-label="Close spectral survey"')+'</div>'+
-    '<div id="spectral-stage" class="spectral-stage">'+
-    '<canvas id="remote-spectrum" class="remote-spectrum" width="640" height="58" aria-hidden="true"></canvas>'+
-    '<input type="range" id="spectral-frequency" aria-label="Tune stellar spectrum" min="0" max="100" step="0.5" value="50">'+
-    '<div id="spectral-temperature-scale" class="spectral-temperature-scale" aria-label="Stellar classes by temperature, coolest to hottest">'+scale+'</div>'+
-    '<div id="spectral-mass-scale" class="spectral-mass-scale" aria-label="Solar masses" hidden>'+
-    [0.01,1,100,10000,1000000,1000000000].map((mass,i)=>'<span style="bottom:'+massScalePosition(mass)+'%">'+
-      ['0.01','1','100','10k','1M','1B'][i]+' M☉</span>').join('')+'</div></div>'+
-    '<progress id="spectral-lock" class="spectral-lock" aria-label="Classification lock" value="0" max="1000"></progress>'+
+  const scale = Object.keys(remoteTemperatureScale).map(type => '<span title="' + type + ' class">' + type + '</span>').join('');
+  const debugSkip = F.debugMode(state)
+    ? '<button type="button" id="spectral-debug-skip" class="spectrum-debug-skip" title="Skip spectral survey (Debug mode)">Skip scan</button>'
+    : '';
+  return '<div class="scan-console spectral-instrument spectral-tracker spectrum-drag">' +
+    '<div class="spectral-heading">' +
+      '<h3>Spectral Survey</h3>' +
+      '<output id="spectral-strength" class="spectral-strength">Tracking · 0%</output>' +
+      debugSkip +
+      button('×', 'puzzle-close', '', '', 'class="spectral-text-control" aria-label="Close spectral survey"') +
+    '</div>' +
+    '<div id="spectral-stage" class="spectral-stage">' +
+      '<canvas id="remote-spectrum" class="remote-spectrum" role="img" aria-label="Precision tracking scope. Drag directly across the scope to follow the drifting spectral beam."></canvas>' +
+      '<div id="spectral-temperature-scale" class="spectral-temperature-scale" aria-label="Stellar classes by temperature, coolest to hottest">' + scale + '</div>' +
+      '<input type="range" id="spectral-frequency" class="spectral-rail" aria-label="Track drifting spectral beam" min="0" max="100" step="0.5" value="50">' +
+    '</div>' +
+    '<div id="spectral-checkpoints" class="spectral-checkpoints" aria-label="Spectral lock checkpoints">' +
+      '<div class="spectral-seg" data-seg="0"><i></i><span>Band</span></div>' +
+      '<div class="spectral-seg" data-seg="1"><i></i><span>Class</span></div>' +
+      '<div class="spectral-seg" data-seg="2"><i></i><span>Lock</span></div>' +
+    '</div>' +
     '<p id="puzzle-status" class="scan-status" role="status"></p></div>';
 }
 
 function wireRemoteSurvey(star) {
-  const slider=$('spectral-frequency');
-  if(!slider)return;
-  const attempt=puzzle;
-  const record=F.recordAt(state.seed,star.id);
-  const proof=record.type;
-  const beep=tuningFeedback(slider);
-  const temperature=remoteStellarSignal(record);
-  const peak=massScalePosition(record.primaryMass??record.mass);
-  const massSignal={peak,wave:remoteSignalWave(peak,tag=>F.random(state.seed+'/'+record.id+'/mass-spectrum/'+tag))};
-  const stage=$('spectral-stage');
-  const lock=$('spectral-lock');
-  let frame=0, holdStart=null, pointer=null;
-  const setStage=()=>{
-    const mass=attempt.massStage===true;
-    stage.classList.toggle('mass-stage',mass);
-    $('spectral-temperature-scale').hidden=mass||!temperature.thermal;
-    $('spectral-mass-scale').hidden=!mass;
-    slider.setAttribute('aria-label',mass?'Tune stellar mass':temperature.thermal?'Tune stellar temperature':'Tune non-thermal signal');
-    slider.setAttribute('aria-orientation',mass?'vertical':'horizontal');
-    if(mass)slider.style.writingMode='vertical-lr';
-    slider.value=attempt.frequency??50;
-  };
-  const tune=(integrateSignal)=>{
-    cancelAnimationFrame(frame);
-    frame=0;
-    const band=Number(slider.value);
-    attempt.frequency=band;
-    const signal=attempt.massStage?massSignal:temperature;
-    const coherence=Math.round(100*Math.exp(-(((band-signal.peak)/13)**2)));
-    const reading=(attempt.massStage?'Mass':temperature.thermal?'Temperature':'Signal')+' · '+coherence+'%';
-    $('spectral-strength').value=reading;
-    slider.setAttribute('aria-valuetext',reading);
-    paintRingSpectrum($('remote-spectrum'),signal.wave,band);
-    if(integrateSignal)beep(coherence);
-    if(coherence<92||!integrateSignal){
-      holdStart=null;
-      lock.value=0;
-      return;
+  const slider = $('spectral-frequency');
+  const canvas = $('remote-spectrum');
+  if (!slider || !canvas || slider.dataset.wired) return;
+  slider.dataset.wired = '1';
+  const panel = slider.closest('.spectral-instrument');
+  const attempt = puzzle;
+  const record = F.recordAt(state.seed, star.id);
+  const proof = record.type;
+  const temperature = remoteStellarSignal(record);
+  const track = remoteTrackingPath(record, temperature.peak);
+  const strengthOut = $('spectral-strength');
+  const skipButton = $('spectral-debug-skip');
+  const segs = Array.from(panel.querySelectorAll('.spectral-seg'));
+  const context = canvas.getContext('2d');
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const steady = globalThis.FrontierCareer?.has(state, 'steady-hands') ? 1 : 0;
+
+  // Wide forgiving corridor + tight inner core that engages up to 2x Center-Lock Boost.
+  const tolerance = 11.5 + steady * 2.5;
+  const coreTolerance = tolerance * .44;
+  const baseFillSeconds = 4.4 - steady * .45; // ~2.2s when holding Center-Lock Boost
+  const drainSeconds = 2.6;
+  const lookahead = 2.4; // seconds of upcoming beam shown above the "now" line
+
+  attempt.frequency ??= Math.round(track(performance.now() / 1000) * 2) / 2;
+  attempt.progress ??= 0;
+  attempt.checkpoint ??= 0; // 0, 1 (33%), 2 (66%)
+  slider.value = String(attempt.frequency);
+
+  let last = null, sound = 0, engaged = false, dragging = false, activePointer = null;
+
+  const readPalette = () => {
+    const style = getComputedStyle(panel);
+    const panAccent = style.getPropertyValue('--pan-accent').trim();
+    const panHeading = style.getPropertyValue('--pan-heading').trim();
+    const panMuted = style.getPropertyValue('--pan-muted').trim();
+    const panWell = style.getPropertyValue('--pan-canvas-well').trim();
+    if (panAccent) {
+      return {
+        bg: panWell || '#090806',
+        grid: 'rgba(255, 255, 255, 0.08)',
+        axis: 'rgba(255, 255, 255, 0.16)',
+        corridor: panMuted || '#d6b27c',
+        beam: panAccent,
+        boost: panHeading || '#fff2dc',
+        miss: '#ff8e6b',
+        hud: panMuted || '#d6b27c',
+      };
     }
-    const integrate=now=>{
-      if(!slider.isConnected||puzzle!==attempt||view!=='chart'||selected!==star.id||commandBusy)return;
-      holdStart??=now;
-      lock.value=now-holdStart;
-      if(lock.value<lock.max)frame=requestAnimationFrame(integrate);
-      else {
-        holdStart=null;
-        if(!attempt.massStage){
-          attempt.massStage=true;
-          attempt.frequency=50;
-          FlightAudio.play('lock');
-          beep(0);
-          setStage();
-          tune(false);
-        }else change({type:'deep',target:star.id,proof});
-      }
+    return {
+      bg: '#08111f',
+      grid: 'rgba(130, 174, 224, 0.11)',
+      axis: 'rgba(130, 174, 224, 0.24)',
+      corridor: '#66b8e8',
+      beam: '#9cefe3',
+      boost: '#7df6c2',
+      miss: '#ff966c',
+      hud: '#9db7d8',
     };
-    frame=requestAnimationFrame(integrate);
   };
-  const move=event=>{
-    const rect=slider.getBoundingClientRect();
-    const fraction=attempt.massStage?(rect.bottom-event.clientY)/rect.height:(event.clientX-rect.left)/rect.width;
-    slider.value=Math.max(0,Math.min(100,fraction*100));
-    tune(true);
+
+  const updateGauges = (progress, checkpoint, boost, inside) => {
+    const percent = Math.round(progress * 100);
+    const stateText = attempt.locked || percent >= 100
+      ? 'Locked'
+      : boost > 1.05
+        ? 'Boost ' + boost.toFixed(1) + '×'
+        : inside
+          ? 'Tracking'
+          : checkpoint > 0
+            ? 'Hold ' + Math.round((checkpoint / 3) * 100) + '%'
+            : 'Searching';
+    if (strengthOut) strengthOut.value = stateText + ' · ' + percent + '%';
+    slider.setAttribute('aria-valuetext', stateText + ', ' + percent + '%');
+    panel.dataset.boost = boost > 1.05 ? '1' : '0';
+    panel.dataset.inside = inside ? '1' : '0';
+    segs.forEach((seg, idx) => {
+      const start = idx / 3;
+      const segFill = Math.max(0, Math.min(1, (progress - start) * 3));
+      const fillEl = seg.querySelector('i');
+      if (fillEl) fillEl.style.width = Math.round(segFill * 100) + '%';
+      seg.classList.toggle('locked', checkpoint > idx || progress >= (idx + 1) / 3 - 1e-4);
+    });
   };
-  slider.onpointerdown=event=>{
-    if(event.button!==0||pointer!==null)return;
+
+  const complete = async () => {
+    if (attempt.locked || commandBusy) return;
+    attempt.locked = true;
+    attempt.progress = 1;
+    attempt.checkpoint = 3;
+    updateGauges(1, 3, 2, true);
+    FlightAudio.play('lock');
+    await change({ type: 'deep', target: star.id, proof });
+    if (puzzle === attempt && slider.isConnected) {
+      attempt.locked = false;
+    }
+  };
+
+  const setPosition = value => {
+    const clamped = Math.max(0, Math.min(100, Math.round(value * 2) / 2));
+    slider.value = String(clamped);
+    attempt.frequency = clamped;
+    engaged = true;
+  };
+
+  const pointerToPos = event => {
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width) return;
+    const fraction = (event.clientX - rect.left) / rect.width;
+    setPosition(fraction * 100);
+  };
+
+  canvas.addEventListener('pointerdown', event => {
+    if (event.button !== 0 && event.pointerType === 'mouse') return;
+    FlightAudio.unlock();
+    dragging = true;
+    activePointer = event.pointerId;
+    canvas.setPointerCapture?.(activePointer);
+    pointerToPos(event);
+  });
+  canvas.addEventListener('pointermove', event => {
+    if (dragging && event.pointerId === activePointer) pointerToPos(event);
+  });
+  const endDrag = event => {
+    if (!dragging || event.pointerId !== activePointer) return;
+    dragging = false;
+    try { canvas.releasePointerCapture?.(activePointer); } catch {}
+    activePointer = null;
+  };
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+  canvas.addEventListener('wheel', event => {
     event.preventDefault();
-    slider.focus({preventScroll:true});
-    pointer=event.pointerId;
-    slider.setPointerCapture(pointer);
-    move(event);
+    FlightAudio.unlock();
+    setPosition(Number(slider.value) + (event.deltaY < 0 ? 1 : -1) * 2);
+  }, { passive: false });
+
+  slider.oninput = () => {
+    FlightAudio.unlock();
+    setPosition(Number(slider.value));
   };
-  slider.onpointermove=event=>{if(event.pointerId===pointer)move(event);};
-  slider.onpointerup=slider.onpointercancel=slider.onlostpointercapture=event=>{
-    if(event.pointerId===pointer)pointer=null;
+  slider.onpointerdown = () => { FlightAudio.unlock(); engaged = true; };
+
+  if (skipButton) {
+    skipButton.onclick = () => {
+      if (!F.debugMode(state) || commandBusy) return;
+      FlightAudio.unlock();
+      complete();
+    };
+  }
+
+  const draw = (now, userPos, offset, inside, boost, progress) => {
+    const ratio = devicePixelRatio || 1;
+    const w = Math.max(1, Math.round(canvas.clientWidth * ratio));
+    const h = Math.max(1, Math.round(canvas.clientHeight * ratio));
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+
+    const pal = readPalette();
+    const xOf = v => (v / 100) * w;
+    const yOf = s => (h - 12 * ratio) * (1 - s / lookahead);
+    const nowY = h - 12 * ratio;
+    const boosting = boost > 1.05;
+
+    // 1. CRT phosphor well & vignette
+    context.fillStyle = pal.bg;
+    context.fillRect(0, 0, w, h);
+    const vig = context.createRadialGradient(w * .5, h * .55, h * .1, w * .5, h * .5, Math.max(w, h) * .7);
+    vig.addColorStop(0, boosting ? 'rgba(130, 255, 200, 0.06)' : 'rgba(255, 255, 255, 0.02)');
+    vig.addColorStop(1, 'rgba(0, 0, 0, 0.45)');
+    context.fillStyle = vig;
+    context.fillRect(0, 0, w, h);
+
+    // 2. 10-band spectral class grid + time markers
+    context.lineWidth = Math.max(1, ratio * .75);
+    context.strokeStyle = pal.grid;
+    for (let i = 1; i < 10; i++) {
+      const gx = Math.round((w * i) / 10) + .5;
+      context.beginPath(); context.moveTo(gx, 0); context.lineTo(gx, h); context.stroke();
+    }
+    for (let j = 1; j <= 3; j++) {
+      const gy = Math.round((nowY * j) / 4) + .5;
+      context.beginPath(); context.moveTo(0, gy); context.lineTo(w, gy); context.stroke();
+    }
+    // Bottom receiver horizon line
+    context.strokeStyle = pal.axis;
+    context.beginPath(); context.moveTo(0, Math.round(nowY) + .5); context.lineTo(w, Math.round(nowY) + .5); context.stroke();
+
+    // 3. Outer tolerance corridor + inner Center-Lock Boost core
+    const steps = 44;
+    const tracePts = new Float32Array(steps + 1);
+    for (let i = 0; i <= steps; i++) {
+      const s = (i / steps) * lookahead;
+      tracePts[i] = track(now + s);
+    }
+
+    // Outer tracking ribbon
+    context.save();
+    context.beginPath();
+    for (let i = 0; i <= steps; i++) {
+      const y = yOf((i / steps) * lookahead);
+      const px = xOf(tracePts[i] - tolerance);
+      if (i === 0) context.moveTo(px, y); else context.lineTo(px, y);
+    }
+    for (let i = steps; i >= 0; i--) {
+      context.lineTo(xOf(tracePts[i] + tolerance), yOf((i / steps) * lookahead));
+    }
+    context.closePath();
+    context.fillStyle = boosting ? pal.boost : pal.corridor;
+    context.globalAlpha = boosting ? .16 : .11;
+    context.fill();
+
+    // Inner center-lock boost lane
+    context.beginPath();
+    for (let i = 0; i <= steps; i++) {
+      const y = yOf((i / steps) * lookahead);
+      const px = xOf(tracePts[i] - coreTolerance);
+      if (i === 0) context.moveTo(px, y); else context.lineTo(px, y);
+    }
+    for (let i = steps; i >= 0; i--) {
+      context.lineTo(xOf(tracePts[i] + coreTolerance), yOf((i / steps) * lookahead));
+    }
+    context.closePath();
+    context.fillStyle = boosting ? pal.boost : pal.beam;
+    context.globalAlpha = boosting ? .24 : .12;
+    context.fill();
+    context.restore();
+
+    // 4. Live spectral emission beam with organic signal-to-noise waveform jitter
+    const jitterAmp = reducedMotion ? 0 : (inside ? (boosting ? .45 : 1.1) : 2.1) * ratio;
+    context.save();
+    context.beginPath();
+    for (let i = 0; i <= steps; i++) {
+      const u = i / steps;
+      const y = yOf(u * lookahead);
+      const jitter = jitterAmp * (Math.sin(u * 42 + now * 26) * .6 + Math.sin(u * 87 - now * 35) * .4);
+      const px = xOf(tracePts[i]) + jitter;
+      if (i === 0) context.moveTo(px, y); else context.lineTo(px, y);
+    }
+    context.strokeStyle = boosting ? pal.boost : pal.beam;
+    context.lineWidth = (boosting ? 2.3 : 1.8) * ratio;
+    context.shadowColor = boosting ? pal.boost : pal.beam;
+    context.shadowBlur = (boosting ? 11 : 6) * ratio;
+    context.stroke();
+    context.restore();
+
+    // 5. Pilot tracking reticle & harmonic lock ring at "now" horizon
+    const rx = xOf(userPos);
+    const reticleColor = boosting ? pal.boost : inside ? pal.beam : pal.miss;
+    context.save();
+    // Vertical sight beam
+    context.strokeStyle = reticleColor;
+    context.globalAlpha = inside ? .42 : .24;
+    context.lineWidth = Math.max(1, ratio);
+    context.setLineDash([3 * ratio, 3 * ratio]);
+    context.beginPath(); context.moveTo(rx, 0); context.lineTo(rx, nowY); context.stroke();
+    context.setLineDash([]);
+
+    // Active lock ring around reticle
+    const ringR = (boosting ? 9.5 : 7.5) * ratio;
+    context.globalAlpha = .3;
+    context.lineWidth = 1.5 * ratio;
+    context.beginPath(); context.arc(rx, nowY, ringR, 0, Math.PI * 2); context.stroke();
+
+    if (progress > 0) {
+      context.globalAlpha = .95;
+      context.lineWidth = 2.2 * ratio;
+      context.shadowColor = reticleColor;
+      context.shadowBlur = (boosting ? 10 : 5) * ratio;
+      context.beginPath();
+      context.arc(rx, nowY, ringR, -Math.PI / 2, -Math.PI / 2 + progress * Math.PI * 2);
+      context.stroke();
+    }
+
+    // Center phosphor pip
+    context.globalAlpha = 1;
+    context.fillStyle = reticleColor;
+    context.beginPath(); context.arc(rx, nowY, 3.2 * ratio, 0, Math.PI * 2); context.fill();
+    context.restore();
+
+    // 6. Subtle CRT scanlines
+    if (!reducedMotion) {
+      context.fillStyle = 'rgba(0, 0, 0, 0.12)';
+      const step = Math.max(2, Math.round(3 * ratio));
+      for (let sy = 0; sy < h; sy += step) context.fillRect(0, sy, w, Math.max(1, Math.round(ratio * .6)));
+    }
+
+    // 7. Corner scientific HUD readouts (tabular)
+    const fontSize = Math.max(9, Math.round(10 * ratio));
+    context.save();
+    context.font = '600 ' + fontSize + 'px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    const padX = 7 * ratio;
+    const padY = 5 * ratio;
+    context.textBaseline = 'top';
+    context.textAlign = 'left';
+    context.fillStyle = boosting ? pal.boost : pal.hud;
+    context.globalAlpha = .88;
+    const hudLeft = boosting
+      ? 'CENTER-LOCK · ' + boost.toFixed(1) + '×'
+      : inside
+        ? 'SIGNAL LOCKED · 1.0×'
+        : 'DRAG SCOPE TO TRACK';
+    context.fillText(hudLeft, padX, padY);
+    context.textAlign = 'right';
+    context.fillStyle = pal.hud;
+    const stageNum = Math.min(3, attempt.checkpoint + 1);
+    context.fillText('LOCK ' + stageNum + '/3', w - padX, padY);
+    context.restore();
   };
-  slider.oninput=()=>tune(true);
-  setStage();
-  tune(false);
+
+  const tick = stamp => {
+    if (!slider.isConnected || puzzle !== attempt) return;
+    const now = stamp / 1000;
+    const dt = last == null ? 0 : Math.min(.1, now - last);
+    last = now;
+    const targetNow = track(now);
+    const userPos = Number(slider.value);
+    const offset = Math.abs(userPos - targetNow);
+    const inside = offset <= tolerance;
+    const boost = offset <= coreTolerance
+      ? 1.35 + (1 - offset / coreTolerance) * .65 // 1.35x -> 2.0x inside core
+      : inside ? 1 : 0;
+
+    const active = engaged && !attempt.locked && view === 'chart' && selected === star.id && !commandBusy;
+    if (active) {
+      const floor = attempt.checkpoint / 3;
+      if (inside) {
+        attempt.progress = Math.min(1, attempt.progress + (dt * boost) / baseFillSeconds);
+        const nextCheckpoint = attempt.progress >= 2 / 3 ? 2 : attempt.progress >= 1 / 3 ? 1 : 0;
+        if (nextCheckpoint > attempt.checkpoint) {
+          attempt.checkpoint = nextCheckpoint;
+          FlightAudio.play('tune', nextCheckpoint === 2 ? 100 : 90);
+        } else if (now - sound > (boost > 1.05 ? .24 : .36)) {
+          sound = now;
+          const pitch = Math.round(62 + (1 - offset / tolerance) * 34);
+          FlightAudio.play('tune', pitch);
+        }
+        if (attempt.progress >= 1) complete();
+      } else {
+        // Never wipe below the last reached checkpoint (0%, 33%, or 66%).
+        attempt.progress = Math.max(floor, attempt.progress - dt / drainSeconds);
+      }
+    }
+
+    updateGauges(attempt.progress, attempt.checkpoint, boost, inside);
+    draw(now, userPos, offset, inside, boost, attempt.progress);
+    requestAnimationFrame(tick);
+  };
+
+  updateGauges(attempt.progress, attempt.checkpoint, 0, false);
+  requestAnimationFrame(tick);
 }
 function scoopClock() {
   const job = state.scoop;
@@ -3676,48 +4433,1469 @@ function objectFuelAction(source) {
   return button(pending?'Starting…':fuelSymbol+' '+F.fuelCollectionMethod(source.type),'scoop-start',source.id,unavailable,
     'class="orbital-fuel-button" title="'+title+'"');
 }
-function contactPanel(signal, patrol = false) {
+const signalPhotos = {
+  wreck: 'events/derelict-wreck.jpg',
+  relay: 'events/derelict-wreck.jpg',
+  cache: 'events/buried-ruins.jpg',
+  ruins: 'events/buried-ruins.jpg',
+  beacon: 'events/distress-beacon.jpg',
+  rescue: 'events/distress-beacon.jpg',
+  dust: 'events/cosmic-anomaly.jpg',
+  echo: 'events/cosmic-anomaly.jpg',
+  fossil: 'events/stellar-fossil.jpg',
+  bio: 'events/alien-biosignature.jpg',
+  'patrol-pirate': 'events/pirate-patrol.jpg',
+  'patrol-alien': 'events/alien-patrol.jpg',
+};
+
+function signalPhotoSrc(signal) {
+  return signalPhotos[signal?.kind] || 'events/cosmic-anomaly.jpg';
+}
+
+function reconTargetFor(seed, signalId) {
+  const r = tag => F.random(seed + '/wave-recon-v2/' + signalId + '/' + tag);
+  const freq = Math.round((1.6 + r('freq') * 3.6) * 20) / 20; // 1.60 .. 5.20 Hz
+  const amp = Math.round(44 + r('amp') * 42); // 44 .. 86 %
+  const phase = Math.round(25 + r('phase') * 310); // 25 .. 335 deg
+  const harmonic = 0.24 + r('harm') * 0.16;
+  // Deterministic initial values guaranteed to start clearly misaligned
+  const initFreq = freq > 3.4 ? Math.max(1.2, Math.round((freq - 1.55) * 20) / 20) : Math.min(5.8, Math.round((freq + 1.55) * 20) / 20);
+  const initAmp = amp > 65 ? Math.max(26, amp - 30) : Math.min(96, amp + 28);
+  const initPhase = (phase + 145) % 360;
+  return { freq, amp, phase, harmonic, initFreq, initAmp, initPhase };
+}
+
+function eventCompletePanel(outcome) {
+  if (!outcome) return '';
+  const photo = outcome.photo || signalPhotoSrc({ kind: outcome.kind });
+  const modeLabel = puzzleLabels[outcome.mode] || 'Field investigation';
+  const manifest = [];
+  const mats = outcome.materials || [0, 0, 0];
+  mats.forEach((amount, idx) => {
+    if (amount > 0) {
+      manifest.push({
+        label: F.resources[idx],
+        value: '+' + amount,
+        note: outcome.overflow ? 'Orbit cache' : 'Cargo hold',
+      });
+    }
+  });
+  if (outcome.credits > 0) {
+    manifest.push({ label: 'Credits', value: '+' + outcome.credits + ' Mr', note: 'Wallet' });
+  }
+  if (outcome.good) {
+    manifest.push({ label: outcome.good.name, value: '+' + (outcome.good.qty || 1), note: 'Freight bay' });
+  }
+  if (outcome.fuel > 0) {
+    manifest.push({ label: 'Fuel', value: '+' + outcome.fuel, note: 'Main tank' });
+  }
+  if (outcome.hull > 0) {
+    manifest.push({ label: 'Hull plating', value: '+' + outcome.hull, note: 'Field repair' });
+  }
+  if (outcome.probeCost > 0) {
+    manifest.push({ label: 'Remote probe', value: '-' + outcome.probeCost + ' Crystal', note: 'Expended', isCost: true });
+  }
+  if (outcome.passengersAdded > 0) {
+    manifest.push({
+      label: outcome.passengersAdded === 1 ? 'Survivor aboard' : 'Survivors aboard',
+      value: '+' + outcome.passengersAdded,
+      note: 'Drop-off: ' + (outcome.dropOffName || 'Nearest port'),
+    });
+  } else if (outcome.rescueOffer) {
+    const people = outcome.rescueOffer.people;
+    manifest.push({
+      label: people === 1 ? 'Survivor located' : 'Survivors located',
+      value: String(people),
+      note: 'Destination: ' + outcome.rescueOffer.name,
+    });
+  }
+
+  let actionsHtml = '';
+  if (outcome.rescueOffer) {
+    const offer = outcome.rescueOffer;
+    const space = F.modules.stats(state).people - F.peopleAboard(state);
+    actionsHtml =
+      button('Take aboard (' + offer.people + ')', 'rescue-choice', 'take|' + offer.id, space < offer.people ? 'Not enough passenger seats.' : '', 'class="primary"') +
+      button('Leave & strip pod', 'rescue-choice', 'leave|' + offer.id) +
+      button('Decide later', 'event-complete-close', '');
+  } else if (outcome.patrolReady) {
+    const engageErr = state.scoop ? 'Fuel collection in progress.' : state.weapon === null ? 'Install a weapon first.' : '';
+    actionsHtml =
+      button('Engage patrol', 'engage', '', engageErr, 'class="primary"') +
+      button('Continue', 'event-complete-close', '');
+  } else {
+    actionsHtml = button('Continue', 'event-complete-close', '', '', 'class="primary"');
+  }
+
+  return '<div class="contact-minigame-takeover event-complete-takeover" role="dialog" aria-modal="true" aria-label="Event completed · ' + portEscape(outcome.title) + '">' +
+    '<div class="scan-console contact-takeover-shell event-complete-shell">' +
+      '<header class="scan-head contact-takeover-head event-complete-head">' +
+        '<div class="contact-takeover-title">' +
+          '<p class="event-complete-kicker">Event Completed · ' + portEscape(modeLabel) + '</p>' +
+          '<h3>' + portEscape(outcome.title) + '</h3>' +
+        '</div>' +
+        '<button type="button" class="contact-takeover-close" data-action="event-complete-close" data-value="" aria-label="Close summary" title="Close (Esc)">×</button>' +
+      '</header>' +
+      '<div class="event-complete-body">' +
+        '<figure class="event-complete-media">' +
+          '<img class="event-complete-photo" src="' + photo + '" alt="' + portEscape(outcome.signalName + ' · ' + outcome.site) + '" referrerpolicy="no-referrer" onerror="this.hidden=true">' +
+          '<figcaption class="event-complete-caption">' +
+            '<strong>' + portEscape(outcome.signalName) + '</strong>' +
+            '<span>' + portEscape(outcome.site) + '</span>' +
+          '</figcaption>' +
+        '</figure>' +
+        '<div class="event-complete-info">' +
+          '<div class="event-complete-scroll">' +
+            '<p class="event-complete-desc">' + portEscape(outcome.description) + '</p>' +
+            (manifest.length
+              ? '<div class="event-complete-manifest" aria-label="Recovered items">' +
+                  manifest.map(item =>
+                    '<div class="event-manifest-row' + (item.isCost ? ' is-cost' : '') + '">' +
+                      '<span class="event-manifest-label">' + portEscape(item.label) + '</span>' +
+                      '<strong class="event-manifest-val">' + portEscape(item.value) + '</strong>' +
+                      '<small class="event-manifest-note">' + portEscape(item.note) + '</small>' +
+                    '</div>'
+                  ).join('') +
+                '</div>'
+              : '') +
+          '</div>' +
+          '<div class="actions contact-action-bar event-complete-actions">' + actionsHtml + '</div>' +
+        '</div>' +
+      '</div>' +
+    '</div>' +
+  '</div>';
+}
+
+function contactPanel(signal, patrol = false, info = null) {
   const task = F.signalPuzzle(state.seed, signal);
   const { mode } = task;
-  let contents;
+  const photo = info?.photo || (patrol ? '' : signalPhotoSrc(signal));
+  const subtitle = info?.setting || (patrol ? 'Active patrol contact' : signal.site);
+  const debugSkip = F.debugMode(state)
+    ? '<button type="button" data-action="contact-debug-skip" data-value="' + portEscape(signal.id) + '" class="spectrum-debug-skip" title="Skip minigame (Debug mode)">Skip</button>'
+    : '';
+  let stageMarkup = '';
+  let dockMarkup = '';
+  let statusReadout = patrol ? 'Patrol' : signal.name;
+
   if (mode === 'triangulate') {
-    const { pings = 0 } = puzzle;
-    const tiles = Array.from({ length: 25 }, (_, index) => {
-      const row = Math.floor(index / 5), col = index % 5;
-      const first = pings >= 1 && row === task.row, second = pings >= 2 && col - row === task.diagonal;
-      const label = String.fromCharCode(65 + col) + (row + 1);
-      return button(label, 'probe-answer', index, pings < 2 ? 'Take both probe readings first.' : '',
-        'class="' + (first ? 'probe-a ' : '') + (second ? 'probe-b' : '') + '" aria-label="' + label +
-        (first ? ', probe A bearing' : '') + (second ? ', probe B bearing' : '') + '"');
-    });
-    contents = '<p class="detail-note">Ping from two points. Select the grid cell where their bearings cross.</p><div class="actions">' +
-      button('Ping probe A', 'probe-ping', 1, pings >= 1 ? 'Reading stored.' : '') +
-      button('Ping probe B', 'probe-ping', 2, pings !== 1 ? pings === 0 ? 'Ping probe A first.' : 'Reading stored.' : '') +
-      '</div><div class="probe-grid">' + tiles.join('') + '</div>';
+    const buoys = puzzle.buoys ?? [];
+    const deployed = buoys.length;
+    const buoyLabels = ['α', 'β', 'γ'];
+    statusReadout = deployed < 3 ? 'Buoys ' + deployed + '/3' : 'Convergence live';
+    stageMarkup =
+      '<canvas id="contact-puzzle-canvas" class="contact-puzzle-canvas contact-triangulate-canvas" data-contact-mode="triangulate" data-signal-id="' + portEscape(signal.id) + '" role="img" aria-label="Orbital trilateration chart. Click three points to deploy range buoys, then click where all three range rings intersect."></canvas>';
+    dockMarkup =
+      '<div class="tri-buoy-list">' +
+        buoyLabels.map((sym, i) => {
+          const b = buoys[i];
+          const cls = b ? ' is-active' : (i === deployed ? ' is-next' : '');
+          return '<div id="tri-buoy-' + i + '" class="tri-buoy-row' + cls + '">' +
+            '<span>BUOY ' + sym + '</span>' +
+            '<strong id="tri-buoy-val-' + i + '">' + (b ? (b.r * 65).toFixed(1) + ' kkm' : (i === deployed ? 'DROP' : 'IDLE')) + '</strong>' +
+          '</div>';
+        }).join('') +
+      '</div>' +
+      '<div class="echo-meter-box">' +
+        '<div class="echo-meter-head"><span id="tri-phase-out">' + (deployed < 3 ? 'Drop Buoy ' + buoyLabels[deployed] : 'Pinpoint 3-ring cross') + '</span><output id="contact-hover-coord" class="contact-coord-out">' + (deployed < 3 ? deployed + '/3' : 'READY') + '</output></div>' +
+        '<div class="echo-meter-track"><i id="tri-conv-fill" style="width:0%"></i></div>' +
+      '</div>' +
+      '<p id="tri-hint-note" class="tri-hint-note">' + (deployed < 3 ? 'Click anywhere on chart to drop buoys · drag buoys to adjust.' : 'Click where all 3 range rings cross · drag any buoy to refine.') + '</p>' +
+      '<div class="actions contact-action-bar echo-side-actions">' +
+        button('Reset buoys', 'probe-reset', '', deployed ? '' : 'No buoys deployed.', 'id="tri-reset-btn"') +
+        button('Exit', 'puzzle-close', '') +
+      '</div>';
   } else if (mode === 'echo') {
-    const { bearing = 0, locks = [] } = puzzle;
-    const separation = Math.abs(task.bearings[locks.length] - bearing);
-    const strength = 100 - Math.min(separation, 8 - separation) * 22;
-    contents = '<p class="detail-note">Aim for a clear echo and lock two bearings. Moving contacts can change course.</p>' +
-      '<div class="compass-grid">' + compass.map((label, index) =>
-        button(label, 'echo-aim', index, '', 'aria-pressed="' + (index === bearing) + '"')).join('') +
-      '</div><label class="echo-meter">Echo strength <strong>' + strength + '%</strong><meter min="0" max="100" value="' + strength +
-      '"></meter></label><div class="actions">' + button(locks.length ? 'Lock second bearing' : 'Lock first bearing', 'echo-lock', bearing, '', 'class="primary"') +
+    const { locks = [] } = puzzle;
+    const initDeg = puzzle.angleDeg ?? ((puzzle.bearing ?? 0) * 45);
+    const snapIdx = Math.round((((initDeg % 360) + 360) % 360) / 45) % 8;
+    const fixText = locks.length
+      ? '● Fix 1: ' + compass[locks[0]] + '  ·  ◌ Fix 2: Hold on echo'
+      : '◌ Fix 1: Hold beam on echo  ·  ◌ Fix 2: Standby';
+    statusReadout = locks.length ? 'Fix 1/2' : 'Fix 0/2';
+    stageMarkup =
+      '<canvas id="contact-puzzle-canvas" class="contact-puzzle-canvas contact-echo-canvas" data-contact-mode="echo" data-signal-id="' + portEscape(signal.id) + '" data-patrol="' + (patrol ? '1' : '0') + '" role="img" aria-label="Active sonar scope. Watch the automatic sonar pings reveal the echo bounce, slide the compass beam onto it, and hold steady to scan."></canvas>';
+    dockMarkup =
+      '<div class="echo-slider-dock">' +
+        '<div class="echo-slider-head">' +
+          '<span id="echo-fix-summary">' + fixText + '</span>' +
+          '<output id="echo-heading-out" class="contact-coord-out">' + String(Math.round(initDeg) % 360).padStart(3, '0') + '° ' + compass[snapIdx] + ' · Scan 0%</output>' +
+          '<button type="button" class="echo-inline-exit" data-action="puzzle-close" data-value="">Exit</button>' +
+        '</div>' +
+        '<input id="echo-angle-slider" class="echo-angle-slider" type="range" min="0" max="360" step="1" value="' + Math.round(initDeg) + '" aria-label="Compass bearing angle">' +
+        '<div class="echo-slider-ticks" aria-hidden="true">' +
+          '<span>N</span><span>NE</span><span>E</span><span>SE</span><span>S</span><span>SW</span><span>W</span><span>NW</span><span>N</span>' +
+        '</div>' +
+        '<div class="echo-meter-track echo-scan-track"><i id="echo-scan-fill" style="width:0%"></i></div>' +
       '</div>';
   } else {
-    const { strips = [] } = puzzle;
-    const label = index => task.strips[index].join(' ');
-    contents = '<p class="detail-note">Arrange the three strips. The last symbol on each strip must match the first on the next.</p>' +
-      '<div class="reconstruct-strips">' + task.order.map(index => button(label(index), 'strip-add', index,
-        strips.includes(index) ? 'Already in sequence.' : '', 'aria-label="Add strip ' + label(index) + '"')).join('') +
-      '</div><div class="reconstruct-sequence" aria-label="Current sequence">' +
-      (strips.length ? strips.map(index => '<span>' + label(index) + '</span>').join('') : '<span>Sequence empty</span>') +
-      '</div><div class="actions">' + button('Undo strip', 'strip-undo', '', strips.length ? '' : 'No strips placed.') +
-      button('Decode sequence', 'strip-answer', '', strips.length === 3 ? '' : 'Place all three strips.', 'class="primary"') + '</div>';
+    const tgt = reconTargetFor(state.seed, signal.id);
+    puzzle.recon ??= { freq: tgt.initFreq, amp: tgt.initAmp, phase: tgt.initPhase };
+    const rState = puzzle.recon;
+    statusReadout = 'Calibrating wave';
+    stageMarkup =
+      '<canvas id="contact-puzzle-canvas" class="contact-puzzle-canvas contact-reconstruct-canvas" data-contact-mode="reconstruct" data-signal-id="' + portEscape(signal.id) + '" role="img" aria-label="Wave phase oscilloscope. Adjust Frequency, Amplitude, and Phase sliders until your live waveform aligns with the dashed reference trace."></canvas>';
+    dockMarkup =
+      '<div class="reconstruct-synth-dock">' +
+        '<div class="echo-slider-head recon-synth-head">' +
+          '<span id="recon-hint-text">Match dashed reference wave · Hold ≥94% coherence to decode</span>' +
+          '<output id="recon-coh-out" class="contact-coord-out">COH 0% · LOCK 0%</output>' +
+          '<button type="button" class="echo-inline-exit" data-action="puzzle-close" data-value="">Exit</button>' +
+        '</div>' +
+        '<div class="recon-sliders">' +
+          '<label id="recon-ctrl-freq" class="recon-slider-cell">' +
+            '<span class="recon-slider-meta"><span>Frequency</span><strong id="recon-val-freq">' + rState.freq.toFixed(2) + ' Hz</strong></span>' +
+            '<input id="recon-freq-slider" class="echo-angle-slider recon-range" type="range" min="1.00" max="6.00" step="0.05" value="' + rState.freq.toFixed(2) + '" aria-label="Carrier frequency">' +
+          '</label>' +
+          '<label id="recon-ctrl-amp" class="recon-slider-cell">' +
+            '<span class="recon-slider-meta"><span>Amplitude</span><strong id="recon-val-amp">' + Math.round(rState.amp) + '%</strong></span>' +
+            '<input id="recon-amp-slider" class="echo-angle-slider recon-range" type="range" min="20" max="100" step="1" value="' + Math.round(rState.amp) + '" aria-label="Signal amplitude">' +
+          '</label>' +
+          '<label id="recon-ctrl-phase" class="recon-slider-cell">' +
+            '<span class="recon-slider-meta"><span>Phase</span><strong id="recon-val-phase">' + Math.round(rState.phase) + '°</strong></span>' +
+            '<input id="recon-phase-slider" class="echo-angle-slider recon-range" type="range" min="0" max="360" step="1" value="' + Math.round(rState.phase) + '" aria-label="Wave phase shift">' +
+          '</label>' +
+        '</div>' +
+        '<div class="echo-meter-track echo-scan-track"><i id="recon-lock-fill" style="width:0%"></i></div>' +
+      '</div>';
   }
-  return '<div class="scan-console contact-puzzle"><div class="scan-head"><h3>' + puzzleLabels[mode] +
-    '</h3><strong>' + (patrol ? 'Patrol' : signal.name) + '</strong></div>' + contents + '<div class="actions">' +
-    button('Close scanner', 'puzzle-close', '') + '</div><p id="puzzle-status" class="scan-status" role="status"></p></div>';
+
+  return '<div class="contact-minigame-takeover" role="dialog" aria-modal="true" aria-label="' + portEscape(puzzleLabels[mode] + ' · ' + (patrol ? 'Patrol' : signal.name)) + '">' +
+    (photo ? '<div class="contact-takeover-bg" aria-hidden="true" style="background-image:url(\'' + photo + '\')"></div>' : '') +
+    '<div class="scan-console contact-puzzle contact-takeover-shell contact-puzzle-' + mode + '" data-contact-mode="' + mode + '">' +
+      '<header class="scan-head contact-takeover-head">' +
+        (photo ? '<img class="contact-takeover-thumb" src="' + photo + '" alt="" referrerpolicy="no-referrer" onerror="this.hidden=true">' : '') +
+        '<div class="contact-takeover-title">' +
+          '<h3>' + puzzleLabels[mode] + '</h3>' +
+          '<p>' + portEscape((patrol ? 'Patrol intercept' : signal.name) + ' · ' + subtitle) + '</p>' +
+        '</div>' +
+        '<strong id="contact-head-status" class="contact-head-status">' + statusReadout + '</strong>' +
+        debugSkip +
+        '<button type="button" class="contact-takeover-close" data-action="puzzle-close" data-value="" aria-label="Exit scanner" title="Exit scanner (Esc)">×</button>' +
+      '</header>' +
+      '<div class="contact-takeover-body">' +
+        '<div class="contact-scope-stage">' + stageMarkup + '</div>' +
+        '<div class="contact-takeover-dock">' +
+          dockMarkup +
+          '<p id="puzzle-status" class="scan-status" role="status"></p>' +
+        '</div>' +
+      '</div>' +
+    '</div>' +
+  '</div>';
+}
+
+function wireContactPuzzle(star) {
+  const canvas = $('contact-puzzle-canvas');
+  if (!canvas || canvas.dataset.wired) return;
+  canvas.dataset.wired = '1';
+  const panel = canvas.closest('.contact-puzzle');
+  const mode = canvas.dataset.contactMode;
+  const isPatrol = canvas.dataset.patrol === '1';
+  const signalId = canvas.dataset.signalId;
+  const signal = isPatrol
+    ? F.patrolSignal(star)
+    : worldStore.surveyed(state.seed, star).signals.find(s => s.id === signalId);
+  if (!signal) return;
+  const task = F.signalPuzzle(state.seed, signal);
+  const context = canvas.getContext('2d');
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const onEsc = event => {
+    if (!canvas.isConnected) { window.removeEventListener('keydown', onEsc); return; }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      window.removeEventListener('keydown', onEsc);
+      puzzleAction('puzzle-close', '');
+    }
+  };
+  window.addEventListener('keydown', onEsc);
+
+  const withAlpha = (color, alpha) => {
+    const hex = color?.match(/^#([0-9a-f]{6})$/i)?.[1];
+    if (!hex) return color;
+    const r = parseInt(hex.slice(0, 2), 16), g = parseInt(hex.slice(2, 4), 16), b = parseInt(hex.slice(4, 6), 16);
+    return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')';
+  };
+
+  const readPalette = () => {
+    const style = getComputedStyle(panel);
+    const panAccent = style.getPropertyValue('--pan-accent').trim();
+    const panHeading = style.getPropertyValue('--pan-heading').trim();
+    const panMuted = style.getPropertyValue('--pan-muted').trim();
+    const panWell = style.getPropertyValue('--pan-canvas-well').trim();
+    const panScaleCool = style.getPropertyValue('--pan-scale-cool').trim();
+    const isClaude = document.documentElement.dataset.cockpit === 'claude' && !panAccent;
+    if (panAccent) {
+      return {
+        bg: panWell || '#090806',
+        grid: withAlpha(panMuted || panAccent, .14),
+        axis: withAlpha(panAccent, .26),
+        accent: panAccent,
+        second: panScaleCool || panMuted || panHeading,
+        good: panHeading || panAccent,
+        bad: '#ff7066',
+        hud: panMuted || panAccent,
+        isPanoramic: true,
+      };
+    }
+    if (isClaude) {
+      return {
+        bg: '#06151c',
+        grid: 'rgba(143, 227, 207, 0.13)',
+        axis: 'rgba(143, 227, 207, 0.30)',
+        accent: '#8fe3cf',
+        second: '#9fd3e6',
+        good: '#d6fff4',
+        bad: '#ff7b7b',
+        hud: '#9fd3e6',
+        isPanoramic: false,
+      };
+    }
+    return {
+      bg: '#08111f',
+      grid: 'rgba(130, 174, 224, 0.13)',
+      axis: 'rgba(130, 174, 224, 0.28)',
+      accent: '#85dfcc',
+      second: '#ffc68c',
+      good: '#d6fff4',
+      bad: '#ff7b7b',
+      hud: '#a5b0c6',
+      isPanoramic: false,
+    };
+  };
+
+  if (mode === 'triangulate') {
+    const WORLD_W = 2.4;
+    const WORLD_H = 1.0;
+    const buoyLabels = ['α', 'β', 'γ'];
+    const coordOut = $('contact-hover-coord');
+    const phaseOut = $('tri-phase-out');
+    const headStatus = $('contact-head-status');
+    const convFill = $('tri-conv-fill');
+    const hintNote = $('tri-hint-note');
+    const resetBtn = $('tri-reset-btn');
+
+    // Deterministic hidden anomaly inside the 2.4 x 1.0 panoramic sector
+    let hSeed = (Number(state.seed) || 17) ^ ((task.answer + 1) * 2654435761);
+    for (const ch of String(signal.id || '')) hSeed = Math.imul(hSeed ^ ch.charCodeAt(0), 2246822519);
+    const rx = ((hSeed >>> 0) % 1000) / 1000;
+    hSeed = Math.imul(hSeed ^ 0x9e3779b9, 3266489917);
+    const ry = ((hSeed >>> 0) % 1000) / 1000;
+    const target = { x: .26 + rx * 1.88, y: .16 + ry * .68 };
+
+    // Faint ambient background stars for the tactical chart
+    const stars = [];
+    for (let i = 0; i < 42; i++) {
+      hSeed = Math.imul(hSeed ^ (i + 7), 2246822519);
+      const sx = ((hSeed >>> 0) % 1000) / 1000 * WORLD_W;
+      hSeed = Math.imul(hSeed ^ 0x517cc1b7, 3266489917);
+      const sy = ((hSeed >>> 0) % 1000) / 1000 * WORLD_H;
+      stars.push({ x: sx, y: sy, a: .12 + ((hSeed >>> 8) % 100) / 320 });
+    }
+
+    puzzle.buoys ??= [];
+    let hover = null;
+    let dragIdx = -1;
+    let missPing = null;
+    let solvedAt = 0;
+
+    const getViewport = (w, h) => {
+      const padX = Math.max(14, w * .025);
+      const padY = Math.max(18, h * .085);
+      const availW = Math.max(80, w - padX * 2);
+      const availH = Math.max(60, h - padY * 2);
+      const scale = Math.min(availW / WORLD_W, availH / WORLD_H);
+      const mapW = WORLD_W * scale;
+      const mapH = WORLD_H * scale;
+      const ox = (w - mapW) * .5;
+      const oy = (h - mapH) * .5;
+      return { ox, oy, mapW, mapH, scale };
+    };
+
+    const toWorld = event => {
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return null;
+      const ratio = devicePixelRatio || 1;
+      const px = (event.clientX - rect.left) * ratio;
+      const py = (event.clientY - rect.top) * ratio;
+      const { ox, oy, scale } = getViewport(rect.width * ratio, rect.height * ratio);
+      const x = (px - ox) / scale;
+      const y = (py - oy) / scale;
+      if (x < -.04 || x > WORLD_W + .04 || y < -.04 || y > WORLD_H + .04) return null;
+      return {
+        x: Math.max(.04, Math.min(WORLD_W - .04, x)),
+        y: Math.max(.05, Math.min(WORLD_H - .05, y)),
+        px, py, scale,
+      };
+    };
+
+    const findBuoyNear = pt => {
+      const hitR = 22 * (devicePixelRatio || 1) / Math.max(1, pt.scale);
+      let best = -1, bestD = hitR;
+      for (let i = 0; i < puzzle.buoys.length; i++) {
+        const b = puzzle.buoys[i];
+        const d = Math.hypot(pt.x - b.x, pt.y - b.y);
+        if (d < bestD) { bestD = d; best = i; }
+      }
+      return best;
+    };
+
+    const syncSideDock = () => {
+      const buoys = puzzle.buoys ?? [];
+      const n = buoys.length;
+      if (headStatus) headStatus.textContent = n < 3 ? 'Buoys ' + n + '/3' : 'Convergence live';
+      if (phaseOut) phaseOut.textContent = n < 3 ? 'Drop Buoy ' + buoyLabels[n] : 'Pinpoint 3-ring cross';
+      if (hintNote) hintNote.textContent = n < 3
+        ? 'Click anywhere on chart to drop buoys · drag buoys to adjust.'
+        : 'Click where all 3 range rings cross · drag any buoy to refine.';
+      if (resetBtn) resetBtn.disabled = n === 0;
+      for (let i = 0; i < 3; i++) {
+        const row = $('tri-buoy-' + i);
+        const val = $('tri-buoy-val-' + i);
+        const b = buoys[i];
+        if (row) {
+          row.classList.toggle('is-active', Boolean(b));
+          row.classList.toggle('is-next', !b && i === n);
+        }
+        if (val) val.textContent = b ? (b.r * 65).toFixed(1) + ' kkm' : (i === n ? 'DROP' : 'IDLE');
+      }
+    };
+    syncSideDock();
+
+    const updateConvergenceUI = pt => {
+      const buoys = puzzle.buoys ?? [];
+      if (!pt || buoys.length < 3) {
+        if (coordOut) coordOut.textContent = buoys.length + '/3';
+        if (convFill) convFill.style.width = Math.round((buoys.length / 3) * 35) + '%';
+        return { locked: false, residual: 99, pct: 0 };
+      }
+      let maxErr = 0;
+      for (const b of buoys) {
+        const d = Math.hypot(pt.x - b.x, pt.y - b.y);
+        maxErr = Math.max(maxErr, Math.abs(d - b.r));
+      }
+      const trueDist = Math.hypot(pt.x - target.x, pt.y - target.y);
+      const pct = Math.max(0, Math.min(100, Math.round((1 - maxErr / .42) * 100)));
+      const locked = trueDist <= .095 && maxErr <= .085;
+      if (convFill) convFill.style.width = (locked ? 100 : pct) + '%';
+      if (coordOut) coordOut.textContent = locked ? 'LOCK READY' : 'Δ ' + (maxErr * 65).toFixed(1) + ' kkm';
+      return { locked, residual: maxErr, pct };
+    };
+
+    canvas.addEventListener('pointerdown', event => {
+      if (event.button !== 0 && event.pointerType === 'mouse') return;
+      if (solvedAt) return;
+      const pt = toWorld(event);
+      if (!pt) return;
+      FlightAudio.unlock();
+      const near = findBuoyNear(pt);
+      if (near >= 0) {
+        dragIdx = near;
+        canvas.setPointerCapture?.(event.pointerId);
+        canvas.style.cursor = 'grabbing';
+        return;
+      }
+      const buoys = puzzle.buoys ?? (puzzle.buoys = []);
+      if (buoys.length < 3) {
+        const r = Math.hypot(target.x - pt.x, target.y - pt.y);
+        buoys.push({ x: pt.x, y: pt.y, r, born: performance.now() / 1000 });
+        const proximity = Math.max(20, Math.min(95, Math.round((1 - r / 1.8) * 100)));
+        FlightAudio.play('tune', proximity);
+        syncSideDock();
+        updateConvergenceUI(pt);
+        if ($('puzzle-status')) {
+          $('puzzle-status').textContent = buoys.length < 3
+            ? 'Buoy ' + buoyLabels[buoys.length - 1] + ' range ' + (r * 65).toFixed(1) + ' kkm. Drop Buoy ' + buoyLabels[buoys.length] + '.'
+            : 'All 3 range rings active. Click their convergence point to lock anomaly.';
+        }
+        return;
+      }
+      // 3 buoys deployed: attempt target lock at click point
+      const distToTarget = Math.hypot(pt.x - target.x, pt.y - target.y);
+      if (distToTarget <= .105) {
+        solvedAt = performance.now() / 1000;
+        FlightAudio.play('lock');
+        if ($('puzzle-status')) $('puzzle-status').textContent = 'Triangulation lock confirmed!';
+        setTimeout(() => puzzleAction('probe-answer', String(task.answer)), 180);
+      } else {
+        let maxErr = 0;
+        for (const b of buoys) maxErr = Math.max(maxErr, Math.abs(Math.hypot(pt.x - b.x, pt.y - b.y) - b.r));
+        missPing = { x: pt.x, y: pt.y, at: performance.now() / 1000 };
+        FlightAudio.play('tune', 22);
+        if ($('puzzle-status')) {
+          $('puzzle-status').textContent = 'Off-convergence (Δ ' + (maxErr * 65).toFixed(1) + ' kkm). Click where all 3 range rings cross.';
+        }
+      }
+    });
+
+    canvas.addEventListener('pointermove', event => {
+      const pt = toWorld(event);
+      hover = pt;
+      if (dragIdx >= 0 && pt && puzzle.buoys?.[dragIdx]) {
+        const b = puzzle.buoys[dragIdx];
+        b.x = pt.x;
+        b.y = pt.y;
+        b.r = Math.hypot(target.x - b.x, target.y - b.y);
+        syncSideDock();
+        return;
+      }
+      if (!pt) { canvas.style.cursor = 'default'; return; }
+      const near = findBuoyNear(pt);
+      if (near >= 0) {
+        canvas.style.cursor = 'grab';
+      } else {
+        canvas.style.cursor = 'crosshair';
+      }
+      updateConvergenceUI(pt);
+    });
+
+    const stopBuoyDrag = event => {
+      if (dragIdx < 0) return;
+      dragIdx = -1;
+      canvas.style.cursor = 'crosshair';
+      if (event?.pointerId != null) { try { canvas.releasePointerCapture?.(event.pointerId); } catch {} }
+    };
+    canvas.addEventListener('pointerup', stopBuoyDrag);
+    canvas.addEventListener('pointercancel', stopBuoyDrag);
+    canvas.addEventListener('pointerleave', () => { hover = null; });
+
+    const tick = stamp => {
+      if (!canvas.isConnected) return;
+      const now = stamp / 1000;
+      const ratio = devicePixelRatio || 1;
+      const w = Math.max(1, Math.round(canvas.clientWidth * ratio));
+      const h = Math.max(1, Math.round(canvas.clientHeight * ratio));
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+      const pal = readPalette();
+      const { ox, oy, mapW, mapH, scale } = getViewport(w, h);
+      const toX = x => ox + x * scale;
+      const toY = y => oy + y * scale;
+      const buoys = puzzle?.buoys ?? [];
+      const fSize = Math.max(10, Math.min(13, Math.round(h * .044)));
+      const mono = '600 ' + fSize + 'px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+
+      // Background & subtle radial depth
+      context.fillStyle = pal.bg;
+      context.fillRect(0, 0, w, h);
+      const vig = context.createRadialGradient(w * .5, h * .5, mapH * .1, w * .5, h * .5, Math.max(w, h) * .72);
+      vig.addColorStop(0, withAlpha(pal.accent, .05));
+      vig.addColorStop(1, 'rgba(0,0,0,.45)');
+      context.fillStyle = vig;
+      context.fillRect(0, 0, w, h);
+
+      // Clip interior map plot
+      context.save();
+      context.strokeStyle = pal.axis;
+      context.lineWidth = Math.max(1, ratio);
+      context.strokeRect(ox, oy, mapW, mapH);
+
+      // Subtle tactical sector graticule (8 cols x 4 rows across 2.4 x 1.0)
+      context.strokeStyle = pal.grid;
+      for (let c = 1; c < 8; c++) {
+        const gx = ox + (c / 8) * mapW;
+        context.beginPath(); context.moveTo(gx, oy); context.lineTo(gx, oy + mapH); context.stroke();
+      }
+      for (let r = 1; r < 4; r++) {
+        const gy = oy + (r / 4) * mapH;
+        context.beginPath(); context.moveTo(ox, gy); context.lineTo(ox + mapW, gy); context.stroke();
+      }
+
+      // Axis labels along top & left
+      context.font = mono;
+      context.fillStyle = pal.hud;
+      context.globalAlpha = .68;
+      context.textAlign = 'center';
+      context.textBaseline = 'bottom';
+      for (let c = 0; c < 8; c++) context.fillText(String.fromCharCode(65 + c), ox + ((c + .5) / 8) * mapW, oy - 3 * ratio);
+      context.textAlign = 'right';
+      context.textBaseline = 'middle';
+      for (let r = 0; r < 4; r++) context.fillText(String(r + 1), ox - 5 * ratio, oy + ((r + .5) / 4) * mapH);
+      context.globalAlpha = 1;
+
+      // Ambient chart stars
+      context.beginPath();
+      context.rect(ox, oy, mapW, mapH);
+      context.clip();
+      for (const st of stars) {
+        context.fillStyle = pal.hud;
+        context.globalAlpha = st.a;
+        context.fillRect(toX(st.x), toY(st.y), 1.6 * ratio, 1.6 * ratio);
+      }
+      context.globalAlpha = 1;
+
+      // Range rings from deployed sensor buoys
+      const ringColors = [pal.accent, pal.second, pal.good];
+      for (let i = 0; i < buoys.length; i++) {
+        const b = buoys[i];
+        const bx = toX(b.x), by = toY(b.y);
+        const age = Math.max(0, now - (b.born || 0));
+        const grow = reducedMotion ? 1 : Math.min(1, age / .38);
+        const ease = 1 - Math.pow(1 - grow, 3);
+        const rPx = Math.max(6 * ratio, b.r * scale * ease);
+        const col = ringColors[i % ringColors.length];
+
+        // Soft range band halo
+        context.save();
+        context.strokeStyle = col;
+        context.globalAlpha = .16;
+        context.lineWidth = 7 * ratio;
+        context.beginPath(); context.arc(bx, by, rPx, 0, Math.PI * 2); context.stroke();
+
+        // Crisp primary range ring
+        context.globalAlpha = .88;
+        context.lineWidth = 1.9 * ratio;
+        context.shadowColor = col;
+        context.shadowBlur = 10 * ratio;
+        if (i === 1) context.setLineDash([8 * ratio, 5 * ratio]);
+        else if (i === 2) context.setLineDash([4 * ratio, 3 * ratio]);
+        context.beginPath(); context.arc(bx, by, rPx, 0, Math.PI * 2); context.stroke();
+        context.setLineDash([]);
+
+        // Expanding telemetry ping pulse
+        if (!reducedMotion) {
+          const pulsePhase = ((now * .55) + i * .33) % 1;
+          context.globalAlpha = (1 - pulsePhase) * .28;
+          context.lineWidth = 1.2 * ratio;
+          context.shadowBlur = 0;
+          context.beginPath(); context.arc(bx, by, rPx * pulsePhase, 0, Math.PI * 2); context.stroke();
+        }
+        context.restore();
+
+        // Buoy transmitter node & label
+        context.save();
+        context.fillStyle = pal.bg;
+        context.strokeStyle = col;
+        context.lineWidth = 2.2 * ratio;
+        context.shadowColor = col;
+        context.shadowBlur = 8 * ratio;
+        context.beginPath(); context.arc(bx, by, 7.5 * ratio, 0, Math.PI * 2); context.fill(); context.stroke();
+        context.shadowBlur = 0;
+        context.fillStyle = col;
+        context.font = '700 ' + Math.max(9, Math.round(fSize * .9)) + 'px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        context.textAlign = 'center';
+        context.textBaseline = 'middle';
+        context.fillText(buoyLabels[i], bx, by + .5 * ratio);
+        context.restore();
+      }
+
+      // Miss ping ripple feedback
+      if (missPing && now - missPing.at < .85) {
+        const p = (now - missPing.at) / .85;
+        context.save();
+        context.strokeStyle = pal.bad;
+        context.globalAlpha = 1 - p;
+        context.lineWidth = 2 * ratio;
+        context.beginPath(); context.arc(toX(missPing.x), toY(missPing.y), (6 + p * 26) * ratio, 0, Math.PI * 2); context.stroke();
+        context.restore();
+      }
+
+      // Solved confirmation flare
+      if (solvedAt) {
+        const tx = toX(target.x), ty = toY(target.y);
+        context.save();
+        context.strokeStyle = pal.good;
+        context.fillStyle = pal.good;
+        context.shadowColor = pal.good;
+        context.shadowBlur = 16 * ratio;
+        context.lineWidth = 2.4 * ratio;
+        context.beginPath(); context.arc(tx, ty, 12 * ratio, 0, Math.PI * 2); context.stroke();
+        context.beginPath(); context.arc(tx, ty, 4.5 * ratio, 0, Math.PI * 2); context.fill();
+        context.restore();
+      }
+
+      // Interactive cursor reticle (drop marker for buoys 1-3, convergence crosshair once 3 deployed)
+      if (hover && dragIdx < 0 && !solvedAt) {
+        const hx = toX(hover.x), hy = toY(hover.y);
+        if (buoys.length < 3) {
+          const nextCol = ringColors[buoys.length % ringColors.length];
+          context.save();
+          context.strokeStyle = nextCol;
+          context.globalAlpha = .72;
+          context.lineWidth = 1.4 * ratio;
+          context.setLineDash([4 * ratio, 4 * ratio]);
+          context.beginPath(); context.arc(hx, hy, 12 * ratio, 0, Math.PI * 2); context.stroke();
+          context.setLineDash([]);
+          context.fillStyle = nextCol;
+          context.font = mono;
+          context.textAlign = 'left';
+          context.textBaseline = 'bottom';
+          context.fillText('DROP ' + buoyLabels[buoys.length], hx + 14 * ratio, hy - 6 * ratio);
+          context.restore();
+        } else {
+          let maxErr = 0;
+          for (const b of buoys) maxErr = Math.max(maxErr, Math.abs(Math.hypot(hover.x - b.x, hover.y - b.y) - b.r));
+          const trueDist = Math.hypot(hover.x - target.x, hover.y - target.y);
+          const locked = trueDist <= .095 && maxErr <= .085;
+          const retCol = locked ? pal.good : pal.accent;
+          const arm = (locked ? 15 : 11) * ratio;
+          context.save();
+          context.strokeStyle = retCol;
+          context.lineWidth = (locked ? 2.2 : 1.5) * ratio;
+          context.shadowColor = retCol;
+          context.shadowBlur = (locked ? 12 : 4) * ratio;
+          context.beginPath();
+          context.arc(hx, hy, arm * .85, 0, Math.PI * 2);
+          context.moveTo(hx - arm * 1.4, hy); context.lineTo(hx - arm * .5, hy);
+          context.moveTo(hx + arm * .5, hy); context.lineTo(hx + arm * 1.4, hy);
+          context.moveTo(hx, hy - arm * 1.4); context.lineTo(hx, hy - arm * .5);
+          context.moveTo(hx, hy + arm * .5); context.lineTo(hx, hy + arm * 1.4);
+          context.stroke();
+          context.shadowBlur = 0;
+          context.fillStyle = retCol;
+          context.font = mono;
+          context.textAlign = 'left';
+          context.textBaseline = 'bottom';
+          context.fillText(locked ? 'LOCK TARGET' : 'Δ ' + (maxErr * 65).toFixed(1) + ' kkm', hx + arm * 1.2, hy - 5 * ratio);
+          context.restore();
+        }
+      }
+      context.restore();
+
+      if (!reducedMotion) {
+        context.fillStyle = 'rgba(0, 0, 0, 0.10)';
+        const step = Math.max(2, Math.round(3 * ratio));
+        for (let sy = 0; sy < h; sy += step) context.fillRect(0, sy, w, Math.max(1, Math.round(ratio * .6)));
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    return;
+  }
+
+  if (mode === 'echo') {
+    const slider = $('echo-angle-slider');
+    const headingOut = $('echo-heading-out');
+    const scanFill = $('echo-scan-fill');
+    const headStatus = $('contact-head-status');
+    let dragging = false;
+    let lastStamp = 0;
+    let lastSoundAt = 0;
+    let lockSubmitted = false;
+
+    // Automatic periodic sonar ping & hold-to-scan parameters
+    const PING_INTERVAL = 2.6;
+    const PING_DURATION = 1.15;
+    const ECHO_PERSIST = 2.35;
+    const CONTACT_RING = .68;
+    const LOCK_TOLERANCE_DEG = 16;
+    const SCAN_HOLD_SECONDS = 1.45;
+
+    const stage = (puzzle?.locks ?? []).length;
+    if (puzzle.angleDeg === undefined) puzzle.angleDeg = (puzzle.bearing ?? 0) * 45;
+    if (puzzle.sonarStage !== stage) {
+      puzzle.sonarStage = stage;
+      puzzle.sonarPingAt = 0;
+      puzzle.sonarEchoAt = 0;
+      puzzle.sonarEchoChime = false;
+      puzzle.scanCharge = 0;
+    }
+
+    const angleDeltaDeg = (a, b) => {
+      const d = Math.abs((((a - b) % 360) + 540) % 360 - 180);
+      return d;
+    };
+
+    const setAngleLive = deg => {
+      if (!puzzle || (puzzle.mode !== 'contact' && puzzle.mode !== 'patrol')) return;
+      const clamped = Math.max(0, Math.min(360, deg));
+      puzzle.angleDeg = clamped;
+      puzzle.bearing = Math.round((clamped % 360) / 45) % 8;
+      if (slider && Math.abs(Number(slider.value) - clamped) >= .5) {
+        slider.value = String(Math.round(clamped));
+      }
+    };
+
+    if (slider) {
+      slider.addEventListener('input', () => {
+        FlightAudio.unlock();
+        setAngleLive(Number(slider.value));
+      });
+    }
+
+    const pointerToAngle = event => {
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const dx = event.clientX - (rect.left + rect.width * .5);
+      const dy = event.clientY - (rect.top + rect.height * .5);
+      if (Math.hypot(dx, dy) < 14) return;
+      const rad = Math.atan2(dy, dx) + Math.PI / 2;
+      const deg = (((rad * 180 / Math.PI) % 360) + 360) % 360;
+      setAngleLive(deg);
+    };
+
+    canvas.addEventListener('pointerdown', event => {
+      if (event.button !== 0 && event.pointerType === 'mouse') return;
+      FlightAudio.unlock();
+      dragging = true;
+      canvas.setPointerCapture?.(event.pointerId);
+      pointerToAngle(event);
+    });
+    canvas.addEventListener('pointermove', event => { if (dragging) pointerToAngle(event); });
+    const stopDrag = event => {
+      if (!dragging) return;
+      dragging = false;
+      if (event?.pointerId != null) { try { canvas.releasePointerCapture?.(event.pointerId); } catch {} }
+    };
+    canvas.addEventListener('pointerup', stopDrag);
+    canvas.addEventListener('pointercancel', stopDrag);
+
+    const onEchoKey = event => {
+      if (!canvas.isConnected) { window.removeEventListener('keydown', onEchoKey); return; }
+      if (event.target?.matches?.('input:not(#echo-angle-slider), textarea, select')) return;
+      if (event.key === 'ArrowLeft' || event.key === 'a' || event.key === 'A') {
+        event.preventDefault();
+        FlightAudio.unlock();
+        setAngleLive(((puzzle.angleDeg ?? 0) - 8 + 360) % 360);
+      } else if (event.key === 'ArrowRight' || event.key === 'd' || event.key === 'D') {
+        event.preventDefault();
+        FlightAudio.unlock();
+        setAngleLive(((puzzle.angleDeg ?? 0) + 8) % 360);
+      }
+    };
+    window.addEventListener('keydown', onEchoKey);
+
+    // Subtle static deep-space clutter dots illuminated as pings sweep past
+    const clutter = [];
+    let cSeed = (Number(state.seed) || 31) ^ 0x4a2f19;
+    for (let i = 0; i < 34; i++) {
+      cSeed = Math.imul(cSeed ^ (i * 19 + 5), 2246822519);
+      const a = ((cSeed >>> 0) % 6283) / 1000;
+      cSeed = Math.imul(cSeed ^ 0x9e3779b9, 3266489917);
+      const d = .20 + ((cSeed >>> 0) % 1000) / 1000 * .96;
+      clutter.push({ a, d });
+    }
+
+    const tick = stamp => {
+      if (!canvas.isConnected) return;
+      const now = stamp / 1000;
+      const dt = lastStamp ? Math.min(.08, Math.max(0, now - lastStamp)) : .016;
+      lastStamp = now;
+
+      const ratio = devicePixelRatio || 1;
+      const w = Math.max(1, Math.round(canvas.clientWidth * ratio));
+      const h = Math.max(1, Math.round(canvas.clientHeight * ratio));
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+      const pal = readPalette();
+      const locks = puzzle?.locks ?? [];
+      const targetBearing = task.bearings[locks.length] ?? task.bearings[0];
+      const targetDeg = targetBearing * 45;
+      const curDeg = puzzle?.angleDeg ?? 0;
+      const errDeg = angleDeltaDeg(curDeg, targetDeg);
+      const onTarget = errDeg <= LOCK_TOLERANCE_DEG;
+      const proximity = Math.max(0, 1 - errDeg / 90);
+
+      // Automatic periodic submarine sonar ping
+      if (!puzzle.sonarPingAt || now - puzzle.sonarPingAt >= PING_INTERVAL) {
+        puzzle.sonarPingAt = now;
+        puzzle.sonarEchoAt = reducedMotion ? now : now + PING_DURATION * (CONTACT_RING / 1.15);
+        puzzle.sonarEchoChime = false;
+      }
+      const pingAge = now - puzzle.sonarPingAt;
+      const pingFrac = pingAge >= 0 && pingAge < PING_DURATION ? pingAge / PING_DURATION : -1;
+      const echoAge = puzzle.sonarEchoAt ? now - puzzle.sonarEchoAt : -1;
+      const echoAlpha = echoAge >= 0 && echoAge < ECHO_PERSIST
+        ? Math.pow(1 - echoAge / ECHO_PERSIST, 1.3)
+        : 0;
+
+      if (echoAge >= 0 && echoAge < .18 && !puzzle.sonarEchoChime) {
+        puzzle.sonarEchoChime = true;
+        FlightAudio.play('tune', onTarget ? 96 : 62);
+      }
+
+      // Hold-to-scan lock accumulation while listening cone stays aligned on contact
+      let charge = puzzle.scanCharge ?? 0;
+      if (!lockSubmitted) {
+        if (onTarget) {
+          charge = Math.min(1, charge + dt / SCAN_HOLD_SECONDS);
+          if (now - lastSoundAt > .24) {
+            lastSoundAt = now;
+            FlightAudio.play('tune', Math.round(62 + charge * 36));
+          }
+        } else {
+          charge = Math.max(0, charge - dt * .42);
+        }
+        puzzle.scanCharge = charge;
+        if (charge >= 1) {
+          lockSubmitted = true;
+          FlightAudio.play('lock');
+          puzzleAction('echo-lock', String(targetBearing));
+          return;
+        }
+      }
+
+      const scanPct = Math.round(charge * 100);
+      const snapIdx = Math.round((((curDeg % 360) + 360) % 360) / 45) % 8;
+      if (headingOut) {
+        headingOut.textContent = String(Math.round(curDeg) % 360).padStart(3, '0') + '° ' + compass[snapIdx] +
+          (onTarget ? ' · SCANNING ' + scanPct + '%' : ' · Scan ' + scanPct + '%');
+      }
+      if (scanFill) scanFill.style.width = scanPct + '%';
+      if (headStatus) headStatus.textContent = onTarget ? 'Scanning ' + scanPct + '%' : 'Fix ' + locks.length + '/2';
+      panel.dataset.echoLock = onTarget ? '1' : '0';
+
+      const cx = w * .5;
+      const cy = h * .5;
+      const R = Math.max(34 * ratio, Math.min(w * .34, h * .37));
+      const fSize = Math.max(10, Math.min(13, Math.round(h * .045)));
+      const mono = '600 ' + fSize + 'px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      const beamColor = onTarget ? pal.good : pal.accent;
+
+      // Dark submarine phosphor background
+      context.fillStyle = pal.bg;
+      context.fillRect(0, 0, w, h);
+      const vig = context.createRadialGradient(cx, cy, R * .08, cx, cy, Math.max(w, h) * .68);
+      vig.addColorStop(0, withAlpha(beamColor, onTarget ? .11 : .05));
+      vig.addColorStop(1, 'rgba(0, 0, 0, .58)');
+      context.fillStyle = vig;
+      context.fillRect(0, 0, w, h);
+
+      // Concentric range rings + panoramic wing rings
+      context.save();
+      context.strokeStyle = pal.grid;
+      context.lineWidth = Math.max(1, ratio);
+      for (const mult of [.33, .66, 1, 1.38, 1.78, 2.2]) {
+        context.globalAlpha = mult > 1 ? .42 : 1;
+        context.beginPath();
+        context.arc(cx, cy, R * mult, 0, Math.PI * 2);
+        context.stroke();
+      }
+      context.globalAlpha = 1;
+
+      // 8 azimuth radials + compass labels
+      context.font = mono;
+      context.textAlign = 'center';
+      context.textBaseline = 'middle';
+      for (let i = 0; i < 8; i++) {
+        const a = -Math.PI / 2 + i * (Math.PI / 4);
+        context.strokeStyle = pal.grid;
+        context.beginPath();
+        context.moveTo(cx, cy);
+        context.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R);
+        context.stroke();
+        const labelR = R + fSize * 1.15;
+        context.fillStyle = i === snapIdx ? beamColor : pal.hud;
+        context.globalAlpha = i === snapIdx ? 1 : .72;
+        context.fillText(compass[i], cx + Math.cos(a) * labelR, cy + Math.sin(a) * labelR);
+      }
+      context.globalAlpha = 1;
+      context.restore();
+
+      // Subtle clutter flecks illuminated as the automatic ping ring sweeps over them
+      if (pingFrac >= 0) {
+        const waveR = pingFrac * R * 1.15;
+        context.save();
+        for (const c of clutter) {
+          const cr = c.d * R;
+          const delta = Math.abs(waveR - cr);
+          if (delta < 14 * ratio) {
+            context.fillStyle = pal.hud;
+            context.globalAlpha = (1 - delta / (14 * ratio)) * .32;
+            context.beginPath();
+            context.arc(cx + Math.cos(c.a) * cr, cy + Math.sin(c.a) * cr, 1.8 * ratio, 0, Math.PI * 2);
+            context.fill();
+          }
+        }
+        context.restore();
+      }
+
+      // First locked bearing dashed reference vector
+      if (locks.length) {
+        const la = -Math.PI / 2 + locks[0] * (Math.PI / 4);
+        context.save();
+        context.strokeStyle = pal.good;
+        context.globalAlpha = .72;
+        context.lineWidth = 1.8 * ratio;
+        context.setLineDash([5 * ratio, 4 * ratio]);
+        context.beginPath();
+        context.moveTo(cx, cy);
+        context.lineTo(cx + Math.cos(la) * R, cy + Math.sin(la) * R);
+        context.stroke();
+        context.restore();
+      }
+
+      // Continuous smooth directional listening cone
+      const aimAngle = -Math.PI / 2 + (curDeg * Math.PI / 180);
+      const coneHalf = (LOCK_TOLERANCE_DEG * Math.PI) / 180;
+      context.save();
+      context.beginPath();
+      context.moveTo(cx, cy);
+      context.arc(cx, cy, R, aimAngle - coneHalf, aimAngle + coneHalf);
+      context.closePath();
+      const beamGrad = context.createRadialGradient(cx, cy, 4 * ratio, cx, cy, R);
+      beamGrad.addColorStop(0, withAlpha(beamColor, onTarget ? (.24 + charge * .22) : .18));
+      beamGrad.addColorStop(1, withAlpha(beamColor, onTarget ? (.08 + charge * .10) : .03));
+      context.fillStyle = beamGrad;
+      context.fill();
+
+      context.strokeStyle = beamColor;
+      context.lineWidth = (onTarget ? 2.4 : 1.7) * ratio;
+      context.shadowColor = beamColor;
+      context.shadowBlur = (onTarget ? 14 : 6) * ratio;
+      context.beginPath();
+      context.moveTo(cx, cy);
+      context.lineTo(cx + Math.cos(aimAngle) * R, cy + Math.sin(aimAngle) * R);
+      context.stroke();
+
+      // Scan-lock charging arc sweeping along the outer rim of the cone while holding on target
+      if (charge > .01) {
+        context.strokeStyle = pal.good;
+        context.lineWidth = 3.2 * ratio;
+        context.shadowColor = pal.good;
+        context.shadowBlur = 14 * ratio;
+        const arcSpan = coneHalf * 2 * charge;
+        context.beginPath();
+        context.arc(cx, cy, R * CONTACT_RING, aimAngle - arcSpan * .5, aimAngle + arcSpan * .5);
+        context.stroke();
+      }
+      context.restore();
+
+      // Automatic outgoing submarine sonar wavefront ring
+      if (pingFrac >= 0) {
+        const waveR = pingFrac * R * 1.15;
+        const fade = Math.pow(1 - pingFrac, .85);
+        context.save();
+        context.strokeStyle = pal.accent;
+        context.globalAlpha = fade * .86;
+        context.lineWidth = (2.5 - pingFrac * 1.1) * ratio;
+        context.shadowColor = pal.accent;
+        context.shadowBlur = 14 * ratio;
+        context.beginPath();
+        context.arc(cx, cy, waveR, 0, Math.PI * 2);
+        context.stroke();
+        if (waveR > 12 * ratio) {
+          context.globalAlpha = fade * .22;
+          context.lineWidth = 6 * ratio;
+          context.shadowBlur = 0;
+          context.beginPath();
+          context.arc(cx, cy, waveR - 5 * ratio, 0, Math.PI * 2);
+          context.stroke();
+        }
+        context.restore();
+      }
+
+      // Returning ECHO BOUNCE ARC from the hidden contact (also stays faintly lit while actively scanning)
+      const contactVis = Math.max(echoAlpha, onTarget ? (.35 + charge * .65) : 0);
+      if (contactVis > .01) {
+        const tAngle = -Math.PI / 2 + targetBearing * (Math.PI / 4);
+        const contactDist = R * CONTACT_RING;
+        const ex = cx + Math.cos(tAngle) * contactDist;
+        const ey = cy + Math.sin(tAngle) * contactDist;
+        const echoCol = onTarget ? pal.good : pal.accent;
+
+        context.save();
+        context.strokeStyle = echoCol;
+        context.globalAlpha = contactVis * .95;
+        context.lineWidth = (3.2 + (onTarget ? 1.2 : 0)) * ratio;
+        context.shadowColor = echoCol;
+        context.shadowBlur = 16 * ratio;
+        context.lineCap = 'round';
+        context.beginPath();
+        context.arc(cx, cy, contactDist, tAngle - .16, tAngle + .16);
+        context.stroke();
+
+        context.fillStyle = pal.good;
+        context.globalAlpha = contactVis * .9;
+        context.beginPath();
+        context.arc(ex, ey, (4 + charge * 2.5) * ratio, 0, Math.PI * 2);
+        context.fill();
+
+        // Radial scan-charge ring right around the contact while holding steady
+        if (charge > .02) {
+          context.strokeStyle = pal.good;
+          context.lineWidth = 2.4 * ratio;
+          context.globalAlpha = .95;
+          context.beginPath();
+          context.arc(ex, ey, 13 * ratio, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * charge);
+          context.stroke();
+        }
+
+        // Reverse acoustic bounce ripples when the ping first hits
+        if (!reducedMotion && echoAge >= 0 && echoAge < 1.3) {
+          for (let rIdx = 0; rIdx < 2; rIdx++) {
+            const rp = (echoAge - rIdx * .22) / .95;
+            if (rp > 0 && rp < 1) {
+              context.strokeStyle = echoCol;
+              context.globalAlpha = (1 - rp) * .62;
+              context.lineWidth = 1.5 * ratio;
+              context.shadowBlur = 6 * ratio;
+              context.beginPath();
+              context.arc(ex, ey, (6 + rp * R * .35), 0, Math.PI * 2);
+              context.stroke();
+            }
+          }
+        }
+        context.restore();
+      }
+
+      // Wide panoramic Port & Starboard Hydrophone Oscilloscope Wings
+      if (w > R * 2.8) {
+        const wingW = Math.min(130 * ratio, (w * .5 - R - 38 * ratio));
+        if (wingW > 42 * ratio) {
+          const drawWing = side => {
+            const x0 = side < 0 ? 14 * ratio : w - 14 * ratio - wingW;
+            const yTop = h * .20;
+            const yH = h * .60;
+            const ampScale = (3.5 + proximity * 14 + echoAlpha * 9 + charge * 10) * ratio;
+            context.save();
+            context.strokeStyle = pal.grid;
+            context.lineWidth = Math.max(1, ratio);
+            context.strokeRect(x0, yTop, wingW, yH);
+            const midX = x0 + wingW * .5;
+            context.beginPath(); context.moveTo(midX, yTop); context.lineTo(midX, yTop + yH); context.stroke();
+            context.strokeStyle = onTarget ? pal.good : pal.accent;
+            context.globalAlpha = .74;
+            context.lineWidth = 1.4 * ratio;
+            context.beginPath();
+            const steps = 42;
+            for (let s = 0; s <= steps; s++) {
+              const u = s / steps;
+              const py = yTop + u * yH;
+              const env = Math.sin(u * Math.PI);
+              const wave = Math.sin(u * 22 + now * (4.5 + proximity * 5) + side) * Math.cos(u * 9 - now * 2.4);
+              const px = midX + wave * ampScale * env;
+              if (s === 0) context.moveTo(px, py);
+              else context.lineTo(px, py);
+            }
+            context.stroke();
+            context.font = mono;
+            context.fillStyle = pal.hud;
+            context.globalAlpha = .68;
+            context.textAlign = 'center';
+            context.textBaseline = 'bottom';
+            context.fillText(side < 0 ? 'PORT' : 'STBD', midX, yTop - 4 * ratio);
+            context.restore();
+          };
+          drawWing(-1);
+          drawWing(1);
+        }
+      }
+
+      // Ship transducer core at center
+      context.save();
+      context.fillStyle = pal.bg;
+      context.strokeStyle = beamColor;
+      context.lineWidth = 2 * ratio;
+      context.shadowColor = beamColor;
+      context.shadowBlur = 8 * ratio;
+      context.beginPath();
+      context.arc(cx, cy, 6 * ratio, 0, Math.PI * 2);
+      context.fill();
+      context.stroke();
+      context.restore();
+
+      // Short corner status labels
+      context.save();
+      context.font = mono;
+      context.fillStyle = pal.hud;
+      context.globalAlpha = .82;
+      context.textAlign = 'left';
+      context.textBaseline = 'top';
+      context.fillText('AUTO-PING SONAR', 12 * ratio, 8 * ratio);
+      context.textAlign = 'right';
+      context.fillStyle = onTarget ? pal.good : (echoAlpha > .08 ? pal.accent : pal.hud);
+      context.fillText(onTarget ? 'HOLD TO SCAN ' + scanPct + '%' : (echoAlpha > .08 ? 'ECHO DETECTED' : 'LISTENING'), w - 12 * ratio, 8 * ratio);
+      context.restore();
+
+      if (!reducedMotion) {
+        context.fillStyle = 'rgba(0, 0, 0, 0.11)';
+        const step = Math.max(2, Math.round(3 * ratio));
+        for (let sy = 0; sy < h; sy += step) context.fillRect(0, sy, w, Math.max(1, Math.round(ratio * .6)));
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    return;
+  }
+
+  // Mode: reconstruct — Dual-Trace Wave Phase Oscilloscope
+  const tgt = reconTargetFor(state.seed, signal.id);
+  puzzle.recon ??= { freq: tgt.initFreq, amp: tgt.initAmp, phase: tgt.initPhase };
+  const rState = puzzle.recon;
+  const freqSlider = $('recon-freq-slider');
+  const ampSlider = $('recon-amp-slider');
+  const phaseSlider = $('recon-phase-slider');
+  const freqValEl = $('recon-val-freq');
+  const ampValEl = $('recon-val-amp');
+  const phaseValEl = $('recon-val-phase');
+  const freqCtrlEl = $('recon-ctrl-freq');
+  const ampCtrlEl = $('recon-ctrl-amp');
+  const phaseCtrlEl = $('recon-ctrl-phase');
+  const cohOutEl = $('recon-coh-out');
+  const lockFillEl = $('recon-lock-fill');
+  const hintEl = $('recon-hint-text');
+  const headStatusEl = $('contact-head-status');
+
+  let lockCharge = 0;
+  let solved = false;
+  let lastStamp = 0;
+  let draggingWave = false;
+  let dragStart = null;
+
+  const waveEval = (u, freq, ampPct, phaseDeg, scroll) => {
+    const ph = (phaseDeg * Math.PI) / 180;
+    const base = Math.sin(u * Math.PI * 2 * freq + ph - scroll);
+    const overtone = Math.sin(u * Math.PI * 4 * freq + ph * 2 - scroll * 2 + 0.6) * tgt.harmonic;
+    return ((base + overtone) / (1 + tgt.harmonic)) * (ampPct / 100);
+  };
+
+  const phaseDeltaDeg = (a, b) => {
+    const d = Math.abs((((a - b) % 360) + 540) % 360 - 180);
+    return d;
+  };
+
+  const computeMatch = () => {
+    const fErr = Math.abs(rState.freq - tgt.freq);
+    const aErr = Math.abs(rState.amp - tgt.amp);
+    const pErr = phaseDeltaDeg(rState.phase, tgt.phase);
+    const fScore = Math.max(0, 1 - fErr / 1.15);
+    const aScore = Math.max(0, 1 - aErr / 36);
+    const pScore = Math.max(0, 1 - pErr / 88);
+    // Weighted coherence combines waveform shape correlation with exact parameter alignment
+    const coh = Math.round(Math.min(1, fScore * 0.44 + aScore * 0.24 + pScore * 0.32) * 100);
+    return {
+      coh,
+      fLocked: fErr <= 0.16,
+      aLocked: aErr <= 6,
+      pLocked: pErr <= 13,
+      allLocked: coh >= 94 && fErr <= 0.2 && aErr <= 8 && pErr <= 16,
+    };
+  };
+
+  const syncSliders = () => {
+    if (freqSlider && document.activeElement !== freqSlider) freqSlider.value = rState.freq.toFixed(2);
+    if (ampSlider && document.activeElement !== ampSlider) ampSlider.value = String(Math.round(rState.amp));
+    if (phaseSlider && document.activeElement !== phaseSlider) phaseSlider.value = String(Math.round(rState.phase));
+    if (freqValEl) freqValEl.textContent = rState.freq.toFixed(2) + ' Hz';
+    if (ampValEl) ampValEl.textContent = Math.round(rState.amp) + '%';
+    if (phaseValEl) phaseValEl.textContent = String(Math.round(rState.phase) % 360).padStart(3, '0') + '°';
+  };
+
+  freqSlider?.addEventListener('input', () => {
+    FlightAudio.unlock();
+    rState.freq = Number(freqSlider.value);
+    if (freqValEl) freqValEl.textContent = rState.freq.toFixed(2) + ' Hz';
+  });
+  ampSlider?.addEventListener('input', () => {
+    FlightAudio.unlock();
+    rState.amp = Number(ampSlider.value);
+    if (ampValEl) ampValEl.textContent = Math.round(rState.amp) + '%';
+  });
+  phaseSlider?.addEventListener('input', () => {
+    FlightAudio.unlock();
+    rState.phase = Number(phaseSlider.value);
+    if (phaseValEl) phaseValEl.textContent = String(Math.round(rState.phase) % 360).padStart(3, '0') + '°';
+  });
+
+  // Direct canvas drag: horizontal adjusts Phase, vertical adjusts Amplitude; scroll wheel adjusts Frequency
+  canvas.addEventListener('pointerdown', event => {
+    if (solved) return;
+    FlightAudio.unlock();
+    draggingWave = true;
+    dragStart = { x: event.clientX, y: event.clientY, phase: rState.phase, amp: rState.amp };
+    canvas.setPointerCapture?.(event.pointerId);
+  });
+  canvas.addEventListener('pointermove', event => {
+    if (!draggingWave || !dragStart || solved) return;
+    const rect = canvas.getBoundingClientRect();
+    const dx = event.clientX - dragStart.x;
+    const dy = dragStart.y - event.clientY;
+    rState.phase = (((dragStart.phase + (dx / Math.max(160, rect.width)) * 360) % 360) + 360) % 360;
+    rState.amp = Math.max(20, Math.min(100, dragStart.amp + (dy / Math.max(120, rect.height)) * 85));
+    syncSliders();
+  });
+  const endWaveDrag = () => { draggingWave = false; dragStart = null; };
+  canvas.addEventListener('pointerup', endWaveDrag);
+  canvas.addEventListener('pointercancel', endWaveDrag);
+  canvas.addEventListener('wheel', event => {
+    if (solved) return;
+    event.preventDefault();
+    FlightAudio.unlock();
+    const step = event.deltaY < 0 ? 0.05 : -0.05;
+    rState.freq = Math.max(1, Math.min(6, Math.round((rState.freq + step) * 20) / 20));
+    syncSliders();
+  }, { passive: false });
+
+  const tick = stamp => {
+    if (!canvas.isConnected) return;
+    const dt = lastStamp ? Math.min(0.1, (stamp - lastStamp) / 1000) : 0.016;
+    lastStamp = stamp;
+    const now = stamp / 1000;
+    const ratio = devicePixelRatio || 1;
+    const w = Math.max(1, Math.round(canvas.clientWidth * ratio));
+    const h = Math.max(1, Math.round(canvas.clientHeight * ratio));
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    const pal = readPalette();
+    const match = computeMatch();
+
+    if (!solved) {
+      if (match.allLocked) {
+        lockCharge = Math.min(1, lockCharge + dt / 0.85);
+        if (lockCharge >= 1) {
+          solved = true;
+          FlightAudio.play('lock');
+          setTimeout(() => puzzleAction('probe-answer', String(task.answer)), 140);
+        }
+      } else {
+        lockCharge = Math.max(0, lockCharge - dt * 0.9);
+      }
+    }
+
+    const lockPct = Math.round(lockCharge * 100);
+    if (freqCtrlEl) freqCtrlEl.classList.toggle('is-locked', match.fLocked);
+    if (ampCtrlEl) ampCtrlEl.classList.toggle('is-locked', match.aLocked);
+    if (phaseCtrlEl) phaseCtrlEl.classList.toggle('is-locked', match.pLocked);
+    if (panel) panel.dataset.reconLock = match.allLocked ? '1' : '0';
+    if (cohOutEl) cohOutEl.textContent = 'COH ' + match.coh + '% · LOCK ' + lockPct + '%';
+    if (lockFillEl) lockFillEl.style.width = lockPct + '%';
+    if (headStatusEl) headStatusEl.textContent = solved ? 'Decoded' : match.allLocked ? 'Locking ' + lockPct + '%' : 'COH ' + match.coh + '%';
+    if (hintEl) {
+      hintEl.textContent = solved
+        ? 'Signal reconstructed · Decoding payload…'
+        : match.allLocked
+          ? 'Phase coherence achieved · Holding lock…'
+          : 'Match dashed reference wave · Drag scope or use sliders below';
+    }
+
+    // Background & oscilloscope glow
+    context.fillStyle = pal.bg;
+    context.fillRect(0, 0, w, h);
+    const midY = h * 0.5;
+    const ampPx = h * 0.36;
+    const padX = Math.max(16 * ratio, w * 0.035);
+    const spanW = w - padX * 2;
+    const scroll = reducedMotion ? 0 : now * 1.15;
+
+    const vig = context.createRadialGradient(w * 0.5, midY, h * 0.08, w * 0.5, midY, Math.max(w, h) * 0.72);
+    vig.addColorStop(0, withAlpha(match.allLocked ? pal.good : pal.accent, match.allLocked ? 0.12 : 0.06));
+    vig.addColorStop(1, 'rgba(0, 0, 0, 0.52)');
+    context.fillStyle = vig;
+    context.fillRect(0, 0, w, h);
+
+    // Calibrated graticule grid
+    context.strokeStyle = pal.grid;
+    context.lineWidth = Math.max(1, ratio * 0.85);
+    for (const frac of [0.16, 0.33, 0.5, 0.67, 0.84]) {
+      const gy = Math.round(h * frac) + 0.5;
+      context.beginPath();
+      context.moveTo(padX, gy);
+      context.lineTo(w - padX, gy);
+      context.stroke();
+    }
+    for (let c = 0; c <= 8; c++) {
+      const gx = Math.round(padX + (spanW * c) / 8) + 0.5;
+      context.beginPath();
+      context.moveTo(gx, h * 0.1);
+      context.lineTo(gx, h * 0.9);
+      context.stroke();
+    }
+
+    // Center zero axis
+    context.strokeStyle = pal.axis;
+    context.lineWidth = Math.max(1, ratio);
+    context.beginPath();
+    context.moveTo(padX, Math.round(midY) + 0.5);
+    context.lineTo(w - padX, Math.round(midY) + 0.5);
+    context.stroke();
+
+    // Sample both target and player waves
+    const samples = 180;
+    const tgtPts = new Array(samples + 1);
+    const usrPts = new Array(samples + 1);
+    for (let i = 0; i <= samples; i++) {
+      const u = i / samples;
+      const x = padX + u * spanW;
+      tgtPts[i] = [x, midY - waveEval(u, tgt.freq, tgt.amp, tgt.phase, scroll) * ampPx];
+      usrPts[i] = [x, midY - waveEval(u, rState.freq, rState.amp, rState.phase, scroll) * ampPx];
+    }
+
+    // Interference band fill between target and live traces
+    context.save();
+    context.beginPath();
+    for (let i = 0; i <= samples; i++) {
+      if (i === 0) context.moveTo(tgtPts[i][0], tgtPts[i][1]);
+      else context.lineTo(tgtPts[i][0], tgtPts[i][1]);
+    }
+    for (let i = samples; i >= 0; i--) {
+      context.lineTo(usrPts[i][0], usrPts[i][1]);
+    }
+    context.closePath();
+    context.fillStyle = withAlpha(match.allLocked ? pal.good : pal.accent, match.allLocked ? 0.16 : 0.085);
+    context.fill();
+    context.restore();
+
+    // Target reference waveform (bright dashed phosphor trace)
+    context.save();
+    context.strokeStyle = withAlpha(pal.second || pal.hud, match.allLocked ? 0.55 : 0.78);
+    context.lineWidth = 2.0 * ratio;
+    context.setLineDash([7 * ratio, 5 * ratio]);
+    context.beginPath();
+    for (let i = 0; i <= samples; i++) {
+      if (i === 0) context.moveTo(tgtPts[i][0], tgtPts[i][1]);
+      else context.lineTo(tgtPts[i][0], tgtPts[i][1]);
+    }
+    context.stroke();
+    context.setLineDash([]);
+    context.restore();
+
+    // Live player synth waveform (glowing solid trace)
+    const liveColor = match.allLocked ? pal.good : pal.accent;
+    context.save();
+    context.strokeStyle = liveColor;
+    context.lineWidth = (match.allLocked ? 3.2 : 2.5) * ratio;
+    context.shadowColor = liveColor;
+    context.shadowBlur = (match.allLocked ? 18 : 11) * ratio;
+    context.beginPath();
+    for (let i = 0; i <= samples; i++) {
+      if (i === 0) context.moveTo(usrPts[i][0], usrPts[i][1]);
+      else context.lineTo(usrPts[i][0], usrPts[i][1]);
+    }
+    context.stroke();
+    context.restore();
+
+    // Crisp non-overlapping scope corner labels
+    const fSize = Math.max(10, Math.min(13, Math.round(Math.min(w, h) * 0.036)));
+    context.font = '600 ' + fSize + 'px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    context.textBaseline = 'top';
+    context.textAlign = 'left';
+    context.fillStyle = pal.hud;
+    context.globalAlpha = 0.76;
+    context.fillText('--- REF TRACE   ── LIVE SYNTH', padX, 8 * ratio);
+    context.textAlign = 'right';
+    context.fillStyle = match.allLocked ? pal.good : pal.hud;
+    context.globalAlpha = match.allLocked ? 0.96 : 0.78;
+    context.fillText(
+      solved ? 'DECODED' : match.allLocked ? 'PHASE LOCK ' + lockPct + '%' : 'COHERENCE ' + match.coh + '%',
+      w - padX,
+      8 * ratio
+    );
+    context.globalAlpha = 1;
+
+    if (!reducedMotion) {
+      context.fillStyle = 'rgba(0, 0, 0, 0.11)';
+      const step = Math.max(2, Math.round(3 * ratio));
+      for (let sy = 0; sy < h; sy += step) context.fillRect(0, sy, w, Math.max(1, Math.round(ratio * 0.6)));
+    }
+    requestAnimationFrame(tick);
+  };
+  syncSliders();
+  requestAnimationFrame(tick);
+}
+
+function wireEventComplete() {
+  const overlay = document.querySelector('.event-complete-takeover');
+  if (!overlay || overlay.dataset.wired) return;
+  overlay.dataset.wired = '1';
+  const primary = overlay.querySelector('.event-complete-actions button:not(:disabled)');
+  primary?.focus({ preventScroll: true });
+  const onKey = event => {
+    if (!overlay.isConnected) { window.removeEventListener('keydown', onKey); return; }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      window.removeEventListener('keydown', onKey);
+      puzzleAction('event-complete-close', '');
+    }
+  };
+  window.addEventListener('keydown', onKey);
 }
 function planetLogistics(star, planet, atTarget) {
   const availability = { status: '', action: '', founding: false };
@@ -3887,7 +6065,7 @@ function openHomeSystemName(id) {
 function signalActionError(signal) {
   const remote=signal.life==='Territorial';
   if(remote&&state.cargo.materials[1]<1)return 'A remote probe requires 1 crystal aboard.';
-  return signal.kind==='rescue'?'':logistics.cargoError(state,remote?[0,-1,signal.reward[2]]:signal.reward);
+  return '';
 }
 
 function wireOrbitalZoom(canvas,star,photo=null) {
@@ -4244,6 +6422,7 @@ function renderChart() {
     if(attached)planetContacts.set(signal.site,(planetContacts.get(signal.site)??'')+control);
     else markers+=control;
   }
+  let contactTakeover = '';
   const signalCard=activeSignalIndex<0?'':(()=>{
       const index=activeSignalIndex;
       const signal=revealed[index];
@@ -4256,18 +6435,21 @@ function renderChart() {
       const setting=signal.life==='Microbial'
         ? (F.giantBody(scene.body.type)?'Atmospheric sample':'Microscopic sample')+' · '+scene.body.name
         : location;
-      return '<article class="contact-card"><figure><canvas id="signal-art-' + index + '" role="img" aria-label="' + signal.name + ' · ' +
-        setting + '"></canvas><figcaption>' + setting + '</figcaption></figure><div class="signal-row"><div><strong>' +
+      const photo = signalPhotoSrc(signal);
+      if (active) {
+        contactTakeover = contactPanel(signal, false, { setting, photo });
+        return '';
+      }
+      return '<article class="contact-card"><figure class="contact-figure">' +
+        '<img class="contact-photo" src="' + photo + '" alt="' + portEscape(signal.name + ' · ' + setting) + '" referrerpolicy="no-referrer" onerror="this.hidden=true;this.nextElementSibling.hidden=false">' +
+        '<canvas id="signal-art-' + index + '" hidden role="img" aria-label="' + portEscape(signal.name + ' · ' + setting) + '"></canvas>' +
+        '<figcaption>' + setting + '</figcaption></figure><div class="signal-row"><div><strong>' +
         signal.name + '</strong><p>' + signal.site + ' · ' + puzzleLabels[F.signalMode(signal)] +
-        (remote ? ' · Aggressive · Probe costs 1 crystal' : '') + '</p><p>' + materials(signal.reward) + '</p></div>' +
-        (!state.battle && !active && !offer ? button(signal.action, 'signal-open', signal.id,
-          signalActionError(signal)) : '') + '</div>' +
-        (offer ? rescueDecision(offer) : active ? contactPanel(signal) : '') + '</article>';
+        (remote ? ' · Aggressive · Probe costs 1 crystal' : '') + '</p><p>Variable salvage &amp; credits</p></div>' +
+        (!state.battle && !offer ? button(signal.action, 'signal-open', signal.id,
+          signalActionError(signal), 'class="primary"') : '') + '</div>' +
+        (offer ? rescueDecision(offer) : '') + '</article>';
   })();
-  const faintConsole=faintMarker&&puzzle?.mode==='faint'?spectrumPanel(star,'faint'):'';
-  const signalLayer=markers+faintMarker+(signalCard
-    ? '<div class="orbital-signal-card"><button type="button" data-orbital-dismiss aria-label="Close contact" title="Close contact">×</button>'+signalCard+'</div>'
-    : faintConsole?'<div class="orbital-tuning orbital-faint-tuning">'+faintConsole+'</div>':'');
   let combat = '';
   if (surveyed && star.encounter) {
     const cleared = (state.victories || []).includes(star.id);
@@ -4279,6 +6461,10 @@ function renderChart() {
       const hullMax=F.modules.stats(state).hull;
       const hint=(star.encounter==='Alien'?'Bioship · its plating regrows, so keep hitting one side.':
         'Shielded raider · drop its shield, then work on its weakest plating.')+' W/S thrust, A/D turn, Q/E strafe, aim with the mouse.';
+      if (atTarget && !state.battle && !tracked && puzzle?.mode === 'patrol') {
+        const patrolPhoto = star.encounter === 'Alien' ? signalPhotos['patrol-alien'] : signalPhotos['patrol-pirate'];
+        contactTakeover = contactPanel(F.patrolSignal(star), true, { setting: star.encounter + ' patrol · ' + star.name, photo: patrolPhoto });
+      }
       combat = '<div class="combat"><h3>' + star.encounter + ' patrol</h3><p class="detail-note">Weak to ' + enemy.weak +
         ' · resists ' + enemy.resist + '</p>' + (battle ?
           '<div class="battle-meter"><label>Hull <strong>' + battle.hull + '/'+hullMax+'</strong><progress max="'+hullMax+'" value="' + battle.hull +
@@ -4286,10 +6472,20 @@ function renderChart() {
           button('Launch into combat', 'combat-open', star.id, '', 'class="primary"') + button('Disengage', 'retreat', '') + '</div>' :
           atTarget && !state.battle ? tracked ? '<div class="actions">' +
             button('Engage patrol', 'engage', '', state.scoop ? 'Fuel collection in progress.' : state.weapon===null?'Install a weapon first.':'') + '</div>' :
-            puzzle?.mode === 'patrol' ? contactPanel(F.patrolSignal(star), true) :
-              '<div class="actions">' + button('Track patrol', 'puzzle-open', 'patrol') + '</div>' : '') + '</div>';
+            '<div class="actions">' + button('Track patrol', 'puzzle-open', 'patrol') + '</div>' : '') + '</div>';
     }
   }
+  const completeOverlay = !contactTakeover && atTarget && !state.battle && completedEvent && completedEvent.systemId === star.id
+    ? eventCompletePanel(completedEvent)
+    : '';
+  const faintConsole=faintMarker&&puzzle?.mode==='faint'?spectrumPanel(star,'faint'):'';
+  const signalLayer=markers+faintMarker+(contactTakeover
+    ? contactTakeover
+    : completeOverlay
+      ? completeOverlay
+      : signalCard
+        ? '<div class="orbital-signal-card"><button type="button" data-orbital-dismiss aria-label="Close contact" title="Close contact">×</button>'+signalCard+'</div>'
+        : faintConsole?'<div class="orbital-tuning orbital-faint-tuning">'+faintConsole+'</div>':'');
 
   const bookmark=button(bookmarkIcon(!bookmarked,bookmarked),bookmarked?'open-bookmarks':'bookmark-add',star.id,'',
     'class="bookmark-control" aria-label="'+(bookmarked?'Manage bookmarks':'Add bookmark')+'" title="'+
@@ -4364,6 +6560,8 @@ function renderChart() {
   showDiscoveryCredit(star.id);
   wireSpectrum(star);
   wireRemoteSurvey(star);
+  wireContactPuzzle(star);
+  wireEventComplete();
   wireCoreTuning();
   const objects=orbitalFocus&&surveyed?orbitalObjects(star):null;
   const photoDialog=document.querySelector('dialog.orbital-photo');
@@ -5022,11 +7220,11 @@ function renderLibrary() {
   const signals = entries('Signals and secrets', 'Investigate individual sites after a system scan.', Object.values(F.signalTypes)
       .map(info => [info.name, info.action, materials(info.reward)]));
   const scanners = entries('Scanner modes', 'Routine surveys and contact investigations use the same console.', [
-      ['Spectrum tuning', 'Drag the tuner to follow a drifting frequency. Inside the band the lock climbs to 100%; drift out and it falls back to 0%. Used for system surveys and faint contacts.'],
-      ['Probe triangulation', 'Cross two probe bearings to locate wrecks and caches.'],
-      ['Echo tracking', 'Lock two directional returns to follow biosignatures or patrols.'],
-      ['Signal reconstruction', 'Join overlapping strips to decode beacons and anomalies.'],
-      ['Spectral Survey', 'Match spectral lines to classify a primary object up to ' + F.deepScanner.range + ' ly away.'],
+      ['Spectrum tuning', 'Sweep the multi-band signature analyzer across Signals, Rocky, Giants, and Stellar peaks to illuminate each planetary group in real time. Used for system surveys and faint contacts.'],
+      ['Probe triangulation', 'Drop three orbital range buoys on the sector chart, drag to refine their arcs, and click where all three rings intersect.'],
+      ['Echo tracking', 'Watch the automatic sonar pings reveal the echo bounce, slide the compass beam onto it, and hold steady to scan two bearings.'],
+      ['Signal reconstruction', 'Tune Frequency, Amplitude, and Phase on the dual-trace oscilloscope until your live waveform locks onto the dashed reference trace.'],
+      ['Spectral Survey', 'Drag across the precision tracking scope to ride a remote star’s drifting emission beam across 3 lock checkpoints up to ' + F.deepScanner.range + ' ly away. Holding dead-center engages up to 2× lock boost.'],
     ]);
   const fuel = entries('Fuel collection', 'Survey the system before collecting fuel. Fitted modules determine available methods and speed.', [
       ['Gas skimming', 'Collect hydrogen from gas and ice giants.', '15 / 30 / 45 fuel/min with Field Skimmer / Corona Siphon / Abyssal Tap'],
@@ -5290,6 +7488,11 @@ function renderActiveView(){
 }
 
 async function puzzleAction(action, value) {
+  if (action === 'event-complete-close') {
+    completedEvent = null;
+    renderChart();
+    return true;
+  }
   if (action === 'puzzle-close') {
     const trigger = puzzle.mode === 'contact' ? 'signal-open' : 'puzzle-open';
     const triggerValue = puzzle.id ?? puzzle.mode;
@@ -5299,11 +7502,27 @@ async function puzzleAction(action, value) {
     return true;
   }
   if (action === 'puzzle-open' || action === 'signal-open') {
+    completedEvent = null;
     puzzle = action === 'puzzle-open' ? { mode: value } : { mode: 'contact', id: value };
     // Patrol tracker (Combat 15): the first bearing starts locked.
     if (value === 'patrol' && globalThis.FrontierCareer?.has(state, 'patrol-tracker')) puzzle.locks = [F.signalPuzzle(state.seed, F.patrolSignal(F.originFor(state))).bearings[0]];
+  } else if (action === 'contact-debug-skip') {
+    if (!F.debugMode(state) || commandBusy) return true;
+    const record = F.originFor(state);
+    const isPatrol = puzzle?.mode === 'patrol';
+    const signal = isPatrol ? F.patrolSignal(record) : worldStore.surveyed(state.seed, record).signals.find(s => s.id === (puzzle?.id ?? value));
+    if (!signal) return true;
+    const task = F.signalPuzzle(state.seed, signal);
+    FlightAudio.play('lock');
+    if (await change({ type: isPatrol ? 'track' : 'investigate', target: signal.id, proof: String(task.answer) })) {
+      const next = $('inspect').querySelector('button:not(:disabled)');
+      (next || $('node-' + selected))?.focus({ preventScroll: true });
+    }
+    return true;
   } else if (action === 'probe-ping') {
     puzzle.pings = Number(value);
+  } else if (action === 'probe-reset') {
+    puzzle.buoys = [];
   } else if (action === 'echo-aim') {
     puzzle.bearing = Number(value);
   } else if (action === 'echo-lock') {
@@ -5317,6 +7536,7 @@ async function puzzleAction(action, value) {
       $('puzzle-status').textContent = 'Weak echo. Aim for a 100% return.';
       return true;
     }
+    FlightAudio.play('lock');
     if (puzzle.locks.length) {
       change({ type: isPatrol ? 'track' : 'investigate', target: signal.id, proof: [puzzle.locks[0], bearing].join(',') });
       document.querySelector('[data-action=engage]')?.focus({ preventScroll: true });
@@ -5325,6 +7545,10 @@ async function puzzleAction(action, value) {
     puzzle.locks.push(bearing);
   } else if (action === 'strip-add') {
     (puzzle.strips ??= []).push(Number(value));
+  } else if (action === 'strip-remove') {
+    if (Array.isArray(puzzle.strips)) puzzle.strips.splice(Number(value), 1);
+  } else if (action === 'strip-reset') {
+    puzzle.strips = [];
   } else if (action === 'strip-undo') {
     puzzle.strips.pop();
   } else if (['probe-answer', 'strip-answer'].includes(action)) {
@@ -5339,10 +7563,10 @@ async function puzzleAction(action, value) {
   }
   renderChart();
   const keepFocus = document.querySelector('[data-action="' + action + '"][data-value="' + value + '"]:not(:disabled)');
-  const panel = $('puzzle-status').closest('.scan-console');
-  const next = keepFocus || panel.querySelector('input, button:not(:disabled)');
+  const panel = $('puzzle-status')?.closest('.scan-console');
+  const next = keepFocus || panel?.querySelector('input, button:not(:disabled)');
   next?.focus();
-  if (action === 'echo-lock') $('puzzle-status').textContent = 'First bearing logged. Sweep again for the second return.';
+  if (action === 'echo-lock' && $('puzzle-status')) $('puzzle-status').textContent = 'First bearing logged. Sweep again for the second return.';
   return true;
 }
 const debugNameJump = $('debug-name-jump');
