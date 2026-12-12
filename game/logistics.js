@@ -38,7 +38,7 @@
     const hulls = [
       { name:'Pathfinder',role:'Scout',cells:4,hull:40,slots:1,efficiency:1,time:360000,cost:[55,26,0],parts:1 },
       , // Retired hull ID 1. Keep later IDs stable for saves and licenses.
-      { name:'Bulk Hauler',role:'Freighter',cells:12,hull:44,slots:3,efficiency:1.1,time:1080000,cost:[155,90,18],parts:3,range:-2 },
+      { name:'Bulk Hauler',role:'Freighter',cells:16,fixedCargoCells:4,frameMass:15,hull:44,slots:3,efficiency:1.1,time:1080000,cost:[155,90,18],parts:3,range:-2 },
       { name:'Vanguard',role:'Combat escort',cells:8,hull:60,slots:1,efficiency:.85,time:1200000,cost:[170,90,24],parts:3,shield:4 },
       { name:'Bastion',role:'Battleship',cells:8,hull:104,slots:2,efficiency:.65,time:1800000,cost:[295,180,52],parts:5,shield:12,range:-4 },
     ];

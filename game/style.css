@@ -2668,6 +2668,7 @@ html[data-cockpit=claude] {
 .ship-workbench .bay-rename{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
 .ship-workbench .bay-rename input{min-width:0;width:13rem;max-width:100%}
 .ship-workbench .bay-rename button{padding:.4rem .6rem}
+.ship-workbench .ship-deck[data-frame=bulk-hauler] .ship-deck-grid{height:calc(var(--deck-rows) * 6.25%)}
 .ship-workbench .ship-deck-grid{gap:clamp(2px,.55cqh,4px)}
 .ship-workbench .ship-equipment-cells{min-height:clamp(22px,5.6cqh,39px)}
 .ship-workbench .ship-equipment-bay[data-width="1"] .ship-equipment-cells{width:min(100%,5.6cqh);min-height:0}

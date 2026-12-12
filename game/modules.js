@@ -1,7 +1,7 @@
 (function (root) {
   function attach(F) {
     const categories = { cargo:'Cargo', drive:'Jump drive', power:'Power Cell', weapon:'Weaponry', largeWeapon:'Large weapons', scoop:'Scoop', shield:'Shield Generator', survey:'Survey Array', passenger:'Passenger Bay', countermeasure:'Countermeasures' };
-    const cells = 12;
+    const cells = 16;
     const equipmentKinds=['drive','power','scoop','shield','survey','countermeasure'];
     const equipmentWidths=[[1,2,2,1,1,1],[2,3,2,2,1,1],[3,4,2,2,2,2]];
     const specs = {
@@ -178,11 +178,12 @@
       const base = F.logistics.hulls[frame];
       const own = contribution(assemblyOf(subject)), preset = presetTotals[frame];
       const delta = key => own[key] - preset[key];
+      const mass = own.mass + (base.frameMass || 0);
       return { ...base, frame,
-        cells:Math.min(base.cells, own.cells), hull:Math.max(10, base.hull + delta('hull')), slots:Math.max(1, base.slots + delta('slots')),
+        cells:Math.min(base.cells, own.cells + (base.fixedCargoCells || 0)), hull:Math.max(10, base.hull + delta('hull')), slots:Math.max(1, base.slots + delta('slots')),
         shield:Math.max(0, (base.shield || 0) + delta('shield')), efficiency:Math.round((base.efficiency + delta('efficiency')) * 100) / 100,
         range:(base.range || 0) + delta('range') + Math.round((preset.mass - own.mass) / 10),
-        mass:own.mass, thrust:own.thrust, agility:Math.round(own.thrust / own.mass * 100) / 100 };
+        mass, thrust:own.thrust, agility:Math.round(own.thrust / mass * 100) / 100 };
     }
     const progress = (state, kind) => kind === 'victories' ? (state.victories?.length || 0) : F.surveys(state).length;
     function paintUnlocked(state, entry) { return !entry?.unlock || progress(state, entry.unlock[0]) >= entry.unlock[1]; }
@@ -289,6 +290,11 @@
     }
     function layout(subject) {
       let current = subject.layout || legacy(subject);
+      // The fourth cargo row takes the old equipment addresses. Shift saved sockets once, on every hull.
+      if(current.equipmentLayout && !current.equipmentStart){
+        current={...current,equipmentStart:cells,grid:current.grid.map(item=>
+          item.at>=12 ? {...item,at:item.at+cells-12} : item)};
+      }
       const driveBay=equipmentBays(subject)[0];
       if(driveBay.width===1&&current.grid.some(item=>item.kind==='drive'&&item.at===driveBay.start&&spec(item).size>1&&!item.legacyDriveFootprint)){
         current={...current,grid:current.grid.map(item=>item.kind==='drive'&&item.at===driveBay.start&&spec(item).size>1?
@@ -338,7 +344,7 @@
         // Keep pre-existing equipment that exceeds the new capacity in its original cell until moved.
         return {...item,legacySocket:true};
       });
-      return fitCargoDeck(subject,{...current,grid,equipmentLayout:true});
+      return fitCargoDeck(subject,{...current,grid,equipmentLayout:true,equipmentStart:cells});
     }
     function fitCargoDeck(subject,current){
       if(current.cargoDeckLayout)return current;
