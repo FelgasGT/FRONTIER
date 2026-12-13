@@ -156,32 +156,375 @@ const ShipCombat = (() => {
   }
 
   // ---------- Sound ----------
+  // Every combat sound is built here from oscillators and noise and runs through one mix: a compressor keeps a big
+  // fight from clipping, and a short dark tail gives the sounds some room. Sounds sit where they happen on screen:
+  // panned left or right, and quieter the further they are from the middle of the view. Engines and beams are held
+  // voices that follow their ship from frame to frame.
   const Sound = (() => {
-    let ctx = null, out = null;
+    let ctx = null, out = null, verb = null, shaper = null, voices = 0, tick = 0, listening = false;
+    const buf = {}, gate = new Map(), held = new Map(), ear = { x: 0, y: 0, scale: 1, half: 640 };
     const allowed = () => { try { return localStorage.getItem('frontier.audio.enabled') !== 'false'; } catch { return true; } };
+    const jitter = () => 1 + (Math.random() - .5) * .08;
     function init() {
-      if (ctx || !allowed()) return;
+      if (ctx) { if (ctx.state === 'suspended' && !document.hidden) ctx.resume().catch(() => {}); return; }
+      if (!allowed()) return;
       const A = globalThis.AudioContext || globalThis.webkitAudioContext;
       if (!A) return;
-      ctx = new A(); out = ctx.createGain(); out.gain.value = .35; out.connect(ctx.destination);
+      try { ctx = new A(); } catch { ctx = null; return; }
+      const squeeze = ctx.createDynamicsCompressor();
+      squeeze.threshold.value = -18; squeeze.knee.value = 12; squeeze.ratio.value = 5; squeeze.attack.value = .002; squeeze.release.value = .22;
+      squeeze.connect(ctx.destination);
+      out = ctx.createGain(); out.gain.value = .42; out.connect(squeeze);
+      for (const kind of ['white', 'pink', 'brown']) buf[kind] = noiseBuffer(kind, 2);
+      shaper = new Float32Array(1024).map((_, i) => Math.tanh(2.5 * (i / 1023 * 2 - 1)) / Math.tanh(2.5));
+      verb = ctx.createConvolver(); verb.buffer = room(1.7);
+      const wet = ctx.createGain(); wet.gain.value = .35; verb.connect(wet); wet.connect(out);
+      // A tab out of sight goes quiet rather than droning on.
+      if (!listening && typeof document !== 'undefined') {
+        listening = true;
+        document.addEventListener('visibilitychange', () => {
+          if (!ctx || ctx.state === 'closed') return;
+          if (document.hidden) ctx.suspend().catch(() => {}); else ctx.resume().catch(() => {});
+        });
+      }
     }
+    function noiseBuffer(kind, secs) {
+      const n = Math.floor(ctx.sampleRate * secs), b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0);
+      let b0 = 0, b1 = 0, b2 = 0, last = 0;
+      for (let i = 0; i < n; i++) {
+        const w = Math.random() * 2 - 1;
+        if (kind === 'white') d[i] = w;
+        else if (kind === 'pink') { b0 = .99765 * b0 + w * .099046; b1 = .963 * b1 + w * .2965164; b2 = .57 * b2 + w * 1.0526913; d[i] = (b0 + b1 + b2 + w * .1848) * .25; }
+        else { last = (last + .02 * w) / 1.02; d[i] = last * 3.5; }
+      }
+      return b;
+    }
+    // The room: a stereo burst of noise that darkens as it dies away.
+    function room(secs) {
+      const n = Math.floor(ctx.sampleRate * secs), b = ctx.createBuffer(2, n, ctx.sampleRate);
+      for (let ch = 0; ch < 2; ch++) {
+        const d = b.getChannelData(ch);
+        let lp = 0;
+        for (let i = 0; i < n; i++) { const t = i / n; lp += (Math.random() * 2 - 1 - lp) * (.55 - .5 * t); d[i] = lp * (1 - t) ** 3 * .5; }
+      }
+      return b;
+    }
+    // Where the camera is, so sounds can be placed against it.
+    function listen(x, y, scale, half) { ear.x = x; ear.y = y; ear.scale = scale || 1; ear.half = half || 640; }
+    // Full level near the middle of the view, falling away past the screen edge; panned with the side it is on.
+    function place(x, y) {
+      if (x == null || y == null) return { level: 1, pan: 0 };
+      const dx = (x - ear.x) * ear.scale, dy = (y - ear.y) * ear.scale, d = Math.hypot(dx, dy) / ear.half;
+      return { level: 1 / (1 + Math.max(0, d - .35) ** 2 * 1.6), pan: clamp(dx / ear.half, -1, 1) * .75 };
+    }
+    function env(p, t, a, d, peak) { p.setValueAtTime(.0001, t); p.exponentialRampToValueAtTime(Math.max(.0002, peak), t + a); p.exponentialRampToValueAtTime(.0001, t + Math.max(d, a + .005)); }
+    // A pitched partial gliding f0→f1, rising over `a` seconds and dying away by `d`.
+    function osc(dest, type, f0, f1, t, d, peak, a = .003) {
+      const o = ctx.createOscillator(), e = ctx.createGain();
+      o.type = type; o.frequency.setValueAtTime(f0, t);
+      if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(10, f1), t + d);
+      env(e.gain, t, a, d, peak);
+      o.connect(e); e.connect(dest); o.start(t); o.stop(t + d + .05);
+    }
+    // Filtered noise (white, pink or brown), the filter sweeping f0→f1.
+    function hiss(dest, kind, type, f0, f1, q, t, d, peak, a = .002) {
+      const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), e = ctx.createGain();
+      s.buffer = buf[kind]; s.loop = true;
+      f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t);
+      if (f1 !== f0) f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + d);
+      env(e.gain, t, a, d, peak);
+      s.connect(f); f.connect(e); e.connect(dest); s.start(t, Math.random() * 1.5); s.stop(t + d + .05);
+    }
+    // Soft clipping for weight: a node to feed, driven `drive` times into the curve.
+    function grit(dest, drive = 2) {
+      const pre = ctx.createGain(), w = ctx.createWaveShaper(), post = ctx.createGain();
+      pre.gain.value = drive; w.curve = shaper; post.gain.value = .8 / Math.sqrt(drive);
+      pre.connect(w); w.connect(post); post.connect(dest);
+      return pre;
+    }
+    function lowpass(dest, f, q = .7) { const l = ctx.createBiquadFilter(); l.type = 'lowpass'; l.frequency.value = f; l.Q.value = q; l.connect(dest); return l; }
+    // One sound's own level and pan, into the mix and the room. Null when it would be too faint to hear or the mix is
+    // already crowded.
+    function voice(o, dur, wet = .25) {
+      const at = o.at || place(o.x, o.y), level = (o.v ?? 1) * at.level;
+      if (level < .015 || voices >= 40) return null;
+      const g = ctx.createGain(); g.gain.value = level;
+      let tail = g;
+      if (ctx.createStereoPanner) { tail = ctx.createStereoPanner(); tail.pan.value = at.pan; g.connect(tail); }
+      tail.connect(out);
+      const send = ctx.createGain(); send.gain.value = wet; tail.connect(send); send.connect(verb);
+      voices++; setTimeout(() => { voices = Math.max(0, voices - 1); }, (dur + .2) * 1000);
+      return g;
+    }
+
+    // The sounds. `k` is a size or grade where one matters; `o.own` marks a sound on the listener's own ship.
+    const RECIPES = {
+      // Pulse laser turret: a bright zap that drops fast, lower on the bigger grades.
+      laser: { gain: 4.5, fire: true, gap: .03, dur: .2, make(v, t, k) {
+        const p = jitter() * (1 - .08 * k), bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass'; bp.frequency.value = 2200 * p; bp.Q.value = .8; bp.connect(v);
+        osc(bp, 'sawtooth', 1900 * p, 380 * p, t, .11, .55);
+        osc(bp, 'square', 1420 * p, 300 * p, t, .09, .22);
+        osc(v, 'sine', 3200 * p, 1200 * p, t, .05, .14);
+        hiss(v, 'white', 'highpass', 5000, 5000, .7, t, .02, .2);
+      } },
+      // Autocannon turret: a punchy report with a breech click and a short rattle.
+      cannon: { fire: true, gap: .03, dur: .4, make(v, t) {
+        const p = jitter(), gr = grit(v, 3);
+        osc(gr, 'sine', 160 * p, 46, t, .2, .9, .002);
+        hiss(gr, 'brown', 'lowpass', 2400, 300, .7, t, .16, .9);
+        hiss(v, 'white', 'bandpass', 1800 * p, 700, 1.2, t, .07, .45);
+        osc(v, 'square', 2600 * p, 2400, t, .012, .12);
+        hiss(v, 'pink', 'bandpass', 900, 500, 2, t + .05, .28, .1, .02);
+      } },
+      // Rail cannon: a supersonic crack, a heavy shove through the hull and the barrel ringing after.
+      rail: { fire: true, gap: .05, dur: 1.1, wet: .45, make(v, t) {
+        const p = jitter(), gr = grit(v, 4);
+        osc(v, 'sawtooth', 5200 * p, 900, t, .06, .18);
+        hiss(v, 'white', 'highpass', 3200, 1800, .7, t, .07, .7);
+        osc(gr, 'sine', 120 * p, 30, t, .5, 1, .002);
+        hiss(gr, 'brown', 'lowpass', 1600, 120, .7, t, .7, .9, .004);
+        osc(v, 'sine', 1170 * p, 1150 * p, t + .01, .6, .05);
+        osc(v, 'sine', 1747 * p, 1730 * p, t + .01, .45, .035);
+      } },
+      // Flak scattergun: a deep blast with pellets cracking off.
+      scatter: { fire: true, gap: .05, dur: .6, make(v, t) {
+        const p = jitter(), gr = grit(v, 3);
+        osc(gr, 'sine', 140 * p, 40, t, .25, .9);
+        hiss(gr, 'brown', 'lowpass', 3000, 250, .7, t, .3, 1);
+        hiss(v, 'white', 'bandpass', 2200, 800, .8, t, .1, .5);
+        for (let i = 0; i < 5; i++) hiss(v, 'white', 'highpass', 3500, 3500, .7, t + .02 + Math.random() * .08, .02, .16);
+      } },
+      // Disruptor: a warbling ion pulse.
+      disrupt: { gain: 2, fire: true, gap: .04, dur: .4, make(v, t) {
+        const p = jitter(), o = ctx.createOscillator(), m = ctx.createOscillator(), depth = ctx.createGain(), e = ctx.createGain();
+        o.type = 'sine'; o.frequency.setValueAtTime(880 * p, t); o.frequency.exponentialRampToValueAtTime(160, t + .28);
+        m.type = 'sine'; m.frequency.value = 43; depth.gain.setValueAtTime(420, t); depth.gain.exponentialRampToValueAtTime(30, t + .28);
+        m.connect(depth); depth.connect(o.frequency); env(e.gain, t, .004, .3, .45); o.connect(e); e.connect(v);
+        o.start(t); m.start(t); o.stop(t + .35); m.stop(t + .35);
+        hiss(v, 'white', 'bandpass', 2600, 900, 3, t, .18, .22);
+      } },
+      // Bile spitter: a wet spit and a pop.
+      acid: { gain: 4, fire: true, gap: .04, dur: .3, make(v, t) {
+        const p = jitter();
+        hiss(v, 'pink', 'bandpass', 380 * p, 1600 * p, 5, t, .2, .8, .01);
+        osc(v, 'sine', 240 * p, 110, t, .12, .3);
+        osc(v, 'sine', 520 * p, 900, t + .05, .07, .12);
+      } },
+      // Spore mortar: a hollow thump as the pod leaves.
+      spore: { fire: true, gap: .05, dur: .5, make(v, t) {
+        const p = jitter();
+        osc(grit(v, 2), 'sine', 180 * p, 55, t, .35, .8);
+        hiss(v, 'brown', 'lowpass', 700, 200, 1, t, .3, .6);
+        osc(v, 'triangle', 420 * p, 260, t + .04, .18, .12);
+      } },
+      // Chain Bumper: the ram's head slamming home, with a clang of plate.
+      ram: { fire: true, gap: .06, dur: 1, wet: .4, make(v, t) {
+        const p = jitter(), gr = grit(v, 3);
+        osc(gr, 'sine', 110 * p, 38, t, .3, 1);
+        hiss(gr, 'brown', 'lowpass', 1800, 200, 1, t, .25, .9);
+        for (const [f, d, a] of [[318, .9, .12], [497, .7, .09], [811, .55, .07], [1263, .4, .05], [1977, .25, .035]]) osc(v, 'sine', f * p, f * p * .985, t, d, a);
+        hiss(v, 'white', 'bandpass', 3000, 1200, 2, t, .08, .35);
+      } },
+      // Mining laser.
+      mine: { gain: 12, fire: true, gap: .03, dur: .14, make(v, t) {
+        const p = jitter();
+        osc(v, 'sawtooth', 2400 * p, 1100, t, .08, .14);
+        hiss(v, 'white', 'highpass', 4200, 4200, .7, t, .05, .1);
+      } },
+      // Missile: the kick off the rail, then the motor lighting and pulling away.
+      missile: { gap: .06, dur: 1, wet: .35, make(v, t) {
+        const p = jitter();
+        osc(grit(v, 2), 'sine', 90 * p, 40, t, .22, .8);
+        hiss(v, 'white', 'bandpass', 350, 2400, 1.1, t, .85, .55, .06);
+        hiss(v, 'brown', 'lowpass', 900, 300, .7, t, .6, .5, .02);
+      } },
+      // Barb swarm: a ripple of chirps as the barbs leave.
+      barbs: { gain: 2.5, gap: .08, dur: .5, make(v, t) {
+        for (let i = 0; i < 4; i++) {
+          const p = jitter();
+          osc(v, 'sine', 2000 * p, 3400 * p, t + i * .045, .07, .14);
+          hiss(v, 'white', 'highpass', 4500, 4500, .7, t + i * .045, .05, .1);
+        }
+      } },
+      // A beam lighting up.
+      beamOn: { gain: 3, gap: .05, dur: .3, make(v, t) {
+        osc(v, 'sawtooth', 220, 880, t, .16, .25, .01);
+        hiss(v, 'white', 'bandpass', 1200, 4200, 3, t, .18, .2, .01);
+      } },
+      // Energy shield taking a hit: a glassy ring across the bubble and a push felt through the emitters.
+      shield: { gain: 2, gap: .035, dur: .5, wet: .4, level: (k, own) => own ? 1 : .8, make(v, t, k, o) {
+        const p = jitter() * (o.own ? .8 : 1);
+        osc(v, 'sine', 640 * p, 420 * p, t, .32, .4, .004);
+        osc(v, 'sine', 1290 * p, 860 * p, t, .22, .14, .004);
+        osc(v, 'triangle', 2580 * p, 2100 * p, t, .12, .06);
+        hiss(v, 'white', 'bandpass', 3400 * p, 2200 * p, 8, t, .25, .35, .004);
+        osc(v, 'sine', 90, 60, t, .18, o.own ? .35 : .15);
+      } },
+      // Shield collapsing: the emitters arcing and dying.
+      overload: { gap: .2, dur: 1.4, wet: .5, make(v, t) {
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass'; bp.Q.value = 3; bp.frequency.setValueAtTime(2400, t); bp.frequency.exponentialRampToValueAtTime(180, t + 1); bp.connect(v);
+        osc(bp, 'sawtooth', 900, 50, t, 1.1, .7, .005);
+        osc(bp, 'sawtooth', 912, 48, t, 1.1, .5, .005);
+        for (let i = 0; i < 9; i++) hiss(v, 'white', 'highpass', 2500, 2500, .7, t + Math.random() * .8, .03, .3);
+        osc(grit(v, 2), 'sine', 70, 26, t, .7, .7);
+      } },
+      shieldUp: { gap: .1, dur: .5, level: (k, own) => own ? 1 : .5, make(v, t) {
+        osc(v, 'sine', 180, 620, t, .4, .3, .08);
+        osc(v, 'triangle', 360, 1240, t, .35, .08, .08);
+        hiss(v, 'white', 'bandpass', 900, 3600, 5, t, .4, .12, .1);
+      } },
+      shieldDown: { gain: 2, gap: .1, dur: .45, level: (k, own) => own ? 1 : .5, make(v, t) {
+        osc(v, 'sine', 620, 160, t, .35, .3, .01);
+        osc(v, 'triangle', 1240, 320, t, .3, .07, .01);
+      } },
+      // Armour plating hit: a metallic clank.
+      armor: { gain: 2.5, gap: .03, dur: .4, level: (k, own) => own ? 1 : .75, make(v, t, k, o) {
+        const p = jitter() * (o.own ? .75 : 1);
+        hiss(v, 'white', 'bandpass', 2600 * p, 1500 * p, 2.5, t, .07, .55);
+        for (const [f, d, a] of [[1430, .25, .07], [2210, .18, .05], [3170, .12, .03]]) osc(v, 'sine', f * p, f * p * .99, t, d, a);
+        osc(grit(v, 2), 'sine', 200 * p, 80, t, .1, o.own ? .6 : .35);
+      } },
+      // Bare hull hit: a tearing crunch; on your own ship the frame groans too.
+      hull: { gap: .04, dur: .9, level: (k, own) => own ? 1 : .6, make(v, t, k, o) {
+        const p = jitter() * (o.own ? .8 : 1), gr = grit(v, 4);
+        hiss(gr, 'brown', 'lowpass', 1400 * p, 160, .8, t, .35, 1);
+        osc(gr, 'sine', 120 * p, 36, t, .35, .9);
+        hiss(v, 'white', 'bandpass', 1800, 700, 1.5, t, .12, .35);
+        if (o.own) osc(lowpass(v, 320), 'sawtooth', 62, 48, t + .06, .7, .25, .1);
+      } },
+      // Two hulls ramming.
+      crunch: { gap: .1, dur: .9, wet: .4, make(v, t) {
+        const gr = grit(v, 4);
+        hiss(gr, 'brown', 'lowpass', 900, 120, .7, t, .5, 1);
+        osc(gr, 'sine', 70, 30, t, .5, .9);
+        for (const [f, d, a] of [[211, .8, .04], [347, .6, .03], [563, .45, .025]]) osc(v, 'sawtooth', f, f * .92, t, d, a);
+      } },
+      // An explosion, `k` its size: a pressure thump, the fireball, crackling debris and a rumble after.
+      boom: { gap: .02, dur: k => .6 + 1.6 * Math.min(2, k), wet: .55, level: k => clamp(.45 + .35 * k, .4, 1.1), make(v, t, k) {
+        const s = clamp(k, .2, 2.2), p = jitter() / Math.sqrt(s), d = .5 + .9 * s, gr = grit(v, 3);
+        osc(gr, 'sine', 80 * p, 22, t, d * .9, 1, .004);
+        hiss(gr, 'brown', 'lowpass', 2400 * p, 90, .7, t, d * 1.2, 1, .003);
+        hiss(v, 'white', 'bandpass', 3000 * p, 600, .9, t, .12, .5);
+        for (let i = 0; i < 6 + 6 * s; i++) hiss(v, 'white', 'bandpass', 900 + Math.random() * 2300, 800, 4, t + .05 + Math.random() * d * .7, .03 + Math.random() * .04, .1 + .25 * Math.random());
+        hiss(v, 'pink', 'lowpass', 500, 140, .7, t + .1, d * 1.4, .3, .15);
+      } },
+      // Boost: the drive kicking in under a rising roar.
+      boost: { gap: .15, dur: .9, wet: .35, level: (k, own) => own ? 1 : .6, make(v, t) {
+        osc(grit(v, 2), 'sine', 46, 120, t, .45, .9, .02);
+        hiss(v, 'white', 'bandpass', 300, 3800, 1.2, t, .7, .6, .05);
+        hiss(v, 'brown', 'lowpass', 600, 1400, .7, t, .5, .5, .02);
+      } },
+      // Boost cutting out on an empty bank: the drive sputtering.
+      boostOut: { gain: 2.5, gap: .3, dur: .6, make(v, t) {
+        for (let i = 0; i < 4; i++) hiss(v, 'brown', 'lowpass', 900, 300, 1, t + i * .09 + Math.random() * .03, .07, .6);
+        osc(v, 'sawtooth', 220, 70, t, .35, .06);
+      } },
+    };
+    function play(name, o = {}) {
+      if (!ctx || ctx.state === 'closed') return;
+      const r = RECIPES[name];
+      if (!r) return;
+      // The same sound twice within a few milliseconds adds nothing but noise.
+      const now = ctx.currentTime, key = name + (o.own ? '*' : '');
+      if (now - (gate.get(key) ?? -9) < r.gap) return;
+      gate.set(key, now);
+      const k = o.k ?? 1, dur = typeof r.dur === 'function' ? r.dur(k) : r.dur;
+      const v = voice({ ...o, v: (o.v ?? 1) * (r.gain || 1) * (r.level ? r.level(k, o.own) : 1) * (r.fire && !o.own ? .6 : 1) }, dur, r.wet);
+      if (v) r.make(v, now + .004, k, o);
+    }
+
+    // Held voices. `chain` is a held voice's own level and pan, eased from frame to frame.
+    function chain(wet) {
+      const inp = ctx.createGain(), g = ctx.createGain();
+      g.gain.value = 0; inp.connect(g);
+      let tail = g;
+      if (ctx.createStereoPanner) { tail = ctx.createStereoPanner(); g.connect(tail); }
+      tail.connect(out);
+      const send = ctx.createGain(); send.gain.value = wet; tail.connect(send); send.connect(verb);
+      return {
+        in: inp,
+        level(v, pan) { const n = ctx.currentTime; g.gain.setTargetAtTime(v, n, .06); if (tail.pan) tail.pan.setTargetAtTime(pan, n, .06); },
+        fade() { g.gain.setTargetAtTime(0, ctx.currentTime, .08); },
+      };
+    }
+    function loopNoise(dest, kind, type, f, q) {
+      const s = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), gn = ctx.createGain();
+      s.buffer = buf[kind]; s.loop = true; fl.type = type; fl.frequency.value = f; fl.Q.value = q; gn.gain.value = 0;
+      s.connect(fl); fl.connect(gn); gn.connect(dest); s.start(ctx.currentTime, Math.random() * 1.5);
+      return { src: s, f: fl.frequency, g: gn.gain };
+    }
+    // An engine: a low rumble and a hiss that open up with the throttle, and a roar and sub-bass under boost.
+    function engineVoice() {
+      const bus = chain(.15), rumble = loopNoise(bus.in, 'brown', 'lowpass', 200, .8), air = loopNoise(bus.in, 'pink', 'bandpass', 800, .8),
+        roar = loopNoise(bus.in, 'white', 'bandpass', 1500, .7), sub = ctx.createOscillator(), sg = ctx.createGain();
+      sub.type = 'sine'; sub.frequency.value = 46; sg.gain.value = 0; sub.connect(sg); sg.connect(bus.in); sub.start();
+      const srcs = [rumble.src, air.src, roar.src, sub];
+      return {
+        set(level, pan, thrust, boost) {
+          const n = ctx.currentTime, go = (p, v) => p.setTargetAtTime(v, n, .08);
+          bus.level(level, pan);
+          go(rumble.g, .1 + .5 * thrust + .3 * boost); go(rumble.f, 160 + 240 * thrust + 520 * boost);
+          go(air.g, .12 * thrust + .22 * boost); go(air.f, 650 + 450 * thrust + 1100 * boost);
+          go(roar.g, .16 * boost); go(sg.gain, .08 * thrust + .2 * boost); go(sub.frequency, 44 + 10 * thrust + 18 * boost);
+        },
+        stop() { bus.fade(); for (const s of srcs) s.stop(ctx.currentTime + .5); },
+      };
+    }
+    // A beam: a buzzing hum with a tremble in it, and a sizzle that comes up while it is burning something.
+    function beamVoice(kind) {
+      const bus = chain(.3), f = kind === 'drill' ? 52 : kind === 'leech' ? 78 : 112, srcs = [];
+      const trem = ctx.createGain(), lp = lowpass(trem, kind === 'drill' ? 900 : 2200, 2);
+      trem.gain.value = .7; trem.connect(bus.in);
+      for (const [type, m, a] of [['sawtooth', 1, .3], ['sawtooth', 1.007, .3], ['square', 2.003, .1], ['sine', 4.01, .12]]) {
+        const o = ctx.createOscillator(), og = ctx.createGain();
+        o.type = type; o.frequency.value = f * m; og.gain.value = a; o.connect(og); og.connect(lp); o.start(); srcs.push(o);
+      }
+      const lfo = ctx.createOscillator(), lg = ctx.createGain();
+      lfo.frequency.value = kind === 'drill' ? 9 : 17; lg.gain.value = .3; lfo.connect(lg); lg.connect(trem.gain); lfo.start(); srcs.push(lfo);
+      const sizzle = loopNoise(bus.in, 'white', 'bandpass', kind === 'drill' ? 1400 : 3400, 1.5);
+      srcs.push(sizzle.src);
+      return {
+        set(level, pan, hit) { bus.level(level * .3, pan); sizzle.g.setTargetAtTime(hit ? 1 : .05, ctx.currentTime, .04); },
+        stop() { bus.fade(); for (const s of srcs) s.stop(ctx.currentTime + .5); },
+      };
+    }
+    // Keeps a held voice going this frame; `sweep` stops the ones nothing kept.
+    function hold(key, kind, at, a = 0, b = 0) {
+      if (!ctx || ctx.state === 'closed') return;
+      let h = held.get(key);
+      if (!h) {
+        if (held.size >= 12) return;
+        h = kind === 'engine' ? engineVoice() : beamVoice(kind);
+        held.set(key, h);
+        if (kind !== 'engine') play('beamOn', { at, v: .7 });
+      }
+      h.seen = tick;
+      h.set(at.level, at.pan, a, b);
+    }
+    function sweep() {
+      for (const [key, h] of held) if (h.seen !== tick) { h.stop(); held.delete(key); }
+      tick++;
+    }
+
+    // Plain tones and noise bursts for the cockpit's own beeps and alarms.
     function tone(f0, f1, dur, type = 'square', vol = .12) {
-      if (!ctx) return;
-      const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
-      o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
-      g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
-      o.connect(g); g.connect(out); o.start(t); o.stop(t + dur + .02);
+      if (!ctx || ctx.state === 'closed') return;
+      const v = voice({ v: vol * .8 }, dur, .15);
+      if (v) osc(v, type, f0, Math.max(20, f1), ctx.currentTime, dur, 1, .004);
     }
     function noise(dur, freq, vol = .2) {
-      if (!ctx) return;
-      const t = ctx.currentTime, n = Math.ceil(ctx.sampleRate * dur), buffer = ctx.createBuffer(1, n, ctx.sampleRate), data = buffer.getChannelData(0);
-      for (let i = 0; i < n; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 2;
-      const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
-      src.buffer = buffer; f.type = 'lowpass'; f.frequency.value = freq; g.gain.value = vol;
-      src.connect(f); f.connect(g); g.connect(out); src.start(t);
+      if (!ctx || ctx.state === 'closed') return;
+      const v = voice({ v: vol * .8 }, dur, .2);
+      if (v) hiss(v, 'white', 'lowpass', freq, freq, .7, ctx.currentTime, dur, 1, .002);
     }
-    function stop() { if (ctx) { ctx.close().catch(() => {}); ctx = null; } }
-    return { init, tone, noise, stop };
+    function stop() {
+      if (!ctx) return;
+      held.clear(); gate.clear(); voices = 0;
+      ctx.close().catch(() => {}); ctx = null;
+    }
+    return { init, play, hold, sweep, listen, place, tone, noise, stop };
   })();
 
   // ---------- Art ----------
@@ -677,6 +1020,29 @@ const ShipCombat = (() => {
     if (c === g.player) g.shake = Math.min(max, g.shake + add);
     else if (c.net && g.net?.host) g.net.ev.push(['j', Math.round(add * 100) / 100, c.nid]);
   }
+  // A sound at a spot in the fight. The host passes its sounds on to the guests, who place them against their own view.
+  // `who` is the ship it happens to, so a guest hears hits on its own hull as its own. A sound a guest already made for
+  // itself carries that guest's ship id (`src`) and is not played back to it.
+  function sfx(name, x, y, k = 1, who = null, src = g?.netSrc || 0) {
+    if (!g) return;
+    if (g.net?.host && g.crew?.length) {
+      const key = name + '/' + (who?.nid || 0), gate = g.sfxGate || (g.sfxGate = new Map());
+      if (g.t - (gate.get(key) ?? -9) < .03) return;
+      gate.set(key, g.t);
+      g.net.ev.push(['a', name, r1(x), r1(y), r3(k), who?.nid || 0, src]);
+    }
+    Sound.play(name, { x, y, k, own: Boolean(who) && who === g.player });
+  }
+  const fireSound = w => {
+    const gun = w.gun;
+    if (gun.ram) return 'ram';
+    if (gun.burst) return 'spore';
+    if (w.mining) return 'mine';
+    if (w.type === 'Acid') return 'acid';
+    if (w.type === 'Disruption') return 'disrupt';
+    if (w.type === 'Kinetic') return !w.fixed ? 'cannon' : gun.pellets ? 'scatter' : 'rail';
+    return 'laser';
+  };
   function syncButtons() {
     const set = (name, on) => g.dom.root.querySelector('[data-sc="' + name + '"]')?.setAttribute('aria-pressed', String(on));
     set('autofire', g.autofire); set('disengage', g.spooling);
@@ -686,7 +1052,7 @@ const ShipCombat = (() => {
     if (!s) { say('No shield generator fitted.', c); return; }
     if (s.overload > 0) { say('Shield emitters overloaded.', c); return; }
     s.up = !s.up;
-    if (c === g.player) Sound.tone(s.up ? 300 : 500, s.up ? 700 : 200, .15, 'sine', .08);
+    sfx(s.up ? 'shieldUp' : 'shieldDown', c.x, c.y, 1, c);
   }
   function toggleAutofire() {
     g.autofire = !g.autofire;
@@ -762,7 +1128,31 @@ const ShipCombat = (() => {
     if (guest()) { g.t += dt; guestStep(dt); }
     else if (!g.paused || g.net) { g.t += dt; step(dt); if (g.net) hostTick(dt); }
     draw();
+    soundFrame();
     g.frame = requestAnimationFrame(loop);
+  }
+  // Engines and beams are held sounds: each frame says which are going, how hard and where.
+  function soundFrame() {
+    const cam = g.cam;
+    if (!cam) return;
+    Sound.listen(cam.x, cam.y, cam.scale, Math.max(g.w, g.h) / 2);
+    if (!g.paused && !(g.ended && g.ending > 1)) {
+      const p = g.player, at = (x, y, v) => { const a = Sound.place(x, y); a.level *= v; return a; };
+      if (p.hull > 0 && p.input) Sound.hold('engine', 'engine', at(p.x, p.y, .45), Math.max(Math.max(0, p.input.thrust), Math.abs(p.input.thrust) * .5, Math.abs(p.input.strafe) * .6), p.boosting ? 1 : 0);
+      // Everyone else's engines share one voice, weighted by how close each ship is.
+      let thrust = 0, boost = 0, pan = 0, sum = 0;
+      for (const c of [...(g.crew || []), ...g.hostiles]) {
+        if (c.hull <= 0 || c.fauna || !c.art?.nozzles?.length) continue;
+        const a = Sound.place(c.x, c.y), push = Math.max(0, c.input?.thrust || 0) * a.level, roar = c.boosting ? a.level : 0;
+        thrust += push; boost += roar; pan += a.pan * (push + roar); sum += push + roar;
+      }
+      if (sum > .02) Sound.hold('others', 'engine', { level: .4, pan: pan / sum }, Math.min(1, thrust), Math.min(1, boost));
+      for (const c of [p, ...(g.crew || []), ...g.hostiles]) {
+        if (c.hull <= 0) continue;
+        for (const w of c.weapons || []) if (w.beam) Sound.hold(w, w.gun.drill ? 'drill' : w.gun.leech ? 'leech' : 'beam', at(w.beam.x0, w.beam.y0, c === p ? 1 : .7), w.beam.hit);
+      }
+    }
+    Sound.sweep();
   }
   function step(dt) {
     const p = g.player, e = g.enemy;
@@ -900,7 +1290,7 @@ const ShipCombat = (() => {
       shove(p, p.mass * 520, -dx, -dy);
       jolt(p, 1.2, 1.2); boom(mouth.x - dx / d * 60, mouth.y - dy / d * 60, .6);
       say('The jaws closed on you!', p);
-      Sound.tone(70, 30, .6, 'sawtooth', .16);
+      sfx('crunch', p.x, p.y, 1.5, p);
     }
     // Its body is solid from the throat back; the open jaws are not.
     const l = local(e, p.x, p.y), body = FAUNA.maw.hitW / 2 + Math.min(p.L, hitWidth(p)) * .5;
@@ -919,7 +1309,7 @@ const ShipCombat = (() => {
       strike(p, 26, 'Kinetic', p.x - (p.x - e.x) * .02, p.y - (p.y - e.y) * .02, p.x - e.x, p.y - e.y);
       const side = Math.sign(l.s) || 1, push = world(e, 0, side);
       shove(p, p.mass * 380, push.x - e.x, push.y - e.y);
-      say('Tail strike.', p); Sound.noise(.4, 300, .2);
+      say('Tail strike.', p); sfx('crunch', p.x, p.y, 1, p);
     }
   }
   // A gnawer bites shields from outside, latches on to bare hull and chews the plating under it. It rides along until
@@ -956,7 +1346,7 @@ const ShipCombat = (() => {
       e.latched = { f: l.f * k, s: l.s * k, a: Math.atan2(-l.s, -l.f) }; e.latchedOn = p;
       e.biteCd = .3;
       if (!(p.latchWarned || (p === g.player && g.latchWarned))) { p.latchWarned = true; if (p === g.player) g.latchWarned = true; say('Gnawers on the hull! Shoot them off or raise shields.', p); }
-      Sound.noise(.08, 1800, .06);
+      sfx('armor', e.x, e.y, 1, p);
     }
   }
   function faunaThink(e, p, dt) {
@@ -999,8 +1389,9 @@ const ShipCombat = (() => {
     const cap = c.cap, burn = cap.max * BOOST_DRAIN * dt;
     if (cap.boostRest && cap.hp > cap.max * .25) cap.boostRest = false;
     const on = Boolean(want) && c.hull > 0 && !cap.boostRest && cap.hp >= burn;
-    if (want && !on && !cap.boostRest && c.side === 'player') { cap.boostRest = true; if (c === g?.player) Sound.tone(240, 120, .18, 'sawtooth', .04); }
-    if (on) { cap.hp -= burn; if (!c.boosting && c === g?.player) Sound.noise(.35, 900, .12); }
+    // A guest hears its own boost at once; the host passes it on to everyone else.
+    if (want && !on && !cap.boostRest && c.side === 'player') { cap.boostRest = true; if (g) sfx('boostOut', c.x, c.y, 1, c, c.net ? c.nid : 0); }
+    if (on) { cap.hp -= burn; if (!c.boosting && g) sfx('boost', c.x, c.y, 1, c, c.net ? c.nid : 0); }
     c.boosting = on;
     c.surge = on ? 1 : Math.max(0, (c.surge || 0) - dt);
     return on;
@@ -1062,7 +1453,7 @@ const ShipCombat = (() => {
       strike(b, hurt * Math.min(shareB, 1.9), 'Kinetic', b.x - nx * widthOf(b) * .3, b.y - ny * widthOf(b) * .3, -nx, -ny);
       spark(x, y, '#ffd28a', 10 + Math.min(20, hurt), nx, ny);
       g.shake = Math.max(g.shake, Math.min(1.2, hurt / 25));
-      if (hurt > 4) Sound.noise(Math.min(.6, .15 + hurt / 60), 260, .3);
+      if (hurt > 4) sfx('crunch', x, y, hurt, a.side === 'player' ? a : b);
     }
   }
   function exhaust(c, boost = false) {
@@ -1092,12 +1483,15 @@ const ShipCombat = (() => {
   // Every ship fires through the same rules. The player's weapons are manual or auto; a hostile ship's are all auto,
   // with a gunner's wobble so it does not hit with perfect lead every time.
   function fireWeapons(c, target, dt) {
-    const player = c.side === 'player', quiet = c === g.player ? 1 : .55, k = player ? ctl(c) : null;
+    const player = c.side === 'player', k = player ? ctl(c) : null;
     // On rock, weapons work the biggest piece still facing the ship rather than the centre, which may be bored out.
     if (target?.rock) target = rockAim(target, c.x, c.y);
     for (const w of c.weapons) {
-      const base = artPoint(c, w.mount[0], w.mount[1]);
       const gun = w.gun;
+      // Online, a guest's guns fire on the guest's own screen (guestStep) and the host only shows them. Missiles stay
+      // with the host.
+      if (c.net && g.net?.host && !gun.missile) { remoteGun(c, w, dt); continue; }
+      const base = artPoint(c, w.mount[0], w.mount[1]);
       const auto = !player || k.autofire || w.auto;
       w.cooldown -= dt; w.flash = Math.max(0, w.flash - dt * 6);
       if (!player && !target) { w.beam = null; continue; }
@@ -1117,6 +1511,7 @@ const ShipCombat = (() => {
       const inRange = target && reach < gun.range + (gun.ram ? target.L * .5 : target.rock ? target.r * .45 : 0);
       // The Seismic Charge is thrown one at a time from its own key, never by holding the mouse or on auto.
       const trigger = gun.seismic ? player && k.throwCharge : auto ? inRange : held(w, k) && (!gun.ram || inRange);
+      if (gun.missile && guest()) continue;
       if (gun.beam) { beamWeapon(c, w, target, auto, dt); continue; }
       const requiresAlignment = (!w.fixed || auto || gun.ram) && !gun.seismic;
       if (!trigger || w.cooldown > 0 || requiresAlignment && Math.abs(wrap(want - w.angle)) > (gun.ram ? .26 : .14)) continue;
@@ -1139,19 +1534,13 @@ const ShipCombat = (() => {
       const life = gun.burst ? clamp(reach / gun.speed, .25, gun.range / gun.speed) : gun.range / gun.speed;
       for (let i = 0; i < (gun.pellets || 1); i++) {
         const a = dir + rand(-gun.spread, gun.spread);
-        g.shots.push({ owner: c.side, from: c, x: muzzle.x, y: muzzle.y, vx: Math.cos(a) * gun.speed + c.vx, vy: Math.sin(a) * gun.speed + c.vy,
+        g.shots.push({ owner: c.side, from: c, wi: c.weapons.indexOf(w), x: muzzle.x, y: muzzle.y, vx: Math.cos(a) * gun.speed + c.vx, vy: Math.sin(a) * gun.speed + c.vy,
           life, damage, knock, type: w.type, color: gun.color, width: gun.width, length: gun.length, glob: gun.glob, burst: gun.burst,
           mining: w.mining, yieldBonus: w.miningYield, seismic: gun.seismic });
       }
       // Fixed kinetic guns kick back through the hull; a light frame feels every rail slug.
       if (w.fixed && w.type === 'Kinetic' && !gun.ram) shove(c, damage * (gun.pellets || 1) * KNOCK.Kinetic * .35, -Math.cos(dir), -Math.sin(dir));
-      if (gun.ram) { Sound.noise(.29, 430, .24 * quiet); Sound.tone(120, 38, .22, 'sawtooth', .09 * quiet); }
-      else if (gun.burst) Sound.tone(140, 60, .3, 'sine', .07 * quiet);
-      else if (w.type === 'Acid') Sound.noise(.1, 600, .05 * quiet);
-      else if (w.type === 'Kinetic') { Sound.noise(w.fixed ? .28 : .18, w.fixed ? 850 : 1400, .16 * quiet); Sound.tone(220, 60, .14, 'sawtooth', .05 * quiet); }
-      else if (w.type === 'Disruption') Sound.tone(900, 300, .12, 'sine', .05 * quiet);
-      else if (w.mining) { Sound.tone(2400, 1100, .08, 'sawtooth', .035 * quiet); Sound.noise(.05, 4200, .03 * quiet); }
-      else Sound.tone(1300, 700, .05, 'square', .025 * quiet);
+      sfx(fireSound(w), muzzle.x, muzzle.y, w.tier || 0, c);
     }
   }
   // First point along a ray that meets the target's shield or hull, marching in short steps.
@@ -1191,13 +1580,17 @@ const ShipCombat = (() => {
       if (hit && w.beamAcc > 0) {
         if (hit.cover) spark(hit.x, hit.y, '#ffd9a0', 3, -dx, -dy);
         else if (hit.rock) biteRock(hit.rock, hit.x, hit.y, w.beamAcc, { mining: w.mining, yieldBonus: w.miningYield, vx: dx * 40, vy: dy * 40 });
+        else if (guest()) {
+          // A guest's beam: the host applies the burn, counted in seconds of full power.
+          const t = hit.target || target;
+          hitReport(t, p.weapons.indexOf(w), hit.x, hit.y, dx, dy, w.beamAcc / Math.max(.001, gun.damage(w.power)));
+          hitFx(t, hit.x, hit.y, dx, dy);
+        }
         else strike(hit.target || target, w.beamAcc, 'Energy', hit.x, hit.y, dx, dy, p);
-        // The Leech Tendril knits its own hull back with part of what it burns.
-        if (gun.leech) { p.hull = Math.min(p.hullMax, p.hull + w.beamAcc * gun.leech); float(p.x, p.y - p.L * .3, w.beamAcc * gun.leech, '#8fe3a2'); }
+        // The Leech Tendril knits its own hull back with part of what it burns. Online, the host does that for a guest.
+        if (gun.leech && !guest()) { p.hull = Math.min(p.hullMax, p.hull + w.beamAcc * gun.leech); float(p.x, p.y - p.L * .3, w.beamAcc * gun.leech, '#8fe3a2'); }
         w.beamAcc = 0;
       }
-      if (gun.drill) { Sound.tone(95, 80, .13, 'sawtooth', player ? .035 : .02); if (hit) Sound.noise(.12, hit.rock ? 900 : 1500, .05); }
-      else Sound.tone(gun.leech ? 90 : 150, gun.leech ? 70 : 165, .13, 'sawtooth', player ? .018 : .012);
     }
   }
   // Takes what one shot costs: a slug or missile from the magazine, or charge from the capacitor bank.
@@ -1231,7 +1624,7 @@ const ShipCombat = (() => {
     g.missiles.push({ owner: from.side, from, x: base.x, y: base.y, vx: from.vx + Math.cos(dir) * (barb ? 200 : 120), vy: from.vy + Math.sin(dir) * (barb ? 200 : 120), a: dir,
       target: target && target.hull > 0 ? target : null, life: barb ? 3.4 : 7, damage, speed: barb ? 200 : 120,
       type: barb ? gun.type : 'Missile', turn: barb ? 4.2 : 2.6, top: barb ? gun.speed + 220 : 540, barb, color: gun.color });
-    if (barb) Sound.noise(.12, 2400, .05); else Sound.noise(.35, 700, .12);
+    sfx(barb ? 'barbs' : 'missile', base.x, base.y, 1, from);
   }
 
   // ---------- Enemy behaviour ----------
@@ -1269,6 +1662,8 @@ const ShipCombat = (() => {
       for (let i = 0; i < steps && !hit; i++) {
         s.x += s.vx * dt / steps; s.y += s.vy * dt / steps;
         for (const t of targets) {
+          // A guest's shot shown on the host: the guest reports its own hits, so this one only stops where it lands.
+          if (s.ghost) { if (shieldCovers(t, s.x, s.y) || insideHull(t, s.x, s.y)) { hit = true; struck = t; break; } continue; }
           if (s.burst || s.seismic) { if (shieldCovers(t, s.x, s.y) || insideHull(t, s.x, s.y)) { hit = true; struck = t; break; } continue; }
           if (strike(t, s.damage, s.type, s.x, s.y, s.vx, s.vy, s.from)) { hit = true; struck = t; shove(t, s.damage * (s.knock || 0), s.vx, s.vy); break; }
         }
@@ -1326,14 +1721,14 @@ const ShipCombat = (() => {
       if (s.hp >= cost) {
         s.hp -= cost; if (mine) g.absorbed += raw;
         float(x, y, cost, shieldHex(c.shield));
-        Sound.tone(player ? 180 : 260, 120, .08, 'sine', .04);
+        sfx('shield', x, y, 1, c);
         return true;
       }
       raw *= 1 - s.hp / cost;
       if (mine) g.absorbed += amount - raw;
       s.hp = 0; s.overload = 3.5; s.up = c.side !== 'player';
       if (player) say('Shields overloaded!', c); else say(c.name + ' shield overloaded.');
-      Sound.tone(600, 80, .4, 'sawtooth', .08);
+      sfx('overload', x, y, 1, c);
       if (!insideHull(c, x, y)) return true;
     }
     const facing = facingOf(c, x, y), plate = c.armor[facing];
@@ -1346,7 +1741,7 @@ const ShipCombat = (() => {
         spark(x, y, '#ffd28a', 5, vx, vy);
         if (plate.hp <= 0.01 || plate.hp < plate.max * .02) plate.hp = 0;
         if (plate.hp === 0 && !c.quiet) say(FACING_NAMES[facing] + ' plating stripped on ' + (player ? 'your ship' : c.name) + '.', player ? c : undefined);
-        Sound.noise(.06, player ? 500 : 2200, .05);
+        sfx('armor', x, y, 1, c);
         return true;
       }
       raw *= 1 - plate.hp / cost;
@@ -1358,7 +1753,7 @@ const ShipCombat = (() => {
     float(x, y, loss, '#ff6a52');
     spark(x, y, '#ff8a4a', 8, vx, vy);
     if (player) jolt(c, .35);
-    Sound.noise(.12, player ? 350 : 1200, player ? .14 : .07);
+    sfx('hull', x, y, 1, c);
     return true;
   }
   // A spore pod bursts in a cloud: anything within the radius takes the hit at the nearest point of its shield or
@@ -1369,8 +1764,8 @@ const ShipCombat = (() => {
       g.particles.push({ x: s.x, y: s.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(.3, .8), max: .8, r: rand(2, 5), color: s.color, glow: true, drag: 3 });
     }
     g.particles.push({ x: s.x, y: s.y, vx: 0, vy: 0, life: .5, max: .5, r: s.burst * .7, color: s.color + '55', smoke: true, drag: 1 });
-    Sound.noise(.3, 300, .1);
-    if (!target) return;
+    sfx('boom', s.x, s.y, .25, null, s.ghost ? s.from.nid : 0);
+    if (!target || s.ghost) return;
     const dx = target.x - s.x, dy = target.y - s.y, d = Math.hypot(dx, dy) || 1;
     const hit = rayHit(s.x, s.y, dx / d, dy / d, d, target);
     if (!hit || hit.d > s.burst) return;
@@ -1818,7 +2213,6 @@ const ShipCombat = (() => {
     boom(x, y, 2.2); boom(x, y, 1.2);
     (g.waves ||= []).push({ x, y, t: 0 });
     g.shake = Math.max(g.shake, 1);
-    Sound.noise(1.3, 120, .4); Sound.tone(90, 30, 1.1, 'sawtooth', .14);
     const pieces = planted && !planted.gone ? shatter(planted, x, y) : [];
     for (const rock of [...g.rocks]) {
       const d = Math.max(0, Math.hypot(rock.x - x, rock.y - y) - rock.r);
@@ -2103,7 +2497,7 @@ const ShipCombat = (() => {
     g.texts.push({ x: x + rand(-6, 6), y, value, color, life: .9 });
   }
   function spark(x, y, color, n, vx = 0, vy = 0) {
-    if (g?.net?.host) g.net.ev.push(['s', r1(x), r1(y), color, n, r1(vx), r1(vy)]);
+    if (g?.net?.host) g.net.ev.push(['s', r1(x), r1(y), color, n, r1(vx), r1(vy), g.netSrc || 0]);
     const sp = Math.hypot(vx, vy) || 1;
     for (let i = 0; i < n; i++) {
       const a = Math.atan2(-vy / sp, -vx / sp) + rand(-1.2, 1.2), v = rand(60, 260);
@@ -2121,7 +2515,7 @@ const ShipCombat = (() => {
       g.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(.8, 2), max: 2, r: rand(5, 12) * size, color: '#4a4440', smoke: true, drag: 1 });
     }
     g.flash = Math.max(g.flash || 0, .4 * size);
-    Sound.noise(.6 * size, 400, .25 * size);
+    Sound.play('boom', { x, y, k: size });
   }
   // A ship coming apart: a flash, a shock ring, burning pieces cut from the hull's own art, sparks and a smoke pall.
   // It keeps its own particles, so the landing practice can use it too.
@@ -2613,7 +3007,7 @@ const ShipCombat = (() => {
     ws.onclose = () => { if (!started) say(refused || (room ? 'The host closed the arena before you got in.' : 'Could not reach the arena server. Check that you are signed in.')); };
   }
   function netStart(info) {
-    const net = g.net = { ...info, ev: [], snapT: 0, sendT: 0, pingT: 0, lag: .08, crafts: new Map(), names: {} };
+    const net = g.net = { ...info, ev: [], shots: [], hits: [], snapT: 0, sendT: 0, pingT: 0, lag: .08, crafts: new Map(), names: {} };
     g.pvp = Boolean(info.pvp);
     g.player.name = info.you.name;
     if (net.host) {
@@ -2708,7 +3102,7 @@ const ShipCombat = (() => {
       const key = s.color + '|' + s.width + '|' + s.length + '|' + (s.glob ? 1 : 0);
       let i = styleKey.get(key);
       if (i == null) { i = styles.length; styleKey.set(key, i); styles.push([s.color, s.width, s.length, s.glob ? 1 : 0]); }
-      return [r1(s.x), r1(s.y), r1(s.vx), r1(s.vy), i];
+      return [r1(s.x), r1(s.y), r1(s.vx), r1(s.vy), i, s.ghost ? s.from.nid : 0];
     });
     const missiles = g.missiles.map(m => [r1(m.x), r1(m.y), r3(m.a), r1(m.vx), r1(m.vy), m.barb ? 1 : 0, m.color || 0, m.owner === 'player' ? 1 : 0]);
     const a = g.arena;
@@ -2759,6 +3153,15 @@ const ShipCombat = (() => {
       n.input = { thrust: unit(msg.i?.[0]), strafe: unit(msg.i?.[1]), turn: unit(msg.i?.[2]), boost: Boolean(msg.i?.[3]) };
       if (Number.isFinite(ax) && Number.isFinite(ay)) n.aim = { x: ax, y: ay };
       n.down = Boolean(msg.d); n.down2 = Boolean(msg.d2); n.autofire = Boolean(msg.af);
+      // The guest's own guns: where each one points and how far its beam reaches, its capacitor, the shots it fired
+      // and what they hit.
+      if (Array.isArray(msg.w)) n.guns = msg.w;
+      const cap = Number(msg.c);
+      if (msg.c != null && Number.isFinite(cap)) c.cap.hp = clamp(cap, 0, c.cap.max);
+      if (c.hull > 0) {
+        if (Array.isArray(msg.s)) for (const shot of msg.s.slice(0, 40)) if (Array.isArray(shot)) ghostShot(c, shot);
+        if (Array.isArray(msg.h)) for (const hit of msg.h.slice(0, 40)) if (Array.isArray(hit)) netHit(c, hit);
+      }
     } else if (msg.t === 'ping') hostSend(id, { t: 'pong', ts: msg.ts });
     else if (msg.t === 'act') {
       if (msg.a === 'shield' && c.hull > 0) toggleShield(c);
@@ -2781,21 +3184,112 @@ const ShipCombat = (() => {
     return c;
   }
 
+  // A guest's gun as the host shows it: pointing where the guest says, its beam out to where the guest says it ends.
+  function remoteGun(c, w, dt) {
+    const r = c.net.guns?.[c.weapons.indexOf(w)];
+    w.flash = Math.max(0, w.flash - dt * 6); w.cooldown = 0; w.beam = null;
+    if (!Array.isArray(r)) return;
+    const angle = Number(r[0]), len = Number(r[1]);
+    if (Number.isFinite(angle)) w.angle = wrap(angle);
+    w.starved = Boolean(r[3]);
+    if (w.gun.beam && c.hull > 0 && len > 0) {
+      const tip = artPoint(c, w.mount[0], w.mount[1] - .055), dir = c.a + w.angle, reach = Math.min(len, w.gun.range);
+      w.beam = { x0: tip.x, y0: tip.y, x1: tip.x + Math.cos(dir) * reach, y1: tip.y + Math.sin(dir) * reach, hit: Boolean(r[2]) };
+    }
+  }
+  // A shot a guest fired, placed against the host's copy of its ship, drawn here and passed on to the other guests.
+  // It does no damage itself: the guest reports what it hits.
+  function ghostShot(c, shot) {
+    const w = c.weapons[shot[0] | 0], gun = w?.gun, [ox, oy, vx, vy] = shot.slice(1, 5).map(Number);
+    if (!gun || gun.beam || gun.missile || gun.seismic || ![ox, oy, vx, vy].every(Number.isFinite) || Math.hypot(ox, oy) > c.L * 2) return;
+    const x = c.x + ox, y = c.y + oy;
+    w.flash = 1;
+    g.shots.push({ owner: 'player', from: c, ghost: true, x, y, vx, vy, life: gun.range / gun.speed, damage: 0, type: w.type,
+      color: gun.color, width: gun.width, length: gun.length, glob: gun.glob, burst: gun.burst });
+    // Fixed kinetic guns kick back through the host's copy of the hull too.
+    if (w.fixed && w.type === 'Kinetic' && !gun.ram) shove(c, gun.damage(w.power) * KNOCK.Kinetic * .35, c.vx - vx, c.vy - vy);
+    sfx(fireSound(w), x, y, w.tier || 0, c, c.nid);
+  }
+  // A hit a guest reports from its own guns. The guest saw it land, so the host takes the spot it gives on the target
+  // (in the target's own frame) and works out the damage from the guest's gun: favour the shooter.
+  function netHit(c, hit) {
+    const w = c.weapons[hit[1] | 0], gun = w?.gun, [f, side, vx, vy, k] = hit.slice(2, 7).map(Number), nid = Number(hit[0]);
+    if (!gun || gun.missile || ![f, side, vx, vy, k].every(Number.isFinite)) return;
+    const t = (g.pvp ? [...g.hostiles, ...pilots()] : g.hostiles).find(o => o.nid === nid);
+    if (!t || t === c || !live(t)) return;
+    const heft = gun.ram ? clamp(Math.sqrt(c.mass / 50), .75, 2) : 1, amount = gun.damage(w.power) * heft * clamp(k, 0, gun.beam ? .5 : 1);
+    if (!(amount > 0)) return;
+    const type = gun.beam ? 'Energy' : w.type;
+    g.netSrc = c.nid;
+    let spot = world(t, f, side), landed = strike(t, amount, type, spot.x, spot.y, vx, vy, c);
+    // The target sits a little differently on the host: a hit at the very edge is moved in towards its middle.
+    if (!landed) { spot = world(t, f * .5, side * .5); landed = strike(t, amount, type, spot.x, spot.y, vx, vy, c); }
+    g.netSrc = 0;
+    if (!landed) return;
+    if (!gun.beam && !gun.burst) shove(t, amount * (KNOCK[w.type] || 0) * (gun.ram ? 3.5 * heft : 1), vx, vy);
+    if (gun.leech) { c.hull = Math.min(c.hullMax, c.hull + amount * gun.leech); float(c.x, c.y - c.L * .3, amount * gun.leech, '#8fe3a2'); }
+  }
+
   // --- Guest ---
+  // A hit by our own guns, in the target's own frame, for the host to apply.
+  function hitReport(t, wi, x, y, vx, vy, k) {
+    if (!t?.nid || !g.net) return;
+    const l = local(t, x, y);
+    g.net.hits.push([t.nid, wi, r1(l.f), r1(l.s), r1(vx), r1(vy), r3(k)]);
+  }
+  // What our own hit looks and sounds like straight away; the host's damage numbers follow.
+  function hitFx(t, x, y, vx, vy) {
+    if (shieldCovers(t, x, y)) { t.shield.flash = 1; spark(x, y, shieldHex(t.shield), 4, vx, vy); sfx('shield', x, y, 1, t); return; }
+    const plate = t.armor?.[facingOf(t, x, y)];
+    if (plate) plate.flash = 1;
+    if (plate?.hp > 0) { spark(x, y, '#ffd28a', 5, vx, vy); sfx('armor', x, y, 1, t); }
+    else { spark(x, y, '#ff8a4a', 8, vx, vy); sfx('hull', x, y, 1, t); }
+  }
+  // Shots on a guest's screen: our own fly and hit here; everyone else's come from the host and only move on.
+  function guestShots(dt) {
+    const p = g.player, out = [];
+    for (const s of g.shots) {
+      if (s.from !== p) { s.x += s.vx * dt; s.y += s.vy * dt; out.push(s); continue; }
+      s.life -= dt;
+      const targets = foes('player', p);
+      let hit = null, cover = false;
+      for (let i = 0; i < 2 && !hit && !cover; i++) {
+        s.x += s.vx * dt / 2; s.y += s.vy * dt / 2;
+        hit = targets.find(t => shieldCovers(t, s.x, s.y) || insideHull(t, s.x, s.y)) || null;
+        if (!hit && g.props.length && propAt(s.x, s.y)) cover = true;
+      }
+      if (s.burst && (hit || cover || s.life <= 0)) {
+        burst(s, null);
+        const t = hit || targets[0], d = t ? Math.hypot(t.x - s.x, t.y - s.y) || 1 : 0, at = t ? rayHit(s.x, s.y, (t.x - s.x) / d, (t.y - s.y) / d, d, t) : null;
+        if (at && at.d <= s.burst) hitReport(t, s.wi, at.x, at.y, t.x - s.x, t.y - s.y, 1 - .5 * at.d / s.burst);
+        continue;
+      }
+      if (cover) { spark(s.x, s.y, '#ffd9a0', 4, -s.vx, -s.vy); continue; }
+      if (hit) { hitReport(hit, s.wi, s.x, s.y, s.vx, s.vy, 1); hitFx(hit, s.x, s.y, s.vx, s.vy); continue; }
+      if (s.life > 0) out.push(s);
+    }
+    g.shots = out;
+  }
   function guestStep(dt) {
     const p = g.player, net = g.net;
     p.input = p.hull > 0 && !g.paused && !g.ended ? pilotInput(g.keys, g.binds) : { thrust: 0, strafe: 0, turn: 0 };
     g.aim = screenToWorld(g.pointer.sx, g.pointer.sy);
-    // Our own ship is flown here at once and pulled towards the host's copy as snapshots arrive.
+    // Our own ship is flown here at once and pulled towards the host's copy as snapshots arrive. Its guns fire here
+    // too, so shots and beams leave the ship the moment you fire; what they hit goes to the host, which applies it.
     if (p.hull > 0) fly(p, dt);
+    g.enemy = focus();
+    if (p.hull > 0 && !g.ended && !net.gone) fireWeapons(p, playerTarget(), dt);
+    else for (const w of p.weapons) { w.beam = null; w.flash = Math.max(0, w.flash - dt * 6); }
+    if (p.hull > 0 && !p.boosting) p.cap.hp = Math.min(p.cap.max, p.cap.hp + p.cap.regen * dt);
+    for (const s of g.shots) if (s.from === p && !s.sent) { s.sent = true; net.shots.push([s.wi, r1(s.x - p.x), r1(s.y - p.y), r1(s.vx), r1(s.vy)]); }
     for (const c of [...g.crew, ...g.hostiles]) {
       if (c.hull <= 0) continue;
       c.x += c.vx * dt; c.y += c.vy * dt; c.a = wrap(c.a + c.va * dt);
       if (c.boosting) exhaust(c, true);
       else if (c.input?.thrust > 0 && Math.random() < .5) exhaust(c);
     }
-    for (const c of [p, ...g.crew, ...g.hostiles]) for (const w of c.weapons || []) w.flash = Math.max(0, w.flash - dt * 6);
-    for (const s of g.shots) { s.x += s.vx * dt; s.y += s.vy * dt; }
+    for (const c of [...g.crew, ...g.hostiles]) for (const w of c.weapons || []) w.flash = Math.max(0, w.flash - dt * 6);
+    guestShots(dt);
     for (const m of g.missiles) {
       m.x += m.vx * dt; m.y += m.vy * dt;
       if (m.barb) { if (Math.random() < .5) g.particles.push({ x: m.x, y: m.y, vx: rand(-6, 6), vy: rand(-6, 6), life: .3, max: .3, r: 1.2, color: m.color, glow: true }); }
@@ -2808,7 +3302,10 @@ const ShipCombat = (() => {
       if ((net.sendT -= dt) <= 0) {
         net.sendT = INPUT_RATE;
         const k = !g.paused && p.hull > 0;
-        guestSend({ t: 'in', i: [p.input.thrust, p.input.strafe, p.input.turn, p.input.boost ? 1 : 0], a: [r1(g.aim.x), r1(g.aim.y)], d: k && g.pointer.down ? 1 : 0, d2: k && g.pointer.down2 ? 1 : 0, af: g.autofire ? 1 : 0 });
+        guestSend({ t: 'in', i: [p.input.thrust, p.input.strafe, p.input.turn, p.input.boost ? 1 : 0], a: [r1(g.aim.x), r1(g.aim.y)], d: k && g.pointer.down ? 1 : 0, d2: k && g.pointer.down2 ? 1 : 0, af: g.autofire ? 1 : 0,
+          w: p.weapons.map(w => [r3(w.angle), w.beam ? r1(Math.hypot(w.beam.x1 - w.beam.x0, w.beam.y1 - w.beam.y0)) : 0, w.beam?.hit ? 1 : 0, w.starved ? 1 : 0]),
+          c: r1(p.cap.hp), s: net.shots, h: net.hits });
+        net.shots = []; net.hits = [];
       }
       if ((net.pingT -= dt) <= 0) { net.pingT = 2; guestSend({ t: 'ping', ts: performance.now() }); }
       if (!g.ended) arenaPanel();
@@ -2834,7 +3331,8 @@ const ShipCombat = (() => {
     }
     for (const e of m.ev || []) {
       if (e[0] === 'b') boom(e[1], e[2], e[3]);
-      else if (e[0] === 's') spark(e[1], e[2], e[3], e[4], e[5], e[6]);
+      else if (e[0] === 's') { if (!e[7] || e[7] !== g.player.nid) spark(e[1], e[2], e[3], e[4], e[5], e[6]); }
+      else if (e[0] === 'a') { if (!e[6] || e[6] !== g.player.nid) Sound.play(e[1], { x: e[2], y: e[3], k: e[4], own: e[5] > 0 && e[5] === g.player.nid }); }
       else if (e[0] === 'f') float(e[1], e[2], e[3], e[4]);
       else if (e[0] === 'w') { const c = net.crafts.get(e[1]); if (c) wreck(c, e[2]); }
       else if (e[0] === 'j' && e[2] === g.player.nid) g.shake = Math.min(1.6, g.shake + e[1]);
@@ -2844,7 +3342,9 @@ const ShipCombat = (() => {
     g.hostiles = all.filter(c => c.side !== 'player');
     g.crew = all.filter(c => c.side === 'player' && c !== g.player);
     const st = m.st || [];
-    g.shots = (m.s || []).map(([x, y, vx, vy, i]) => { const [color, width, length, glob] = st[i] || ['#fff', 2, 10, 0]; return { x, y, vx, vy, color, width, length, glob: Boolean(glob) }; });
+    // Our own shots stay as they are; the host's copies of them are left out.
+    const mine = g.shots.filter(s => s.from === g.player);
+    g.shots = mine.concat((m.s || []).filter(r => !r[5] || r[5] !== g.player.nid).map(([x, y, vx, vy, i]) => { const [color, width, length, glob] = st[i] || ['#fff', 2, 10, 0]; return { x, y, vx, vy, color, width, length, glob: Boolean(glob) }; }));
     g.missiles = (m.m || []).map(([x, y, a, vx, vy, barb, color, mine]) => ({ x, y, a, vx, vy, barb: Boolean(barb), color: color || undefined, owner: mine ? 'player' : 'enemy' }));
     g.kills = m.k || 0; g.arena.wave = m.wave || 0; g.arena.best = m.best || 0;
     if (g.arena.auto !== Boolean(m.auto)) { g.arena.auto = Boolean(m.auto); g.dom.root.querySelector('[data-sc="waves"]')?.setAttribute('aria-pressed', String(g.arena.auto)); }
@@ -2882,11 +3382,12 @@ const ShipCombat = (() => {
     (rec.w || []).forEach((wr, i) => {
       const w = c.weapons?.[i];
       if (!w) return;
-      if (own && wr[1] > w.flash + .3) Sound.tone(1300, 700, .05, 'square', .02);
+      // Our own guns run here; only the host's word on ammunition counts.
+      if (own) { w.dry = Boolean(wr[5]); return; }
       w.angle = wr[0]; w.flash = Math.max(w.flash, wr[1]); w.cooldown = wr[3]; w.starved = Boolean(wr[4]); w.dry = Boolean(wr[5]);
       w.beam = wr[2] ? { x0: wr[2][0], y0: wr[2][1], x1: wr[2][2], y1: wr[2][3], hit: Boolean(wr[2][4]) } : null;
     });
-    if (rec.p) { c.cap.hp = rec.cap; if (rec.am) c.ammo = rec.am; c.score = { kills: rec.sc?.[0] || 0, deaths: rec.sc?.[1] || 0 }; c.name = rec.name || c.name; }
+    if (rec.p) { if (!own) c.cap.hp = rec.cap; if (rec.am) c.ammo = rec.am; c.score = { kills: rec.sc?.[0] || 0, deaths: rec.sc?.[1] || 0 }; c.name = rec.name || c.name; }
     else { c.latched = rec.lat ? c.latched || {} : null; c.sucking = Boolean(rec.su); }
   }
 
@@ -3947,7 +4448,7 @@ const ShipCombat = (() => {
     wreck:(ship,scale=1)=>wreckage(ship,scale),
     stepWreck,
     drawWreck,
-    boom:(size=1)=>{try{Sound.noise(.7*size,380,.3*size);Sound.tone(90,40,.6*size,'sawtooth',.05);}catch{}},
+    boom:(size=1)=>{try{Sound.play('boom',{k:size});}catch{}},
     tone:(...args)=>{try{Sound.tone(...args);}catch{}},
   };
   return { open, close, renderPractice, landingFlight, mineralIconURL, get active() { return Boolean(g); }, get session() { return g; } };
