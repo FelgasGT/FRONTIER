@@ -452,7 +452,7 @@ function solarFlares(seed, star) {
 
 // Field lines share a pair of footpoints. Fine strands shimmer at different
 // rates, so a prominence lifts and breaks up without changing the flare roll.
-function paintPlasmaFlares(ctx,x,y,r,flares,time,color){
+function paintPlasmaFlares(ctx,x,y,r,flares,time,color,close=false){
   ctx.save();
   ctx.translate(x,y);
   ctx.globalCompositeOperation='lighter';
@@ -475,7 +475,7 @@ function paintPlasmaFlares(ctx,x,y,r,flares,time,color){
     paint.addColorStop(1,color+'00');
     ctx.strokeStyle=paint;
     for(const sign of [-1,1]){
-      ctx.globalAlpha=.54*power;
+      ctx.globalAlpha=(close?.13:.54)*power;
       glow(ctx,root,sign*w,Math.max(1,w*1.67),color+'d9');
     }
     const strands=r>48?17:8;
@@ -492,7 +492,8 @@ function paintPlasmaFlares(ctx,x,y,r,flares,time,color){
         if(!j)ctx.moveTo(px,py);else ctx.lineTo(px,py);
       }
       ctx.globalAlpha=power*(i<3?.104:(.32+.25*Math.sin(clock-i*.9)**2));
-      ctx.lineWidth=i<3?w*(.82-i*.2):Math.max(.66,r*(.0038+.0018*Math.sin(i)));
+      if(close)ctx.globalAlpha*=.38;
+      ctx.lineWidth=close?(i<3?w*.042:Math.max(.8,r*.00055)):i<3?w*(.82-i*.2):Math.max(.66,r*(.0038+.0018*Math.sin(i)));
       ctx.stroke();
     }
     ctx.restore();
@@ -759,7 +760,9 @@ function prepareGasSkim(job) {
     Math.round(parseInt(hex.slice(i,i+2),16)*amount).toString(16).padStart(2,'0')).join('');
   const planet=document.createElement('canvas');
   planet.width=planet.height=540;
-  paintBody(planet.getContext('2d'),270,270,240,job.type,job.name,null,true);
+  const ctx=planet.getContext('2d');
+  const world=worldSurface(ctx,300,job.type,job.name,palette);
+  if(!world)paintBody(ctx,270,270,240,job.type,job.name,null,true);
   const roll=(index,tag)=>F.random(job.name+'/cloud-skim/'+index+'/'+tag);
   const clouds=Array.from({length:104},(_,i)=>({
     x:(roll(i,'x')-.5)*3.25,y:(roll(i,'y')-.37)*1.75,z:roll(i,'depth'),
@@ -774,7 +777,7 @@ function prepareGasSkim(job) {
     distant:skimWeatherSchedule(job.name+'/distant',.45,1.55,.18),
     hull:skimWeatherSchedule(job.name+'/hull',1.4,4.6,.24),
   };
-  return {palette:palette.map((color,i)=>darken(color,i===2?.55:.50)),planet,clouds,rain,weather};
+  return {palette:palette.map((color,i)=>darken(color,i===2?.55:.50)),planet,world,clouds,rain,weather};
 }
 
 function skimWeatherSchedule(key,min,max,lifetime) {
@@ -790,7 +793,7 @@ function skimWeatherSchedule(key,min,max,lifetime) {
   };
 }
 
-function paintGasSkim({ctx,width,height},{palette,planet,clouds,rain,weather},elapsed,exitProgress,still,descent=elapsed) {
+function paintGasSkim({ctx,width,height},{palette,planet,world,clouds,rain,weather},elapsed,exitProgress,still,descent=elapsed) {
   const smooth=t=>t*t*(3-2*t);
   const unit=t=>Math.max(0,Math.min(1,t));
   const exiting=exitProgress!=null;
@@ -806,7 +809,8 @@ function paintGasSkim({ctx,width,height},{palette,planet,clouds,rain,weather},el
     ctx.globalAlpha=planetAlpha;
     ctx.translate(cx,cy);
     ctx.rotate(exiting?.37*(1-exit):-.16-.46*depth);
-    ctx.drawImage(planet,-size/2,-size/2,size,size);
+    if(world)world(ctx,0,0,still?0:elapsed,size*240/540);
+    else ctx.drawImage(planet,-size/2,-size/2,size,size);
     ctx.restore();
   }
   if(!atmosphere)return null;
@@ -3648,33 +3652,37 @@ function paintSingularityPass({ctx,width,height},scene,elapsed,exitProgress,stil
 
 function prepareCoronaPass(job,core=false){
   const color=F.classes[job.type]??'#ffd08d';
-  const surface=document.createElement('canvas');
-  surface.width=surface.height=720;
-  const ctx=surface.getContext('2d'),radius=340;
-  ctx.beginPath();
-  ctx.arc(360,360,radius,0,Math.PI*2);
-  ctx.clip();
-  paintBody(ctx,360,360,radius,job.type,job.name,null,true);
   const system=F.recordAt(state.seed,job.location);
   const source=system&&F.harvestStellarObject(system,job.sourceId??'primary');
   const id=source?.type===job.type?source.id:job.location+'/'+job.name;
-  const skin=stellarSurface(id,job.type);
-  if(skin)paintStellarSurface(ctx,360,360,radius,skin);
+  const plasma=StellarPlasma.prepare(340,job.type,id,source?.shedding??sheddingGiant(job.type,id),'#ffffff',0,1,null,true);
+  let surface;
+  if(!plasma){
+    surface=document.createElement('canvas');
+    surface.width=surface.height=720;
+    const ctx=surface.getContext('2d'),radius=340;
+    ctx.beginPath();
+    ctx.arc(360,360,radius,0,Math.PI*2);
+    ctx.clip();
+    paintBody(ctx,360,360,radius,job.type,job.name,null,true);
+    const skin=stellarSurface(id,job.type);
+    if(skin)paintStellarSurface(ctx,360,360,radius,skin);
+  }
   const filaments=Array.from({length:44},(_,index)=>{
     const roll=tag=>F.random(job.name+'/corona-pass/'+index+'/'+tag);
     return {phase:roll('phase'),latitude:roll('latitude'),length:.03+roll('length')*.19,
       drift:.031+roll('drift')*.047,opacity:.08+roll('brightness')*.22};
   });
   const flares=solarFlares(state.seed,{type:job.type,id});
-  const spikes=Array.from({length:12},(_,i)=>{
+  const spikes=plasma?[]:Array.from({length:12},(_,i)=>{
     const roll=tag=>F.random(job.location+'/corona-spike/'+i+'/'+tag);
     return {phase:roll('phase'),x:roll('x'),rise:.045+roll('rise')**1.5*.23,
       width:.014+roll('width')*.037,period:7+roll('period')*22};
   });
-  return {color,surface,filaments,spikes,flares,core};
+  return {color,surface,plasma,filaments,spikes,flares,core};
 }
 
-function paintCoronaPass({ctx,width,height},{color,surface,filaments,spikes,flares,core},elapsed,exitProgress,still,descent){
+function paintCoronaPass({ctx,width,height},{color,surface,plasma,filaments,spikes,flares,core},elapsed,exitProgress,still,descent){
   const entering=still?1:easeJump(Math.min(1,descent/(core?1.4:3.2)));
   const exit=exitProgress==null?0:easeJump(Math.min(1,Math.max(0,exitProgress)));
   const approach=entering*(1-exit);
@@ -3690,12 +3698,15 @@ function paintCoronaPass({ctx,width,height},{color,surface,filaments,spikes,flar
   halo.addColorStop(.24,color+'8c');
   halo.addColorStop(1,color+'00');
   disc(ctx,cx,cy,radius*1.11,halo);
-  ctx.save();
-  ctx.translate(cx,cy);
-  ctx.rotate(-.16+time*.032);
-  const imageRadius=radius*360/340;
-  ctx.drawImage(surface,-imageRadius,-imageRadius,2*imageRadius,2*imageRadius);
-  ctx.restore();
+  if(plasma)plasma(ctx,cx,cy,time,radius,width,height);
+  else {
+    ctx.save();
+    ctx.translate(cx,cy);
+    ctx.rotate(-.16+time*.032);
+    const imageRadius=radius*360/340;
+    ctx.drawImage(surface,-imageRadius,-imageRadius,2*imageRadius,2*imageRadius);
+    ctx.restore();
+  }
   if(approach>.15)paintCoronaProminences(ctx,width,height,cx,cy,radius,color,time,approach,spikes,flares,core);
   ctx.beginPath();
   ctx.arc(cx,cy,radius,0,Math.PI*2);
@@ -3755,6 +3766,20 @@ function paintCoronaProminences(ctx,width,height,cx,cy,radius,color,time,approac
     const left=width*loop.x,right=width*(loop.x+loop.span);
     const y1=horizon(left),y2=horizon(right);
     const rise=height*loop.rise;
+    if(StellarPlasma.enabled&&!StellarPlasma.failed){
+      const start=Math.atan2(y1-cy,left-cx),end=Math.atan2(y2-cy,right-cx);
+      ctx.save();
+      ctx.translate(cx,cy);
+      ctx.rotate((start+end)/2);
+      // Keep the large siphoning arch overhead for the entire collection.
+      const age=Math.asin(Math.min(1,loop.strength*approach)**(1/.72))/Math.PI;
+      paintPlasmaFlares(ctx,0,0,radius,[{
+        angle:0,span:Math.sin((end-start)/2),height:rise/radius,
+        phase:.83*age-time/20,period:20,
+      }],time,color,true);
+      ctx.restore();
+      continue;
+    }
     const crown=Math.min(y1,y2)-rise*(.91+.09*Math.sin(time*.83));
     for(let i=0;i<5;i++){
       const bend=width*(core?.22-i*.026:.035+i*.011);

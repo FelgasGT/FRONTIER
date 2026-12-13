@@ -22,6 +22,7 @@ precision highp float;
 precision highp sampler3D;
 uniform sampler3D field;
 uniform float time, seed, side;
+uniform vec2 cameraOffset;
 uniform int kind;
 uniform bool shedding;
 uniform vec3 tintRGB;
@@ -385,7 +386,7 @@ vec4 world(vec2 p,float t){
 void main(){
   if(kind==26){frag=world((gl_FragCoord.xy/side-.5)*2.18,time);return;}
   if(kind>=20){frag=jet(gl_FragCoord.xy/vec2(side,side*.25),time);return;}
-  vec2 p=(gl_FragCoord.xy/side-.5)*3.54;
+  vec2 p=((gl_FragCoord.xy+cameraOffset)/side-.5)*3.54;
   float r=length(p), t=time;
   if(kind==11){frag=voidStar(p,t);return;}
   if(kind>=12&&kind<=16){frag=lens(p*(1.12/1.77),t);return;}
@@ -509,6 +510,7 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+    const offset=uniform('cameraOffset');
     let uploaded=null;
     // A small viewport avoids reallocation when rendering multiple stars at different scales.
     // Keep fine detail even on slower devices by throttling the star independently of orbital motion.
@@ -518,7 +520,9 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.viewport(0,0,size,height);
       gl.uniform1i(kind,sprite.kind);
-      gl.uniform1f(side,size);
+      const view=sprite.view;
+      gl.uniform1f(side,view?.side??size);
+      gl.uniform2f(offset,view?.left??0,view?.bottom??0);
       gl.uniform1f(seed,sprite.seed);
       gl.uniform1i(shedding,sprite.shedding?1:0);
       gl.uniform1f(clock,t);
@@ -540,7 +544,7 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       sprite.interval=sprite.kind===16?0:Math.min(.48,Math.max(sprite.minimum,cost*3,sprite.interval*.80));
     };
   }
-  function prepare(radius,type,id,shedding=false,hex='#ffffff',orientation=0,scale=1,world=null){
+  function prepare(radius,type,id,shedding=false,hex='#ffffff',orientation=0,scale=1,world=null,flight=false){
     if(type==='Brown dwarf')orientation=brownDwarfBandAngle(id);
     const kind=world?26:types.indexOf(type);
     if(kind<0||!enabled||failed||radius*scale<1)return null;
@@ -550,7 +554,7 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
     }
     const size=Math.min(768,Math.max(64,Math.ceil(radius*scale*(world?2.8:4.25)/64)*64));
     const cache=world?(size>192?closeups:worlds):sprites;
-    const key=[kind,id,size,shedding,hex].join(':');
+    const key=[kind,id,size,shedding,hex,flight].join(':');
     let sprite=cache.get(key);
     if(!sprite){
       const image=document.createElement('canvas');
@@ -569,6 +573,28 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
     cache.delete(key);
     cache.set(key,sprite);
     if(cache.size>(cache===worlds?56:9))cache.delete(cache.keys().next().value);
+    // Sample just the visible patch during a close pass. Keep the patch anchored
+    // to the body between GPU updates so the flight camera can move every frame.
+    if(flight)return (ctx,x,y,time,r,width,height)=>{
+      const span=3.54*r;
+      const patch=sprite.view;
+      const outside=patch&&patch.size<1&&(
+        x+span*patch.x>Math.max(0,x-span/2)+1||y+span*patch.y>Math.max(0,y-span/2)+1||
+        x+span*(patch.x+patch.size)<Math.min(width,x+span/2)-1||
+        y+span*(patch.y+patch.size)<Math.min(height,y+span/2)-1);
+      if(!patch||outside||Math.abs(time-sprite.last)>=sprite.interval){
+        const extent=Math.min(span,Math.max(width,height)*1.24);
+        const scale=size/extent;
+        const left=Math.max(0,Math.min(span-extent,(width-extent)/2-x+span/2));
+        const top=Math.max(0,Math.min(span-extent,(height-extent)/2-y+span/2));
+        sprite.view={side:span*scale,left:left*scale,bottom:(span-top-extent)*scale,
+          x:left/span-.5,y:top/span-.5,size:extent/span};
+        device(sprite,time);
+        sprite.last=time;
+      }
+      const view=sprite.view;
+      ctx.drawImage(sprite.image,x+span*view.x,y+span*view.y,span*view.size,span*view.size);
+    };
     return (ctx,x,y,time,displayRadius=radius)=>{
       const t=time??0;
       if(device&&Math.abs(t-sprite.last)>=sprite.interval){
