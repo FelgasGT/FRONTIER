@@ -182,7 +182,11 @@ const FrontierLanding = (() => {
     if(feature==='city'||feature==='green'||feature==='lab'){
       for(const x of [110,220,330])add('dome',x,635,96,46,'pressure dome');
     }
-    if(feature==='city')structures.push({x:flip(170),y:190,w:124,h:218,hull:91,label:'HAB 02'});
+    if(feature==='city'){
+      structures.push({x:flip(170),y:190,w:124,h:218,hull:91,label:'HAB 02'});
+      props.find(p=>p.kind==='dish').x=flip(54);
+      props.find(p=>p.kind==='silo').y=368;
+    }
     if(feature==='scrap')for(let i=0;i<5;i++)add('containers',100+i*70,625,60,15+6*i,'salvage stack');
     if(lunar||feature==='ore')for(const [x,y] of [[70,380],[70,80],[1054,364]])add('rock',x,y,54,18,'boulder');
     // A cross-route obstacle with a clear lane on the pad side.
@@ -232,26 +236,61 @@ const FrontierLanding = (() => {
         plate(ctx,index,-step/2,-step/2,step+.35,step+.35);ctx.restore();
       }
   }
+  const architecture=new Image();
+  const buildingCells=[
+    [14,6,391,388],[438,6,378,406],[831,98,423,280],
+    [5,422,403,390],[421,455,408,351],[849,416,401,395],
+    [7,851,405,368],[422,826,407,393],[835,824,419,395]
+  ];
+  function buildingKind(name){
+    if(/HAB|ARCOLOGY/.test(name))return 0;
+    if(/AIRLOCK|VAULT|ISOLATION|CUSTOMS|TRANSIT/.test(name))return 1;
+    if(/GARAGE|BAY|HANGAR|FREIGHT|ROAD|YARD|TERMINAL/.test(name))return 2;
+    if(/CRUSHER|REFINERY|PROCESSING|SALVAGE/.test(name))return 3;
+    if(/LAB|NURSERY|SEED|MEDICAL|CLEAN/.test(name))return 4;
+    if(/ANTENNA|RELAY|TELEMETRY|RECEIVER|UPLINK/.test(name))return 5;
+    if(/POWER|PUMPS|INTAKE/.test(name))return 6;
+    if(/BAZAAR|BROKER/.test(name))return 8;
+    return 7;
+  }
+  function facility(ctx,kind,x,y,w,h){
+    const cell=buildingCells[kind];
+    const scale=Math.min(w/cell[2],h/cell[3]);
+    const sw=Math.min(w,cell[2]*scale*1.14),sh=Math.min(h,cell[3]*scale*1.14);
+    ctx.drawImage(architecture,...cell,x-sw/2,y-sh/2,sw,sh);
+  }
   function platform(ctx,{x,y,w,h,label:name}){
-    box(ctx,x+9,y+8,w,h,'#10151ab0');
-    box(ctx,x,y,w,h,'#4a4034','#796850');
-    box(ctx,x,y,w-12,h-12,'#362e26','#262019');
-    const left=x-w/2,top=y-h/2;
-    for(let i=14;i<w-14;i+=23){
-      box(ctx,left+i,top+9,13,5,'#76614a');
-      box(ctx,left+i,top+h-9,13,4,'#544636');
+    const kind=buildingKind(name);
+    ctx.save();
+    ctx.translate(x,y);
+    // Chamfered apron and inset service lights mark the physical footprint.
+    ctx.beginPath();ctx.roundRect(-w/2,-h/2,w,h,13);
+    ctx.fillStyle='#212731';ctx.fill();ctx.strokeStyle='#829395';ctx.stroke();
+    ctx.save();ctx.clip();ctx.globalAlpha=.55;plate(ctx,1,-w/2,-h/2,w,h);ctx.restore();
+    for(const side of [-1,1])for(let i=16;i<h-8;i+=24){
+      box(ctx,side*(w/2-4),i-h/2,4,10,'#161b20');
+      box(ctx,side*(w/2-4),i-h/2,2,6,'#a8e7ed');
     }
-    for(let i=23;i<h-16;i+=24){
-      box(ctx,left+8,top+i,4,3,'#e1aa63');
-      box(ctx,left+w-8,top+i,4,3,'#adc4ca');
+    if(architecture.naturalWidth){
+      ctx.save();
+      ctx.shadowOffsetX=4;ctx.shadowOffsetY=6;ctx.shadowColor='#080c11df';ctx.shadowBlur=5;
+      if(h>w*1.6){
+        // Stagger the rear structure behind its attached street-facing wing.
+        facility(ctx,kind,0,-h*.245,w-9,h*.51);
+        facility(ctx,kind===5?6:kind,0,h*.19,w-9,h*.55);
+      }else if(w>h*1.85){
+        facility(ctx,kind===2?2:6,-w*.245,-4,w*.49,h-12);
+        facility(ctx,kind,w*.245,-4,w*.49,h-12);
+      }else{
+        if(h>w*1.25)facility(ctx,kind===1?7:6,0,-h*.25,w*.82,h*.53);
+        facility(ctx,kind,0,h>w*1.25?h*.064:-4,w-8,h-12);
+      }
+      ctx.restore();
     }
-    plate(ctx,w>h?0:2,left+6,top+6,w-12,h-12);
-    if(!name)return;
-    const plateWidth=Math.min(w-32,Math.max(58,name.length*8+14));
-    box(ctx,x,y,plateWidth,26,'#241b17','#74777a77');
-    ctx.textAlign='center';
-    label(ctx,name,x,y+4,'#c8af86',11);
-    ctx.textAlign='start';
+    const signWidth=Math.min(w-8,Math.max(58,name.length*7+14));
+    box(ctx,0,h/2-9,signWidth,17,'#0b1118ed','#788587');
+    ctx.textAlign='center';label(ctx,name,0,h/2-5,'#ffdea5',11);
+    ctx.restore();
   }
   function paintPad(ctx,{x,y,w,h,heading=-Math.PI/2},name,size=29){
     box(ctx,x+7,y+6,w+20,h+20,'#13181cd9');
@@ -299,7 +338,9 @@ const FrontierLanding = (() => {
       }
     }
     course.structures.forEach(item=>{
-      castShadow(ctx,item,c=>c.fillRect(item.x-item.w/2,item.y-item.h/2,item.w,item.h));
+      castShadow(ctx,item,c=>{
+        c.beginPath();c.roundRect(item.x-item.w*.47,item.y-item.h*.46,item.w*.94,item.h*.92,18);c.fill();
+      });
       platform(ctx,item);
     });
     paintPad(ctx,course.pad,course.lunar?'L 04':course.industry===false?'P 04':'M 04');
@@ -321,6 +362,7 @@ const FrontierLanding = (() => {
     const {x,y,w,h}=p;
     if(p.kind==='dome'){
       castShadow(ctx,p,c=>{c.beginPath();c.arc(x,y,w/2,0,TAU);c.fill();});
+      if(architecture.naturalWidth){facility(ctx,4,x,y,w,h);return;}
       const g=ctx.createRadialGradient(x-14,y-19,2,x,y,w*.5);
       g.addColorStop(0,'#d6faff');g.addColorStop(.32,'#61cbb2');g.addColorStop(.95,'#153f4e');g.addColorStop(1,'#90abac');
       ctx.fillStyle=g;ctx.beginPath();ctx.arc(x,y,w/2,0,TAU);ctx.fill();
@@ -436,7 +478,17 @@ const FrontierLanding = (() => {
       const cap=ctx.createRadialGradient(q.x-rt*.35,q.y-rt*.35,2,q.x,q.y,rt);cap.addColorStop(0,'#f4eddc');cap.addColorStop(.8,'#c4bba6');cap.addColorStop(1,'#80786a');
       ctx.fillStyle=cap;ctx.beginPath();ctx.arc(q.x,q.y,rt,0,TAU);ctx.fill();
       ctx.strokeStyle='#7d7465';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(q.x,q.y,rt*.62,0,TAU);ctx.stroke();
-      box(ctx,q.x,q.y,8*q.s,8*q.s,'#4a453d');
+      ctx.save();ctx.translate(q.x,q.y);ctx.scale(rt/30,rt/30);
+      ctx.strokeStyle='#4b4945';ctx.lineWidth=3;ctx.beginPath();ctx.arc(0,0,28,0,TAU);ctx.stroke();
+      for(let j=0;j<12;j++){
+        ctx.rotate(TAU/12);
+        box(ctx,0,25,4,8,'#454947');box(ctx,-.7,24,2,6,'#a5a299');
+        box(ctx,0,14,1,9,'#817970');
+      }
+      box(ctx,0,0,15,15,'#34393b','#646361');box(ctx,0,0,9,9,'#939287');
+      box(ctx,-13,0,12,5,'#4e4a43');box(ctx,-13,-1,12,2,'#d7c7a6');
+      box(ctx,12,-9,5,4,'#293338');box(ctx,12,-9,3,2,'#84ffff');
+      ctx.restore();
       return;
     }
     if(p.kind==='gantry'){
@@ -1318,9 +1370,12 @@ const FrontierLanding = (() => {
     finish.textContent=departing?'Confirm departure':'Confirm docking';
     const saved=departing&&state.portDock===course.site?state.portBerth:null;
     // Reuse the same deck tiles across retries.
+    if(!st&&!architecture.src)architecture.src='settlement-buildings.webp?v=1';
     const renderDeck=()=>st?paintStation(course):paintField(course);
     const raster=renderDeck(),ctx=canvas.getContext('2d');
-    if(!atlas.complete)atlas.addEventListener('load',()=>{raster.tiles=renderDeck().tiles;},{once:true,signal});
+    for(const sheet of st?[atlas]:[atlas,architecture]){
+      if(!sheet.complete)sheet.addEventListener('load',()=>{raster.tiles=renderDeck().tiles;},{once:true,signal});
+    }
     const sky=st?paintSky(state,course):null;
     const portrait=st?Object.assign(new Image(),{src:'port-representatives.webp?v=2'}):null;
     const callsign=state.shipName||globalThis.Frontier?.logistics?.hulls?.[state.hull??0]?.name||'Pilot';
