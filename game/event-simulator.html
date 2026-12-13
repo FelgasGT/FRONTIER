@@ -4,11 +4,23 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FRONTIER | Event Simulator</title>
-<link rel="stylesheet" href="/style.css?v=194">
+<link rel="stylesheet" href="/style.css?v=199">
 <link rel="stylesheet" href="/cockpit-layouts.css?v=17">
 <script src="/engine.js?v=83" defer></script>
 <script src="/audio.js?v=28" defer></script>
+<script src="/logistics.js?v=35" defer></script>
+<script src="/modules.js?v=28" defer></script>
+<script src="/shipview.js?v=18" defer></script>
+<script src="/combat.js?v=42" defer></script>
+<script src="/stellar-plasma.js?v=9" defer></script>
+<script src="/oddities.js?v=12" defer></script>
+<script src="/port-comms.js?v=3" defer></script>
+<script src="/landing.js?v=7" defer></script>
 <style>
+  .sim-landing {display:flex;align-items:center;gap:6px}
+  .sim-landing select {background:#0b1521;color:#e3eff7;border:1px solid #405669;padding:7px;max-width:23vw}
+  .sim-landing button {font-size:13px;border-color:#548b85;color:#9beedb}
+  @media(max-width:1050px){body .sim-topbar{flex-wrap:wrap;gap:8px}}
   html, body {
     height: 100%;
     margin: 0;
@@ -347,6 +359,10 @@
 <div class="sim-app">
   <div class="sim-topbar" role="banner">
     <div class="sim-brand">FRONTIER Event Simulator</div>
+    <div class="sim-landing">
+      <select id="sim-course" aria-label="Landing location"></select>
+      <button id="sim-land">Land</button><button id="sim-depart">Depart</button>
+    </div>
     <div class="sim-theme-group" role="group" aria-label="Cockpit color theme">
       <button type="button" data-theme="panoramic" aria-pressed="true">Amber</button>
       <button type="button" data-theme="panoramic-green" aria-pressed="false">Green</button>
@@ -403,8 +419,37 @@
 
 <script>
 'use strict';
+function disc(ctx, x, y, r, fill) {
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = fill;
+  ctx.fill();
+}
+function glow(ctx, x, y, radius, color) {
+  const gradient = ctx.createRadialGradient(x, y, 0, x, y, radius);
+  gradient.addColorStop(0, color);
+  gradient.addColorStop(1, 'transparent');
+  disc(ctx, x, y, radius, gradient);
+}
 window.addEventListener('DOMContentLoaded', () => {
-  const F = window.Frontier;
+  window.F = window.Frontier;
+  const selector=document.getElementById('sim-course');
+  for(const [category,title] of Object.entries({space_station:'Orbital stations',populated_world:'Colonies',planetary_outpost:'Planetary outposts',lunar_site:'Lunar sites'})){
+    const group=document.createElement('optgroup');group.label=title;
+    for(const [id,[name,kind]] of Object.entries(F.siteDefinitions)){
+      if(kind===category)group.append(new Option(name,id));
+    }
+    selector.append(group);
+  }
+  function simulateLanding(departing){
+    const subtype=selector.value,[name,category]=F.siteDefinitions[subtype];
+    const site={name,category,subtype,id:'practice/'+subtype};
+    const pilot=F.create();F.logistics.init(pilot);F.modules.sync(pilot);
+    const course=FrontierLanding.courseAt(site,{id:'practice',planets:[]});
+    FrontierLanding.open(course,pilot,{departing});
+  }
+  document.getElementById('sim-land').onclick=()=>simulateLanding(false);
+  document.getElementById('sim-depart').onclick=()=>simulateLanding(true);
   const AudioFX = window.FlightAudio || { unlock() {}, play() {} };
   const compass = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
   const puzzleLabels = {
@@ -1220,5 +1265,20 @@ window.addEventListener('DOMContentLoaded', () => {
   renderStage();
 });
 </script>
+  <dialog id="landing-dialog" class="landing-dialog" aria-labelledby="landing-heading">
+    <header>
+      <div><small class="landing-mode"></small><h2 id="landing-heading"></h2></div>
+      <button type="button" data-landing-close aria-label="Exit landing">×</button>
+    </header>
+    <div class="landing-scene">
+      <canvas width="1120" height="720" tabindex="0" aria-label="Top-down landing approach" aria-describedby="landing-keys"></canvas>
+      <div class="landing-readouts"><span>Height <output aria-live="off"></output></span><span>Speed <output aria-live="off"></output></span><output aria-live="off"></output></div>
+      <div class="landing-result" hidden>
+        <strong role="status"></strong>
+        <div><button type="button" data-landing-retry>Fly again</button><button type="button" data-landing-finish>Confirm docking</button></div>
+      </div>
+    </div>
+    <p id="landing-keys" class="landing-keys"></p>
+  </dialog>
 </body>
 </html>

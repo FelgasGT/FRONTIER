@@ -120,13 +120,47 @@ const FrontierLanding = (() => {
       const st=buildStation(site.subtype,site.name);
       return {...courses.hangar,...base,station:st,start:st.start,w:st.W,h:st.H,painted:null};
     }
-    const lunar=site.category==='lunar_site',industry=/mine|refinery/.test(site.subtype);
-    const labels=industry?['CRUSHER','ORE STORAGE','PROCESSING','HAUL ROAD']:
-      /research|listening/.test(site.subtype)?['LAB 01','RECEIVERS','TELEMETRY','POWER']:
-      ['HAB 01','WAREHOUSE','TERMINAL','TRANSIT'];
-    return {...courses.surface,...base,lunar,industry,
-      structures:courses.surface.structures.map((s,i)=>({...s,label:labels[i]}))};
+    const lunar=site.category==='lunar_site',field=courses.surface;
+    const [west,heading,soil,labels,feature,offset]=fields[site.subtype]??fields.frontier_colony;
+    const flip=x=>west?width-x:x;
+    const structures=field.structures.map((s,i)=>({...s,x:flip(s.x),label:labels[i]}));
+    const props=field.props.filter(p=>p.kind!=='rock'&&
+      (feature==='ore'||!['crane','gantry'].includes(p.kind))&&
+      (!['signal','lab'].includes(feature)||p.kind!=='silo')).map(p=>({...p,x:flip(p.x),
+        jib:p.jib&&[west?-p.jib[0]:p.jib[0],p.jib[1]]}));
+    const add=(kind,x,y,size,hull,hit)=>props.push({kind,x:flip(x),y,w:size,h:size,hull,hit:'Contact with '+hit});
+    if(feature==='signal'||feature==='lab'){
+      for(const [x,y] of [[205,310],[286,346],[135,95]])add('dish',x,y,72,29,'receiver array');
+      add('tower',595,244,42,78,'relay tower');
+    }
+    if(feature==='ice')for(const x of [115,205,295])add('silo',x,190,66,55,'cryo tank');
+    if(feature==='city'||feature==='green'||feature==='lab'){
+      for(const x of [110,220,330])add('dome',x,635,96,46,'pressure dome');
+    }
+    if(feature==='city')structures.push({x:flip(170),y:190,w:124,h:218,hull:91,label:'HAB 02'});
+    if(feature==='scrap')for(let i=0;i<5;i++)add('containers',100+i*70,625,60,15+6*i,'salvage stack');
+    if(lunar||feature==='ore')for(const [x,y] of [[70,380],[70,80],[1054,364]])add('rock',x,y,54,18,'boulder');
+    // A cross-route obstacle with a clear lane on the pad side.
+    add(feature==='signal'?'tower':'silo',470+offset,456,54,feature==='signal'?76:34,'service equipment');
+    return {...field,...base,lunar,soil,feature,subtype:site.subtype,industry:feature==='ore',
+      pad:{...field.pad,x:flip(field.pad.x),heading:heading*Math.PI/2},
+      start:[flip(408+offset),615],structures,props};
   }
+  // Pad side, bow direction, terrain, installations, obstacle family and entry offset.
+  const fields={
+    core_world:[false,0,'#526278',['TRANSIT','ARCOLOGY','MEDICAL','TERMINAL'],'city',76],
+    agri_world:[true,-1,'#577341',['NURSERY','BIOLAB','SEED BANK','IRRIGATION'],'green',65],
+    frontier_colony:[false,-1,'#965e3b',['HAB 01','HANGAR','POWER','FREIGHT'],'green',12],
+    shadow_enclave:[true,2,'#483750',['VAULT','BAZAAR','RELAY','CUSTOMS'],'scrap',110],
+    strip_mine:[false,-1,'#885238',['CRUSHER','ORE STORAGE','PROCESSING','HAUL ROAD'],'ore',122],
+    cryo_refinery:[true,0,'#3f7886',['COOLANT','INTAKE','PUMPS','FUEL LINE'],'ice',22],
+    smuggler_den:[false,1,'#6c5347',['SALVAGE','GARAGE','BROKER','SCRAP YARD'],'scrap',92],
+    listening_post:[false,2,'#455461',['RECEIVER','UPLINK','POWER','RELAY'],'signal',118],
+    research_dome:[true,1,'#4e726d',['LAB 01','XENOLAB','ISOLATION','CLEAN ROOM'],'lab',80],
+    lunar_settlement:[true,-1,'#656875',['AIRLOCK','HAB 01','LIFE SUPPORT','ROVER BAY'],'city',40],
+    lunar_refinery:[false,0,'#49566a',['FILTER','ICE STORAGE','REFINERY','PIPELINE'],'ice',100],
+    lunar_listening_post:[true,2,'#465472',['ANTENNA','RELAY','UPLINK','TELEMETRY'],'signal',10]
+  };
   const box=(ctx,x,y,w,h,fill,edge)=>{
     ctx.fillStyle=fill;
     ctx.fillRect(x-w/2,y-h/2,w,h);
@@ -188,14 +222,21 @@ const FrontierLanding = (() => {
   function paintField(course){
     const raster=canvasOf(width,height),ctx=raster.getContext('2d');
     const shade=ctx.createLinearGradient(0,0,width,height);
-    shade.addColorStop(0,'#6d4c38');shade.addColorStop(1,'#382b26');
+    shade.addColorStop(0,course.soil||'#6d4c38');shade.addColorStop(1,'#161c23');
     ctx.fillStyle=shade;ctx.fillRect(0,0,width,height);
     const dust=ctx.createRadialGradient(400,470,20,400,470,600);
     dust.addColorStop(0,'#e3a06d32');dust.addColorStop(1,'#e3a06d00');
     ctx.fillStyle=dust;ctx.fillRect(0,0,width,height);
     ctx.strokeStyle='#35292084';ctx.lineWidth=52;ctx.lineCap='round';
-    ctx.beginPath();ctx.moveTo(-26,615);ctx.bezierCurveTo(240,656,577,550,748,321);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(course.start[0],height+30);ctx.bezierCurveTo(course.start[0],552,course.pad.x,551,course.pad.x,300);ctx.stroke();
     ctx.strokeStyle='#b6926e62';ctx.lineWidth=2;ctx.setLineDash([12,18]);ctx.stroke();ctx.setLineDash([]);
+    if(course.feature==='green'){
+      const x=course.pad.x<width/2?width-220:60;
+      for(let i=0;i<8;i++){
+        box(ctx,x+i*21,88,18,112,'#122e26','#749060');
+        for(let j=0;j<20;j++)box(ctx,x+i*21,37+j*5,14,2,'#83ad64');
+      }
+    }
     const random=seeded(3819);
     for(let i=0;i<3200;i++){
       const x=random()*width,y=random()*height,s=1+random()*3;
@@ -204,7 +245,18 @@ const FrontierLanding = (() => {
     }
     ctx.globalAlpha=1;
     if(course.lunar){ctx.fillStyle='#849ab7';ctx.globalCompositeOperation='color';ctx.fillRect(0,0,width,height);ctx.globalCompositeOperation='source-over';}
-    course.structures.forEach(item=>platform(ctx,item));
+    if(course.lunar){
+      for(let i=0;i<54;i++){
+        const x=random()*width,y=random()*height,r=6+random()**3*60;
+        const pit=ctx.createRadialGradient(x,y,0,x,y,r);
+        pit.addColorStop(0,'#10121e44');pit.addColorStop(.72,'#070d1744');pit.addColorStop(.85,'#d7e1ff22');pit.addColorStop(1,'#abbfff00');
+        ctx.fillStyle=pit;ctx.fillRect(x-r,y-r,r*2,r*2);
+      }
+    }
+    course.structures.forEach(item=>{
+      castShadow(ctx,item,c=>c.fillRect(item.x-item.w/2,item.y-item.h/2,item.w,item.h));
+      platform(ctx,item);
+    });
     paintPad(ctx,course.pad,course.lunar?'L 04':course.industry===false?'P 04':'M 04');
     for(const p of course.props||[])groundProp(ctx,p);
     return {tiles:[{c:raster,x:0,y:0,w:width,h:height}]};
@@ -222,6 +274,15 @@ const FrontierLanding = (() => {
   // Low things and every footing are painted into the ground picture; tall parts are drawn each frame.
   function groundProp(ctx,p){
     const {x,y,w,h}=p;
+    if(p.kind==='dome'){
+      castShadow(ctx,p,c=>{c.beginPath();c.arc(x,y,w/2,0,TAU);c.fill();});
+      const g=ctx.createRadialGradient(x-14,y-19,2,x,y,w*.5);
+      g.addColorStop(0,'#d6faff');g.addColorStop(.32,'#61cbb2');g.addColorStop(.95,'#153f4e');g.addColorStop(1,'#90abac');
+      ctx.fillStyle=g;ctx.beginPath();ctx.arc(x,y,w/2,0,TAU);ctx.fill();
+      ctx.strokeStyle='#e2faff75';ctx.lineWidth=1.6;
+      for(let i=0;i<6;i++){ctx.beginPath();ctx.ellipse(x,y,w*.49,w*.18,i*Math.PI/6,0,TAU);ctx.stroke();}
+      return;
+    }
     if(p.kind==='rock'){
       castShadow(ctx,p,c=>{c.beginPath();c.ellipse(x,y,w/2,h/2,.4,0,TAU);c.fill();});
       const g=ctx.createRadialGradient(x-w*.18,y-h*.2,2,x,y,w*.6);g.addColorStop(0,'#a07a5c');g.addColorStop(.6,'#6b4c39');g.addColorStop(1,'#3e2c22');
@@ -558,7 +619,11 @@ const FrontierLanding = (() => {
     const star=course.system??F?.recordAt?.(state.seed,'0:0:0');
     try{
       if(typeof backdrop==='function')backdrop(ctx,w,h,220,'landing/'+(star?.id||'haven'));
-      else{ctx.fillStyle='#060a14';ctx.fillRect(0,0,w,h);}
+      else{
+        ctx.fillStyle='#060a14';ctx.fillRect(0,0,w,h);
+        const rng=seeded(735);
+        for(let i=0;i<1500;i++)box(ctx,rng()*w,rng()*h,1.3,1.3,rng()<.8?'#8497bf72':'#f9efdf');
+      }
       const type=star?.type,x=w*.14,y=h*.84,r=Math.min(w,h)*.3;
       let painted=false;
       if(course.host){
@@ -618,15 +683,22 @@ const FrontierLanding = (() => {
     const {ship,flight,keys,bindings,vertical,course}=run,st=course.station;
     run.time+=dt;
     if(run.departing&&!run.lifted){
-      if(!has(vertical,'Space','ArrowUp'))return '';
+      if(!has(vertical,'Space','ArrowUp')){if(st)traffic(run,dt);return '';}
       run.lifted=true;
     }
+    const wasInside=run.inside;
     flight.step(ship,keys,bindings,dt,has(vertical,'KeyX'));
     const lift=Number(has(vertical,'Space','ArrowUp'))-Number(has(vertical,'ShiftLeft','ShiftRight','ArrowDown'));
     // Close to the deck the thrusters push back off it, so the last metres of a descent come in gently.
     const sink=clamp(run.altitude*1.3,2.5,10);
     const target=lift>0?13:lift<0?-sink:0;
     run.verticalSpeed+=clamp(target-run.verticalSpeed,-24*dt,24*dt);
+    if(st&&run.hold&&Math.abs(ship.x-st.CX)<st.entry.x1-st.CX+75){
+      const stop=st.spineBottom+(wasInside?-155:240);
+      if(wasInside?ship.y>stop:ship.y<stop){
+        ship.y=stop;ship.vy=0;
+      }
+    }
     const inside=Boolean(st&&interior(st,ship)),ceiling=inside?INNER_CEIL:course.ceiling;
     run.inside=inside;
     run.altitude=clamp(run.altitude+run.verticalSpeed*dt,0,ceiling);
@@ -684,7 +756,60 @@ const FrontierLanding = (() => {
     run.flight.tone?.(880,1180,.07,'sine',.03);
     setTimeout(()=>run.flight.tone?.(1180,1180,.06,'sine',.025),90);
   }
+  // One shared transit lane. The berth stays reserved while its ship is outside.
+  function scheduleTransit(run,first=false){
+    const st=run.course.station;
+    const visitor=run.visitor;
+    const p=visitor||run.parked.find(p=>p.bay.tunnel!==st.bays.find(b=>b.id===run.assigned).tunnel);
+    if(!p)return;
+    const t=st.tunnels[p.bay.tunnel-1],south=st.spineBottom;
+    const points=[[p.x,p.y],[p.x,t.y],[st.CX,t.y],[st.CX,south+60],
+      [st.CX+260,south+245],[st.CX+970,south+510]];
+    if(visitor)points.reverse();
+    else run.parked.splice(run.parked.indexOf(p),1);
+    if(first)points[2][1]=south-325;
+    const i=first?2:0;
+    run.transit={...p,home:p,points,i,inbound:!!visitor,x:points[i][0],y:points[i][1],
+      heading:visitor?-2.8:first?Math.PI/2:p.heading};
+    run.visitor=null;
+  }
+  function advanceTransit(run,dt){
+    const st=run.course.station,s=run.ship;
+    const lane=Math.abs(s.x-st.CX)<420&&s.y<st.spineBottom+250;
+    if(!run.transit&&run.time>=run.nextTransit&&!lane)scheduleTransit(run);
+    const p=run.transit;
+    // Once the pilot enters the central lane they have priority until clear.
+    if(p&&!p.inbound&&p.i<2&&lane)return;
+    const hold=!!p&&(p.inbound?p.i<3:p.i===2||p.i===3);
+    if(hold!==run.hold){
+      run.hold=hold;
+      if(hold){
+        run.cleared=false;
+        say(run,run.callsign+', hold position. '+(p.inbound?'Inbound':'Outbound')+' traffic at the south gate. Wait for clearance.');
+      }else{
+        run.cleared=true;
+        say(run,run.callsign+', gate clear. '+(run.departing?'Follow the lights out through the south gate.':'Bay '+run.assigned+' assigned. Enter below 40 m via tunnel '+st.bays.find(b=>b.id===run.assigned).tunnel+'.'));
+      }
+    }
+    if(!p)return;
+    const [x,y]=p.points[p.i+1],dx=x-p.x,dy=y-p.y,d=Math.hypot(dx,dy);
+    const reverse=(!p.inbound&&p.i===0);
+    const turn=Math.atan2(dy,dx)+(reverse?Math.PI:0)-p.heading;
+    const angle=Math.atan2(Math.sin(turn),Math.cos(turn));
+    p.heading+=clamp(angle,-dt*3.6,dt*3.6);
+    if(Math.abs(angle)>.3)return;
+    const step=dt*(p.i===0&&!p.inbound||p.i===4&&p.inbound?108:265);
+    if(d>step){p.x+=dx*step/d;p.y+=dy*step/d;return;}
+    p.x=x;p.y=y;
+    if(++p.i===p.points.length-1){
+      if(p.inbound)run.parked.push(p.home);
+      else run.visitor=p.home;
+      run.transit=null;run.nextTransit=run.time+6;
+    }
+  }
   function traffic(run,dt){
+    advanceTransit(run,dt);
+    if(run.hold)return;
     const {ship,course,assigned}=run,st=course.station,want=st.bays.find(b=>b.id===assigned);
     if(run.departing)return;
     if(!run.cleared&&run.time>1.2){
@@ -749,15 +874,53 @@ const FrontierLanding = (() => {
     ctx.drawImage(p.image,-w/2,-h/2,w,h);
     ctx.restore();
   }
+  function surfaceGuidance(ctx,run){
+    const {course,altitude,ship}=run;
+    ctx.save();ctx.textAlign='center';
+    for(const o of [...course.structures,...course.props]){
+      const {x,y,w,h,hull}=o;
+      const danger=altitude<hull,near=Math.hypot(x-ship.x,y-ship.y)<Math.max(w,h)*.6+155;
+      const color=danger?'#ff9664':'#81ecdf';
+      ctx.lineWidth=near?3:2;ctx.strokeStyle=color;
+      const edgeX=w/2+3,edgeY=h/2+3;
+      for(const a of [-1,1])for(const b of [-1,1]){
+        const u=x+a*edgeX,v=y+b*edgeY;
+        ctx.beginPath();ctx.moveTo(u-a*9,v);ctx.lineTo(u,v);ctx.lineTo(u,v-b*9);ctx.stroke();
+      }
+      if(near||hull>=50){
+        const ty=y-edgeY-11;
+        box(ctx,x,ty,43,17,'#080f18e6');label(ctx,hull+' m',x,ty+4,color,11);
+      }
+    }
+    if(!run.departing){
+      const {x,y,heading}=course.pad;
+      ctx.translate(x,y);ctx.rotate((heading??-Math.PI/2)+Math.PI/2);
+      ctx.strokeStyle='#7affd9';ctx.lineWidth=4;ctx.shadowColor='#49ffca';ctx.shadowBlur=10;
+      for(let i=0;i<3;i++){
+        const v=-52-i*14;
+        ctx.globalAlpha=.6+.4*Math.sin(run.time*4-i);
+        ctx.beginPath();ctx.moveTo(-17,v+10);ctx.lineTo(0,v);ctx.lineTo(17,v+10);ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
   function draw(run){
-    const {ctx,ship,raster,course,altitude,flight,cam}=run,st=course.station,S=course.scale||1,VW=width/S,VH=height/S;
+    const {ctx,ship,raster,course,altitude,flight,cam}=run,st=course.station;
+    const intro=run.intro**2,S=(course.scale||1)*(1-(st?.52:.23)*intro),VW=width/S,VH=height/S;
     // The camera follows the ship, a little ahead of where it is going.
     const goalX=clamp(ship.x+ship.vx*.35-VW/2,0,course.w-VW),goalY=clamp(ship.y+ship.vy*.35-VH/2,0,course.h-VH);
-    if(cam.snap){cam.x=goalX;cam.y=goalY;cam.snap=false;}else{cam.x+=(goalX-cam.x)*.12;cam.y+=(goalY-cam.y)*.12;}
+    if(cam.snap||run.intro>0){cam.x=goalX;cam.y=goalY;cam.snap=false;}else{cam.x+=(goalX-cam.x)*.12;cam.y+=(goalY-cam.y)*.12;}
     if(run.sky){
       const sx=(run.sky.width-width)*(cam.x/Math.max(1,course.w-VW)),sy=(run.sky.height-height)*(cam.y/Math.max(1,course.h-VH));
       ctx.drawImage(run.sky,-sx,-sy);
-    }else ctx.clearRect(0,0,width,height);
+    }else{
+      if(intro){
+        ctx.save();ctx.filter='blur(12px) brightness(50%)';
+        ctx.drawImage(raster.tiles[0].c,-32,-32,width+64,height+64);
+        ctx.restore();
+      }
+      cam.x=(width-VW)/2;cam.y=(height-VH)/2;
+    }
     ctx.save();
     if(run.shake>0)ctx.translate((Math.random()-.5)*run.shake*16,(Math.random()-.5)*run.shake*16);
     ctx.scale(S,S);ctx.translate(-cam.x,-cam.y);
@@ -765,7 +928,7 @@ const FrontierLanding = (() => {
     const overBay=st&&bayAt(st,ship),target=st?overBay?.pad:course.pad;
     const pad=target&&canTouchDown(run,target);
     const cleared=Boolean(pad&&pad.inside&&pad.aligned&&pad.slow&&(!st||overBay?.id===run.assigned));
-    if(st)stationLights(ctx,run);
+    if(st)stationLights(ctx,run);else surfaceGuidance(ctx,run);
     if(target){
       const {x,y,w,h}=target,light=cleared?'#93ffbf':'#f3c470';
       ctx.shadowColor=light;ctx.shadowBlur=10;
@@ -776,6 +939,7 @@ const FrontierLanding = (() => {
       ctx.shadowBlur=0;
     }
     for(const p of run.parked)parkedShip(ctx,p);
+    if(run.transit)parkedShip(ctx,run.transit);
     // Under the ship: engine glow, wash and the hull's shadow. On the station they fall only on decks and arrays.
     const k=altitude/course.ceiling;
     ctx.save();
@@ -826,11 +990,17 @@ const FrontierLanding = (() => {
     ctx.restore();
     for(const p of props)if(p.hull>altitude)standingProp(ctx,run,p);
     ctx.restore();
+    if(run.intro>0){
+      run.readouts[2].textContent=st?'Acquiring docking gate':'Acquiring landing pad';
+      run.readouts[0].textContent=Math.round(altitude)+' m';run.readouts[1].textContent='0 m/s';
+      return;
+    }
     altitudeTape(ctx,run);
     if(st)commsPanel(ctx,run);
     const vs=run.verticalSpeed;
     let status;
-    if(run.departing)status=!run.lifted?'Hold Space to lift off':!st?'Climb to 55 m':
+    if(run.hold)status='HOLD · '+(run.transit.inbound?'Inbound':'Outbound')+' gate traffic';
+    else if(run.departing)status=!run.lifted?'Hold Space to lift off':!st?'Climb to 55 m':
       overBay?'Reverse out of bay '+run.assigned:!inside?'Fly clear of the gate':
       Math.abs(ship.x-st.CX)>st.entry.x1-st.CX?'Follow lights to center':'Fly south through gate';
     else if(!st)status=cleared?'Ready to set down':!pad.inside?'Center over the pad':!pad.aligned?'Point bow toward pad chevron':'Brake lateral drift';
@@ -846,12 +1016,16 @@ const FrontierLanding = (() => {
     const st=run.course.station,t=run.time;
     ctx.save();
     const bay=st.bays.find(b=>b.id===run.assigned),tunnel=st.tunnels[bay.tunnel-1];
-    const gate=run.altitude>INNER_CEIL?'#ff785f':'#74ffcf';
+    const gate=run.hold||run.altitude>INNER_CEIL?'#ff785f':'#74ffcf';
     ctx.fillStyle=gate;ctx.shadowColor=gate;ctx.shadowBlur=10;
     for(const edge of [st.entry.x0,st.entry.x1])ctx.fillRect(edge-3,st.spineBottom-267,6,267);
     ctx.fillStyle=gate+'20';ctx.fillRect(st.entry.x0,st.spineBottom-20,st.entry.x1-st.entry.x0,20);
     const path=[[st.CX,st.spineBottom-22],[st.CX,tunnel.y],[bay.pad.x,tunnel.y],[bay.pad.x,bay.door.y0]];
-    ctx.strokeStyle='#73ffd5';ctx.shadowColor='#69ffcb';ctx.lineWidth=4;
+    if(run.hold){
+      box(ctx,st.CX,st.spineBottom-8,st.entry.x1-st.entry.x0,6,'#ff5533');
+      ctx.textAlign='center';label(ctx,'HOLD',st.CX,st.spineBottom+48,'#ffad87',24);
+    }
+    ctx.strokeStyle=run.hold?'#ff785f':'#73ffd5';ctx.shadowColor=gate;ctx.lineWidth=4;
     if(run.departing)path.reverse();
     ctx.setLineDash([12,25]);ctx.lineDashOffset=-t*36;ctx.beginPath();
     for(const [x,y] of path)ctx.lineTo(x,y);
@@ -860,7 +1034,7 @@ const FrontierLanding = (() => {
     ctx.shadowBlur=0;
     for(let i=0;i<4;i++){
       const y=st.spineBottom+110+i*85,on=Math.max(0,Math.sin(t*5+(run.departing?-i:i)*.9));
-      for(const s of [-1,1]){ctx.globalAlpha=.25+.75*on;ctx.fillStyle='#7ff0ff';ctx.shadowColor='#7ff0ff';ctx.shadowBlur=14*on;ctx.beginPath();ctx.arc(st.CX+s*((st.entry.x1-st.CX)+8),y,5,0,TAU);ctx.fill();}
+      for(const s of [-1,1]){ctx.globalAlpha=.25+.75*on;ctx.fillStyle=gate;ctx.shadowColor=gate;ctx.shadowBlur=14*on;ctx.beginPath();ctx.arc(st.CX+s*((st.entry.x1-st.CX)+8),y,5,0,TAU);ctx.fill();}
     }
     const beacon=Math.pow(.5+.5*Math.cos(t*3.4),10);
     ctx.globalAlpha=.2+.8*beacon;ctx.fillStyle='#ff5533';ctx.shadowColor='#ff5533';ctx.shadowBlur=24*beacon;ctx.beginPath();ctx.arc(st.CX,st.spineTop-40,7,0,TAU);ctx.fill();
@@ -911,6 +1085,7 @@ const FrontierLanding = (() => {
     ctx.strokeStyle='#6bfad1';ctx.lineWidth=2/scale;ctx.beginPath();
     ctx.moveTo(st.CX,st.spineBottom);ctx.lineTo(st.CX,tunnel.y);ctx.lineTo(target.pad.x,tunnel.y);ctx.lineTo(target.pad.x,target.pad.y);ctx.stroke();
     box(ctx,run.departing?st.CX:target.pad.x,run.departing?st.spineBottom:target.pad.y,8/scale,8/scale,'#83ffca');
+    if(run.transit)box(ctx,run.transit.x,run.transit.y,6/scale,6/scale,'#ff9068');
     ctx.translate(run.ship.x,run.ship.y);ctx.rotate(run.ship.a);ctx.scale(1/scale,1/scale);
     ctx.beginPath();ctx.moveTo(6,0);ctx.lineTo(-5,-4);ctx.lineTo(-3,0);ctx.lineTo(-5,4);ctx.closePath();
     ctx.fillStyle='#ffcf70';ctx.fill();ctx.strokeStyle='#070e14';ctx.lineWidth=1;ctx.stroke();ctx.restore();
@@ -979,7 +1154,7 @@ const FrontierLanding = (() => {
     const keys=new Set(),vertical=new Set(),scope=new AbortController(),{signal}=scope;
     const key=(name)=>bindings[name].toUpperCase();
     dialog.querySelector('h2').textContent=course.name;
-    dialog.querySelector('.landing-mode').textContent=departing?'Manual departure':land?'Manual approach':'Landing practice';
+    dialog.querySelector('.landing-mode').textContent=departing?(land?'Manual departure':'Departure practice'):land?'Manual approach':'Landing practice';
     dialog.querySelector('.landing-keys').textContent=key('thrust')+'/'+key('reverse')+' thrust · '+key('left')+'/'+key('right')+' turn · '+key('strafeLeft')+'/'+key('strafeRight')+' strafe · Space rise · Shift descend · X brake';
     const canvas=dialog.querySelector('canvas'),result=dialog.querySelector('.landing-result');
     const verdict=result.querySelector('strong'),retry=result.querySelector('[data-landing-retry]'),finish=result.querySelector('[data-landing-finish]');
@@ -1010,7 +1185,11 @@ const FrontierLanding = (() => {
       }
       run={ship,flight,bindings,keys,vertical,course,raster,sky,ctx,readouts,altitude:course.altitude,portrait,callsign,
         time:0,verticalSpeed:0,wash:[],cam:{x:0,y:0,snap:true},outcome:'',assigned,parked};
+      run.intro=departing||matchMedia('(prefers-reduced-motion: reduce)').matches?0:1;
       run.departing=departing;
+      run.hold=false;
+      run.nextTransit=3;
+      if(st&&!departing)scheduleTransit(run,true);
       if(departing){
         const pad=st?st.bays.find(b=>b.id===assigned).pad:course.pad;
         Object.assign(ship,{x:pad.x,y:pad.y,a:pad.heading,vx:0,vy:0});
@@ -1031,6 +1210,11 @@ const FrontierLanding = (() => {
     function frame(now){
       const dt=previous?Math.min(.032,(now-previous)/1000):0;
       previous=now;
+      if(run.intro>0){
+        run.entered??=now;
+        run.intro=clamp(1-(now-run.entered)/920,0,1);
+        draw(run);raf=requestAnimationFrame(frame);return;
+      }
       if(!run.outcome){
         // Hold position until the pilot takes control; this also keeps backgrounded tabs from advancing.
         // Traffic still calls in while the ship holds.
