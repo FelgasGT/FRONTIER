@@ -46,19 +46,8 @@ const FlightAudio = (() => {
     bus.gain.setValueAtTime(0,time);
     bus.gain.linearRampToValueAtTime(.42,time+1.25);
     bus.connect(FlightMix.channel(context,'cabin'));
-    // A very slow, double-beating reactor under the room tone.
-    const pulse=context.createOscillator(),depth=context.createGain();
-    pulse.frequency.value=.68;depth.gain.value=.008;pulse.connect(depth);pulse.start();
-    const motors=[pulse];
-    for(const hz of [57,58.36,114]){
-      const motor=context.createOscillator(),level=context.createGain();
-      level.gain.value=.018;motor.frequency.value=hz;
-      depth.connect(level.gain);motor.connect(level).connect(bus);motor.start();
-      motors.push(motor);
-    }
 
-
-    const playback = {bus,sources:motors};
+    const playback = {bus,sources:[]};
     cabin = playback;
     loadCabinTrack().then(buffer => {
       if (cabin !== playback) return;
@@ -128,7 +117,7 @@ const FlightAudio = (() => {
     vibration.gain.value = .24;
     cycle.connect(vibration).connect(engine.gain);
     sources.push(air,...hum,cycle);
-    for (const source of [air,...hum,cycle]) source.start(time);
+    for (const source of sources) source.start(time);
   }
 
   function stopCabin() {
