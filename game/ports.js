@@ -32,14 +32,20 @@
     }
     const owner=colony?.ownerFaction??primary?.ownerFaction??existing[0]?.ownerFaction;
     const systemFocus=colony?.subtype==='agri_world'?'Farming':primary?.subtype==='orbital_foundry'?'Mining':Object.keys(focuses)[Math.floor(roll(star,'focus')*Object.keys(focuses).length)];
-    return result.map(site=>({...site,systemOwner:owner,systemFocus,system:star.id}));
+    // Upgrade existing planetary colonies without changing their IDs, services or site order.
+    return result.map(site=>{
+      const largeSettlement=site.subtype==='core_world'&&site.category==='populated_world'&&
+        star.planets.some(body=>body.name===site.body)&&roll(star,'metropolis')<.30;
+      return {...site,systemOwner:owner,systemFocus,system:star.id,
+        ...(largeSettlement?{largeSettlement:true,population:1000000001+Math.floor(roll(star,'residents')*7000000000)}:{})};
+    });
   }
   function profile(star,site){
     const focus={core_world:'Logistics',agri_world:'Farming',orbital_foundry:'Mining',strip_mine:'Mining',cryo_refinery:'Mining',research_dome:'Research'}[site.subtype];
     const options=Object.keys(focuses);
     const specialty=options[Math.floor(roll(star,'focus')*options.length)];
     const chosen=site.systemFocus??focus??specialty;
-    return {focus:chosen,population:Math.round(10**((region(star)==='Main Bubble'?4:2)+roll(star,'population')*3)),
+    return {focus:chosen,population:site.population??Math.round(10**((region(star)==='Main Bubble'?4:2)+roll(star,'population')*3)),
       owner:site.systemOwner??site.ownerFaction};
   }
   function standing(state,site){

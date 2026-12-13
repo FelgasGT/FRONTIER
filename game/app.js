@@ -278,7 +278,7 @@ function displayPortContact(speak=false){
   const standing=FrontierPorts.standing(state,site);
   $('port-contact-profile').textContent=profile.focus+' · '+(F.factionNames[profile.owner]??profile.owner)+
     ' · Population '+profile.population.toLocaleString()+' · Standing '+(standing>0?'+':'')+standing;
-  $('port-contact-status').textContent=docked?'Docked':site.category==='space_station'?'Orbital station':'Surface site';
+  $('port-contact-status').textContent=docked?'Docked':site.largeSettlement?'Large settlement':site.category==='space_station'?'Orbital station':'Surface site';
   $('port-contact-wallet').textContent=formatMorrows(FrontierPorts.wallet(state));
   $('port-contact-hold').textContent=FrontierPorts.freightUsed(state)+' / '+FrontierPorts.freightLimit(state);
   FrontierPortComms.hello(site,standing,docked);
@@ -1922,6 +1922,16 @@ function orbitalObjects(star) {
   const comet=FrontierComet(F,state.seed,star);
   bodies.push(...FrontierOddities.objects(star));
   FrontierPorts.sites(state.seed,star).forEach((site,index)=>{
+    if(site.body&&site.category!=='space_station'){
+      const host=bodies.find(body=>body.name===site.body);
+      if(host){
+        const pins=host.settlements??=[];
+        const side=pins.length%2?-1:1;
+        const row=Math.floor(pins.length/2);
+        pins.push({site,index,side,dx:side*(.32+.25*F.random(site.id+'/longitude')),
+          dy:(row?-.45:.10)+.24*F.random(site.id+'/latitude')});
+      }
+    }
     if(site.category==='space_station')bodies.push({key:'station-'+index,name:site.name,type:'Orbital station',site,index,note:'Orbital traffic and docking services.'});
   });
   if(comet)bodies.push(comet);
@@ -2099,7 +2109,7 @@ function orbitalMenusMarkup(star,sites,signals,hasFaint){
     return '<li><button type="button" data-action="port-contact" data-value="'+index+'"'+
       (contact?'':' disabled title="Contact available from within this system"')+'>'+
       icon+'<span><strong title="'+portEscape(site.name)+'">'+
-      portEscape(site.name)+'</strong><small>'+portEscape(label)+'</small></span></button></li>';
+      portEscape(site.name)+'</strong><small>'+(site.largeSettlement?'Large settlement · ':'')+portEscape(label)+'</small></span></button></li>';
   }).join('');
   const signalRows=signals.map(signal=>({id:signal.id,name:signal.name,site:signal.site,icon:orbitalSignalIcon(signal)}));
   if(hasFaint)signalRows.push({id:'faint',name:'Faint interference',site:'Unresolved contact',icon:'◈'});
@@ -2271,6 +2281,12 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
       (planetaryDetails?orbitalBodyMeasurements(object,ringDetails):measurements?'<div>'+measurements+'</div>':'')+
       (object.note?'<p>'+object.note+'</p>':'')+
       (diskDetails?'<small>'+diskDetails+'</small>':'')+cometDetails+'</div>';
+    const surfaceLabels=(object.settlements??[]).map(({site,index,side})=>{
+      const local=star.id===state.location&&!state.battle;
+      return '<button type="button" class="surface-contact'+(side<0?' west':'')+'" data-action="port-contact" data-value="'+index+'"'+
+        (local?'':' disabled title="Contact available in this system"')+'><i aria-hidden="true"></i><span>⌂ '+portEscape(site.name)+'</span>'+
+        (site.largeSettlement?'<small>Large settlement · '+(site.population/1e9).toFixed(2)+'B</small>':'')+'</button>';
+    }).join('');
     const homeMarker=ownHomePlanet(star,object)?'<button type="button" class="orbital-home-marker" data-view="homebase" title="Open homebase"><span aria-hidden="true">⌂</span> Homebase</button>':'';
     const moons=(object.moons??[]).map((moon,index)=>
       '<button type="button" class="orbital-designation moon-designation" data-orbital="'+
@@ -2285,7 +2301,7 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
       (planetaryDetails?orbitalBodyMeasurements(object,ringDetails):measurements)+
       (diskDetails?'<small>'+diskDetails+'</small>':'')+screenControls,cockpitControls);
     if(collection)return collectionView(readout);
-    return '<section class="orbital-focus">'+canvas.replace('</canvas>','</canvas>'+overlay+detail+moons+ringControls+fuelCallouts+homeMarker+readout)+'</section>';
+    return '<section class="orbital-focus">'+canvas.replace('</canvas>','</canvas>'+overlay+detail+moons+ringControls+fuelCallouts+surfaceLabels+homeMarker+readout)+'</section>';
   }
   const designated=[...stars,...bodies.filter(body=>body.key.startsWith('body-')||body.key==='comet'||body.note)];
   const prefixes=[systemName(star)+' ',star.name+' '];
@@ -2306,6 +2322,60 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
 function ownHomePlanet(star,object){
   return object.key?.startsWith('body-')&&state.home?.system===star.id&&state.home.planet===object.name;
 }
+// A stable surface patch shared by the inspection, orbital and photo cameras.
+const cityPatches=new Map();
+function cityPatch(site){
+  if(cityPatches.has(site.id))return cityPatches.get(site.id);
+  const tile=document.createElement('canvas');
+  tile.width=tile.height=512;
+  const g=tile.getContext('2d');
+  let seed=Math.floor(F.random(site.id+'/districts')*4294967296);
+  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+  const nodes=[{x:256,y:256,span:66}];
+  for(let i=0;i<18;i++){
+    const a=rand()*Math.PI*2,d=50+rand()*138;
+    const x=256+d*Math.cos(a),y=256+d*Math.sin(a);
+    const parent=nodes.reduce((p,n)=>Math.hypot(n.x-x,n.y-y)<Math.hypot(p.x-x,p.y-y)?n:p);
+    nodes.push({x,y,span:15+rand()*30});
+    g.beginPath();g.moveTo(parent.x,parent.y);
+    g.quadraticCurveTo((parent.x+x)/2+rand()*40-20,(parent.y+y)/2+rand()*40-20,x,y);
+    g.lineWidth=5;g.strokeStyle='#131b27af';g.stroke();
+    g.lineWidth=1.6;g.strokeStyle='#ffba61';g.stroke();
+  }
+  for(const {x,y,span} of nodes){
+    g.save();g.translate(x,y);g.rotate(rand()*Math.PI);
+    const haze=g.createRadialGradient(0,0,0,0,0,span*1.45);
+    haze.addColorStop(0,'#ffd88aab');haze.addColorStop(.52,'#d58c484c');haze.addColorStop(1,'#e58b3800');
+    g.fillStyle=haze;g.fillRect(-span*2,-span*2,4*span,4*span);
+    for(let i=-span;i<span;i+=6)for(let j=-span;j<span;j+=6){
+      const density=1-Math.hypot(i,j)/span;
+      if(rand()>density*1.7)continue;
+      const h=1+rand()*4;
+      g.fillStyle='#0c1521d9';g.fillRect(i+1,j+1,5,5+h);
+      g.fillStyle=rand()<.4?'#748691':'#48515b';g.fillRect(i,j,4.7,4.7);
+      g.fillStyle=rand()<.16?'#b8f5ff':rand()<.45?'#ffe9b3':'#ffa951';
+      g.fillRect(i,j,1+rand()*3,1+rand()*2);
+    }
+    g.restore();
+  }
+  if(cityPatches.size>=8)cityPatches.delete(cityPatches.keys().next().value);
+  cityPatches.set(site.id,tile);
+  return tile;
+}
+function paintSettlements(ctx,body,x,y,r){
+  if(!body.settlements)return;
+  for(const {site,dx,dy} of body.settlements){
+    if(!site.largeSettlement)continue;
+    ctx.save();
+    ctx.translate(x+r*dx,y+r*dy);
+    ctx.rotate(Math.atan2(dy,dx));
+    ctx.scale(Math.sqrt(1-dx*dx-dy*dy),1);
+    const radius=r*(.26+.12*Math.sqrt(site.population/8e9));
+    ctx.drawImage(cityPatch(site),-radius,-radius,2*radius,2*radius);
+    ctx.restore();
+  }
+}
+
 function positionHomeMarker(art,star,object,x,y,r){
   const marker=art.ctx.canvas.parentElement?.querySelector('.orbital-home-marker');
   if(!marker||!ownHomePlanet(star,object))return;
@@ -2608,11 +2678,12 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
   const hasMoons=Boolean(object.moons?.length);
   const isPlanet=object.key?.startsWith('body-');
   const panel=ctx.canvas.parentElement;
-  const framed=isPlanet&&ctx.canvas.id==='system-art'&&!orbitalPhoto;
+  const framed=(isPlanet||object.key?.startsWith('moon-'))&&ctx.canvas.id==='system-art'&&!orbitalPhoto;
   const top=framed?(panel.querySelector('.claude-rail')?.offsetHeight||height*.06):0;
   const bottom=framed?height-(panel.querySelector('.claude-dash')?.offsetHeight||height*.26):height;
   const x=width/2,y=framed?(top+bottom)/2:height*(panoramic?.40:.48);
   let r=Math.min(width,height)*((object.disk||object.rings)?.44/outer:hasMoons?.21:panoramic?.225:.28);
+  if(framed)r=Math.min(r,Math.max(1,(bottom-top)*.455));
   // Project the tilted ellipse onto the vertical screen axis, leaving room for the moon and its label.
   const tilt=hasMoons?systemOrbitalAngle(star):0;
   const reach=hasMoons?Math.max(1,Math.min(width*.43,height*.56,
@@ -2736,12 +2807,25 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
         if(!orbitalPhoto)updateLabels(time);
         bindMoons=false;
       }
-      else paintBody(ctx,x,y,r,type,object.name,object.rings,false,time);
+      else {
+        paintBody(ctx,x,y,r,type,object.name,object.rings,false,time);
+        paintSettlements(ctx,object,x,y,r);
+      }
     };
     if(!stellarMotionPreference.matches&&(hasMoons||(StellarPlasma.enabled&&!StellarPlasma.failed&&worldSurfaces[type]?.[0]<=7)))
       animate(art,renderWorld);
     else renderWorld(0);
     positionHomeMarker(art,star,object,x,y,r);
+    if(object.settlements)panel?.querySelectorAll('.surface-contact').forEach((label,i)=>{
+      const {dx,dy,side}=object.settlements[i];
+      const px=x+r*dx,py=y+r*dy;
+      const end=x+side*Math.min(r+42,width/2-label.offsetWidth-12);
+      const level=Math.min(bottom-label.offsetHeight/2-8,Math.max(top+label.offsetHeight/2+8,py+Math.sign(dy)*(.22*r+14)));
+      label.style.left=end+'px';
+      label.style.top=level+'px';
+      label.style.setProperty('--length',Math.hypot(px-end,py-level)+'px');
+      label.style.setProperty('--angle',Math.atan2(py-level,px-end)+'rad');
+    });
   }
 }
 
@@ -2787,6 +2871,7 @@ function paintFocusedMoons(art,star,planet,x,y,r,outer,time,bind,hits,farthest){
   };
   moons.filter(moon=>moon.dy<0).forEach(paintMoon);
   paintBody(ctx,x,y,r,planet.type,planet.name,planet.rings,false,time);
+  paintSettlements(ctx,planet,x,y,r);
   moons.filter(moon=>moon.dy>=0).forEach(paintMoon);
   if(!bind)return;
   canvas.classList.toggle('orbital-clickable',!photo);
@@ -3084,7 +3169,8 @@ function systemArt(star, surveyed) {
     const isFragment=planet.type==='Debris field'||planet.type==='Asteroid / Proto-belt';
     const radius=star.type==='Rogue system'||isFragment ? normalRadius
       : Math.min(Math.max(referenceRadius,orbitStart*.65),referenceRadius*displayRatio);
-    return {planet,index:i,orbit,radius,phase:planet.phase,rate:2*Math.PI/(260+i*35),px:0,py:0};
+    const surface=objects?.bodies.find(body=>body.key==='body-'+i);
+    return {planet,surface,index:i,orbit,radius,phase:planet.phase,rate:2*Math.PI/(260+i*35),px:0,py:0};
   });
   // Bind to stable body references before depth sorting changes the array order.
   const stationTracks=new Map(stations.map(({site,key},i)=>{
@@ -3147,13 +3233,14 @@ function systemArt(star, surveyed) {
     if(guidesOnly){ctx.restore();return;}
     const bodyReveals = !surveyed && tuning?.bodyReveals ? tuning.bodyReveals : null;
     if (!bodyReveals && bodyReveal < 1) ctx.filter = 'grayscale(' + (1 - bodyReveal) + ') brightness(' + (.115 + .885 * bodyReveal) + ')';
-    for (const {planet,index,px,py,radius} of bodies) {
+    for (const {planet,surface,index,px,py,radius} of bodies) {
       if ((py>=0)!==foreground) continue;
       if (bodyReveals) {
         const r = Math.max(bodyReveal, bodyReveals[index] ?? 0);
         ctx.filter = r < 1 ? 'grayscale(' + (1 - r) + ') brightness(' + (.115 + .885 * r) + ')' : 'none';
       }
       paintBody(ctx,px,py,radius,planet.type,planet.name,planet.rings);
+      if(surface?.settlements)paintSettlements(ctx,surface,px,py,radius);
       mark('body-'+index,px,py,radius);
       const moons=planet.moons??[];
       moons.forEach((moon,i)=>{
