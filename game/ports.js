@@ -48,6 +48,12 @@
     return {focus:chosen,population:site.population??Math.round(10**((region(star)==='Main Bubble'?4:2)+roll(star,'population')*3)),
       owner:site.systemOwner??site.ownerFaction};
   }
+  // A patrol that has the ship targeted closes its faction's ports in that system for ten minutes.
+  const WANTED_MS=600000;
+  function wanted(state,site,now=Date.now()){
+    const w=state.portWanted;
+    return Boolean(w&&w.until>now&&w.system===state.location&&w.system===(site.system??w.system)&&w.faction===site.ownerFaction);
+  }
   function standing(state,site){
     return site.systemOwner==='independent'?(state.portStanding?.[site.system]??0):(state.factionReputation?.[site.systemOwner]??0);
   }
@@ -233,6 +239,7 @@
     if(standing(next,site)<=-25)return failure('This port refuses your transponder.');
     let message;
     if(command.type==='port-dock'){
+      if(wanted(next,site,now))return failure('Docking refused. The '+(F.factionNames[site.ownerFaction]??'port')+' patrol has you targeted.');
       next.portDock=site.id;
       delete next.portBerth;
       const berth=command.berth;
@@ -246,6 +253,16 @@
       delete next.portDock;
       delete next.portBerth;
       message='Departed '+site.name+'.';
+    }else if(command.type==='port-incident'){
+      // Reported from the approach: the ship ignored a warning or fired on someone, and/or patrol fire hit the hull.
+      // Hull never drops below 1 here.
+      const damage=Math.max(0,Math.min(2000,Math.round(Number(command.damage)||0)));
+      if(!command.hostile&&!damage)return failure('Nothing to report.');
+      const name=F.factionNames[site.ownerFaction]??'Port';
+      if(command.hostile)next.portWanted={system:star.id,faction:site.ownerFaction,until:now+WANTED_MS};
+      if(damage){const max=F.modules.stats(next).hull;next.hullHP=Math.max(1,Math.min(max,next.hullHP??max)-damage);}
+      message=command.hostile?name+' patrols have you targeted. Their ports in this system refuse docking for 10 minutes.':
+        'Patrol fire cost '+damage+' hull.';
     }else if(command.type==='port-maintenance'){
       if(next.portDock!==site.id)return failure('Land or dock before requesting service.');
       const service=command.service;
@@ -323,5 +340,5 @@
     next.log=[{text:message,kind:'trade'},...(next.log??[])].slice(0,60);
     return {state:next,message,ledger};
   }
-  return {goods,sites,profile,standing,wallet,priceBook,fuelCharge,refitLabor,serviceQuote,shipyardFees,surveySale,mergeTradeMaterials,changeGoods,freightLimit,freightUsed,marketBudget,changeBudget,market,produce,offers,act};
+  return {goods,sites,profile,standing,wanted,wallet,priceBook,fuelCharge,refitLabor,serviceQuote,shipyardFees,surveySale,mergeTradeMaterials,changeGoods,freightLimit,freightUsed,marketBudget,changeBudget,market,produce,offers,act};
 });

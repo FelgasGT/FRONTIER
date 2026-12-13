@@ -753,7 +753,7 @@
   const surveys = state => state.surveyed ?? state.visited;
   const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   const peopleAboard = state => 1+(state.passengerGroups||[]).reduce((sum,group)=>sum+group.people,0);
-  const factionNames = Object.freeze({vane_krupp:'Vane-Krupp',iron_reavers:'Iron Reavers',
+  const factionNames = Object.freeze({vane_krupp:'Vane-Krupp',freehold:'Freehold Compact',iron_reavers:'Iron Reavers',
     meridian_drift:'Meridian Drift',fold:'The Fold',independent:'Independent',pirates:'Independent Pirates'});
   const siteDefinitions = Object.freeze({
     core_world: ['Core World / Metro-Colony','populated_world','repair market shipyard passenger_dropoff missions','alloy','crystal exotics'],
@@ -776,7 +776,18 @@
     lunar_listening_post: ['Lunar Listening Post','lunar_site','intel','','survey_data'],
   });
   const splitList = values => values ? values.split(' ') : [];
+  // Lawful ports answer to one of the Bubble's two powers, Vane-Krupp or the Freehold Compact, and a few stay
+  // independent. The roll is per system, so every lawful port in a system has the same controller. Pirate, Reaver and
+  // Meridian sites keep their owners.
+  function portController(star, owner, lawLevel) {
+    if (lawLevel!=='regulated' || !['vane_krupp','independent'].includes(owner)) return owner;
+    const { galaxy,sector } = address(star.id);
+    const bubble = isMorrow(galaxy,sector) && regionName(worldPoint(star))==='Main Bubble';
+    const roll = random('port-control-v1/'+star.id);
+    return roll < (bubble?.5:.35) ? 'vane_krupp' : roll < (bubble?.9:.7) ? 'freehold' : 'independent';
+  }
   function siteRecord(star, subtype, ownerFaction, lawLevel, body) {
+    ownerFaction = portController(star, ownerFaction, lawLevel);
     const [label,category,services,exports,imports] = siteDefinitions[subtype];
     return { id:star.id+'/'+subtype+(body?'/'+body.name:''),
       name:(body?.name || star.name)+' '+label.split(' / ')[0], category, subtype, ownerFaction, lawLevel,

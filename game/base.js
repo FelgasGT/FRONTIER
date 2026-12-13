@@ -1684,7 +1684,7 @@ function shipyardHullQuote(index) {
 
 function shipyardOrderRows() {
   return logistics.hulls.map((hull, index) => {
-    if (!hull) return '';
+    if (!hull || hull.debugOnly) return '';
     const reason = shipyardHullQuote(index);
     const fees = typeof FrontierPorts !== 'undefined' ? FrontierPorts.shipyardFees(state, index) : { total: 0, license: 0, labor: 0 };
     const costText = F.debugMode(state)

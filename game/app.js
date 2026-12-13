@@ -272,7 +272,8 @@ function displayPortContact(speak=false){
   approach.dataset.portCommand=docked?'port-undock':'port-dock';
   approach.textContent=docked?'Depart':site.category==='space_station'?'Request docking':'Request landing';
   const denied=state.battle||state.scoop||state.interstice||state.home?.docked?'Finish your current flight action first.':
-    FrontierPorts.standing(state,site)<=-25?'This port refuses your transponder.':'';
+    FrontierPorts.standing(state,site)<=-25?'This port refuses your transponder.':
+    !docked&&FrontierPorts.wanted?.(state,site)?'Docking refused. The patrol has you targeted.':'';
   approach.disabled=!!denied;
   approach.title=denied;
   const standing=FrontierPorts.standing(state,site);
@@ -453,13 +454,13 @@ $('port-contact-dialog').addEventListener('click',async event=>{
     if(docking||command.type==='port-undock'){
       const system=portContactSystem();
       const site=FrontierPorts.sites(state.seed,system).find(item=>item.id===command.site);
-      if(!site||state.battle||state.scoop||state.interstice||state.home?.docked||FrontierPorts.standing(state,site)<=-25)return;
+      if(!site||state.battle||state.scoop||state.interstice||state.home?.docked||FrontierPorts.standing(state,site)<=-25||docking&&FrontierPorts.wanted?.(state,site))return;
       FrontierPortComms.say(command.site,!docking?'Departure approved. You have the controls.':'Clearance granted for a manual approach. I’ll be here when you’re on the pad.');
       FrontierPortComms.render(site);
       FrontierLanding.open(FrontierLanding.courseAt(site,system),state,{departing:!docking,land:berth=>{
         if(docking)command.berth=berth;
         return send();
-      }});
+      },incident:report=>change({type:'port-incident',site:command.site,...report})});
       return;
     }
     await send();

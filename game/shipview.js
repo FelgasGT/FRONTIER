@@ -14,13 +14,16 @@ const fittedHullGeometry={
   vanguard:{shoulders:[[.32,.333],[.68,.333]],underslung:[[.5,.056]],thrusters:[.32,.68],nozzleY:{ion:.936,racer:.855,heavy:.925},length:137},
   'bulk-hauler':{shoulders:[[.27,.152],[.73,.152]],underslung:[[.5,.052]],thrusters:[.27,.42,.58,.73],nozzleY:{ion:.968,racer:.889,heavy:.976},length:172},
   bastion:{shoulders:[[.31,.255],[.69,.255]],underslung:[[.402,.058],[.598,.058]],thrusters:[.33,.5,.67],nozzleY:{ion:.964,racer:.885,heavy:.977},length:169},
+  // One fixed engine cluster, so one image. 3.83 Bastion lengths, six turret sockets.
+  supercarrier:{src:'fitting-supercarrier.webp',shoulders:[[.298,.189],[.701,.189],[.127,.303],[.859,.303],[.127,.628],[.859,.628]],underslung:[],
+    thrusters:[.259,.405,.552,.718],nozzleY:{ion:.944,racer:.944,heavy:.944},length:648},
 };
 function fittingHullArt(subject) {
   const id=F.logistics.hulls[subject.hull??0].id;
   const engine=F.modules.assemblyOf(subject).engine;
   const geometry=fittedHullGeometry[id];
   if(!geometry)return null;
-  return {...geometry,id,src:'fitting-'+id+'-'+hullEngineArt[engine]+'.webp',
+  return {...geometry,id,src:geometry.src||'fitting-'+id+'-'+hullEngineArt[engine]+'.webp',
     nozzles:geometry.thrusters.map(x=>[x,geometry.nozzleY[engine]]),flame:'#66beff'};
 }
 function shipMountPosition(point) {

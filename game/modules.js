@@ -129,6 +129,7 @@
       { segments:[2,3], preset:{ bow:'freight-bow', spine:[{part:'freight',radial:'cargo-pods',hardpoint:'mast'},{part:'frame',radial:'none',hardpoint:'none'},{part:'frame',radial:'none',hardpoint:'turret'}], engine:'heavy' } },
       { segments:[2,3], preset:{ bow:'armored-prow', spine:[{part:'armored',radial:'sponsons',hardpoint:'turret'},{part:'armored',radial:'none',hardpoint:'turret'},{part:'frame',radial:'stub-wings',hardpoint:'mast'}], engine:'heavy' } },
       { segments:[2,3], preset:{ bow:'armored-prow', spine:[{part:'armored',radial:'sponsons',hardpoint:'turret'},{part:'armored',radial:'sponsons',hardpoint:'turret'}], engine:'heavy', armor:{ front:'heavy',right:'heavy',rear:'standard',left:'heavy' } } },
+      { segments:[3,3], preset:{ bow:'armored-prow', spine:[{part:'armored',radial:'sponsons',hardpoint:'turret'},{part:'armored',radial:'sponsons',hardpoint:'turret'},{part:'armored',radial:'sponsons',hardpoint:'turret'}], engine:'ion', armor:{ front:'heavy',right:'heavy',rear:'heavy',left:'heavy' } } },
     ];
     const paintPatterns = {
       solid:{ name:'Solid', unlock:null }, split:{ name:'Two-tone split', unlock:null }, stripe:{ name:'Racing stripe', unlock:null },
@@ -193,6 +194,8 @@
       if (!candidate || typeof candidate !== 'object' || !Array.isArray(candidate.spine)) return 'Send a complete assembly.';
       if (!shipParts.bow[candidate.bow]) return 'Choose a bow section.';
       if (!shipParts.engine[candidate.engine]) return 'Choose an engine block.';
+      const fixedEngine=F.logistics.hulls[state.hull ?? 0]?.fixedEngine;
+      if (fixedEngine && candidate.engine !== fixedEngine) return 'The ' + F.logistics.hulls[state.hull ?? 0].name + ' keeps its own engine cluster.';
       if(Object.values(armorOf(candidate)).some(id=>!Object.hasOwn(shipParts.armor,id)))return 'Choose valid hull armor for each facing.';
       const [min,max] = frame.segments;
       if (candidate.spine.length < min || candidate.spine.length > max) return 'This frame takes ' + (min === max ? min : min + '–' + max) + ' spine segments.';
@@ -290,6 +293,9 @@
     }
     function layout(subject) {
       let current = subject.layout || legacy(subject);
+      // Hulls with more than two turret hardpoints (the Fleet Carrier) get the extra points, empty.
+      const mounts=F.logistics.hulls[subject.hull??0]?.hardpoints??2;
+      if(Array.isArray(current.weapons)&&current.weapons.length<mounts)current={...current,weapons:[...current.weapons,...Array(mounts-current.weapons.length).fill(null)]};
       // The fourth cargo row takes the old equipment addresses. Shift saved sockets once, on every hull.
       if(current.equipmentLayout && !current.equipmentStart){
         current={...current,equipmentStart:cells,grid:current.grid.map(item=>

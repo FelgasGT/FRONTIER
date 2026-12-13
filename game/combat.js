@@ -4529,7 +4529,7 @@ const ShipCombat = (() => {
     const weaponOptions = list => [['', 'Empty'], ...list.flatMap((w,i)=>w.fittingOnly?(w.miningHardware?[[i,w.name+' · mining only']]:[]):[[i,w.name]])];
     const shoulders = F.modules.layout(subject).weapons.length, large = hulls[L.hull].largeHardpoints || 0;
     const editor = '<div class="sim-loadout">' +
-      select('hull', L.hull, hulls.map((h, i) => [i, h.name + ' · ' + h.role]), 'Hull') +
+      select('hull', L.hull, hulls.flatMap((h, i) => h.debugOnly && i !== L.hull ? [] : [[i, h.name + ' · ' + h.role]]), 'Hull') +
       select('engine', L.engine, Object.entries(F.modules.shipParts.engine).map(([id, part]) => [id, part.name]), 'Engine') +
       select('shield', ('shield' in L ? L.shield : loadoutFrom(subject).shield) ?? '', [['', 'None'], ...specs.shield.map((s, i) => [i, s.name + (s.arc ? ' · ' + s.arc + '°' : ' · bubble')])], 'Shield') +
       select('survey', ('survey' in L ? L.survey : loadoutFrom(subject).survey) ?? '', [['', 'None'], ...specs.survey.map((s, i) => [i, s.name + (s.surveyLevel === 0 ? ' · rock scanner' : '')])], 'Survey bay') +
@@ -4703,6 +4703,10 @@ const ShipCombat = (() => {
       }catch{}
     },
     cue:(name,v=1)=>{try{Sound.init();Sound.play(name,{v,own:true});}catch{}},
+    // A combat sound out in the approach, placed relative to the pilot's ship.
+    sfx:(name,x,y,k=1)=>{try{Sound.play(name,{x,y,k});}catch{}},
+    // The pilot's fitted guns, as the fight would fire them. Mining tools stay off.
+    guns:ship=>(ship.weapons||[]).filter(w=>!w.mining&&!w.gun?.seismic).map(w=>({...w,sound:fireSound(w),cooldown:0})),
     quiet:()=>{try{Sound.sweep();}catch{}},
   };
   return { open, close, partyFight, renderPractice, landingFlight, mineralIconURL, get active() { return Boolean(g); }, get session() { return g; } };

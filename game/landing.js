@@ -159,7 +159,7 @@ const FrontierLanding = (() => {
     }
   };
   function courseAt(site,system){
-    const base={name:site.name,site:site.id,system,host:system.planets.find(p=>p.name===site.orbit),
+    const base={name:site.name,site:site.id,system,host:system.planets.find(p=>p.name===site.orbit),owner:site.ownerFaction,
       representative:FrontierPortComms.representative(site)};
     if(site.category==='space_station'){
       const st=buildStation(site.subtype,site.name);
@@ -1164,7 +1164,8 @@ const FrontierLanding = (() => {
   // Match parked hulls to the fitting art and keep a berth's neighbours on departure.
   const fleet=['pathfinder-relief','vanguard-standard','bulk-hauler-standard','bastion-standard','pathfinder-heavy'];
   // Scale fleet lengths together so even the 300-unit hull fits a 190-unit pad.
-  const hullLengths={pathfinder:104,vanguard:200,'bulk-hauler':300,bastion:300};
+  // The Fleet Carrier is 1150 long at true scale and no hangar bay takes that, so for now it docks squeezed.
+  const hullLengths={pathfinder:104,vanguard:200,'bulk-hauler':300,bastion:300,supercarrier:380};
   const landingLength=id=>(hullLengths[id]??104)*.54;
   const deckZoom=1.43;
   const sprites=new Map();
@@ -1307,6 +1308,7 @@ const FrontierLanding = (() => {
     }
     ctx.restore();
     for(const p of props)if(p.hull>altitude)standingProp(ctx,run,p);
+    if(run.patrol)FrontierPatrols.draw(ctx,run.patrol,run);
     ctx.restore();
     if(run.intro>0){
       run.readouts[2].textContent=st?'Acquiring docking gate':'Acquiring landing pad';
@@ -1315,6 +1317,7 @@ const FrontierLanding = (() => {
     }
     altitudeTape(ctx,run);
     if(st)commsPanel(ctx,run);
+    if(run.patrol)FrontierPatrols.hud(ctx,run.patrol,run);
     else if(!run.departing){
       const dx=course.pad.x-ship.x,dy=course.pad.y-ship.y,d=Math.hypot(dx,dy);
       if(d>290){
@@ -1488,7 +1491,7 @@ const FrontierLanding = (() => {
     ctx.restore();
   }
 
-  function open(kind,state,{land=null,departing=false}={}){
+  function open(kind,state,{land=null,departing=false,incident=null}={}){
     const course=typeof kind==='string'?courses[kind]:kind,dialog=document.getElementById('landing-dialog');
     if(!course||dialog.open)return;
     FlightAudio.unlock();
@@ -1498,7 +1501,7 @@ const FrontierLanding = (() => {
     const key=(name)=>bindings[name].toUpperCase();
     dialog.querySelector('h2').textContent=course.name;
     dialog.querySelector('.landing-mode').textContent=departing?(land?'Manual departure':'Departure practice'):land?'Manual approach':'Landing practice';
-    dialog.querySelector('.landing-keys').textContent=key('thrust')+'/'+key('reverse')+' thrust · '+key('left')+'/'+key('right')+' turn · '+key('strafeLeft')+'/'+key('strafeRight')+' strafe · Space rise · Shift descend · X brake';
+    dialog.querySelector('.landing-keys').textContent=key('thrust')+'/'+key('reverse')+' thrust · '+key('left')+'/'+key('right')+' turn · '+key('strafeLeft')+'/'+key('strafeRight')+' strafe · Space rise · Shift descend · X brake · Mouse fire';
     const canvas=dialog.querySelector('canvas'),result=dialog.querySelector('.landing-result');
     const verdict=result.querySelector('strong'),retry=result.querySelector('[data-landing-retry]'),finish=result.querySelector('[data-landing-finish]');
     finish.textContent=departing?'Confirm departure':'Confirm docking';
@@ -1518,6 +1521,8 @@ const FrontierLanding = (() => {
     const callsign=state.shipName||globalThis.Frontier?.logistics?.hulls?.[state.hull??0]?.name||'Pilot';
     const readouts=dialog.querySelectorAll('.landing-readouts output');
     let run,raf=0,previous=0,completing=false;
+    // What the patrol knows carries across retries: a warning, a targeting, and the hull its fire took.
+    const record={hostile:Boolean(globalThis.FrontierPorts?.wanted?.(state,{system:course.system?.id,ownerFaction:course.owner})),damage:0,sent:0,report:incident};
     const clear=()=>{keys.clear();vertical.clear();};
     function start(){
       cancelAnimationFrame(raf);
@@ -1557,6 +1562,7 @@ const FrontierLanding = (() => {
         run.inside=!!st;
         if(st)say(run,callsign+', cleared for departure. Lift off, reverse into the tunnel and follow the lights to the south gate.');
       }
+      run.patrol=globalThis.FrontierPatrols?.start(run,{record,callsign,state})||null;
       previous=0;
       result.hidden=true;
       canvas.focus();
@@ -1577,6 +1583,7 @@ const FrontierLanding = (() => {
         const engaged=run.engaged||keys.size||vertical.size;
         if(engaged){run.engaged=true;run.outcome=update(run,dt);}
         else{run.time+=dt;if(st)traffic(run,dt);}
+        if(run.patrol&&!run.outcome)run.outcome=FrontierPatrols.step(run.patrol,run,dt);
         // Hitting something, or slamming down, blows the ship apart.
         if(run.outcome&&CRASH.test(run.outcome)&&flight.wreck){
           run.wreck=Object.assign(flight.wreck(run.ship,1),{x0:run.ship.x,y0:run.ship.y});
@@ -1607,7 +1614,7 @@ const FrontierLanding = (() => {
       const lift=Number(has(run.vertical,'Space','ArrowUp'))-Number(has(run.vertical,'ShiftLeft','ShiftRight','ArrowDown'));
       const power=run.outcome?0:run.departing&&!run.lifted?(run.chargingAt==null?0:.25+.75*run.charge):1;
       const wind=run.course.station||run.course.lunar?0:Math.min(1,Math.hypot(run.ship.vx,run.ship.vy)/210);
-      flight.sound?.(run.ship,{power,wind,traffic:run.ships,inside:run.inside,lift:run.departing&&!run.lifted?0:lift});
+      flight.sound?.(run.ship,{power,wind,traffic:run.patrol?[...run.ships,...FrontierPatrols.crafts(run.patrol)]:run.ships,inside:run.inside,lift:run.departing&&!run.lifted?0:lift});
     }
     const bind=event=>{
       flight.wake?.();
@@ -1618,6 +1625,10 @@ const FrontierLanding = (() => {
       const held=alt?vertical:keys,value=alt?event.code:key;
       if(down)held.add(value);else held.delete(value);
     };
+    // Left mouse fires the fitted guns at the cursor, as in a fight.
+    const aim=event=>{if(run?.patrol)FrontierPatrols.pointer(run.patrol,event,canvas);};
+    for(const type of ['pointerdown','pointermove','pointerup','pointercancel'])canvas.addEventListener(type,aim,{signal});
+    canvas.addEventListener('contextmenu',event=>event.preventDefault(),{signal});
     dialog.addEventListener('keydown',bind,{signal});
     dialog.addEventListener('keyup',bind,{signal});
     window.addEventListener('blur',clear,{signal});
@@ -1635,7 +1646,10 @@ const FrontierLanding = (() => {
       }catch{verdict.textContent='Port confirmation failed. Try again.';}
       finally{completing=false;finish.disabled=retry.disabled=close.disabled=false;}
     },{signal});
-    dialog.addEventListener('close',()=>{cancelAnimationFrame(raf);scope.abort();clear();flight.quiet?.();},{signal,once:true});
+    dialog.addEventListener('close',()=>{
+      cancelAnimationFrame(raf);scope.abort();clear();flight.quiet?.();
+      if(record.report&&record.damage>record.sent){const damage=record.damage-record.sent;record.sent=record.damage;record.report({damage});}
+    },{signal,once:true});
     dialog.showModal();
     start();
   }

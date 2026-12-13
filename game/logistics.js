@@ -41,9 +41,12 @@
       { name:'Bulk Hauler',role:'Freighter',cells:16,fixedCargoCells:4,frameMass:15,hull:44,slots:3,efficiency:1.1,time:1080000,cost:[155,90,18],parts:3,range:-2 },
       { name:'Vanguard',role:'Combat escort',cells:8,hull:60,slots:1,efficiency:.85,time:1200000,cost:[170,90,24],parts:3,shield:4 },
       { name:'Bastion',role:'Battleship',cells:8,hull:104,slots:2,efficiency:.65,time:1800000,cost:[295,180,52],parts:5,shield:12,range:-4 },
+      // Debug only for now: reachable through the debug ship switch, never built at a shipyard. Its four-nozzle cluster
+      // is fixed: the basic ion drive, no engine swaps.
+      { name:'Fleet Carrier',role:'Supercarrier',cells:16,frameMass:60,hull:320,slots:4,efficiency:.5,time:5400000,cost:[900,560,140],parts:12,shield:30,range:-6,debugOnly:true,fixedEngine:'ion' },
     ];
-    const hullIds=['pathfinder',,'bulk-hauler','vanguard','bastion'];
-    hulls.forEach((hull,index)=>Object.assign(hull,{id:hullIds[index],sizeClass:[1,1,3,2,3][index],tier:index===4?3:index<2?1:2,shipyardLevelReq:index===4?3:index<2?1:2,hardpoints:2,largeHardpoints:[0,0,1,1,2][index],miningHardpoints:index===2?1:0,grid:{rows:hull.cells/4,cols:4},tags:[index===2?'bulk_freighter':index>=3?'combat_hull':'exploration_hull']}));
+    const hullIds=['pathfinder',,'bulk-hauler','vanguard','bastion','supercarrier'];
+    hulls.forEach((hull,index)=>Object.assign(hull,{id:hullIds[index],sizeClass:[1,1,3,2,3,3][index],tier:index===5?4:index===4?3:index<2?1:2,shipyardLevelReq:index===5?4:index===4?3:index<2?1:2,hardpoints:index===5?6:2,largeHardpoints:[0,0,1,1,2,0][index],miningHardpoints:index===2?1:0,grid:{rows:hull.cells/4,cols:4},tags:[index===2?'bulk_freighter':index>=3?'combat_hull':'exploration_hull']}));
     const recipes = {
       tools: { lane: 'factory', name: 'Tool kit', cost: [12,0,0], time: 120000, item: 'tools' },
       parts: { lane: 'factory', name: 'Ship components', cost: [18,8,0], time: 180000, item: 'parts' },
@@ -247,6 +250,7 @@
       const hull = hulls[index];
       const error = remoteError(state);
       if (!hull) return 'Select a hull.';
+      if (hull.debugOnly) return 'Not available at the shipyard yet.';
       if (error) return error;
       if (!level(state,'garage') || !level(state,'shipyard')) return 'Build a garage and shipyard.';
       if (!F.debugMode(state)&&level(state,'shipyard') < hull.shipyardLevelReq) return 'Requires shipyard level '+hull.shipyardLevelReq+'.';
@@ -396,7 +400,7 @@
       const fit=F.modules.layout(ship);
       const power=F.modules.equipmentBays(ship).find(bay=>bay.kind==='power').start;
       fit.grid.push({kind:'power',tier:1,at:power+1},{kind:'cargo',tier:tier===2?3:1,at:0});
-      if(tier===4)fit.grid.push({kind:'power',tier:1,at:power+2});
+      if(tier>=4)fit.grid.push({kind:'power',tier:1,at:power+2});
       ship.layout=fit;
       ship.fuel=F.modules.stats(ship).fuel;
       return ship;
