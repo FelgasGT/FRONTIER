@@ -40,7 +40,7 @@
 <script src="patrols.js?v=1" defer></script>
 <script src="practice.js?v=1" defer></script>
 <script src="port-comms.js?v=3" defer></script>
-<script src="app.js?v=344" defer></script>
+<script src="app.js?v=345" defer></script>
 </head>
 <body>
 <header class="top" id="flight-header">
@@ -89,12 +89,6 @@
         <label>System name <input name="systemName" type="text" required maxlength="100" style="width: 14rem"></label>
         <select id="debug-name-matches" aria-label="Destination chart" hidden></select>
         <button type="submit">Teleport</button>
-        <button type="submit" value="scan">Deep Scan target</button>
-      </form>
-      <form id="debug-coordinate-jump" class="debug-coordinate-jump" hidden>
-        <label>X (LY) <input name="x" type="number" min="-126000" max="126000" required></label>
-        <label>Y (LY) <input name="y" type="number" min="-105000" max="105000" required></label>
-        <button type="submit">Jump to nearest system</button>
       </form>
       </div>
     </div>

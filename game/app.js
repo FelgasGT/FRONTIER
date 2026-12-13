@@ -6521,7 +6521,6 @@ function renderChart() {
   debugToggle.setAttribute('aria-pressed',String(debug));
   orbitalDebugControls.querySelector('#orbital-debug-target').innerHTML=(quote?debugTeleportButton(star):'')+
     (canPreviewMirrorFlare(star)?button('Mirror-Flare','debug-mirror-flare',''):'');
-  orbitalDebugControls.querySelector('#debug-coordinate-jump').hidden=!debug||!F.isMorrow(state.galaxy,state.sector);
   orbitalDebugControls.querySelector('#debug-name-jump').hidden=!debug;
   $('routes').innerHTML = [-1, 1].map(direction => {
     const route = F.route(state, direction);
@@ -7754,10 +7753,6 @@ debugNameJump.addEventListener('submit', event => {
   event.preventDefault();
   const name=debugNameJump.elements.systemName.value.trim().replace(/\s+/g,' ').toLowerCase();
   if(name==='in-between'||name==='in between'){
-    if(event.submitter?.value==='scan'){
-      $('feedback').textContent='Teleport to In-Between to see the Light-Eater.';
-      return;
-    }
     change({type:'debug-interstice'});
     return;
   }
@@ -7785,28 +7780,7 @@ debugNameJump.addEventListener('submit', event => {
     $('feedback').textContent = target ? 'You are already in that system.' : 'Choose a chart for that system.';
     return;
   }
-  if(event.submitter?.value==='scan'){
-    const error=F.deepQuote(state,target.id);
-    if(error){$('feedback').textContent=error;return;}
-    selected=target.id;
-    puzzle={mode:'deep'};
-    renderChart();
-    const scanner=$('puzzle-status')?.closest('.scan-console');
-    scanner?.scrollIntoView({block:'nearest'});
-    $('spectral-frequency')?.focus({preventScroll:true});
-    return;
-  }
   change({type:'debug-teleport',target:target.id});
-});
-$('debug-coordinate-jump').addEventListener('submit', event => {
-  event.preventDefault();
-  const data = new FormData(event.currentTarget);
-  const target = F.debugDestination(state, Number(data.get('x')), Number(data.get('y')));
-  if (!target || target.id === state.location) {
-    $('feedback').textContent = target ? 'The nearest system is your current location.' : 'Choose coordinates inside Morrow.';
-    return;
-  }
-  change({ type: 'jump', target: target.id });
 });
 const debugFuelDialog=$('debug-fuel-dialog');
 $('debug-fuel-cancel').onclick=()=>debugFuelDialog.close();
