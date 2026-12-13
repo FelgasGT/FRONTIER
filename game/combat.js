@@ -445,8 +445,8 @@ const ShipCombat = (() => {
 
   function open(options) {
     if (g || !globalThis.Frontier) return;
-    const mining = options.mining || null;
-    const kind = mining ? null : options.practice === 'dummy' ? 'Dummy' : options.enemy === 'Alien' ? 'Alien' : options.enemy === 'Fauna' ? 'Fauna' : 'Pirate';
+    const mining = options.mining || null, arena = options.practice === 'arena';
+    const kind = mining || arena ? null : options.practice === 'dummy' ? 'Dummy' : options.enemy === 'Alien' ? 'Alien' : options.enemy === 'Fauna' ? 'Fauna' : 'Pirate';
     let hostiles = [];
     if (kind === 'Fauna') {
       const [id, , count] = FAUNA_SPARS.find(([spar]) => spar === options.enemyClass) || FAUNA_SPARS[0];
@@ -461,12 +461,12 @@ const ShipCombat = (() => {
       player: playerCraft(options.state, options.practice, Boolean(mining)), hostiles, enemy: hostiles[0] || null,
       shots: [], missiles: [], particles: [], wrecks: [], texts: [], keys: new Set(), pointer: { x: 0, y: 0, sx: 0, sy: 0, down: false },
       zoom: 1, shake: 0, absorbed: 0, autofire: false, spool: 0, spooling: false, hintUntil: 14, respawn: 0, binds: settings().keys,
-      dummyLog: [], mining, rocks: [], frags: [], ore: [], haul: {}, pulses: [], charges: [], scan: null, lock: null,
+      dummyLog: [], mining, arena: arena ? { auto: false, wave: 0, next: 3, deaths: 0, best: 0 } : null, rocks: [], frags: [], ore: [], haul: {}, pulses: [], charges: [], scan: null, lock: null,
     };
     if (mining) setupMining(mining);
     mount();
     Sound.init();
-    say(mining ? mining.intro : kind === 'Dummy' ? 'Target dummy deployed. Each side carries different plating.' : g.enemy.intro);
+    say(mining ? mining.intro : arena ? 'Arena open. Call in enemies from the bar, or start endless waves.' : kind === 'Dummy' ? 'Target dummy deployed. Each side carries different plating.' : g.enemy.intro);
     g.frame = requestAnimationFrame(loop);
   }
 
@@ -475,15 +475,16 @@ const ShipCombat = (() => {
     root.className = 'ship-combat';
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-modal', 'true');
-    root.setAttribute('aria-label', g.mining ? 'Mining run in a ' + g.mining.material.toLowerCase() + ' ring' : 'Engagement with ' + g.enemy.name);
+    root.setAttribute('aria-label', g.mining ? 'Mining run in a ' + g.mining.material.toLowerCase() + ' ring' : g.arena ? 'Combat arena' : 'Engagement with ' + g.enemy.name);
     root.innerHTML = '<canvas class="sc-view" tabindex="0" aria-label="Top-down combat view. Default keys: W and S thrust, A and D turn, Q and E strafe. Aim with the pointer and hold to fire."></canvas>' +
       '<div class="sc-controls"><button type="button" data-sc="autofire" aria-pressed="false">Autofire <kbd>V</kbd></button>' +
       '<button type="button" data-sc="disengage" aria-pressed="false">Jump out <kbd>' + keyLabel(g.binds.jump) + '</kbd></button>' +
       '<button type="button" data-sc="pause">' + (g.practice ? 'Menu' : 'Pause') + ' <kbd>Esc</kbd></button></div>' +
-      '<p class="sc-status" role="status" aria-live="polite"></p><div class="sc-panel" hidden></div>';
+      '<p class="sc-status" role="status" aria-live="polite"></p><div class="sc-panel" hidden></div>' + (g.arena ? arenaBar() : '');
     document.body.append(root);
     const canvas = root.querySelector('canvas');
-    g.dom = { root, canvas, ctx: canvas.getContext('2d', { alpha: false }), status: root.querySelector('.sc-status'), panel: root.querySelector('.sc-panel') };
+    g.dom = { root, canvas, ctx: canvas.getContext('2d', { alpha: false }), status: root.querySelector('.sc-status'), panel: root.querySelector('.sc-panel'), tally: root.querySelector('.sc-tally') };
+    arenaTally();
     resize();
     setBackground();
     g.onResize = () => { resize(); setBackground(); };
@@ -524,6 +525,11 @@ const ShipCombat = (() => {
       // A real jump out from the menu still has to charge the drive.
       if (action === 'spool-now') { togglePause(false); if (!g.spooling) toggleSpool(); }
       if (action === 'finish') finish();
+      if (action === 'spawn') arenaSpawn(button.dataset.kind, button.dataset.cls);
+      if (action === 'waves') { g.arena.auto = !g.arena.auto; g.arena.next = 1.5; button.setAttribute('aria-pressed', g.arena.auto); say(g.arena.auto ? 'Endless waves on. Each cleared wave brings a harder one.' : 'Endless waves off.'); arenaTally(); }
+      if (action === 'clear') arenaClear();
+      if (action === 'again') arenaAgain();
+      if (!g) return;
       canvas.focus({ preventScroll: true });
     });
     g.onKey = event => {
@@ -746,7 +752,13 @@ const ShipCombat = (() => {
       h.gone = true; h.latched = null;
       wreck(h, h.kind === 'Fauna' && g.hostiles.length > 3 ? .6 : 1);
       const left = g.hostiles.filter(x => x.hull > 0).length;
-      if (left || g.mining) { boom(h.x, h.y, clamp(h.L / 220, .25, 1.6)); g.kills = (g.kills || 0) + 1; if (h.kind === 'Pirate' && g.mining) { g.raidKills = (g.raidKills || 0) + 1; say(left ? 'Raider down. One more out there.' : 'Raiders destroyed. The ring is quiet again.'); } if (h.fauna === 'gnawer') say(left ? left + (left === 1 ? ' gnawer' : ' gnawers') + ' left.' : 'Swarm cleared.'); }
+      if (left || g.mining || g.arena) { boom(h.x, h.y, clamp(h.L / 220, .25, 1.6)); g.kills = (g.kills || 0) + 1; if (g.arena) arenaTally(); if (h.kind === 'Pirate' && g.mining) { g.raidKills = (g.raidKills || 0) + 1; say(left ? 'Raider down. One more out there.' : 'Raiders destroyed. The ring is quiet again.'); } if (h.fauna === 'gnawer') say(left ? left + (left === 1 ? ' gnawer' : ' gnawers') + ' left.' : 'Swarm cleared.'); }
+    }
+    if (g.arena) {
+      g.hostiles = g.hostiles.filter(h => !h.gone);
+      const a = g.arena;
+      if (g.hostiles.length) a.next = 3;
+      else if (a.auto && !g.ended && (a.next -= dt) <= 0) { a.wave++; a.best = Math.max(a.best, a.wave - 1); arenaWave(a.wave); a.next = 3; }
     }
     g.wrecks = g.wrecks.filter(wr => stepWreck(wr, dt));
     g.particles = g.particles.filter(q => (q.life -= dt) > 0);
@@ -763,7 +775,7 @@ const ShipCombat = (() => {
     if (!g.ended) {
       if (p.hull <= 0) endGame('defeat');
       else if (e?.kind === 'Dummy') { if (e.hull <= 0 && !(g.respawn > 0)) dummyDown(); }
-      else if (!g.mining && g.hostiles.length && g.hostiles.every(h => h.hull <= 0)) endGame('victory');
+      else if (!g.mining && !g.arena && g.hostiles.length && g.hostiles.every(h => h.hull <= 0)) endGame('victory');
     }
     if (e && g.respawn > 0 && (g.respawn -= dt) <= 0) {
       Object.assign(e, enemyCraft('Dummy'), { x: e.x, y: e.y, a: e.a });
@@ -2124,6 +2136,83 @@ const ShipCombat = (() => {
     g.lastSpawn = g.t + 3;
   }
 
+  // ---------- Arena ----------
+  // A practice ground with no end: the pilot calls in any hostile class, as many as they like, or lets endless
+  // waves come at them, each harder than the last. Dying rebuilds the ship where it fell; the hostiles stay.
+  const ARENA_MAX = 14;
+  function arenaBar() {
+    const btn = (kind, id, name, title = name) => '<button type="button" data-sc="spawn" data-kind="' + kind + '" data-cls="' + id + '" title="' + title + '">' + name + '</button>', label = c => c.id[0].toUpperCase() + c.id.slice(1);
+    return '<div class="sc-spawn" role="group" aria-label="Arena spawns"><p class="sc-tally"></p>' +
+      '<div><span>Pirates</span>' + ENEMY_CLASSES.Pirate.map(c => btn('Pirate', c.id, label(c), c.name)).join('') + '</div>' +
+      '<div><span>Aliens</span>' + ENEMY_CLASSES.Alien.map(c => btn('Alien', c.id, label(c), c.name)).join('') + '</div>' +
+      '<div><span>Fauna</span>' + btn('Fauna', 'gnawer', 'Gnawers') + btn('Fauna', 'maw', 'World-Maw') + '</div>' +
+      '<div>' + btn('Random', '', 'Random') + '<button type="button" data-sc="waves" aria-pressed="false">Endless waves</button><button type="button" data-sc="clear">Clear</button></div></div>';
+  }
+  function arenaTally() {
+    if (!g?.arena || !g.dom?.tally) return;
+    const a = g.arena, here = g.hostiles.filter(h => h.hull > 0).length;
+    g.dom.tally.textContent = 'Kills ' + (g.kills || 0) + ' · on the field ' + here + (a.auto || a.wave ? ' · wave ' + a.wave : '') + (a.deaths ? ' · deaths ' + a.deaths : '');
+  }
+  function arenaSummary() {
+    const a = g.arena;
+    return 'Kills: ' + (g.kills || 0) + '.' + (a.wave ? ' Waves cleared: ' + a.best + '.' : '') + (a.deaths ? ' Ships lost: ' + (a.deaths + (g.ended === 'defeat' ? 1 : 0)) + '.' : '') + ' Nothing is saved from the simulator.';
+  }
+  function arenaSpawn(kind, id, quiet) {
+    if (!g?.arena || g.ended) return;
+    if (kind === 'Random') {
+      const pool = [...ENEMY_CLASSES.Pirate.map(c => ['Pirate', c.id]), ...ENEMY_CLASSES.Alien.map(c => ['Alien', c.id]), ['Fauna', 'gnawer']];
+      [kind, id] = pool[Math.floor(rand(0, pool.length))];
+    }
+    const here = g.hostiles.filter(h => h.hull > 0), maw = kind === 'Fauna' && id === 'maw';
+    if (maw && here.some(h => h.fauna === 'maw')) { say('The World-Maw is already here.'); return; }
+    const count = kind === 'Fauna' && !maw ? 5 : 1;
+    if (here.length + count > ARENA_MAX) { say('The arena is full. Clear some hostiles first.'); return; }
+    const p = g.player, ring = rand(0, TAU), d = maw ? 1500 : rand(800, 1050);
+    const fresh = kind === 'Fauna' ? Array.from({ length: count }, (_, i) => faunaCraft(maw ? 'maw' : 'gnawer', i, count))
+      : [enemyCraft(kind, ENEMY_CLASSES[kind].find(c => c.id === id) || ENEMY_CLASSES[kind][0])];
+    fresh.forEach(h => {
+      const spread = count > 1 ? 140 : 0;
+      h.x = p.x + Math.cos(ring) * d + rand(-spread, spread); h.y = p.y + Math.sin(ring) * d + rand(-spread, spread);
+      h.a = ring + Math.PI; h.vx = h.vy = 0;
+    });
+    g.hostiles.push(...fresh);
+    if (!quiet) say(count > 1 ? count + ' Ferrite Gnawers incoming.' : fresh[0].intro || fresh[0].name + ' incoming.');
+    arenaTally();
+  }
+  // Wave n: more hostiles and heavier classes as it climbs. Every fifth wave brings a gnawer pack along.
+  function arenaWave(n) {
+    const pool = [...ENEMY_CLASSES.Pirate.map(c => ['Pirate', c]), ...ENEMY_CLASSES.Alien.map(c => ['Alien', c])]
+      .sort((a, b) => a[1].hp - b[1].hp).slice(0, Math.min(7, 2 + Math.floor(n / 2)));
+    const count = Math.min(5, 1 + Math.floor((n - 1) / 3));
+    for (let i = 0; i < count; i++) { const [kind, c] = pool[Math.floor(rand(0, pool.length))]; arenaSpawn(kind, c.id, true); }
+    if (n % 5 === 0) arenaSpawn('Fauna', 'gnawer', true);
+    say('Wave ' + n + '. ' + g.hostiles.filter(h => h.hull > 0).length + ' hostiles inbound.');
+  }
+  function arenaClear() {
+    if (!g?.arena) return;
+    for (const h of g.hostiles) if (h.hull > 0) { boom(h.x, h.y, clamp(h.L / 300, .25, 1)); h.hull = 0; h.gone = true; }
+    g.hostiles = []; g.missiles = g.missiles.filter(m => m.owner === 'player'); g.shots = g.shots.filter(s => s.owner === 'player');
+    if (g.arena.auto) { g.arena.auto = false; g.dom.root.querySelector('[data-sc="waves"]')?.setAttribute('aria-pressed', 'false'); }
+    say('Arena cleared.'); arenaTally();
+  }
+  // A new copy of the pilot's ship where the old one fell. Hostiles close by are pushed back so it isn't
+  // destroyed again the moment it appears.
+  function arenaAgain() {
+    if (!g?.arena) return;
+    const old = g.player, fresh = playerCraft(g.options.state, g.practice, false);
+    Object.assign(fresh, { x: old.x, y: old.y, a: old.a });
+    g.player = fresh; g.arena.deaths++;
+    for (const h of g.hostiles) {
+      const dx = h.x - fresh.x, dy = h.y - fresh.y, d = Math.hypot(dx, dy) || 1;
+      if (d < 700) { h.x = fresh.x + dx / d * 700; h.y = fresh.y + dy / d * 700; }
+    }
+    g.shots = []; g.missiles = [];
+    g.ended = null; g.ending = 0; g.last = performance.now();
+    g.dom.root.classList.remove('sc-ended'); g.dom.panel.hidden = true;
+    say('Ship rebuilt. Back in the arena.'); arenaTally();
+    g.dom.canvas.focus({ preventScroll: true });
+  }
+
   // ---------- Endings ----------
   function endGame(outcome) {
     if (g.ended) return;
@@ -2137,7 +2226,7 @@ const ShipCombat = (() => {
       for (let i = 0; i < (swarm ? 1 : 5); i++) setTimeout(() => g && boom(e.x + rand(-30, 30) * e.L / 200, e.y + rand(-30, 30) * e.L / 200, (1 + i * .2) * clamp(e.L / 220, .4, 2.2)), i * 260);
     }
     if (outcome === 'defeat') {
-      say('Hull failure. Emergency jump.'); boom(p.x, p.y, 1.2); wreck(p, 1.3); g.shake = 1.6;
+      say(g.arena ? 'Ship destroyed.' : 'Hull failure. Emergency jump.'); boom(p.x, p.y, 1.2); wreck(p, 1.3); g.shake = 1.6;
       for (let i = 1; i < 4; i++) setTimeout(() => g && boom(p.x + rand(-.4, .4) * p.L, p.y + rand(-.4, .4) * p.L, .5 + i * .15), i * 220);
     }
     if (outcome === 'retreat') { say(g.spooling || g.spool >= 1 ? 'Jump drive engaged.' : g.mining && g.practice ? 'Mining run ended.' : g.practice ? 'Practice ended.' : 'Jump drive engaged.'); Sound.tone(80, 900, .8, 'sawtooth', .1); }
@@ -2145,7 +2234,8 @@ const ShipCombat = (() => {
   const haulText = haul => Object.entries(haul).sort((a, b) => b[1] - a[1]).map(([mineral, n]) => n + ' × ' + mineral).join(', ');
   function showResult() {
     const p = g.player, hull = Math.ceil(Math.max(1, p.hull)) + '/' + p.hullMax, haul = haulText(g.haul);
-    const text = g.mining && g.practice ? ['Mining run over', (haul ? 'Hauled ' + haul + '. ' : 'Nothing hauled. ') + (g.kills ? 'Gnawers killed: ' + g.kills + '. ' : '') + 'Nothing is saved from the simulator.']
+    const text = g.arena ? [g.ended === 'defeat' ? 'Ship destroyed' : 'Arena closed', arenaSummary()]
+      : g.mining && g.practice ? ['Mining run over', (haul ? 'Hauled ' + haul + '. ' : 'Nothing hauled. ') + (g.kills ? 'Gnawers killed: ' + g.kills + '. ' : '') + 'Nothing is saved from the simulator.']
       : g.mining ? {
         retreat: ['Back in orbit', (haul ? 'Hauled ' + haul + '. It loads into the freight hold when you return to the console. ' : 'Nothing hauled. ') + (g.raidKills ? 'Raiders destroyed: ' + g.raidKills + '. ' : '') + 'Hull ' + hull + '.'],
         defeat: ['Emergency jump', 'Hull failure. The haul was lost and the ship escaped with 1 hull. Land at homebase or a port for repairs.'],
@@ -2156,7 +2246,8 @@ const ShipCombat = (() => {
       retreat: ['Disengaged', 'The patrol remains in the system. Hull ' + hull + '.'],
     }[g.ended];
     const panel = g.dom.panel;
-    panel.innerHTML = '<h2>' + text[0] + '</h2><p>' + text[1] + '</p><div class="actions"><button type="button" data-sc="finish" class="primary">Return to console</button></div>';
+    panel.innerHTML = '<h2>' + text[0] + '</h2><p>' + text[1] + '</p><div class="actions">' + (g.arena && g.ended === 'defeat' ? '<button type="button" data-sc="again" class="primary">Fly again</button>' : '') +
+      '<button type="button" data-sc="finish"' + (g.arena && g.ended === 'defeat' ? '' : ' class="primary"') + '>Return to console</button></div>';
     panel.hidden = false;
     panel.querySelector('button').focus();
   }
@@ -2830,7 +2921,7 @@ const ShipCombat = (() => {
     const speed = Math.round(Math.hypot(p.vx, p.vy));
     ctx.fillStyle = '#7c8799'; ctx.fillText(speed + ' m/s', px, h - 12);
     // Enemy panel
-    if (e && (g.mining ? live(e) : e.hull > 0 || e.kind !== 'Dummy')) {
+    if (e && (g.mining || g.arena ? live(e) : e.hull > 0 || e.kind !== 'Dummy')) {
       const ew = small ? 220 : 300, ex = w / 2 - ew / 2, ey = 14;
       ctx.fillStyle = '#0a1019d9'; ctx.fillRect(ex - 8, ey - 6, ew + 16, 70);
       const many = g.hostiles.length > 1 ? '  ·  ' + g.hostiles.filter(x => x.hull > 0).length + ' left' : '';
@@ -3037,6 +3128,7 @@ const ShipCombat = (() => {
       (sim.binding === id ? 'Press a key…' : keyLabel(prefs.keys[id])) + '</button></li>').join('');
     root.innerHTML = '<header class="sim-header"><div><h2>Combat simulator</h2><p>Fly any hull and loadout in real time. Nothing you do here changes your ship.</p></div></header>' +
       '<div class="sim-grid"><section><h3>Exercises</h3><div class="sim-launch">' +
+      '<button type="button" class="primary" data-sim="arena" title="Call in any enemy, as many as you like, or fight endless waves">Arena</button>' +
       '<button type="button" class="primary" data-sim="dummy">Target dummy</button></div>' +
       ['Pirate', 'Alien'].map(kind => '<p class="subtle">Spar against ' + (kind === 'Pirate' ? 'pirates' : 'aliens') + '</p><div class="sim-launch">' +
         ENEMY_CLASSES[kind].map(c => '<button type="button" data-sim="' + kind + '" data-class="' + c.id + '" title="' +
@@ -3080,7 +3172,7 @@ const ShipCombat = (() => {
     });
     root.querySelectorAll('[data-sim]').forEach(button => button.onclick = () => {
       const kind = button.dataset.sim;
-      open({ state: simSubject(state, settings().loadout), scene, practice: kind === 'dummy' ? 'dummy' : 'spar', enemy: kind === 'dummy' ? null : kind, enemyClass: button.dataset.class });
+      open({ state: simSubject(state, settings().loadout), scene, practice: kind === 'dummy' || kind === 'arena' ? kind : 'spar', enemy: kind === 'dummy' || kind === 'arena' ? null : kind, enemyClass: button.dataset.class });
     });
     root.querySelectorAll('[data-load]').forEach(input => input.onchange = () => store(next => {
       const [field, sub] = input.dataset.load.split('.'), raw = input.value;

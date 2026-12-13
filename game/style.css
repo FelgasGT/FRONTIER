@@ -1843,6 +1843,15 @@ dialog.orbital-photo::backdrop { background:#03060e; }
 .ship-combat .sc-panel .actions{display:flex;justify-content:center;gap:.5rem;margin-top:.9rem}
 .ship-combat .sc-panel button.primary{background:#5a4320;border-color:#ffc68c}
 @media (max-width:700px){.ship-combat .sc-controls{left:.4rem;right:.4rem;justify-content:center;top:auto;bottom:.4rem}.ship-combat kbd{display:none}}
+.ship-combat .sc-spawn{position:absolute;left:.6rem;top:.6rem;display:grid;gap:.3rem;max-width:min(330px,calc(50vw - 1rem));background:#0a1019cc;border:1px solid #2c394d;border-radius:.5rem;padding:.45rem .5rem;font:600 .74rem system-ui,sans-serif;color:#c9d4e4}
+.ship-combat .sc-spawn div{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem}
+.ship-combat .sc-spawn span{width:3.4rem;color:#7c8799}
+.ship-combat .sc-spawn button{background:#111a29d9;color:var(--ink);border:1px solid #3c4b63;border-radius:.35rem;padding:.22rem .45rem;font:600 .72rem system-ui,sans-serif;cursor:pointer}
+.ship-combat .sc-spawn button:hover{border-color:#ffc68c}
+.ship-combat .sc-spawn button[aria-pressed=true]{background:#5a4320;border-color:#ffc68c;color:#ffe2a8}
+.ship-combat .sc-spawn .sc-tally{margin:0 0 .1rem;color:#ffd59a}
+.ship-combat.sc-ended .sc-spawn{display:none}
+@media (max-width:700px){.ship-combat .sc-spawn{max-width:calc(100vw - 1rem);font-size:.68rem}.ship-combat .sc-spawn span{display:none}}
 
 /* Homebase colony plot */
 .yard-head{display:grid;grid-template-columns:minmax(12rem,1fr) auto;gap:.6rem 1.2rem;align-items:start}
