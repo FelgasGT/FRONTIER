@@ -2740,7 +2740,7 @@ function moonSurface(type){
 // Both views use the same clock. Compress orbital periods so distant moons still move visibly.
 function moonPhase(planet,moon,index,time){
   const distance=moon.orbitKm&&planet.diameterKm?moon.orbitKm/planet.diameterKm:3.5+index*2;
-  const period=38*Math.pow(Math.max(1,distance)/3.5,.65);
+  const period=114*Math.pow(Math.max(1,distance)/3.5,.65);
   return index*2.39996323+F.random(planet.name+'/moon-view')*Math.PI*2+time*2*Math.PI/period;
 }
 
@@ -2976,7 +2976,8 @@ function systemArt(star, surveyed) {
     paintFocusedOrbitalObject(art,star,focused);
     return;
   }
-  const movingOrbits=surveyed&&star.planets.length>0&&!approach&&!stellarMotionPreference.matches;
+  const stations=objects?.bodies.filter(object=>object.site)??[];
+  const movingOrbits=surveyed&&(star.planets.length>0||stations.length>0)&&!approach&&!stellarMotionPreference.matches;
   const binaryHole=star.type==='Binary black hole';
   const movingTargets=movingOrbits||(binaryHole&&surveyed&&!approach&&!stellarMotionPreference.matches);
   const movesWithOrbit=key=>(binaryHole&&(key==='primary'||key==='companion-0'))||key?.startsWith('body-')||key?.startsWith('moon-')||key?.startsWith('station-');
@@ -3073,6 +3074,15 @@ function systemArt(star, surveyed) {
       : Math.min(Math.max(referenceRadius,orbitStart*.65),referenceRadius*displayRatio);
     return {planet,index:i,orbit,radius,phase:planet.phase,rate:2*Math.PI/(260+i*35),px:0,py:0};
   });
+  // Bind to stable body references before depth sorting changes the array order.
+  const stationTracks=new Map(stations.map(({site,key},i)=>{
+    const parent=bodies.find(body=>body.planet.name===site.orbit);
+    const seed=star.id+'/station/'+(site.id??key);
+    const period=(parent?60:150)*(1+F.random(seed+'/period')*.4);
+    const phase=(i?2.45:.61)+F.random(star.id+'/station-view')*.17;
+    const radius=parent?Math.max(14,(parent.radius+5)/.68):Math.max(32,starRadius*1.7);
+    return [key,{parent,radius,phase,rate:2*Math.PI/period}];
+  }));
   const positionBodies=time=>{
     for(const body of bodies){
       const angle=body.phase+time*body.rate;
@@ -3155,7 +3165,6 @@ function systemArt(star, surveyed) {
       ctx.restore();
     }
     if(foreground&&objects){
-      let stationNumber=0;
       for(const object of objects.bodies){
         if(!object.note)continue;
         if(object.key==='oddity-dyson'){
@@ -3167,11 +3176,11 @@ function systemArt(star, surveyed) {
         ctx.save();
         ctx.translate(x,y);ctx.rotate(planeAngle);ctx.scale(orbitalScale,orbitalScale);
         if(object.site){
-          const parent=bodies.find(b=>b.planet.name===object.site.orbit);
-          const n=stationNumber++;
-          const phase=(n?2.45:.61)+F.random(star.id+'/station-view')*.17;
-          const radius=parent?10:Math.max(starRadius*1.55,32);
-          const sx=(parent?.px??0)+Math.cos(phase)*radius,sy=(parent?.py??0)+Math.sin(phase)*radius*.56;
+          const track=stationTracks.get(object.key);
+          const {parent,radius}=track;
+          const phase=track.phase+(movingOrbits?time:0)*track.rate;
+          const sx=(parent?.px??0)+Math.cos(phase)*radius;
+          const sy=(parent?.py??0)+Math.sin(phase)*radius*.68;
           FrontierOddities.station(ctx,sx,sy,StellarPlasma.enabled&&!StellarPlasma.failed?3.2:2.4,object.site.subtype,time);
           mark(object.key,sx,sy,4);
         }else{
