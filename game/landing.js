@@ -168,6 +168,11 @@ const FrontierLanding = (() => {
     const lunar=site.category==='lunar_site',field=courses.surface;
     const [west,heading,soil,labels,feature,offset]=fields[site.subtype]??fields.frontier_colony;
     const flip=x=>west?width-x:x;
+    const approach={...field,...base,lunar,soil,feature,subtype:site.subtype,industry:feature==='ore',
+      pad:{...field.pad,x:flip(field.pad.x),heading:heading*Math.PI/2},
+      start:[flip(408+offset),1680]};
+    // Metropolis already has a skyline baked into its surface. Keep collision geometry in sync.
+    if(site.largeSettlement)return {...approach,metro:true,structures:[],props:[]};
     const structures=field.structures.map((s,i)=>({...s,x:flip(s.x),label:labels[i]}));
     const props=field.props.filter(p=>p.kind!=='rock'&&
       (feature==='ore'||!['crane','gantry'].includes(p.kind))&&
@@ -191,9 +196,7 @@ const FrontierLanding = (() => {
     if(lunar||feature==='ore')for(const [x,y] of [[70,380],[70,80],[1054,364]])add('rock',x,y,54,18,'boulder');
     // A cross-route obstacle with a clear lane on the pad side.
     add(feature==='signal'?'tower':'silo',470+offset,456,54,feature==='signal'?76:34,'service equipment');
-    return {...field,...base,metro:!!site.largeSettlement,lunar,soil,feature,subtype:site.subtype,industry:feature==='ore',
-      pad:{...field.pad,x:flip(field.pad.x),heading:heading*Math.PI/2},
-      start:[flip(408+offset),1680],structures,props};
+    return {...approach,structures,props};
   }
   // Pad side, bow direction, terrain, installations, obstacle family and entry offset.
   const fields={
@@ -397,21 +400,11 @@ const FrontierLanding = (() => {
           for(let k=0;k<3;k++){
             const y=120+k*240;
             segments.push(transitPath([[-20,y],[width+20,y]]));
-            for(const side of [-1,1]){
-              const bx=x+side*(230+hash(j,k,side)*65);
-              if(Math.hypot(course.start[0]-bx,course.start[1]-j*height-y-105)>164)
-                facilitySafe(g,Math.floor(hash(k+8,j,side)*8),bx,y+105);
-            }
           }
         }
         drawRoads(g,{segments});
       }
       tiles.push({c,x:i*width,y:j*height,w:width,h:height});
-    }
-    function facilitySafe(g,kind,x,y){
-      if(!architecture.naturalWidth)return;
-      g.save();g.shadowColor='#080c11df';g.shadowBlur=10;g.shadowOffsetX=12;g.shadowOffsetY=16;
-      facility(g,kind,x,y,138,130);g.restore();
     }
     const roads=settlementRoads(course);
     drawRoads(ctx,roads);
@@ -939,6 +932,8 @@ const FrontierLanding = (() => {
 
   const has=(set,...codes)=>codes.some(code=>set.has(code));
   const CRASH=/^(Contact|Scraped|Hit|Clipped)|lateral speed/;
+  const departureRadius=900;
+  const clearanceRemaining=(ship,pad)=>departureRadius-Math.hypot(ship.x-pad.x,ship.y-pad.y);
   function update(run,dt){
     const {ship,flight,keys,bindings,vertical,course}=run,st=course.station;
     run.time+=dt;
@@ -969,6 +964,7 @@ const FrontierLanding = (() => {
     if(run.altitude>=ceiling&&run.verticalSpeed>0)run.verticalSpeed=0;
     wash(run,dt);
     const shipWidth=flight.width(ship);
+    if(!st&&run.departing&&run.altitude>0&&clearanceRemaining(ship,course.pad)<=0)return 'departed';
     if(ship.x<(st?0:-width)+35||ship.x>course.w-35||ship.y<(st?0:-height)+25||ship.y>course.h-28)return 'Left the approach zone';
     if(st){
       const contact=stationContact(run,shipWidth);
@@ -1358,7 +1354,7 @@ const FrontierLanding = (() => {
     const vs=run.verticalSpeed;
     let status;
     if(run.hold)status='HOLD · '+(run.inbound?'Inbound':'Outbound')+' gate traffic';
-    else if(run.departing)status=!run.lifted?(run.chargingAt==null?'Space · start engines':'Powering up'):!st?'Climb to 55 m':
+    else if(run.departing)status=!run.lifted?(run.chargingAt==null?'Space · start engines':'Powering up'):!st?'Climb to 55 m or fly clear · '+Math.max(0,Math.ceil(clearanceRemaining(ship,course.pad)))+' m':
       overBay?'Reverse out of bay '+run.assigned:!run.inside?'Fly clear of the gate':
       Math.abs(ship.x-st.CX)>st.entry.x1-st.CX?'Follow lights to center':'Fly south through gate';
     else if(!st)status=cleared?'Ready to set down':!pad.inside?'Center over the pad':!pad.aligned?'Point bow toward pad chevron':'Brake lateral drift';
@@ -1526,7 +1522,7 @@ const FrontierLanding = (() => {
     if(!st&&!architecture.src)architecture.src='settlement-buildings.webp?v=1';
     const renderDeck=()=>st?paintStation(course):paintField(course);
     const raster=renderDeck(),ctx=canvas.getContext('2d');
-    for(const sheet of st?(st.subtype==='reaver_bastion'?[atlas,armor]:[atlas]):course.metro?[atlas,architecture,city]:[atlas,architecture,terrain]){
+    for(const sheet of st?(st.subtype==='reaver_bastion'?[atlas,armor]:[atlas]):course.metro?[atlas,city]:[atlas,architecture,terrain]){
       if(!sheet.complete)sheet.addEventListener('load',()=>{Object.assign(raster,renderDeck());},{once:true,signal});
     }
     const sky=st?paintSky(state,course):null;

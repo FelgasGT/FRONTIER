@@ -1392,3 +1392,7 @@ html[data-cockpit-layout] :is(.heading .tabs,.practice-head,#practice-fleet) but
   #practice-fleet {position:static;grid-template-columns:repeat(2,minmax(0,1fr))}
   #practice-fleet img {height:46px}
 }
+
+/* Keep destination shortcuts and the live scoop clock available in the sidebar. */
+#sidebar-status #telemetry > :is(.telemetry-readout,.economy-wallet,#telemetry-passengers),
+#sidebar-status #telemetry:not(:has(.passenger-destinations,.scoop-hud)) {display:none}
