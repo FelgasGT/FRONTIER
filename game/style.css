@@ -236,7 +236,7 @@
 .orbital-signal-card .contact-card figure canvas { display:block; width:100%; height:100%; }
 .orbital-signal-card .contact-card canvas { min-height:0; }
 @media(min-width:1240px) {
-  main:has(#chart:not([hidden])) { max-width:1750px; padding-inline:clamp(.65rem, 2vw, 2.25rem); }
+  main:has(#chart:not([hidden])) { max-width:1750px; padding-inline:.2rem clamp(.65rem, 2vw, 2.25rem); }
   #chart.chart-layout { grid-template-columns:minmax(265px, 1.2fr) minmax(0, 4fr); }
   .system-inspection .system-art > canvas { height:clamp(650px,88vh,1040px); }
 }

@@ -392,22 +392,15 @@ const FrontierLanding = (() => {
       const c=canvasOf(width,height),g=c.getContext('2d');
       g.save();g.translate(i?width:0,j%2?height:0);g.scale(i?-1:1,j%2?-1:1);
       g.drawImage(district,0,0);g.restore();
-      if(i===0&&j>0){
+      if(!course.metro&&i===0&&j>0){
         const x=course.pad.x<width/2?width-750:750;
         const line=transitPath([[x,-20],[x,height+20]]);
-        const segments=[line];
-        if(course.metro){
-          for(let k=0;k<3;k++){
-            const y=120+k*240;
-            segments.push(transitPath([[-20,y],[width+20,y]]));
-          }
-        }
-        drawRoads(g,{segments});
+        drawRoads(g,{segments:[line]});
       }
       tiles.push({c,x:i*width,y:j*height,w:width,h:height});
     }
-    const roads=settlementRoads(course);
-    drawRoads(ctx,roads);
+    const roads=course.metro?null:settlementRoads(course);
+    if(roads)drawRoads(ctx,roads);
     if(course.feature==='green'){
       const x=course.pad.x<width/2?width-220:60;
       for(let i=0;i<8;i++){
@@ -1245,15 +1238,8 @@ const FrontierLanding = (() => {
     const pad=target&&canTouchDown(run,target);
     const cleared=Boolean(pad&&pad.inside&&pad.aligned&&pad.slow&&(!st||overBay?.id===run.assigned));
     if(st)stationLights(ctx,run);else{
-      surfaceTraffic(ctx,run);surfaceGuidance(ctx,run);
-      if(course.metro){
-        for(let i=0;i<15;i++){
-          const dir=i%2?1:-1,y=height+120+(i%6)*240;
-          const x=((run.time*(37+i)+i*173)%width);
-          box(ctx,dir>0?x:width-x,y+dir*5,13,6,'#bbc3c9');
-          box(ctx,(dir>0?x:width-x)+dir*6,y+dir*5,3,5,'#fff2b0');
-        }
-      }
+      if(raster.roads)surfaceTraffic(ctx,run);
+      surfaceGuidance(ctx,run);
     }
     if(target){
       const {x,y,w,h}=target,light=cleared?'#93ffbf':'#f3c470';
