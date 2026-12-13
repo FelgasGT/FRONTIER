@@ -1007,8 +1007,7 @@ const FrontierLanding = (() => {
   // Port traffic: assigns the bay, welcomes the ship aboard, and calls out a wrong turn.
   function say(run,text){
     run.comms={text,t:run.time};
-    run.flight.tone?.(880,1180,.07,'sine',.03);
-    setTimeout(()=>run.flight.tone?.(1180,1180,.06,'sine',.025),90);
+    run.flight.cue?.('radio');
   }
   // One shared transit lane. The berth stays reserved while its ship is outside.
   // Round the route through the tunnel, spine and gate. Sample it by distance
@@ -1097,6 +1096,7 @@ const FrontierLanding = (() => {
     p.speed+=clamp(target-p.speed,-210*dt,135*dt);
     p.travel=Math.min(length,p.travel+p.speed*dt);
     const pos=along(p.path,p.travel),ahead=along(p.path,p.travel+55),behind=along(p.path,p.travel-22);
+    p.vx=dt?(pos.x-p.x)/dt:0;p.vy=dt?(pos.y-p.y)/dt:0;
     p.x=pos.x;p.y=pos.y;
     const bearing=Math.atan2(ahead.y-behind.y,ahead.x-behind.x);
     // Back out of the bay, then blend the heading onto the outbound tangent.
@@ -1493,6 +1493,7 @@ const FrontierLanding = (() => {
     if(!course||dialog.open)return;
     FlightAudio.unlock();
     const st=course.station,flight=ShipCombat.landingFlight,bindings=flight.controls();
+    flight.wake?.();
     const keys=new Set(),vertical=new Set(),scope=new AbortController(),{signal}=scope;
     const key=(name)=>bindings[name].toUpperCase();
     dialog.querySelector('h2').textContent=course.name;
@@ -1582,7 +1583,7 @@ const FrontierLanding = (() => {
           run.shake=1;flight.cue?.('crunch');flight.boom?.(1.1);clear();
         }
         // The skids taking the ship's weight.
-        if(run.outcome==='landed')flight.cue?.('crunch',.3);
+
       }else run.time+=dt;
       engine(run);
       if(run.wreck&&!run.wreck.done&&!flight.stepWreck(run.wreck,dt))run.wreck.done=true;
@@ -1605,7 +1606,8 @@ const FrontierLanding = (() => {
     function engine(run){
       const lift=Number(has(run.vertical,'Space','ArrowUp'))-Number(has(run.vertical,'ShiftLeft','ShiftRight','ArrowDown'));
       const power=run.outcome?0:run.departing&&!run.lifted?(run.chargingAt==null?0:.25+.75*run.charge):1;
-      flight.sound?.(run.ship,{power,lift:run.departing&&!run.lifted?0:lift});
+      const wind=run.course.station||run.course.lunar?0:Math.min(1,Math.hypot(run.ship.vx,run.ship.vy)/210);
+      flight.sound?.(run.ship,{power,wind,traffic:run.ships,inside:run.inside,lift:run.departing&&!run.lifted?0:lift});
     }
     const bind=event=>{
       flight.wake?.();

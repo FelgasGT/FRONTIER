@@ -1433,3 +1433,12 @@ html[data-cockpit-layout] :is(.heading .tabs,.practice-head,#practice-fleet) but
 @media(min-width:960px){
   #chart #inspect .system-inspection :is(.orbital-overview,.system-art:not(.orbital-photo)) {min-height:0;height:100%}
 }
+
+#sound-mixer {width:min(30rem,94vw);padding:1.2rem}
+#sound-mixer header,#sound-mixer .actions {display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem}
+#sound-mixer h2 {margin:0;font-size:1.25rem}
+#sound-mixer label {display:grid;grid-template-columns:38% 1fr 3rem;align-items:center;gap:.45rem;padding:.58rem 0;border-top:1px solid var(--border);font-size:.88rem}
+#sound-mixer select {grid-column:2/-1;padding:.4rem}
+#sound-mixer input {width:100%;margin:0}
+#sound-mixer output {color:var(--pan-accent);font-variant-numeric:tabular-nums;text-align:right}
+.top-controls :is(#sound-toggle,#cabin-toggle){display:none!important}

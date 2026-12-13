@@ -649,6 +649,8 @@ document.addEventListener('visibilitychange',()=>{
 
 function renderSoundControl() {
   const control = $('sound-toggle');
+  $('mix-open').onclick=FlightMix.open;
+  $('mix-open').hidden=!FlightAudio.supported;
   control.hidden = !FlightAudio.supported;
   control.textContent = FlightAudio.enabled ? 'Sound on' : 'Sound off';
   control.setAttribute('aria-pressed', String(FlightAudio.enabled));

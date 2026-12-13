@@ -5,6 +5,7 @@ const FlightAudio = (() => {
   const cabinPreference = 'frontier.audio.cabin';
   const Audio = globalThis.AudioContext || globalThis.webkitAudioContext;
   let enabled = true, cabinEnabled = false;
+  const buses={};
   let context, output, noiseBuffer, pulsarSource, cabin, cabinTrack;
   let blackHoleTrack, blackHolePlayback, skimTrack, skimPlayback;
   let nextTuningCue = 0, surveyHonkBus;
@@ -18,9 +19,12 @@ const FlightAudio = (() => {
     try {
       if (!context) {
         context = new Audio();
-        output = context.createGain();
-        output.gain.value = enabled ? .38 : 0;
-        output.connect(context.destination);
+        for(const id of ['ui','world','engine']){
+          const node=buses[id]=context.createGain();
+          node.gain.value=enabled?.38:0;
+          node.connect(FlightMix.channel(context,id));
+        }
+        output=buses.ui;
       }
       if (context.state === 'suspended') context.resume().catch(() => {});
       if (cabinEnabled && !document.hidden) startCabin();
@@ -31,7 +35,7 @@ const FlightAudio = (() => {
     enabled = !enabled;
     try { localStorage.setItem(preference, String(enabled)); } catch {}
     if (enabled) unlock();
-    if (output) output.gain.setTargetAtTime(enabled ? .38 : 0, context.currentTime, .015);
+    for(const node of Object.values(buses))node.gain.setTargetAtTime(enabled ? .38 : 0, context.currentTime, .015);
     if (enabled) play('lock');
   }
 
@@ -41,9 +45,20 @@ const FlightAudio = (() => {
     const bus = context.createGain();
     bus.gain.setValueAtTime(0,time);
     bus.gain.linearRampToValueAtTime(.42,time+1.25);
-    bus.connect(context.destination);
+    bus.connect(FlightMix.channel(context,'cabin'));
+    // A very slow, double-beating reactor under the room tone.
+    const pulse=context.createOscillator(),depth=context.createGain();
+    pulse.frequency.value=.68;depth.gain.value=.008;pulse.connect(depth);pulse.start();
+    const motors=[pulse];
+    for(const hz of [57,58.36,114]){
+      const motor=context.createOscillator(),level=context.createGain();
+      level.gain.value=.018;motor.frequency.value=hz;
+      depth.connect(level.gain);motor.connect(level).connect(bus);motor.start();
+      motors.push(motor);
+    }
 
-    const playback = {bus,sources:[]};
+
+    const playback = {bus,sources:motors};
     cabin = playback;
     loadCabinTrack().then(buffer => {
       if (cabin !== playback) return;
@@ -113,7 +128,7 @@ const FlightAudio = (() => {
     vibration.gain.value = .24;
     cycle.connect(vibration).connect(engine.gain);
     sources.push(air,...hum,cycle);
-    for (const source of sources) source.start(time);
+    for (const source of [air,...hum,cycle]) source.start(time);
   }
 
   function stopCabin() {
@@ -313,8 +328,14 @@ const FlightAudio = (() => {
   function play(cue, coherence = 0) {
     if (!enabled || context?.state !== 'running') return;
     const time = context.currentTime;
-    switch (cue) {
+    // Nodes connect synchronously when scheduled. Restore the default for subsequent cues.
+    const previous=output;
+    output=['lift-power','lift-ready','landing-lock','jump-charge','jump-burst'].includes(cue)?buses.engine:
+      ['cloud-thunder','distant-cloud-thunder','mirror-whisper'].includes(cue)?buses.world:buses.ui;
+    try{switch (cue) {
       case 'landing-lock':
+        air(time+.12,.83,2900,390,.18,.13);
+        tone(time+.23,.5,82,35,.28,'triangle',.012);
         rumble(time,.76,185,.46);
         tone(time,.46,116,34,.34);
         for(const t of [time+.07,time+.24]){
@@ -325,6 +346,8 @@ const FlightAudio = (() => {
         tone(time+.46,.48,735,735,.06);
         break;
       case 'lift-power':
+        air(time+.08,.55,350,1950,.11,.08);
+        tone(time+.18,.22,249,105,.17,'triangle');
         rumble(time,3,200,.29);
         tone(time,3.2,32,115,.26,'sine',1.8);
         tone(time,3,90,620,.07,'triangle',2.2);
@@ -375,6 +398,8 @@ const FlightAudio = (() => {
       case 'nav-monitor-up':
       case 'nav-monitor-down': {
         const rising=cue==='nav-monitor-up';
+        air(time,.37,rising?680:1470,rising?1600:430,.09,.08);
+        tone(time+.32,.1,330,95,.09,'triangle',.004);
         tone(time,.37,rising?110:170,rising?172:95,.048,'triangle',.04);
         rumble(time,.24,310,.052);
         tone(time+.31,.075,124,80,.035,'triangle');
@@ -387,7 +412,7 @@ const FlightAudio = (() => {
       case 'miss':
         tone(time, .17, 205, 124, .10, 'triangle');
         break;
-    }
+    }}finally{output=previous}
   }
 
   function stopSkim() {
@@ -422,7 +447,7 @@ const FlightAudio = (() => {
       gain.gain.linearRampToValueAtTime(.72,now+.68);
       source.buffer=buffer;
       source.loop=true;
-      source.connect(gain).connect(output);
+      source.connect(gain).connect(buses.world);
       source.onended=()=>{source.disconnect();gain.disconnect();};
       playback.source=source;
       playback.gain=gain;
@@ -481,7 +506,7 @@ const FlightAudio = (() => {
       gain.gain.linearRampToValueAtTime(.35,now+.20);
       source.buffer=buffer;
       source.loop=true;
-      source.connect(gain).connect(output);
+      source.connect(gain).connect(buses.world);
       source.onended=()=>{source.disconnect();gain.disconnect();};
       playback.source=source;
       playback.gain=gain;
@@ -526,7 +551,7 @@ const FlightAudio = (() => {
     source.buffer = buffer;
     source.loop = true;
     source.playbackRate.value = buffer.duration/period;
-    source.connect(output);
+    source.connect(buses.world);
     const phase = ((elapsed%period)+period)%period;
     source.start(0,phase*buffer.duration/period);
     pulsarSource = source;
