@@ -314,6 +314,26 @@ const FlightAudio = (() => {
     if (!enabled || context?.state !== 'running') return;
     const time = context.currentTime;
     switch (cue) {
+      case 'landing-lock':
+        rumble(time,.76,185,.46);
+        tone(time,.46,116,34,.34);
+        for(const t of [time+.07,time+.24]){
+          rumble(t,.13,1350,.23);
+          tone(t,.13,320,75,.12,'triangle',.003);
+        }
+        tone(time+.34,.24,490,490,.07);
+        tone(time+.46,.48,735,735,.06);
+        break;
+      case 'lift-power':
+        rumble(time,3,200,.29);
+        tone(time,3.2,32,115,.26,'sine',1.8);
+        tone(time,3,90,620,.07,'triangle',2.2);
+        for(let i=0;i<3;i++)tone(time+i,.18,380+i*70,380+i*70,.08);
+        break;
+      case 'lift-ready':
+        tone(time,.52,760,820,.09);
+        rumble(time,.85,360,.32);
+        break;
       case 'mirror-whisper':
         mirrorWhisper(time);
         break;

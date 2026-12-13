@@ -126,8 +126,8 @@ const FrontierLanding = (() => {
 
   const courses={
     surface:{
-      name:'Eos II Strip-Mining Rig', site:'0:0:1/strip_mine/Eos II', start:[530,615],
-      pad:{x:790,y:240,w:224,h:200,heading:-Math.PI/2}, altitude:42, w:width, h:height, ceiling:65,
+      name:'Eos II Strip-Mining Rig', site:'0:0:1/strip_mine/Eos II', start:[530,1680],
+      pad:{x:790,y:240,w:224,h:200,heading:-Math.PI/2}, altitude:55, scale:SCALE, w:2*width, h:3*height, ceiling:65,
       structures:[
         {x:445,y:275,w:145,h:195,hull:72,label:'CRUSHER'},
         {x:965,y:120,w:144,h:300,hull:85,label:'ORE STORAGE'},
@@ -191,9 +191,9 @@ const FrontierLanding = (() => {
     if(lunar||feature==='ore')for(const [x,y] of [[70,380],[70,80],[1054,364]])add('rock',x,y,54,18,'boulder');
     // A cross-route obstacle with a clear lane on the pad side.
     add(feature==='signal'?'tower':'silo',470+offset,456,54,feature==='signal'?76:34,'service equipment');
-    return {...field,...base,lunar,soil,feature,subtype:site.subtype,industry:feature==='ore',
+    return {...field,...base,metro:!!site.largeSettlement,lunar,soil,feature,subtype:site.subtype,industry:feature==='ore',
       pad:{...field.pad,x:flip(field.pad.x),heading:heading*Math.PI/2},
-      start:[flip(408+offset),615],structures,props};
+      start:[flip(408+offset),1680],structures,props};
   }
   // Pad side, bow direction, terrain, installations, obstacle family and entry offset.
   const fields={
@@ -303,7 +303,7 @@ const FrontierLanding = (() => {
     ctx.restore();
     ctx.textAlign='center';label(ctx,name,x,y+size*.32+(size>40?(heading>0?-22:22):0),'#f1eadaaf',size);ctx.textAlign='start';
   }
-  const terrain=new Image(),armor=new Image();
+  const terrain=new Image(),armor=new Image(),city=new Image();
   function settlementRoads(course){
     const road=points=>transitPath(points.map(([x,y])=>[course.pad.x<width/2?width-x:x,y]));
     // Route the roads through the service gaps, mirroring them with the landing pad.
@@ -367,12 +367,51 @@ const FrontierLanding = (() => {
   function paintField(course){
     const raster=canvasOf(width,height),ctx=raster.getContext('2d');
     ctx.fillStyle=course.soil||'#694730';ctx.fillRect(0,0,width,height);
-    if(terrain.naturalWidth){
+    if(course.metro){
+      ctx.fillStyle='#192330';ctx.fillRect(0,0,width,height);
+      if(city.naturalWidth){
+        ctx.drawImage(city,0,0,width,height);
+        ctx.fillStyle='#08122088';ctx.fillRect(0,0,width,height);
+      }
+    }else if(terrain.naturalWidth){
       const cell=course.lunar?0:course.feature==='ice'?3:['green','lab'].includes(course.feature)?2:1;
       const w=terrain.naturalWidth/2,h=terrain.naturalHeight/2;
       ctx.drawImage(terrain,cell%2*w+2,Math.floor(cell/2)*h+2,w-4,h-4,0,0,width,height);
       ctx.fillStyle=course.lunar?'#1421334f':course.feature==='ice'?'#10263d66':'#241d1640';
       ctx.fillRect(0,0,width,height);
+    }
+    // The local port retains its save coordinates, surrounded by eleven approach sectors.
+    const tiles=[];
+    const district=canvasOf(width,height);
+    district.getContext('2d').drawImage(raster,0,0);
+    for(let j=-1;j<=2;j++)for(let i=-1;i<=1;i++){
+      if(!i&&!j)continue;
+      const c=canvasOf(width,height),g=c.getContext('2d');
+      g.save();g.translate(i?width:0,j%2?height:0);g.scale(i?-1:1,j%2?-1:1);
+      g.drawImage(district,0,0);g.restore();
+      if(i===0&&j>0){
+        const x=course.pad.x<width/2?width-750:750;
+        const line=transitPath([[x,-20],[x,height+20]]);
+        const segments=[line];
+        if(course.metro){
+          for(let k=0;k<3;k++){
+            const y=120+k*240;
+            segments.push(transitPath([[-20,y],[width+20,y]]));
+            for(const side of [-1,1]){
+              const bx=x+side*(230+hash(j,k,side)*65);
+              if(Math.hypot(course.start[0]-bx,course.start[1]-j*height-y-105)>164)
+                facilitySafe(g,Math.floor(hash(k+8,j,side)*8),bx,y+105);
+            }
+          }
+        }
+        drawRoads(g,{segments});
+      }
+      tiles.push({c,x:i*width,y:j*height,w:width,h:height});
+    }
+    function facilitySafe(g,kind,x,y){
+      if(!architecture.naturalWidth)return;
+      g.save();g.shadowColor='#080c11df';g.shadowBlur=10;g.shadowOffsetX=12;g.shadowOffsetY=16;
+      facility(g,kind,x,y,138,130);g.restore();
     }
     const roads=settlementRoads(course);
     drawRoads(ctx,roads);
@@ -391,7 +430,8 @@ const FrontierLanding = (() => {
     });
     paintPad(ctx,course.pad,course.lunar?'L 04':course.industry===false?'P 04':'M 04');
     for(const p of course.props||[])groundProp(ctx,p);
-    return {roads,tiles:[{c:raster,x:0,y:0,w:width,h:height}]};
+    tiles.push({c:raster,x:0,y:0,w:width,h:height});
+    return {roads,tiles};
   }
   // The sun is up and to the left, as for the ship: a prop of height m throws its shadow m·(0.7, 0.45) along the ground.
   const SUN=[.7,.45];
@@ -903,8 +943,15 @@ const FrontierLanding = (() => {
     const {ship,flight,keys,bindings,vertical,course}=run,st=course.station;
     run.time+=dt;
     if(run.departing&&!run.lifted){
-      if(!has(vertical,'Space','ArrowUp')){if(st)traffic(run,dt);return '';}
+      if(run.chargingAt==null&&has(vertical,'Space','ArrowUp')){
+        run.chargingAt=performance.now();
+        FlightAudio.play('lift-power');
+      }
+      run.charge=run.chargingAt==null?0:Math.min(1,(performance.now()-run.chargingAt)/3000);
+      if(run.charge<1){if(st)traffic(run,dt);return '';}
       run.lifted=true;
+      run.verticalSpeed=11;
+      FlightAudio.play('lift-ready');
     }
     const wasInside=run.inside;
     flight.step(ship,keys,bindings,dt,has(vertical,'KeyX'));
@@ -913,11 +960,8 @@ const FrontierLanding = (() => {
     const sink=clamp(run.altitude*1.3,2.5,10);
     const target=lift>0?13:lift<0?-sink:0;
     run.verticalSpeed+=clamp(target-run.verticalSpeed,-24*dt,24*dt);
-    if(st&&run.hold&&Math.abs(ship.x-st.CX)<st.entry.x1-st.CX+75){
-      const stop=st.spineBottom+(wasInside?-155:240);
-      if(wasInside?ship.y>stop:ship.y<stop){
-        ship.y=stop;ship.vy=0;
-      }
+    if(st&&run.hold&&!wasInside&&!run.departing&&Math.abs(ship.x-st.CX)<st.entry.x1-st.CX+75&&ship.y<st.spineBottom+240){
+      ship.y=st.spineBottom+240;ship.vy=Math.max(0,ship.vy);
     }
     const inside=Boolean(st&&interior(st,ship)),ceiling=inside?INNER_CEIL:course.ceiling;
     run.inside=inside;
@@ -925,7 +969,7 @@ const FrontierLanding = (() => {
     if(run.altitude>=ceiling&&run.verticalSpeed>0)run.verticalSpeed=0;
     wash(run,dt);
     const shipWidth=flight.width(ship);
-    if(ship.x<35||ship.x>course.w-35||ship.y<25||ship.y>course.h-28)return 'Left the approach zone';
+    if(ship.x<(st?0:-width)+35||ship.x>course.w-35||ship.y<(st?0:-height)+25||ship.y>course.h-28)return 'Left the approach zone';
     if(st){
       const contact=stationContact(run,shipWidth);
       if(contact)return contact;
@@ -1006,8 +1050,9 @@ const FrontierLanding = (() => {
   }
   function scheduleTransit(run,first=false){
     const st=run.course.station;
-    const visitor=run.visitor;
-    const p=visitor||run.parked.find(p=>p.bay.tunnel!==st.bays.find(b=>b.id===run.assigned).tunnel);
+    const visitor=run.returning&&run.away.shift();
+    const available=run.parked.filter(p=>p.bay.tunnel!==st.bays.find(b=>b.id===run.assigned).tunnel);
+    const p=visitor||available[Math.floor(Math.random()*available.length)];
     if(!p)return;
     const t=st.tunnels[p.bay.tunnel-1],south=st.spineBottom;
     const points=[[p.x,p.y],[p.x,t.y],[st.CX,t.y],[st.CX,south+60],
@@ -1018,29 +1063,42 @@ const FrontierLanding = (() => {
     const path=transitPath(first?points.slice(2):points);
     const junction=first?0:path.find(q=>q.i===2).s;
     const edge=path.find(q=>q.i===(first?2:visitor?1:4)).s;
-    run.transit={...p,home:p,path,junction,edge,inbound:!!visitor,x:path[0].x,y:path[0].y,
-      travel:0,speed:first||visitor?210:0,heading:visitor?-2.8:first?Math.PI/2:p.heading};
-    run.visitor=null;
+    run.ships.push({...p,home:p,path,junction,edge,inbound:!!visitor,x:path[0].x,y:path[0].y,
+      travel:0,speed:first||visitor?210:0,heading:visitor?-2.8:first?Math.PI/2:p.heading});
   }
   function advanceTransit(run,dt){
     const st=run.course.station,s=run.ship;
     const lane=Math.abs(s.x-st.CX)<420&&s.y<st.spineBottom+250;
-    if(!run.transit&&run.time>=run.nextTransit&&!lane)scheduleTransit(run);
-    const p=run.transit;
-    // Once the pilot enters the central lane they have priority until clear.
-    const yieldLane=p&&!p.inbound&&p.travel<p.junction&&lane;
-    const hold=!!p&&(p.inbound?p.travel<p.junction+260:p.travel>=p.junction&&p.travel<p.edge+115);
+    // Launch a convoy in one direction, spacing arrivals before reversing the lane.
+    if(run.time>=run.nextTransit&&!lane){
+      if(run.pending>0){
+        scheduleTransit(run,run.firstTransit);
+        run.firstTransit=false;
+        run.pending--;
+        run.nextTransit=run.time+2.6+Math.random()*1.7;
+      }else if(!run.ships.length&&run.trafficCount){
+        run.returning=run.away.length>0;
+        run.pending=run.away.length||run.trafficCount;
+        run.nextTransit=run.time+5+Math.random()*9;
+      }
+    }
+    for(const craft of [...run.ships])moveTransit(run,craft,dt,lane);
+    const blocking=run.ships.find(p=>p.inbound?p.travel<p.junction+260:p.travel>=p.junction&&p.travel<p.edge+115);
+    const hold=!!blocking&&!run.inside&&!run.departing&&!run.welcomed;
+    run.inbound=blocking?.inbound;
     if(hold!==run.hold){
       run.hold=hold;
       if(hold){
         run.cleared=false;
-        say(run,run.callsign+', hold position. '+(p.inbound?'Inbound':'Outbound')+' traffic at the south gate. Wait for clearance.');
+        say(run,run.callsign+', hold position. '+(run.inbound?'Inbound':'Outbound')+' traffic at the south gate. Wait for clearance.');
       }else{
         run.cleared=true;
         say(run,run.callsign+', gate clear. '+(run.departing?'Follow the lights out through the south gate.':'Bay '+run.assigned+' assigned. Enter below 40 m via tunnel '+st.bays.find(b=>b.id===run.assigned).tunnel+'.'));
       }
     }
-    if(!p)return;
+  }
+  function moveTransit(run,p,dt,lane){
+    const yieldLane=!p.inbound&&p.travel<p.junction&&lane;
     const length=p.path.at(-1).s,left=length-p.travel;
     const berth=p.inbound?left:p.travel;
     const cruise=125+135*clamp((berth-150)/340,0,1);
@@ -1059,8 +1117,8 @@ const FrontierLanding = (() => {
     p.heading+=delta*(1-Math.exp(-10*dt));
     if(p.travel>=length-.05){
       if(p.inbound)run.parked.push(p.home);
-      else run.visitor=p.home;
-      run.transit=null;run.nextTransit=run.time+6;
+      else run.away.push(p.home);
+      run.ships.splice(run.ships.indexOf(p),1);
     }
   }
   function traffic(run,dt){
@@ -1115,13 +1173,15 @@ const FrontierLanding = (() => {
   }
   // Match parked hulls to the fitting art and keep a berth's neighbours on departure.
   const fleet=['pathfinder-relief','vanguard-standard','bulk-hauler-standard','bastion-standard','pathfinder-heavy'];
-  const hullLengths={pathfinder:114,vanguard:137,'bulk-hauler':156,bastion:158};
+  // Scale fleet lengths together so even the 300-unit hull fits a 190-unit pad.
+  const hullLengths={pathfinder:104,vanguard:200,'bulk-hauler':300,bastion:300};
+  const landingLength=id=>(hullLengths[id]??104)*.54;
   const deckZoom=1.43;
   const sprites=new Map();
   function parkedCraft(bay,index){
     const {x,y,heading}=bay.pad,model=fleet[index];
     if(!sprites.has(model))sprites.set(model,Object.assign(new Image(),{src:'fitting-'+model+'.webp'}));
-    const h=hullLengths[model.slice(0,model.lastIndexOf('-'))],w=[66,82,94,100,66][index];
+    const h=landingLength(model.slice(0,model.lastIndexOf('-'))),w=h*[.48,.56,.49,.62,.48][index];
     return {bay,x,y,heading,image:sprites.get(model),h,w,hull:{x0:x-w/2,y0:y-h/2,x1:x+w/2,y1:y+h/2}};
   }
   function parkedShip(ctx,p){
@@ -1171,19 +1231,15 @@ const FrontierLanding = (() => {
     cam.scale=S;
     // The camera follows the ship, a little ahead of where it is going.
     const axis=(value,span,field)=>span>=field?(field-span)/2:clamp(value-span/2,0,field-span);
-    const goalX=axis(ship.x+ship.vx*.35,VW,course.w),goalY=axis(ship.y+ship.vy*.35,VH,course.h);
+    const ox=st?0:width,oy=st?0:height;
+    const goalX=axis(ship.x+ship.vx*.35+ox,VW,course.w+ox)-ox;
+    const goalY=axis(ship.y+ship.vy*.35+oy,VH,course.h+oy)-oy;
     if(cam.snap||run.intro>0){cam.x=goalX;cam.y=goalY;cam.snap=false;}else{cam.x+=(goalX-cam.x)*.12;cam.y+=(goalY-cam.y)*.12;}
     if(run.sky){
       const sx=(run.sky.width-width)*(VW>=course.w?.5:cam.x/(course.w-VW)),sy=(run.sky.height-height)*(VH>=course.h?.5:cam.y/(course.h-VH));
       ctx.drawImage(run.sky,-sx,-sy);
     }else{
-      if(intro){
-        ctx.save();ctx.filter='blur(12px) brightness(50%)';
-        ctx.drawImage(raster.tiles[0].c,-32,-32,width+64,height+64);
-        ctx.restore();
-      }
-      // Map the field edges onto the viewport so the craft never slips under a border.
-      cam.x=(width-VW)*ship.x/width;cam.y=(height-VH)*ship.y/height;
+      ctx.fillStyle='#192330';ctx.fillRect(0,0,width,height);
     }
     ctx.save();
     if(run.shake>0)ctx.translate((Math.random()-.5)*run.shake*16,(Math.random()-.5)*run.shake*16);
@@ -1192,7 +1248,17 @@ const FrontierLanding = (() => {
     const overBay=st&&bayAt(st,ship),target=st?overBay?.pad:course.pad;
     const pad=target&&canTouchDown(run,target);
     const cleared=Boolean(pad&&pad.inside&&pad.aligned&&pad.slow&&(!st||overBay?.id===run.assigned));
-    if(st)stationLights(ctx,run);else{surfaceTraffic(ctx,run);surfaceGuidance(ctx,run);}
+    if(st)stationLights(ctx,run);else{
+      surfaceTraffic(ctx,run);surfaceGuidance(ctx,run);
+      if(course.metro){
+        for(let i=0;i<15;i++){
+          const dir=i%2?1:-1,y=height+120+(i%6)*240;
+          const x=((run.time*(37+i)+i*173)%width);
+          box(ctx,dir>0?x:width-x,y+dir*5,13,6,'#bbc3c9');
+          box(ctx,(dir>0?x:width-x)+dir*6,y+dir*5,3,5,'#fff2b0');
+        }
+      }
+    }
     if(target){
       const {x,y,w,h}=target,light=cleared?'#93ffbf':'#f3c470';
       ctx.shadowColor=light;ctx.shadowBlur=10;
@@ -1203,7 +1269,7 @@ const FrontierLanding = (() => {
       ctx.shadowBlur=0;
     }
     for(const p of run.parked)parkedShip(ctx,p);
-    if(run.transit)parkedShip(ctx,run.transit);
+    for(const craft of run.ships)parkedShip(ctx,craft);
     // Under the ship: engine glow, wash and the hull's shadow. On the station they fall only on decks and arrays.
     const k=altitude/course.ceiling;
     ctx.save();
@@ -1228,7 +1294,7 @@ const FrontierLanding = (() => {
       const sil=silhouette(run),size=sil.width,drift=st?[.55,.75]:[.7,.45];
       ctx.globalAlpha=clamp(.8-k*.42,.3,.8);
       ctx.filter='blur('+(altitude*.14).toFixed(1)+'px)';
-      ctx.translate(ship.x+altitude*drift[0],ship.y+altitude*drift[1]);ctx.scale(1-k*.06,1-k*.06);
+      ctx.translate(ship.x+altitude*drift[0],ship.y+altitude*drift[1]);const shadowScale=base*deckZoom/S;ctx.scale(shadowScale,shadowScale);
       ctx.drawImage(sil,-size/2,-size/2);
     }
     ctx.restore();
@@ -1243,10 +1309,17 @@ const FrontierLanding = (() => {
     // Cancel the camera zoom about the hull centre, including the first wreck frame.
     ctx.save();
     const px=wr?wr.x0:ship.x,py=wr?wr.y0:ship.y;
-    ctx.translate(px,py);const fixed=base*(st?deckZoom:1)/S;ctx.scale(fixed,fixed);ctx.translate(-px,-py);
+    ctx.translate(px,py);const fixed=base*deckZoom/S;ctx.scale(fixed,fixed);ctx.translate(-px,-py);
     if(wr){
       flight.drawWreck(ctx,wr);
     }else{
+      if(!st&&!run.reduced&&altitude>0){
+        const motion=clamp(speed/100+Math.abs(run.verticalSpeed)/36,0,1)*clamp(altitude/12,0,1);
+        const t=run.time,air=course.lunar?0:.65+.35*Math.sin(t*1.7);
+        const sway=motion*(Math.sin(t*4.9)+air*Math.sin(t*9.3));
+        ctx.translate(ship.x+1.6*sway,ship.y+motion*3*Math.sin(t*6.2));
+        ctx.rotate(.023*sway);ctx.translate(-ship.x,-ship.y);
+      }
       flight.paint(ctx,ship);
     }
     ctx.restore();
@@ -1259,11 +1332,34 @@ const FrontierLanding = (() => {
     }
     altitudeTape(ctx,run);
     if(st)commsPanel(ctx,run);
+    else if(!run.departing){
+      const dx=course.pad.x-ship.x,dy=course.pad.y-ship.y,d=Math.hypot(dx,dy);
+      if(d>290){
+        ctx.save();ctx.translate((ship.x-cam.x)*S,(ship.y-cam.y)*S);
+        const a=Math.atan2(dy,dx);
+        ctx.rotate(a);ctx.translate(135,0);
+        ctx.fillStyle='#86ffdb';ctx.beginPath();ctx.moveTo(12,0);ctx.lineTo(-7,-8);ctx.lineTo(-3,0);ctx.lineTo(-7,8);ctx.fill();
+        ctx.rotate(-a);ctx.textAlign='center';box(ctx,0,23,106,21,'#091625ee');
+        label(ctx,'PAD  '+Math.round(d)+' m',0,27,'#86ffdb',12);ctx.restore();
+      }
+    }
+    if(run.departing&&!run.lifted&&run.chargingAt!=null){
+      ctx.save();ctx.translate((ship.x-cam.x)*S,(ship.y-cam.y)*S);
+      ctx.lineWidth=5;
+      for(let i=0;i<48;i++){
+        const a=i*Math.PI/24-Math.PI/2;
+        ctx.strokeStyle=i<48*run.charge?'#70ffdc':'#62829580';
+        ctx.beginPath();ctx.arc(0,0,124,a,a+.095);ctx.stroke();
+      }
+      ctx.textAlign='center';box(ctx,0,150,194,28,'#081622ed');
+      label(ctx,'ENGINE START  '+(3-3*run.charge).toFixed(1)+' s',0,155,'#9bffe5',14);
+      ctx.restore();
+    }
     const vs=run.verticalSpeed;
     let status;
-    if(run.hold)status='HOLD · '+(run.transit.inbound?'Inbound':'Outbound')+' gate traffic';
-    else if(run.departing)status=!run.lifted?'Hold Space to lift off':!st?'Climb to 55 m':
-      overBay?'Reverse out of bay '+run.assigned:!inside?'Fly clear of the gate':
+    if(run.hold)status='HOLD · '+(run.inbound?'Inbound':'Outbound')+' gate traffic';
+    else if(run.departing)status=!run.lifted?(run.chargingAt==null?'Space · start engines':'Powering up'):!st?'Climb to 55 m':
+      overBay?'Reverse out of bay '+run.assigned:!run.inside?'Fly clear of the gate':
       Math.abs(ship.x-st.CX)>st.entry.x1-st.CX?'Follow lights to center':'Fly south through gate';
     else if(!st)status=cleared?'Ready to set down':!pad.inside?'Center over the pad':!pad.aligned?'Point bow toward pad chevron':'Brake lateral drift';
     else status=!run.cleared?'Contacting traffic control':
@@ -1347,7 +1443,7 @@ const FrontierLanding = (() => {
     ctx.strokeStyle='#6bfad1';ctx.lineWidth=2/scale;ctx.beginPath();
     ctx.moveTo(st.CX,st.spineBottom);ctx.lineTo(st.CX,tunnel.y);ctx.lineTo(target.pad.x,tunnel.y);ctx.lineTo(target.pad.x,target.pad.y);ctx.stroke();
     box(ctx,run.departing?st.CX:target.pad.x,run.departing?st.spineBottom:target.pad.y,8/scale,8/scale,'#83ffca');
-    if(run.transit)box(ctx,run.transit.x,run.transit.y,6/scale,6/scale,'#ff9068');
+    for(const craft of run.ships)box(ctx,craft.x,craft.y,6/scale,6/scale,'#ff9068');
     ctx.translate(run.ship.x,run.ship.y);ctx.rotate(run.ship.a);ctx.scale(1/scale,1/scale);
     ctx.beginPath();ctx.moveTo(6,0);ctx.lineTo(-5,-4);ctx.lineTo(-3,0);ctx.lineTo(-5,4);ctx.closePath();
     ctx.fillStyle='#ffcf70';ctx.fill();ctx.strokeStyle='#070e14';ctx.lineWidth=1;ctx.stroke();ctx.restore();
@@ -1412,6 +1508,7 @@ const FrontierLanding = (() => {
   function open(kind,state,{land=null,departing=false}={}){
     const course=typeof kind==='string'?courses[kind]:kind,dialog=document.getElementById('landing-dialog');
     if(!course||dialog.open)return;
+    FlightAudio.unlock();
     const st=course.station,flight=ShipCombat.landingFlight,bindings=flight.controls();
     const keys=new Set(),vertical=new Set(),scope=new AbortController(),{signal}=scope;
     const key=(name)=>bindings[name].toUpperCase();
@@ -1423,12 +1520,13 @@ const FrontierLanding = (() => {
     finish.textContent=departing?'Confirm departure':'Confirm docking';
     const saved=departing&&state.portDock===course.site?state.portBerth:null;
     // Reuse the same deck tiles across retries.
+    if(course.metro&&!city.src)city.src='metro-district.webp?v=1';
     if(!st&&!terrain.src)terrain.src='settlement-terrain.webp?v=1';
     if(st?.subtype==='reaver_bastion'&&!armor.src)armor.src='bastion-armor.webp?v=1';
     if(!st&&!architecture.src)architecture.src='settlement-buildings.webp?v=1';
     const renderDeck=()=>st?paintStation(course):paintField(course);
     const raster=renderDeck(),ctx=canvas.getContext('2d');
-    for(const sheet of st?(st.subtype==='reaver_bastion'?[atlas,armor]:[atlas]):[atlas,architecture,terrain]){
+    for(const sheet of st?(st.subtype==='reaver_bastion'?[atlas,armor]:[atlas]):course.metro?[atlas,architecture,city]:[atlas,architecture,terrain]){
       if(!sheet.complete)sheet.addEventListener('load',()=>{Object.assign(raster,renderDeck());},{once:true,signal});
     }
     const sky=st?paintSky(state,course):null;
@@ -1441,7 +1539,7 @@ const FrontierLanding = (() => {
       cancelAnimationFrame(raf);
       clear();
       const ship=flight.craft(state);
-      if(st)ship.L=hullLengths[ship.art.id]??hullLengths.pathfinder;
+      ship.L=landingLength(Frontier.logistics.hulls[state.hull??0]?.id);
       [ship.x,ship.y]=course.start;
       // Traffic picks a free bay; a few others already have ships in them.
       let assigned=null;const parked=[];
@@ -1453,11 +1551,16 @@ const FrontierLanding = (() => {
       }
       run={ship,flight,bindings,keys,vertical,course,raster,sky,ctx,readouts,altitude:course.altitude,portrait,callsign,
         time:0,verticalSpeed:0,wash:[],cam:{x:0,y:0,snap:true},outcome:'',assigned,parked};
-      run.intro=departing||matchMedia('(prefers-reduced-motion: reduce)').matches?0:1;
+      run.reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+      run.intro=departing||run.reduced?0:1;
       run.departing=departing;
       run.hold=false;
-      run.nextTransit=3;
-      if(st&&!departing)scheduleTransit(run,true);
+      const roll=Math.random();
+      run.ships=[];run.away=[];
+      run.trafficCount=!st||roll<.28?0:roll<.65?1:roll<.9?2:3;
+      run.pending=run.trafficCount;
+      run.firstTransit=!departing&&Math.random()<.65;
+      run.nextTransit=run.firstTransit?0:1+Math.random()*5;
       if(departing){
         const pad=st?st.bays.find(b=>b.id===assigned).pad:course.pad;
         Object.assign(ship,{x:pad.x,y:pad.y,a:pad.heading,vx:0,vy:0});
@@ -1505,6 +1608,7 @@ const FrontierLanding = (() => {
       run.shown=true;
       clear();
       const landed=run.outcome==='landed';
+      if(landed)FlightAudio.play('landing-lock');
       verdict.textContent=run.outcome==='departed'?'Clear of '+course.name:landed?(st?'Clean touchdown in bay '+run.assigned:'Clean touchdown'):run.outcome;
       finish.hidden=!(land&&(landed||run.outcome==='departed'));
       result.hidden=false;

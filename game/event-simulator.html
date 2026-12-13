@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="/style.css?v=199">
 <link rel="stylesheet" href="/cockpit-layouts.css?v=17">
 <script src="/engine.js?v=83" defer></script>
-<script src="/audio.js?v=28" defer></script>
+<script src="/audio.js?v=29" defer></script>
 <script src="/logistics.js?v=35" defer></script>
 <script src="/modules.js?v=28" defer></script>
 <script src="/shipview.js?v=18" defer></script>
@@ -15,7 +15,7 @@
 <script src="/stellar-plasma.js?v=9" defer></script>
 <script src="/oddities.js?v=12" defer></script>
 <script src="/port-comms.js?v=3" defer></script>
-<script src="/landing.js?v=10" defer></script>
+<script src="/landing.js?v=11" defer></script>
 <style>
   .sim-landing {display:flex;align-items:center;gap:6px}
   .sim-landing select {background:#0b1521;color:#e3eff7;border:1px solid #405669;padding:7px;max-width:23vw}
@@ -439,11 +439,13 @@ window.addEventListener('DOMContentLoaded', () => {
     for(const [id,[name,kind]] of Object.entries(F.siteDefinitions)){
       if(kind===category)group.append(new Option(name,id));
     }
+    if(category==='populated_world')group.append(new Option('Large settlement · Metropolis','metropolis'));
     selector.append(group);
   }
   function simulateLanding(departing){
-    const subtype=selector.value,[name,category]=F.siteDefinitions[subtype];
-    const site={name,category,subtype,id:'practice/'+subtype};
+    const largeSettlement=selector.value==='metropolis';
+    const subtype=largeSettlement?'core_world':selector.value,[title,category]=F.siteDefinitions[subtype];
+    const site={name:largeSettlement?'Metropolis':title,category,subtype,largeSettlement,id:'practice/'+selector.value};
     const pilot=F.create();F.logistics.init(pilot);F.modules.sync(pilot);
     const course=FrontierLanding.courseAt(site,{id:'practice',planets:[]});
     FrontierLanding.open(course,pilot,{departing});
