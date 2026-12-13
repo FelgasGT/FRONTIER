@@ -103,34 +103,34 @@ const ShipCombat = (() => {
   // `odds` weights how often each class shows up against a light, medium, heavy and super-heavy player ship.
   const ENEMY_CLASSES = {
     Pirate: [
-      { id: 'corsair', name: 'Corsair interceptor', src: 'enemy-pirate-corsair-interceptor.webp', L: 130, nominal: 92, mass: 22, thrust: 13, hp: 2.2,
+      { id: 'corsair', name: 'Corsair interceptor', src: 'enemy-pirate-corsair-interceptor.webp', L: 92, mass: 22, thrust: 13, hp: 2.2,
         armor: { front: 'standard', right: 'light', left: 'light', rear: 'light' }, shield: 0, cap: [48, 9.8], range: 380, odds: [5, 3, 2, 1],
         turrets: [[0, [.25, .63]], [0, [.75, .63]]], fixed: [], ammo: {}, nozzles: [[.37, .95], [.63, .95]], flame: '#ff9a5a',
         intro: 'Corsair interceptor inbound. Light plating, fast and twitchy.' },
-      { id: 'raider', name: 'Vanguard raider', src: 'enemy-pirate-vanguard-raider.webp', L: 200, nominal: 115, mass: 44, thrust: 16, hp: 3,
+      { id: 'raider', name: 'Vanguard raider', src: 'enemy-pirate-vanguard-raider.webp', L: 115, mass: 44, thrust: 16, hp: 3,
         armor: { front: 'heavy', right: 'standard', left: 'standard', rear: 'light' }, shield: 0, cap: [56, 11], range: 470, odds: [4, 4, 3, 2],
         turrets: [[1, [.31, .335]], [0, [.69, .335]]], fixed: [], ammo: { Kinetic: 24 }, nozzles: [[.31, .965], [.69, .965]], flame: '#ffb257',
         intro: 'Vanguard raider contact. Its shield is up.' },
-      { id: 'hammerhead', name: 'Hammerhead corvette', src: 'enemy-pirate-hammerhead-corvette.webp', L: 250, nominal: 140, mass: 78, thrust: 21, hp: 4.5,
+      { id: 'hammerhead', name: 'Hammerhead corvette', src: 'enemy-pirate-hammerhead-corvette.webp', L: 140, mass: 78, thrust: 21, hp: 4.5,
         armor: { front: 'heavy', right: 'heavy', left: 'heavy', rear: 'standard' }, shield: 2, cap: [64, 12], range: 820, odds: [1, 3, 4, 4],
         turrets: [[2, [.28, .41]], [3, [.72, .41]]], fixed: [[0, [.5, .06]]], ammo: { Kinetic: 24, Missile: 6 }, nozzles: [[.38, .955], [.62, .955], [.27, .92], [.73, .92]], flame: '#ffa64a',
         intro: 'Hammerhead corvette. Directional shield and a forward rail gun.' },
-      { id: 'marauder', name: 'Bastion marauder', src: 'enemy-pirate-bastion-marauder.webp', L: 300, nominal: 169, mass: 150, thrust: 30, hp: 8,
+      { id: 'marauder', name: 'Bastion marauder', src: 'enemy-pirate-bastion-marauder.webp', L: 169, mass: 150, thrust: 30, hp: 8,
         armor: { front: 'heavy', right: 'heavy', left: 'heavy', rear: 'heavy' }, shield: 1, shieldBonus: 10, cap: [112, 20], range: 640, odds: [0, 1, 2, 4],
         turrets: [[0, [.31, .29]], [3, [.69, .29]], [2, [.31, .56]], [0, [.69, .56]]], fixed: [[1, [.5, .13]]], ammo: { Missile: 6 },
         nozzles: [[.31, .935], [.5, .935], [.69, .935]], flame: '#ff8a4a',
         intro: 'Bastion marauder. A pirate battleship. Strip a side before you commit.' },
     ],
     Alien: [
-      { id: 'predator', name: 'Predator bioship', src: 'enemy-alien-bioship-predator.webp', L: 220, nominal: 110, mass: 34, thrust: 17, hp: 2.8,
+      { id: 'predator', name: 'Predator bioship', src: 'enemy-alien-bioship-predator.webp', L: 110, mass: 34, thrust: 17, hp: 2.8,
         armor: { front: 'standard', right: 'standard', left: 'standard', rear: 'light' }, regrow: 1.6, cap: [40, 8], range: 420, odds: [5, 4, 2, 1],
         turrets: [['bile', [.31, .66]], ['bile', [.69, .66]], ['swarm', [.5, .45]]], fixed: [], nozzles: [[.31, .93], [.69, .93]], flame: '#ff5a5a',
         intro: 'Predator bioship. It hunts close and spits acid that eats plating.' },
-      { id: 'thresher', name: 'Thresher bioship', L: 180, W: 113, nominal: 134, mass: 70, thrust: 19, hp: 3.4,
+      { id: 'thresher', name: 'Thresher bioship', L: 134, W: 84, mass: 70, thrust: 19, hp: 3.4,
         armor: { front: 'heavy', right: 'standard', left: 'standard', rear: 'light' }, regrow: 2.2, cap: [40, 8], range: 380, odds: [3, 4, 4, 2],
         turrets: [['bile', [.3, .3]], ['bile', [.7, .3]], ['spore', [.5, .55]]], fixed: [], flame: '#b6ff7a',
         intro: 'Thresher bioship. Its spore mortar collapses shields.' },
-      { id: 'leviathan', name: 'Leviathan bioship', src: 'enemy-alien-bioship-leviathan.webp', L: 290, nominal: 175, mass: 190, thrust: 34, hp: 9,
+      { id: 'leviathan', name: 'Leviathan bioship', src: 'enemy-alien-bioship-leviathan.webp', L: 175, mass: 190, thrust: 34, hp: 9,
         armor: { front: 'heavy', right: 'heavy', left: 'heavy', rear: 'standard' }, regrow: 3.4, cap: [80, 14], range: 360, odds: [0, 1, 2, 4],
         turrets: [['bile', [.12, .49]], ['bile', [.88, .49]], ['spore', [.25, .63]], ['spore', [.75, .63]], ['swarm', [.5, .62]]],
         fixed: [['leech', [.5, .07]]], nozzles: [], flame: '#c58cff',
@@ -196,16 +196,14 @@ const ShipCombat = (() => {
   };
   // Weapon mounts on the Pathfinder art, as fractions of the image (matches the ship bay's exterior view).
   const MOUNTS = [[.325, .19], [.675, .19]];
-  // Turrets are the same physical size on every hull (sized on the Pathfinder), so the hull art is drawn at a
-  // common scale: escorts and capital ships come out far longer than the Pathfinder. Handling still uses the
-  // fitting's nominal length, so this changes looks and hit area, not turn rate.
-  const TURRET_SIZE = 28;
-  // A turret is sized to its hull: G1 a little over a quarter of the hull's width, the heavier grades larger.
-  const turretSize = (c, weapon) => clamp(widthOf(c) * (weapon.mining || weapon.type === 'Missile' ? .3 : [.28, .32, .36][weapon.tier] ?? .3), 14, 110);
+  // One scale for everything: every hull, player or hostile, is drawn at its listed length (one world unit per
+  // metre), and a weapon is the same size whatever hull carries it. Turrets grow with their grade; forward
+  // (large) mounts are bigger than any turret. Fauna follow their own scale chart.
+  const TURRET_SIZE = [20, 23, 26], LAUNCHER_SIZE = 22, LARGE_WEAPON_SIZE = 28;
+  const turretSize = (c, weapon) => weapon.mining || weapon.type === 'Missile' ? LAUNCHER_SIZE : TURRET_SIZE[weapon.tier] ?? TURRET_SIZE[0];
   // Shield colours by type: a full 360° bubble is violet, a directional arc is red.
   const shieldRGB = s => s.arc >= 360 ? '178,132,255' : '255,86,86';
   const shieldHex = s => s.arc >= 360 ? '#b484ff' : '#ff5a5a';
-  const COMBAT_LENGTH = { vanguard: 200, 'bulk-hauler': 300, bastion: 300 };
 
   // ---------- Player settings: key bindings, weapon fire modes and the simulator loadout ----------
   const SETTINGS_KEY = 'frontier-combat-settings';
@@ -319,7 +317,7 @@ const ShipCombat = (() => {
     const survey = (F.modules.layout(state).grid || []).find(item => item.kind === 'survey');
     const prospector = Boolean(survey && F.modules.specs.survey[survey.tier]?.surveyLevel === 0);
     return {
-      side: 'player', name: logisticsName(state), L: COMBAT_LENGTH[art.id] || art.length || 104, art, img: image(art.src),
+      side: 'player', name: logisticsName(state), L: art.length || 104, art, img: image(art.src),
       x: 0, y: 260, vx: 0, vy: 0, a: -Math.PI / 2, va: 0,
       ...drive(fit.mass || 40, fit.thrust || 10, art.length || 104), mass: fit.mass || 40, thrust: fit.thrust || 10,
       hullMax: fit.hull, hull: clamp(hull, 1, fit.hull),
@@ -399,7 +397,7 @@ const ShipCombat = (() => {
     const shieldMax = shieldSpec ? (shieldSpec.shield + (def.shieldBonus || 0)) * 4 : 0;
     return { ...base, cls: def.id, name: def.name, intro: def.intro, L: def.L, W: def.W,
       img: def.src ? image(def.src) : null, sprite: def.src ? null : bioshipSprite(), art: { nozzles: def.nozzles || [], flame: def.flame },
-      ...drive(def.mass, def.thrust, def.nominal), mass: def.mass, thrust: def.thrust,
+      ...drive(def.mass, def.thrust, def.L), mass: def.mass, thrust: def.thrust,
       hullMax: Math.round(stats.hp * def.hp), hull: Math.round(stats.hp * def.hp), regrow: def.regrow, range: def.range,
       armor: plating(parts, def.armor, .7 + def.hp / 10),
       shield: shieldSpec ? { max: shieldMax, hp: shieldMax, regen: shieldSpec.recharge * 2.2, arc: shieldSpec.arc || 360, up: true, dir: 0, overload: 0, flash: 0, lastHit: -9 } : null,
@@ -2535,10 +2533,10 @@ const ShipCombat = (() => {
       if ((c.input.thrust > 0 || c.input.strafe) && c.art?.nozzles?.length) flames(ctx, c, w);
       for(const weapon of c.weapons??[]){
         if(!weapon.fixed||weapon.organic)continue;
-        if(weapon.gun.seismic){const art=image('fitting-seismic-charge.webp'),size=w*.19;if(ready(art))ctx.drawImage(art,(weapon.mount[0]-.5)*w-size/2,(weapon.mount[1]-.5)*c.L-size*.66,size,size);continue;}
+        if(weapon.gun.seismic){const art=image('fitting-seismic-charge.webp'),size=LARGE_WEAPON_SIZE;if(ready(art))ctx.drawImage(art,(weapon.mount[0]-.5)*w-size/2,(weapon.mount[1]-.5)*c.L-size*.66,size,size);continue;}
         const atlas=image(weapon.mining?'fitting-mining.webp':'fitting-large-weapons.webp');
         if(!ready(atlas))continue;
-        const cw=atlas.naturalWidth/2,ch=atlas.naturalHeight/(weapon.mining?1:2),size=w*.19;
+        const cw=atlas.naturalWidth/2,ch=atlas.naturalHeight/(weapon.mining?1:2),size=LARGE_WEAPON_SIZE;
         const x=(weapon.mount[0]-.5)*w,y=(weapon.mount[1]-.5)*c.L;
         const col=weapon.mining?1:weapon.tier%2,row=weapon.mining?0:Math.floor(weapon.tier/2);
         ctx.drawImage(atlas,col*cw,row*ch,cw,ch,x-size/2,y-size*.66,size,size);
@@ -2715,7 +2713,7 @@ const ShipCombat = (() => {
   // Alien weapons are living organs: a pulsing node that swells as it readies and flares when it fires.
   function organ(ctx, c, weapon) {
     const p = artPoint(c, weapon.mount[0], weapon.mount[1]), x = p.x - c.x, y = p.y - c.y, color = weapon.gun.color;
-    const ready = 1 - clamp(weapon.cooldown * weapon.gun.rate, 0, 1), r = turretSize(c, weapon) * (.08 + .05 * ready) * (1 + .1 * Math.sin(g.t * 5 + weapon.mount[0] * 9));
+    const ready = 1 - clamp(weapon.cooldown * weapon.gun.rate, 0, 1), r = turretSize(c, weapon) * (.16 + .1 * ready) * (1 + .1 * Math.sin(g.t * 5 + weapon.mount[0] * 9));
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = .12 + .2 * ready + .5 * weapon.flash; disc(ctx, x, y, r * 1.9, color);
     ctx.globalAlpha = .55 + .35 * weapon.flash; disc(ctx, x, y, r, color);
