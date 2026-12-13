@@ -268,6 +268,13 @@ function displayPortContact(speak=false){
   const docked=state.portDock===site.id;
   const tabs={missions:'Missions',bounties:'Bounties',trading:'Market',freight:'Freight',service:'Fuel & maintenance'};
   $('port-contact-heading').textContent=site.name;
+  const approach=$('port-approach');
+  approach.dataset.portCommand=docked?'port-undock':'port-dock';
+  approach.textContent=docked?'Depart':site.category==='space_station'?'Request docking':'Request landing';
+  const denied=state.battle||state.scoop||state.interstice||state.home?.docked?'Finish your current flight action first.':
+    FrontierPorts.standing(state,site)<=-25?'This port refuses your transponder.':'';
+  approach.disabled=!!denied;
+  approach.title=denied;
   const standing=FrontierPorts.standing(state,site);
   $('port-contact-profile').textContent=profile.focus+' · '+(F.factionNames[profile.owner]??profile.owner)+
     ' · Population '+profile.population.toLocaleString()+' · Standing '+(standing>0?'+':'')+standing;
@@ -335,9 +342,7 @@ function displayPortContact(speak=false){
     }
   }
   if(portTab==='service'){
-    panel='<p>'+(docked?'Docked at this port.':'Land or dock to use station services.')+'</p>'+
-      '<button data-port-command="'+(docked?'port-undock':'port-dock')+'">'+
-      (docked?'Depart':site.category==='space_station'?'Request docking':'Request landing')+'</button>';
+    panel='<p>'+(docked?'Docked at this port.':'Land or dock to use station services.')+'</p>';
     for(const service of ['refuel','repair','rearm']){
       if(!site.services.includes(service==='rearm'?'repair':service))continue;
       if(service==='rearm'&&!Object.keys(F.modules.magazines(state)).length)continue;
@@ -423,7 +428,7 @@ $('port-contact-dialog').addEventListener('click',async event=>{
   if(control.dataset.portCommand){
     if(portRequest)return;
     const command={type:control.dataset.portCommand,site:portContactId};
-    const course=command.type==='port-dock'&&FrontierLanding.courseAt(command.site);
+    const docking=command.type==='port-dock';
     for(const field of ['side','goods','offer','service'])if(control.dataset[field])command[field]=control.dataset[field];
     if(command.type==='port-trade')command.quantity=Number($('port-quantity').value);
     if(command.type==='port-freight-dispatch')Object.assign(command,{
@@ -438,6 +443,7 @@ $('port-contact-dialog').addEventListener('click',async event=>{
         const accepted=canSend&&await change(command);
         FrontierPortComms.result(command,accepted,canSend?$('feedback').textContent:'Flight controls are busy. Try again in a moment.');
         const restoreFocus=portContactId===command.site&&$('port-contact-dialog').contains(document.activeElement);
+        if(accepted&&docking)portTab='service';
         displayPortContact();
         if(restoreFocus){
           const replacement=[...$('port-contact-content').querySelectorAll('[data-port-command]:not(:disabled)')].find(button=>
@@ -447,14 +453,14 @@ $('port-contact-dialog').addEventListener('click',async event=>{
         return accepted;
       }finally{portRequest=false;if(control.isConnected)control.disabled=false;}
     };
-    if(course&&!state.battle&&!state.scoop&&!state.interstice&&!state.home?.docked){
-      const site=FrontierPorts.sites(state.seed,portContactSystem()).find(item=>item.id===command.site);
-      if(site&&FrontierPorts.standing(state,site)>-25){
-        FrontierPortComms.say(command.site,'Clearance granted for a manual approach. I’ll be here when you’re on the pad.');
-        FrontierPortComms.render(site);
-        FrontierLanding.open(course,state,{land:send});
-        return;
-      }
+    if(docking){
+      const system=portContactSystem();
+      const site=FrontierPorts.sites(state.seed,system).find(item=>item.id===command.site);
+      if(!site||state.battle||state.scoop||state.interstice||state.home?.docked||FrontierPorts.standing(state,site)<=-25)return;
+      FrontierPortComms.say(command.site,'Clearance granted for a manual approach. I’ll be here when you’re on the pad.');
+      FrontierPortComms.render(site);
+      FrontierLanding.open(FrontierLanding.courseAt(site,system),state,{land:send});
+      return;
     }
     await send();
   }

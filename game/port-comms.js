@@ -111,5 +111,5 @@ const FrontierPortComms = (() => {
     list.replaceChildren(...lines);
     list.scrollTop=list.scrollHeight;
   }
-  return {hello,briefing,say,result,render};
+  return {representative,hello,briefing,say,result,render};
 })();

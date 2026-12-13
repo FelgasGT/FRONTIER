@@ -16,9 +16,21 @@ const FrontierLanding = (() => {
   // beyond. Inside, the docking mouth on the south face opens into the main chamber; two tunnels run out each side,
   // with hangar bays on both walls of every tunnel. Bays are numbered by tunnel: 11–16 port upper, 21–26 port lower,
   // 31–36 starboard upper, 41–46 starboard lower; odd numbers on the north wall, counting out from the chamber.
-  const WALL=40,TUN=230,BAY_W=270,BAY_D=250,PER_SIDE=3,SPINE=370,TANK_W=380,TANK_H=760,ARRAY_W=220;
+  const WALL=40,TUN=230,BAY_W=270,BAY_D=250,SPINE=370,TANK_W=380,TANK_H=760,ARRAY_W=220;
   const INNER_CEIL=40,ARRAY_HEIGHT=30,PARKED_HEIGHT=22,SCALE=.8;
-  function buildStation(){
+  const atlas=new Image();
+  atlas.src='docking-deck.webp?v=1';
+  // Dock wings, entry half-width, guidance paint and hull livery.
+  const layouts={
+    trade_concourse:[4,174,'#7ff6ee','#183d50','EXCHANGE'],
+    fuel_depot:[3,150,'#ffc460','#59360e','FUEL DEPOT'],
+    orbital_foundry:[3,165,'#ff8644','#622d17','FOUNDRY'],
+    freeport:[2,144,'#cfadff','#472866','FREEPORT'],
+    reaver_bastion:[2,130,'#ff6756','#631e20','BASTION'],
+    deep_drydock:[4,193,'#91c7ff','#173558','DRYDOCK']
+  };
+  function buildStation(subtype='fuel_depot',name='Haven'){
+    const [PER_SIDE,gate,accent,paint,title]=layouts[subtype]??layouts.trade_concourse;
     const WING=PER_SIDE*BAY_W+(PER_SIDE+1)*WALL;
     const CX=250+ARRAY_W+40+TANK_W+20+WING+SPINE,Y0=420;
     const blocks=[Y0+WALL,Y0+WALL+850],wingBottom=Y0+1740,spineTop=Y0-260,spineBottom=wingBottom+400;
@@ -28,7 +40,7 @@ const FrontierLanding = (() => {
     footprint.push(rect(CX-SPINE-WING,Y0,CX-SPINE,wingBottom));
     footprint.push(rect(CX+SPINE,Y0,CX+SPINE+WING,wingBottom));
     const chamber=rect(CX-310,blocks[0]+290,CX+310,blocks[1]+520);
-    const entry=rect(CX-150,chamber.y1-10,CX+150,spineBottom+6);
+    const entry=rect(CX-gate,chamber.y1-10,CX+gate,spineBottom+6);
     rooms.push(chamber,entry);
     for(const side of [-1,1])for(let k=0;k<2;k++){
       const number=(side<0?1:3)+k,ty0=blocks[k]+290,ty1=ty0+TUN;
@@ -62,7 +74,7 @@ const FrontierLanding = (() => {
       pipes.push({x0:CX+s*(SPINE-26),y0:y,x1:CX+s*(SPINE-26),y1:wingBottom+60});
     }
     const W=CX*2,H=spineBottom+620;
-    return {W,H,CX,Y0,spineTop,spineBottom,wingBottom,chamber,entry,footprint,rooms,bays,tanks,arrays,struts,pipes,tunnels,
+    return {W,H,CX,Y0,accent,paint,title,name,subtype,spineTop,spineBottom,wingBottom,chamber,entry,footprint,rooms,bays,tanks,arrays,struts,pipes,tunnels,
       solids:[...footprint,...tanks,...struts],start:[CX,spineBottom+430]};
   }
   const station=buildStation();
@@ -101,7 +113,20 @@ const FrontierLanding = (() => {
       marks:[[INNER_CEIL,'DECK'],[ARRAY_HEIGHT,'ARRAY']],
     }
   };
-  const courseAt=site=>Object.keys(courses).find(kind=>courses[kind].site===site);
+  function courseAt(site,system){
+    const base={name:site.name,site:site.id,system,host:system.planets.find(p=>p.name===site.orbit),
+      representative:FrontierPortComms.representative(site)};
+    if(site.category==='space_station'){
+      const st=buildStation(site.subtype,site.name);
+      return {...courses.hangar,...base,station:st,start:st.start,w:st.W,h:st.H,painted:null};
+    }
+    const lunar=site.category==='lunar_site',industry=/mine|refinery/.test(site.subtype);
+    const labels=industry?['CRUSHER','ORE STORAGE','PROCESSING','HAUL ROAD']:
+      /research|listening/.test(site.subtype)?['LAB 01','RECEIVERS','TELEMETRY','POWER']:
+      ['HAB 01','WAREHOUSE','TERMINAL','TRANSIT'];
+    return {...courses.surface,...base,lunar,industry,
+      structures:courses.surface.structures.map((s,i)=>({...s,label:labels[i]}))};
+  }
   const box=(ctx,x,y,w,h,fill,edge)=>{
     ctx.fillStyle=fill;
     ctx.fillRect(x-w/2,y-h/2,w,h);
@@ -114,6 +139,20 @@ const FrontierLanding = (() => {
   };
 
   // ---------- Eos II surface ----------
+  function plate(ctx,index,x,y,w,h){
+    if(!atlas.naturalWidth)return;
+    const s=atlas.naturalWidth/2,t=atlas.naturalHeight/2;
+    ctx.drawImage(atlas,index%2*s+3,Math.floor(index/2)*t+3,s-6,t-6,x,y,w,h);
+  }
+  function plating(ctx,R,index){
+    const step=index?310:340;
+    for(let y=Math.floor(R.y0/step)*step;y<R.y1;y+=step)
+      for(let x=Math.floor(R.x0/step)*step;x<R.x1;x+=step){
+        ctx.save();ctx.translate(x+step/2,y+step/2);
+        ctx.rotate(Math.floor(hash(x,y,18)*4)*Math.PI/2);
+        plate(ctx,index,-step/2,-step/2,step+.35,step+.35);ctx.restore();
+      }
+  }
   function platform(ctx,{x,y,w,h,label:name}){
     box(ctx,x+9,y+8,w,h,'#10151ab0');
     box(ctx,x,y,w,h,'#4a4034','#796850');
@@ -127,6 +166,7 @@ const FrontierLanding = (() => {
       box(ctx,left+8,top+i,4,3,'#e1aa63');
       box(ctx,left+w-8,top+i,4,3,'#adc4ca');
     }
+    plate(ctx,w>h?0:2,left+6,top+6,w-12,h-12);
     if(!name)return;
     const plateWidth=Math.min(w-32,Math.max(58,name.length*8+14));
     box(ctx,x,y,plateWidth,26,'#241b17','#74777a77');
@@ -139,10 +179,11 @@ const FrontierLanding = (() => {
     box(ctx,x,y,w+14,h+14,'#536065','#9a9d8e');
     box(ctx,x,y,w,h,'#202c32','#a6c1b999');
     ctx.strokeStyle='#d5b67590';ctx.lineWidth=2;ctx.setLineDash([8,10]);ctx.strokeRect(x-w/2+12,y-h/2+12,w-24,h-24);ctx.setLineDash([]);
+    plate(ctx,3,x-w/2,y-h/2,w,h);
     ctx.save();ctx.translate(x,y);ctx.rotate(heading+Math.PI/2);
-    ctx.strokeStyle='#88b1b16e';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-15,-20);ctx.lineTo(0,-38);ctx.lineTo(15,-20);ctx.stroke();
+    ctx.strokeStyle='#89f9dd';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-15,-20);ctx.lineTo(0,-38);ctx.lineTo(15,-20);ctx.stroke();
     ctx.restore();
-    ctx.textAlign='center';label(ctx,name,x,y+size*.32+(size>40?(heading>0?-22:22):0),'#94b6b380',size);ctx.textAlign='start';
+    ctx.textAlign='center';label(ctx,name,x,y+size*.32+(size>40?(heading>0?-22:22):0),'#f1eadaaf',size);ctx.textAlign='start';
   }
   function paintField(course){
     const raster=canvasOf(width,height),ctx=raster.getContext('2d');
@@ -162,8 +203,9 @@ const FrontierLanding = (() => {
       box(ctx,x,y,s*1.75,s,random()>.56?'#c99f77':'#13161b');
     }
     ctx.globalAlpha=1;
+    if(course.lunar){ctx.fillStyle='#849ab7';ctx.globalCompositeOperation='color';ctx.fillRect(0,0,width,height);ctx.globalCompositeOperation='source-over';}
     course.structures.forEach(item=>platform(ctx,item));
-    paintPad(ctx,course.pad,'M 04');
+    paintPad(ctx,course.pad,course.lunar?'L 04':course.industry===false?'P 04':'M 04');
     for(const p of course.props||[])groundProp(ctx,p);
     return {tiles:[{c:raster,x:0,y:0,w:width,h:height}]};
   }
@@ -318,6 +360,8 @@ const FrontierLanding = (() => {
       ctx.fillStyle='#4e5c69';ctx.fillRect(x+4,y+4,2,2);ctx.fillRect(x+P-6,y+P-6,2,2);
       if(hash(x,y,2)<.08){ctx.globalAlpha=.22;ctx.fillStyle='#0b1014';ctx.beginPath();ctx.ellipse(x+P*hash(x,y,3),y+P*hash(x,y,4),5+14*hash(x,y,5),4+8*hash(x,y,6),hash(x,y,7)*3,0,TAU);ctx.fill();ctx.globalAlpha=1;}
     }
+    plating(ctx,R,1);
+    ctx.fillStyle=st.paint+'44';ctx.fillRect(R.x0,R.y0,R.x1-R.x0,R.y1-R.y0);
     // Work lights pool on the deck.
     for(const r of st.rooms){
       if(r.x1-r.x0<120||r.y1-r.y0<120||!touches(r,R))continue;
@@ -428,7 +472,8 @@ const FrontierLanding = (() => {
     m.fillStyle='#000';rectPath(m,st.footprint);m.fill();m.globalCompositeOperation='destination-out';rectPath(m,st.rooms);m.fill();
     // Walls throw a soft shadow on the deck.
     flat(o);o.save();o.globalCompositeOperation='source-atop';o.filter='blur(7px)';o.globalAlpha=.7;o.drawImage(mask,4,6);o.restore();
-    const hull=canvasOf(pw,ph),h=frame(hull);paintHull(h,R);flat(h);h.globalCompositeOperation='destination-in';h.drawImage(mask,0,0);
+    const hull=canvasOf(pw,ph),h=frame(hull);paintHull(h,R);plating(h,R,0);
+    h.fillStyle=st.paint+'50';h.fillRect(R.x0,R.y0,R.x1-R.x0,R.y1-R.y0);flat(h);h.globalCompositeOperation='destination-in';h.drawImage(mask,0,0);
     o.drawImage(hull,0,0);
     // Bevels: a lit top-left edge and a dark bottom-right one.
     for(const [dx,dy,col] of [[2,2,'rgba(190,200,210,.55)'],[-2,-2,'rgba(10,12,16,.7)']]){
@@ -454,20 +499,30 @@ const FrontierLanding = (() => {
     ctx.fillStyle=dish;ctx.beginPath();ctx.arc(CX,spineTop+150,82,0,TAU);ctx.fill();
     ctx.strokeStyle='#5d646a';ctx.lineWidth=3;ctx.beginPath();for(let i=0;i<6;i++){const a=i/6*TAU;ctx.moveTo(CX,spineTop+150);ctx.lineTo(CX+Math.cos(a)*82,spineTop+150+Math.sin(a)*82);}ctx.stroke();
     ctx.fillStyle='#2b2f33';ctx.fillRect(CX-4,spineTop-40,8,190);
-    sign(ctx,'HAVEN',CX,spineTop+340,96,'#e8e1cf',.9);
-    sign(ctx,'FUEL DEPOT · WAYSTATION',CX,spineTop+390,24,'#d9a13a',.85);
+    sign(ctx,st.name.toUpperCase(),CX,spineTop+340,Math.min(64,860/st.name.length),'#e8e1cf',.9);
+    sign(ctx,st.title,CX,spineTop+390,24,st.accent,.95);
+    // Hydraulic locks flank the pressure gate. Keep their edges outside the flight path.
+    for(const side of [-1,1]){
+      const edge=side<0?entry.x0:entry.x1;
+      const span=SPINE-(entry.x1-CX)-48;
+      const mid=edge+side*(40+span/2);
+      for(let j=0;j<2;j++)plate(ctx,2,mid-span/2,spineBottom-2*span+j*span,span,span);
+      box(ctx,mid,spineBottom-97,span,74,'#09131bf5',st.accent);
+      sign(ctx,st.title,mid,spineBottom-104,15,st.accent);
+      sign(ctx,'SOUTH  01',mid,spineBottom-77,19,'#e1eaf2');
+      for(let i=0;i<6;i++)box(ctx,edge+side*7,spineBottom-300-i*54,7,32,st.accent);
+    }
     // The docking mouth: hazard-striped jambs and a painted approach on the roof.
     hazard(ctx,{x0:entry.x0-34,y0:spineBottom-260,x1:entry.x0,y1:spineBottom});
     hazard(ctx,{x0:entry.x1,y0:spineBottom-260,x1:entry.x1+34,y1:spineBottom});
-    sign(ctx,'DOCKING',CX-262,spineBottom-120,26,'#ffd27a');sign(ctx,'DOCKING',CX+262,spineBottom-120,26,'#ffd27a');
-    sign(ctx,'▲',CX-262,spineBottom-70,34,'#ffd27a');sign(ctx,'▲',CX+262,spineBottom-70,34,'#ffd27a');
+    for(const side of [-1,1])box(ctx,CX+side*105,spineBottom-300,3,565,st.accent+'66');
     // Inside: entry chevrons, the chamber directory and a sign at every tunnel mouth.
     for(let y=entry.y1-90;y>chamber.y1;y-=110)sign(ctx,'▲',CX,y,40,'#9fd3ff',.35);
     const midY=(chamber.y0+chamber.y1)/2;
     ctx.strokeStyle='rgba(159,211,255,.22)';ctx.lineWidth=6;ctx.beginPath();ctx.arc(CX,midY,150,0,TAU);ctx.stroke();
     sign(ctx,'MAIN CHAMBER',CX,midY-30,26,'#c8d6e0',.7);
-    sign(ctx,'◄ PORT 11–26',CX,midY+14,24,'#ffd27a',.85);
-    sign(ctx,'31–46 STARBOARD ►',CX,midY+48,24,'#ffd27a',.85);
+    sign(ctx,'◄ PORT 11–'+st.tunnels[1].last,CX,midY+14,24,'#ffd27a',.85);
+    sign(ctx,'31–'+st.tunnels[3].last+' STARBOARD ►',CX,midY+48,24,'#ffd27a',.85);
     for(const t of st.tunnels){
       const x=CX+t.side*215,txt=t.side<0?'◄ '+t.first+'–'+t.last:t.first+'–'+t.last+' ►';
       sign(ctx,txt,x,t.y+12,30,'#ffd27a',.95);
@@ -497,16 +552,20 @@ const FrontierLanding = (() => {
     return {tiles};
   }
   // Space behind the station: the system's sky and its star, drifting a little as the view moves.
-  function paintSky(state){
+  function paintSky(state,course){
     const w=Math.ceil(width*1.35),h=Math.ceil(height*1.35),c=canvasOf(w,h),ctx=c.getContext('2d');
     const F=globalThis.Frontier;
-    let star=null;try{star=F?.recordAt?.(state.seed,'0:0:0');}catch{}
+    const star=course.system??F?.recordAt?.(state.seed,'0:0:0');
     try{
       if(typeof backdrop==='function')backdrop(ctx,w,h,220,'landing/'+(star?.id||'haven'));
       else{ctx.fillStyle='#060a14';ctx.fillRect(0,0,w,h);}
       const type=star?.type,x=w*.14,y=h*.84,r=Math.min(w,h)*.3;
       let painted=false;
-      if(type){
+      if(course.host){
+        const body=course.host;
+        paintBody(ctx,x,y,r,body.type,body.name,body.rings);
+        painted=true;
+      }else if(type){
         const model=typeof StellarPlasma!=='undefined'&&StellarPlasma.prepare?.(r,type,star.id);
         if(model){model(ctx,x,y,0);painted=true;}
         else if(typeof paintStellarCorona==='function'&&typeof paintBody==='function'){paintStellarCorona(ctx,x,y,r,type);paintBody(ctx,x,y,r,type,star.id);painted=true;}
@@ -610,7 +669,7 @@ const FrontierLanding = (() => {
     }
     return '';
   }
-  // Haven Traffic: assigns the bay, welcomes the ship aboard, and calls out a wrong turn.
+  // Port traffic: assigns the bay, welcomes the ship aboard, and calls out a wrong turn.
   function say(run,text){
     run.comms={text,t:run.time};
     run.flight.tone?.(880,1180,.07,'sine',.03);
@@ -620,10 +679,10 @@ const FrontierLanding = (() => {
     const {ship,course,assigned}=run,st=course.station,want=st.bays.find(b=>b.id===assigned);
     if(!run.cleared&&run.time>1.2){
       run.cleared=true;
-      say(run,run.callsign+', Haven Traffic. You are cleared to dock in bay '+assigned+'. Enter by the docking mouth on our south face, under '+INNER_CEIL+' metres.');
+      say(run,run.callsign+', bay '+assigned+' is yours. Enter the south gate below '+INNER_CEIL+' m. Follow the green lights to tunnel '+want.tunnel+'.');
     }
     if(!run.cleared)return;
-    if(run.inside&&!run.welcomed){run.welcomed=true;say(run,'Welcome aboard Haven. Bay '+assigned+': follow the signs from the main chamber.');}
+    if(run.inside&&!run.welcomed){run.welcomed=true;say(run,'Welcome to '+course.name+'. Take tunnel '+want.tunnel+' to bay '+assigned+'.');}
     const tunnel=st.tunnels.find(t=>inRect(ship,t)&&Math.abs(ship.x-st.CX)>320);
     if(tunnel&&tunnel.number!==want.tunnel&&run.wrongTunnel!==tunnel.number){
       run.wrongTunnel=tunnel.number;
@@ -758,7 +817,7 @@ const FrontierLanding = (() => {
     const vs=run.verticalSpeed;
     let status;
     if(!st)status=cleared?'Ready to set down':!pad.inside?'Center over the pad':!pad.aligned?'Point bow toward pad chevron':'Brake lateral drift';
-    else status=!run.cleared?'Contacting Haven Traffic':
+    else status=!run.cleared?'Contacting traffic control':
       !run.inside?(altitude>INNER_CEIL?'Bay '+run.assigned+' · descend below '+INNER_CEIL+' m to enter':'Bay '+run.assigned+' · enter the docking mouth'):
       !overBay||overBay.id!==run.assigned?'Find bay '+run.assigned:cleared?'Ready to set down':
       !pad.inside?'Center over the pad':!pad.aligned?'Point bow toward the bay wall':'Brake lateral drift';
@@ -769,9 +828,21 @@ const FrontierLanding = (() => {
   function stationLights(ctx,run){
     const st=run.course.station,t=run.time;
     ctx.save();
+    const bay=st.bays.find(b=>b.id===run.assigned),tunnel=st.tunnels[bay.tunnel-1];
+    const gate=run.altitude>INNER_CEIL?'#ff785f':'#74ffcf';
+    ctx.fillStyle=gate;ctx.shadowColor=gate;ctx.shadowBlur=10;
+    for(const edge of [st.entry.x0,st.entry.x1])ctx.fillRect(edge-3,st.spineBottom-267,6,267);
+    ctx.fillStyle=gate+'20';ctx.fillRect(st.entry.x0,st.spineBottom-20,st.entry.x1-st.entry.x0,20);
+    const path=[[st.CX,st.spineBottom-22],[st.CX,tunnel.y],[bay.pad.x,tunnel.y],[bay.pad.x,bay.door.y0]];
+    ctx.strokeStyle='#73ffd5';ctx.shadowColor='#69ffcb';ctx.lineWidth=4;
+    ctx.setLineDash([12,25]);ctx.lineDashOffset=-t*36;ctx.beginPath();
+    for(const [x,y] of path)ctx.lineTo(x,y);
+    ctx.stroke();ctx.setLineDash([]);
+    ctx.strokeRect(bay.room.x0+4,bay.room.y0+4,BAY_W-8,BAY_D-8);
+    ctx.shadowBlur=0;
     for(let i=0;i<4;i++){
       const y=st.spineBottom+110+i*85,on=Math.max(0,Math.sin(t*5+i*.9));
-      for(const s of [-1,1]){ctx.globalAlpha=.25+.75*on;ctx.fillStyle='#7ff0ff';ctx.shadowColor='#7ff0ff';ctx.shadowBlur=14*on;ctx.beginPath();ctx.arc(st.CX+s*190,y,5,0,TAU);ctx.fill();}
+      for(const s of [-1,1]){ctx.globalAlpha=.25+.75*on;ctx.fillStyle='#7ff0ff';ctx.shadowColor='#7ff0ff';ctx.shadowBlur=14*on;ctx.beginPath();ctx.arc(st.CX+s*((st.entry.x1-st.CX)+8),y,5,0,TAU);ctx.fill();}
     }
     const beacon=Math.pow(.5+.5*Math.cos(t*3.4),10);
     ctx.globalAlpha=.2+.8*beacon;ctx.fillStyle='#ff5533';ctx.shadowColor='#ff5533';ctx.shadowBlur=24*beacon;ctx.beginPath();ctx.arc(st.CX,st.spineTop-40,7,0,TAU);ctx.fill();
@@ -787,39 +858,100 @@ const FrontierLanding = (() => {
     if(!c)return;
     const age=run.time-c.t,fade=clamp((10-age)/1.2,0,1);
     if(fade<=0)return;
-    const w=640,h=76,x=(width-w)/2,y=height-h-14,shown=c.text.slice(0,Math.floor(age*70));
+    const w=640,h=76,x=(width-w)/2,y=(run.ship.y-run.cam.y)*SCALE>height-144?50:height-h-14,shown=c.text.slice(0,Math.floor(age*70));
     ctx.save();ctx.globalAlpha=fade;
     ctx.fillStyle='#08111aeb';ctx.fillRect(x,y,w,h);ctx.strokeStyle='#6fb8ff88';ctx.lineWidth=1.5;ctx.strokeRect(x+.5,y+.5,w-1,h-1);
-    if(run.portrait?.naturalWidth){const pw=run.portrait.naturalWidth/3,ph=run.portrait.naturalHeight/3;ctx.drawImage(run.portrait,0,0,pw,ph,x+9,y+9,58,58);}
+    if(run.portrait?.naturalWidth){const pw=run.portrait.naturalWidth/3,ph=run.portrait.naturalHeight/3;const i=run.course.representative?.portrait??0;ctx.drawImage(run.portrait,i%3*pw,Math.floor(i/3)*ph,pw,ph,x+9,y+9,58,58);}
     else{ctx.fillStyle='#172a38';ctx.fillRect(x+9,y+9,58,58);}
-    ctx.font='700 11px monospace';ctx.fillStyle='#9fd3ff';ctx.fillText('IONA VOSS · HAVEN TRAFFIC',x+80,y+21);
+    ctx.font='700 11px monospace';ctx.fillStyle='#9fd3ff';ctx.fillText((run.course.representative?.name??'Iona Voss').toUpperCase()+' · '+run.course.name.toUpperCase(),x+80,y+21,w-90);
     ctx.font='600 13px system-ui,sans-serif';ctx.fillStyle='#e6eef4';
     let line='',ly=y+41;
     for(const word of shown.split(' ')){const next=line?line+' '+word:word;if(ctx.measureText(next).width>w-96){ctx.fillText(line,x+80,ly);ly+=17;line=word;}else line=next;}
     ctx.fillText(line,x+80,ly);
     ctx.restore();
   }
-  // Height scale on the right: the ship's height, which way it is moving, and the heights that matter here.
-  function altitudeTape(ctx,run){
-    const {course,altitude,verticalSpeed:vs}=run,x=width-46,top=120,bottom=height-110,span=bottom-top;
-    const yAt=m=>bottom-m/course.ceiling*span;
+  function deckMap(ctx,run){
+    const st=run.course.station;
+    const target=st.bays.find(b=>b.id===run.assigned);
+    const tunnel=st.tunnels[target.tunnel-1];
+    ctx.save();ctx.translate(14,58);
+    box(ctx,96,137,192,274,'#06101aeb','#587180');
     ctx.save();
-    ctx.fillStyle='#0b141bd0';ctx.fillRect(x-14,top-22,56,span+44);
-    ctx.strokeStyle='#6f899374';ctx.strokeRect(x-13.5,top-21.5,55,span+43);
-    ctx.fillStyle='#55707a';ctx.fillRect(x,top,2,span);
-    ctx.font='600 10px monospace';ctx.textAlign='left';
-    for(let m=0;m<=course.ceiling;m+=10){ctx.fillStyle='#55707a';ctx.fillRect(x-4,yAt(m),10,1);ctx.fillStyle='#8aa3ad';ctx.fillText(String(m),x+9,yAt(m)+3);}
-    ctx.fillStyle='#8aa3ad';ctx.fillText(course.station?'DECK':'GND',x-10,bottom+16);ctx.fillText('MAX',x-10,top-8);
-    for(const s of course.structures||[])if(s.hull<=course.ceiling){ctx.fillStyle='#e1aa63';ctx.fillRect(x-8,yAt(s.hull),16,2);}
-    for(const [m,name] of course.marks||[]){ctx.fillStyle='#e1aa63';ctx.fillRect(x-8,yAt(m),16,2);ctx.font='600 8px monospace';ctx.fillText(name,x-11,yAt(m)-4);}
+    ctx.strokeStyle='#7695b224';ctx.lineWidth=1;
+    for(let i=0;i<3;i++){ctx.beginPath();ctx.ellipse(96,79,41+18*i,16+i*10,-.18,0,TAU);ctx.stroke();}
+    FrontierOddities.station(ctx,96,77,30,st.subtype,run.time);
+    ctx.restore();
+    box(ctx,96,132,170,1,'#4e6977');
+    ctx.translate(0,98);
+    ctx.fillStyle=st.accent;ctx.font='bold 13px monospace';
+    ctx.fillText(st.title,12,22);
+    ctx.fillStyle='#e2f6ff';ctx.fillText('BAY '+target.id,131,22);
+    const scale=Math.min(172/(st.W-500),133/st.H);
+    ctx.translate(96,30);ctx.scale(scale,scale);ctx.translate(-st.CX,0);
+    rectPath(ctx,[...st.solids,...st.arrays]);ctx.fillStyle='#293946';ctx.fill();
+    rectPath(ctx,st.rooms);ctx.fillStyle='#8096a6';ctx.fill();
+    ctx.strokeStyle='#6bfad1';ctx.lineWidth=2/scale;ctx.beginPath();
+    ctx.moveTo(st.CX,st.spineBottom);ctx.lineTo(st.CX,tunnel.y);ctx.lineTo(target.pad.x,tunnel.y);ctx.lineTo(target.pad.x,target.pad.y);ctx.stroke();
+    box(ctx,target.pad.x,target.pad.y,8/scale,8/scale,'#83ffca');
+    ctx.translate(run.ship.x,run.ship.y);ctx.rotate(run.ship.a);ctx.scale(1/scale,1/scale);
+    ctx.beginPath();ctx.moveTo(6,0);ctx.lineTo(-5,-4);ctx.lineTo(-3,0);ctx.lineTo(-5,4);ctx.closePath();
+    ctx.fillStyle='#ffcf70';ctx.fill();ctx.strokeStyle='#070e14';ctx.lineWidth=1;ctx.stroke();ctx.restore();
+  }
+
+  // Side elevation. The hollow tick is where the vertical thrusters will arrest drift on release.
+  function altitudeTape(ctx,run){
+    const {course,altitude,verticalSpeed:vs}=run,st=course.station;
+    if(st)deckMap(ctx,run);
+    const top=75,bottom=367,yAt=m=>bottom-m/course.ceiling*(bottom-top);
+    const stopped=clamp(altitude+vs*Math.abs(vs)/48,0,course.ceiling);
+    const high=st&&altitude>INNER_CEIL;
+    const ink=high?'#ff9679':'#8af5d5';
+    ctx.save();
+    ctx.translate(st?width-156:(run.ship.x<width/2?width-156:14),st?108:115);
+    box(ctx,71,219,142,438,'#07131ef2','#456171');
+    const text=(value,x,y,size,color='#b5ccd7',align='left')=>{
+      ctx.font='bold '+size+'px monospace';ctx.textAlign=align;ctx.fillStyle=color;ctx.fillText(value,x,y);
+    };
+    text('ALTITUDE',12,21,12);
+    text(altitude.toFixed(1)+' m',12,51,24,ink);
+    box(ctx,71,62,118,1,'#426073');
+    if(!st){
+      for(const obstacle of [...course.structures,...course.props]){
+        if(obstacle.hull>course.ceiling)continue;
+        const near=Math.hypot(run.ship.x-obstacle.x,run.ship.y-obstacle.y)<Math.max(obstacle.w,obstacle.h)*.6+run.ship.L;
+        if(near)box(ctx,87,yAt(obstacle.hull),82,2,'#ffb35e');
+      }
+    }else{
+      ctx.fillStyle='#d54f3736';ctx.fillRect(46,top,82,yAt(INNER_CEIL)-top);
+      ctx.fillStyle='#39dca621';ctx.fillRect(46,yAt(INNER_CEIL),82,yAt(PARKED_HEIGHT)-yAt(INNER_CEIL));
+      for(const [m,title,col] of [[INNER_CEIL,'GATE','#ff9071'],[PARKED_HEIGHT,'SHIPS','#eac080']]){
+        box(ctx,87,yAt(m),82,2,col);
+        text(title,125,yAt(m)-5,10,col,'right');
+      }
+    }
+    for(let m=0;m<=course.ceiling;m+=5){
+      const y=yAt(m);
+      box(ctx,39,y,m%10?5:10,1,'#69838f');
+      if(!(m%10))text(m,28,y+4,11,'#adc6ce','right');
+    }
+    box(ctx,87,bottom+1,82,3,'#9bbaa9');
     const y=yAt(altitude);
-    ctx.fillStyle='#d5f3ea';ctx.beginPath();ctx.moveTo(x-12,y);ctx.lineTo(x-3,y-5);ctx.lineTo(x-3,y+5);ctx.closePath();ctx.fill();
-    if(Math.abs(vs)>.5){ctx.strokeStyle='#93ffbf';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x-8,y);ctx.lineTo(x-8,y-vs*3);ctx.stroke();}
+    if(Math.abs(vs)>.5){
+      const stop=yAt(stopped);
+      ctx.strokeStyle=ink;ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(75,y);ctx.lineTo(75,stop);ctx.stroke();
+      ctx.strokeRect(63,stop-2,24,4);
+    }
+    ctx.save();ctx.translate(74,y);
+    ctx.fillStyle=ink;ctx.shadowColor=ink;ctx.shadowBlur=7;
+    ctx.beginPath();ctx.moveTo(-20,4);ctx.lineTo(-14,-4);ctx.lineTo(-8,-4);ctx.lineTo(-5,0);
+    ctx.lineTo(6,0);ctx.lineTo(10,-6);ctx.lineTo(15,-6);ctx.lineTo(23,4);ctx.closePath();ctx.fill();ctx.restore();
+    text((vs>.05?'+':'')+vs.toFixed(1)+' m/s',71,395,15,ink,'center');
+    text(high?'↓  BELOW 40 m':run.inside?'INSIDE GATE':st?'GATE CLEAR':'ABOVE GROUND',71,420,12,ink,'center');
     ctx.restore();
   }
 
   function open(kind,state,{land=null}={}){
-    const course=courses[kind],dialog=document.getElementById('landing-dialog');
+    const course=typeof kind==='string'?courses[kind]:kind,dialog=document.getElementById('landing-dialog');
     if(!course||dialog.open)return;
     const st=course.station,flight=ShipCombat.landingFlight,bindings=flight.controls();
     const keys=new Set(),vertical=new Set(),scope=new AbortController(),{signal}=scope;
@@ -829,9 +961,11 @@ const FrontierLanding = (() => {
     dialog.querySelector('.landing-keys').textContent=key('thrust')+'/'+key('reverse')+' thrust · '+key('left')+'/'+key('right')+' turn · '+key('strafeLeft')+'/'+key('strafeRight')+' strafe · Space rise · Shift descend · X brake';
     const canvas=dialog.querySelector('canvas'),result=dialog.querySelector('.landing-result');
     const verdict=result.querySelector('strong'),retry=result.querySelector('[data-landing-retry]'),finish=result.querySelector('[data-landing-finish]');
-    // The station takes about a second to paint, so the picture is kept for the next approach.
-    const raster=st?(course.painted||=paintStation(course)):paintField(course),ctx=canvas.getContext('2d');
-    const sky=st?paintSky(state):null;
+    // Reuse the same deck tiles across retries.
+    const renderDeck=()=>st?paintStation(course):paintField(course);
+    const raster=renderDeck(),ctx=canvas.getContext('2d');
+    if(!atlas.complete)atlas.addEventListener('load',()=>{raster.tiles=renderDeck().tiles;},{once:true,signal});
+    const sky=st?paintSky(state,course):null;
     const portrait=st?Object.assign(new Image(),{src:'port-representatives.webp?v=2'}):null;
     const callsign=state.shipName||globalThis.Frontier?.logistics?.hulls?.[state.hull??0]?.name||'Pilot';
     const readouts=dialog.querySelectorAll('.landing-readouts output');

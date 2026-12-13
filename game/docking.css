@@ -1,0 +1,7 @@
+.port-dialog .port-contact-header{grid-template-columns:minmax(0,1fr) auto auto auto}
+#port-approach{display:inline-flex;align-items:center;justify-content:center;gap:.6rem;white-space:nowrap;padding:.7rem 1rem;font-weight:700;color:#0b2427;background:linear-gradient(#a7ecdd,#78caba);border:1px solid #c1fff0;box-shadow:0 2px 14px #61eac51a}
+#port-approach::before{content:'⇣';font:700 1.15rem monospace}
+#port-approach[data-port-command=port-undock]{color:#ffdc9b;background:#2c241b;border-color:#946f42}
+#port-approach[data-port-command=port-undock]::before{content:'⇡'}
+#port-approach:hover:enabled{filter:brightness(1.12)}
+@media(max-width:800px){.port-dialog .port-contact-header{grid-template-columns:minmax(0,1fr) auto}.port-contact-header form{grid-area:1/2}.port-contact-header .port-account{grid-column:1;grid-row:2}#port-approach{grid-area:2/2;padding:.6rem}}
