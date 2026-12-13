@@ -1605,7 +1605,9 @@ const FrontierLanding = (() => {
       const landed=run.outcome==='landed';
       if(landed)FlightAudio.play('landing-lock');
       verdict.textContent=run.outcome==='departed'?'Clear of '+course.name:landed?(st?'Clean touchdown in bay '+run.assigned:'Clean touchdown'):run.outcome;
-      finish.hidden=!(land&&(landed||run.outcome==='departed'));
+      retry.hidden=landed;
+      finish.hidden=!landed&&!(land&&run.outcome==='departed');
+      if(landed&&!land)finish.textContent='Done';
       result.hidden=false;
       (finish.hidden?retry:finish).focus();
     }
@@ -1638,6 +1640,7 @@ const FrontierLanding = (() => {
     close.addEventListener('click',()=>{if(!completing)dialog.close();},{signal});
     finish.addEventListener('click',async ()=>{
       if(completing||run.outcome!==(departing?'departed':'landed'))return;
+      if(!land){dialog.close();return;}
       completing=true;
       finish.disabled=retry.disabled=close.disabled=true;
       try{

@@ -399,10 +399,10 @@ function displayPortContact(speak=false){
     quantity.oninput=update;
   }
 }
-function contactPort(index){
+function contactPort(index,tab='missions'){
   portContactId=FrontierPorts.sites(state.seed,portContactSystem())[index]?.id;
   if(!portContactId)return;
-  portTab='missions';
+  portTab=tab;
   portMarketQuery='';
   portMarketQuantity='1';
   displayPortContact(true);
@@ -441,7 +441,7 @@ $('port-contact-dialog').addEventListener('click',async event=>{
         const accepted=canSend&&await change(command);
         FrontierPortComms.result(command,accepted,canSend?$('feedback').textContent:'Flight controls are busy. Try again in a moment.');
         const restoreFocus=portContactId===command.site&&$('port-contact-dialog').contains(document.activeElement);
-        if(accepted&&docking)portTab='service';
+        if(accepted&&docking){portTab='service';$('feedback').textContent='';}
         displayPortContact();
         if(restoreFocus){
           const replacement=[...$('port-contact-content').querySelectorAll('[data-port-command]:not(:disabled)')].find(button=>
@@ -1988,6 +1988,24 @@ function displayFlightMessage(message){
 
 const {withRareStellarDisk}=FrontierRings;
 
+function dockLocation(){
+  if(!state.portDock)return null;
+  const star=portContactSystem(),sites=FrontierPorts.sites(state.seed,star);
+  const index=sites.findIndex(site=>site.id===state.portDock);
+  if(index<0)return null;
+  const site=sites[index],station=site.category==='space_station';
+  const key=station?'station-'+index:orbitalObjects(star).bodies.find(body=>body.name===site.body)?.key;
+  const focused=view==='chart'&&selected===star.id&&(orbitalFocus?.key??null)===(key??null);
+  return {site,index,star,key,station,focused};
+}
+function dockShortcut(){
+  const dock=dockLocation();
+  if(!dock||flight)return '';
+  const name=portEscape(dock.site.name),label=dock.station?'Docked at':'Landed at';
+  const action=dock.focused?'Open services':'Focus location';
+  return '<button type="button" class="dock-shortcut" data-current-dock title="'+action+' · '+name+'">'+
+    '<span>'+label+'</span> <strong>'+name+'</strong> <span>'+(dock.focused?'Services ↗':'⌖')+'</span></button>';
+}
 function cockpitConsole(name,content,controls={}) {
   const attributes=' id="orbit-cockpit"';
   const system=portEscape(name);
@@ -1998,7 +2016,7 @@ function cockpitConsole(name,content,controls={}) {
   const fallback=menus?'<div class="orbit-list-fallback">'+orbitalMenuButton(menus,'orbit')+orbitalMenuButton(menus,'ports')+'</div>':'';
   const console='<div class="'+frameClass+'"'+attributes+'>'+claudeCockpitMarkup(menus)+fallback+cockpitStatusMarkup()+cockpitFuelMarkup(controls.fuelCost)+'<div class="cockpit-console-base">'+
     '<div class="cockpit-frame-art" aria-hidden="true"><i></i><i></i><i></i></div>'+
-    '<aside class="cockpit-screen cockpit-readout" aria-label="Cockpit readout">'+content+'</aside>'+
+    '<aside class="cockpit-screen cockpit-readout" aria-label="Cockpit readout">'+dockShortcut()+content+'</aside>'+
     '<div class="cockpit-system-label">'+status+
     '<span class="cockpit-name-row"><button type="button" class="cockpit-system-name" data-copy-system title="Copy system name" aria-label="Copy system name '+system+'">'+
     '<span>'+system+'</span></button>'+(controls.bookmark||'')+'</span>'+region+nextSystemMarkup()+
@@ -7609,6 +7627,7 @@ function render() {
   if (!serverReady) return;
   if (view !== 'chart'){stopOrbitalAudio();FlightAudio.stopSkim();}
 
+  $('sidebar-dock').innerHTML=view==='chart'?'':dockShortcut();
   renderFlightReadouts();
   for (const tab of document.querySelectorAll('[data-view]')) tab.setAttribute('aria-pressed', String(tab.dataset.view === view));
   for (const id of ['chart', 'atlas', 'ship', 'homebase','missions','journal','economy','library','catalogue','arena','profile']) $(id).hidden = id !== view;
@@ -7833,6 +7852,17 @@ document.addEventListener('click', async event => {
   if (!target) return;
   if(target.hasAttribute('data-copy-system')){await copySystemName(target);return;}
   FlightAudio.unlock();
+  if(target.hasAttribute('data-current-dock')){
+    const dock=dockLocation();
+    if(!dock||flight)return;
+    if(dock.focused){contactPort(dock.index,'service');return;}
+    selected=dock.star.id;
+    orbitalMenu=orbitalSignal=orbitalPhoto=puzzle=null;
+    orbitalFocus=dock.key?{id:selected,key:dock.key}:null;
+    view='chart';setMobilePane('orbit');render();
+    document.querySelector('#inspect [data-current-dock]')?.focus({preventScroll:true});
+    return;
+  }
   if (target.id === 'sound-toggle') {
     FlightAudio.toggle();
     if (!FlightAudio.enabled) stopOrbitalAudio();
