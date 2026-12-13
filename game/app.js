@@ -407,10 +407,7 @@ function contactPort(index){
   displayPortContact(true);
   $('port-contact-dialog').showModal();
 }
-$('landing-practice').addEventListener('click',event=>{
-  const course=event.target.closest('[data-landing-course]')?.dataset.landingCourse;
-  if(course&&!ShipCombat.active)FrontierLanding.open(course,state);
-});
+FlightPractice.install();
 $('port-contact-dialog').addEventListener('click',async event=>{
   const control=event.target.closest('button');
   if(!control)return;
@@ -1559,6 +1556,13 @@ let claudeNotifyOpen=false,claudeOpenUnread=0;
 const cockpitPicker=$('cockpit-layout-select');
 cockpitLayouts.apply(cockpitLayout);
 cockpitPicker.value=cockpitLayout;
+window.addEventListener('storage',event=>{
+  if(event.key!=='frontier.cockpit-layout')return;
+  cockpitLayout=cockpitLayouts.saved();
+  cockpitPicker.value=cockpitLayout;
+  cockpitLayouts.apply(cockpitLayout);
+  if(serverReady&&view==='chart')renderChart();
+});
 cockpitPicker.addEventListener('change',()=>{
   cockpitLayout=cockpitPicker.value;
   cockpitLayouts.save(cockpitLayout);

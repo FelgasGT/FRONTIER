@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="style.css?v=200">
 <link rel="stylesheet" href="docking.css?v=2">
-<link rel="stylesheet" href="cockpit-layouts.css?v=18">
+<link rel="stylesheet" href="cockpit-layouts.css?v=19">
 <script src="engine.js?v=83" defer></script>
 <script src="logistics.js?v=35" defer></script>
 <script src="modules.js?v=28" defer></script>
@@ -28,15 +28,16 @@
 <script src="audio.js?v=29" defer></script>
 <script src="comets.js?v=1" defer></script>
 <script src="catalogue.js?v=16" defer></script>
-<script src="combat.js?v=44" defer></script>
+<script src="combat.js?v=45" defer></script>
 <script src="oddities.js?v=12" defer></script>
 <script src="ports.js?v=11" defer></script>
 <script src="social.js?v=3" defer></script>
 <script src="career.js?v=5" defer></script>
 <script src="cockpit-layouts.js?v=2" defer></script>
 <script src="landing.js?v=11" defer></script>
+<script src="practice.js?v=1" defer></script>
 <script src="port-comms.js?v=3" defer></script>
-<script src="app.js?v=338" defer></script>
+<script src="app.js?v=339" defer></script>
 </head>
 <body>
 <header class="top" id="flight-header">
@@ -45,10 +46,10 @@
   <div class="top-controls">
     <button id="sound-toggle" type="button" aria-label="Sound effects" aria-pressed="true" hidden>Sound on</button>
     <button id="cabin-toggle" type="button" aria-label="Cabin ambience" aria-pressed="false" hidden>Ambience off</button>
-    <select id="cockpit-layout-select" aria-label="Panoramic cockpit color">
-      <option value="panoramic">Deck · Amber</option>
-      <option value="panoramic-green">Deck · Green</option>
-      <option value="panoramic-blue">Deck · Blue</option>
+    <select id="cockpit-layout-select" aria-label="Interface color">
+      <option value="panoramic">UI · Amber</option>
+      <option value="panoramic-green">UI · Green</option>
+      <option value="panoramic-blue">UI · Blue</option>
     </select>
   </div>
   <button id="install" hidden>Install app</button>
@@ -58,7 +59,7 @@
   <div class="heading">
     <div id="sidebar-brand"></div>
     <nav class="tabs" aria-label="Console views">
-      <button data-view="chart" aria-pressed="true">Star chart</button><button data-view="atlas" aria-pressed="false">Galaxy map</button><button data-view="ship" aria-pressed="false">Ship</button><button data-view="homebase" aria-pressed="false">Homebase</button><button data-view="missions" aria-pressed="false">Missions</button><button data-view="journal" aria-pressed="false">Flight log</button><button data-view="economy" aria-pressed="false">Economy</button><button data-view="library" aria-pressed="false">Library</button><button data-view="catalogue" aria-pressed="false">Catalogue</button><button data-view="arena" aria-pressed="false">Combat simulator</button><button data-view="profile" aria-pressed="false">Profile</button><button id="systems-toggle" type="button" aria-haspopup="dialog" aria-controls="bookmarks-dialog"><span aria-hidden="true"></span>Bookmarks</button>
+      <button data-view="chart" aria-pressed="true">Star chart</button><button data-view="atlas" aria-pressed="false">Galaxy map</button><button data-view="ship" aria-pressed="false">Ship</button><button data-view="homebase" aria-pressed="false">Homebase</button><button data-view="missions" aria-pressed="false">Missions</button><button data-view="journal" aria-pressed="false">Flight log</button><button data-view="economy" aria-pressed="false">Economy</button><button data-view="library" aria-pressed="false">Library</button><button data-view="catalogue" aria-pressed="false">Catalogue</button><button data-view="arena" aria-pressed="false">Simulator</button><button data-view="profile" aria-pressed="false">Profile</button><button id="systems-toggle" type="button" aria-haspopup="dialog" aria-controls="bookmarks-dialog"><span aria-hidden="true"></span>Bookmarks</button>
     </nav>
     <div id="sidebar-status"></div>
   </div>
@@ -115,7 +116,7 @@
     <button id="mobile-more" aria-expanded="false" aria-controls="mobile-menu">More</button>
   </nav>
   <div id="mobile-menu" class="mobile-only" hidden>
-    <button data-view="atlas">Galaxy map</button><button data-view="journal">Flight log</button><button data-view="economy">Economy</button><button data-view="library">Library</button><button data-view="catalogue">Catalogue</button><button data-view="arena" aria-pressed="false">Combat simulator</button><button data-view="profile" aria-pressed="false">Profile</button><button type="button" data-action="open-bookmarks">Bookmarks</button>
+    <button data-view="atlas">Galaxy map</button><button data-view="journal">Flight log</button><button data-view="economy">Economy</button><button data-view="library">Library</button><button data-view="catalogue">Catalogue</button><button data-view="arena" aria-pressed="false">Simulator</button><button data-view="profile" aria-pressed="false">Profile</button><button type="button" data-action="open-bookmarks">Bookmarks</button>
   </div>
   <section id="atlas" class="view" hidden></section>
   <section id="ship" class="view" hidden></section>
@@ -127,12 +128,24 @@
   <section id="catalogue" class="view" hidden></section>
   <section id="profile" class="view" hidden></section>
   <section id="arena" class="view panel" hidden>
-    <div id="combat-practice"></div>
-    <section id="landing-practice" aria-labelledby="landing-practice-heading">
-      <h2 id="landing-practice-heading">Landing practice</h2>
-      <button type="button" data-landing-course="surface">Eos II mining settlement</button>
-      <button type="button" data-landing-course="hangar">Haven orbital hangar</button>
-    </section>
+    <div class="practice-head"><h2>Simulator</h2>
+      <nav aria-label="Simulator modes">
+        <button data-practice="combat-practice" aria-pressed="true">Combat</button>
+        <button data-practice="event-practice" aria-pressed="false">Events</button>
+        <button data-practice="landing-practice" aria-pressed="false">Landing / Takeoff</button>
+      </nav>
+    </div>
+    <div class="practice-layout">
+      <aside id="practice-fleet" aria-label="Simulation ship"></aside>
+      <div id="combat-practice"></div>
+      <iframe id="event-practice" title="Event simulator" hidden></iframe>
+      <section id="landing-practice" hidden>
+        <h3>Landing / Takeoff</h3>
+        <label>Practice location <select id="sim-course"></select></label>
+        <div class="actions"><button id="sim-land" class="primary">Land</button><button id="sim-depart">Take off</button></div>
+        <p class="subtle">Space to lift · Shift to descend · X to brake</p>
+      </section>
+    </div>
   </section>
   <dialog id="landing-dialog" class="landing-dialog" aria-labelledby="landing-heading">
     <header>

@@ -4,19 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FRONTIER | Event Simulator</title>
-<link rel="stylesheet" href="/style.css?v=199">
-<link rel="stylesheet" href="/cockpit-layouts.css?v=17">
+<link rel="stylesheet" href="/style.css?v=200">
+<link rel="stylesheet" href="/cockpit-layouts.css?v=19">
 <script src="/engine.js?v=83" defer></script>
 <script src="/audio.js?v=29" defer></script>
 <script src="/logistics.js?v=35" defer></script>
 <script src="/modules.js?v=28" defer></script>
 <script src="/shipview.js?v=18" defer></script>
-<script src="/combat.js?v=44" defer></script>
+<script src="/combat.js?v=45" defer></script>
 <script src="/stellar-plasma.js?v=9" defer></script>
 <script src="/oddities.js?v=12" defer></script>
 <script src="/port-comms.js?v=3" defer></script>
 <script src="/landing.js?v=11" defer></script>
+<script src="practice.js?v=1" defer></script>
+<script src="/cockpit-layouts.js?v=2" defer></script>
 <style>
+  .sim-topbar,.sim-landing {flex-wrap:wrap}
   .sim-landing {display:flex;align-items:center;gap:6px}
   .sim-landing select {background:#0b1521;color:#e3eff7;border:1px solid #405669;padding:7px;max-width:23vw}
   .sim-landing button {font-size:13px;border-color:#548b85;color:#9beedb}
@@ -360,6 +363,7 @@
   <div class="sim-topbar" role="banner">
     <div class="sim-brand">FRONTIER Event Simulator</div>
     <div class="sim-landing">
+      <select id="sim-hull" aria-label="Simulation ship"></select>
       <select id="sim-course" aria-label="Landing location"></select>
       <button id="sim-land">Land</button><button id="sim-depart">Depart</button>
     </div>
@@ -433,25 +437,9 @@ function glow(ctx, x, y, radius, color) {
 }
 window.addEventListener('DOMContentLoaded', () => {
   window.F = window.Frontier;
-  const selector=document.getElementById('sim-course');
-  for(const [category,title] of Object.entries({space_station:'Orbital stations',populated_world:'Colonies',planetary_outpost:'Planetary outposts',lunar_site:'Lunar sites'})){
-    const group=document.createElement('optgroup');group.label=title;
-    for(const [id,[name,kind]] of Object.entries(F.siteDefinitions)){
-      if(kind===category)group.append(new Option(name,id));
-    }
-    if(category==='populated_world')group.append(new Option('Large settlement · Metropolis','metropolis'));
-    selector.append(group);
-  }
-  function simulateLanding(departing){
-    const largeSettlement=selector.value==='metropolis';
-    const subtype=largeSettlement?'core_world':selector.value,[title,category]=F.siteDefinitions[subtype];
-    const site={name:largeSettlement?'Metropolis':title,category,subtype,largeSettlement,id:'practice/'+selector.value};
-    const pilot=F.create();F.logistics.init(pilot);F.modules.sync(pilot);
-    const course=FrontierLanding.courseAt(site,{id:'practice',planets:[]});
-    FrontierLanding.open(course,pilot,{departing});
-  }
-  document.getElementById('sim-land').onclick=()=>simulateLanding(false);
-  document.getElementById('sim-depart').onclick=()=>simulateLanding(true);
+  FlightPractice.install();
+  const embedded=window.parent!==window&&location.search==='?embedded';
+  document.querySelector('.sim-topbar').hidden=embedded;
   const AudioFX = window.FlightAudio || { unlock() {}, play() {} };
   const compass = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
   const puzzleLabels = {
@@ -507,7 +495,7 @@ window.addEventListener('DOMContentLoaded', () => {
   function setTheme(theme) {
     activeTheme = theme;
     const html = document.documentElement;
-    html.dataset.cockpitLayout = theme;
+    cockpitLayouts.apply(theme);
     document.querySelectorAll('[data-theme]').forEach(btn => {
       btn.setAttribute('aria-pressed', String(btn.dataset.theme === theme));
     });
@@ -1224,7 +1212,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
   document.addEventListener('click', e => {
     const themeBtn = e.target.closest('[data-theme]');
-    if (themeBtn) { setTheme(themeBtn.dataset.theme); return; }
+    if (themeBtn) { cockpitLayouts.save(themeBtn.dataset.theme);setTheme(themeBtn.dataset.theme); return; }
     const evBtn = e.target.closest('[data-ev]');
     if (evBtn) {
       activeEvent = EVENTS.find(x => x.id === evBtn.dataset.ev) || EVENTS[0];
@@ -1241,7 +1229,7 @@ window.addEventListener('DOMContentLoaded', () => {
       else if (act === 'sim-replay') { simPuzzle = {}; simView = 'minigame'; renderStage(); }
       else if (act === 'tri-reset') { simPuzzle.buoys = []; renderStage(); }
       else if (act === 'sim-ambush' && !ShipCombat.active) {
-        const pilot = F.create(); F.logistics.init(pilot); F.modules.sync(pilot);
+        const pilot = FlightPractice.pilot();
         ShipCombat.open({ state: pilot, practice: true, enemy: 'Pirate', scene: {},
           ambush: { kind: activeEvent.kind, signal: 'sim/' + Math.random(), name: activeEvent.name, site: activeEvent.site } });
       }
@@ -1269,7 +1257,8 @@ window.addEventListener('DOMContentLoaded', () => {
     updateBezelMeta();
   });
 
-  setTheme('panoramic');
+  setTheme(cockpitLayouts.saved());
+  window.addEventListener('storage',e=>{if(e.key==='frontier.cockpit-layout')setTheme(cockpitLayouts.saved())});
   renderSidebar();
   renderStage();
 });

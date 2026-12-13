@@ -1,7 +1,7 @@
-const cacheName = 'frontier-shell-homebase-v1';
-const shell = ['./index.html', './style.css?v=200', './cockpit-layouts.css?v=18', './engine.js?v=83', './logistics.js?v=35', './modules.js?v=28',
+const cacheName = 'frontier-shell-simulator-v1';
+const shell = ['./index.html', './style.css?v=200', './cockpit-layouts.css?v=19', './engine.js?v=83', './logistics.js?v=35', './modules.js?v=28',
   './contracts.js?v=10','./planner.js?v=6','./world-store.js?v=2','./rings.js?v=2','./art.js?v=167','./stellar-plasma.js?v=9',
-  './shipview.js?v=18', './clanbase.js?v=7', './base.js?v=38', './online.js?v=10', './dossiers.js?v=1', './audio.js?v=29', './comets.js?v=1', './catalogue.js?v=16', './combat.js?v=44', './ports.js?v=11', './oddities.js?v=12', './station-atlas.webp?v=1', './social.js?v=3', './career.js?v=5', './cockpit-layouts.js?v=2', './landing.js?v=11', './docking.css?v=2', './docking-deck.webp?v=1', './settlement-buildings.webp?v=1', './settlement-terrain.webp?v=1', './metro-district.webp?v=1', './bastion-armor.webp?v=1', './port-comms.js?v=3', './app.js?v=338', './port-representatives.webp?v=2', './manifest.webmanifest', './fitting-pathfinder-relief.webp', './fitting-pathfinder-racer.webp', './fitting-pathfinder-heavy.webp', './fitting-survey-farms.webp', './fitting-components.webp', './fitting-equipment.webp', './fitting-countermeasures.webp',
+  './shipview.js?v=18', './clanbase.js?v=7', './base.js?v=38', './online.js?v=10', './dossiers.js?v=1', './audio.js?v=29', './comets.js?v=1', './catalogue.js?v=16', './combat.js?v=45', './ports.js?v=11', './oddities.js?v=12', './station-atlas.webp?v=1', './social.js?v=3', './career.js?v=5', './cockpit-layouts.js?v=2', './landing.js?v=11', './practice.js?v=1', './event-simulator.html?embedded', './docking.css?v=2', './docking-deck.webp?v=1', './settlement-buildings.webp?v=1', './settlement-terrain.webp?v=1', './metro-district.webp?v=1', './bastion-armor.webp?v=1', './port-comms.js?v=3', './app.js?v=339', './port-representatives.webp?v=2', './manifest.webmanifest', './fitting-pathfinder-relief.webp', './fitting-pathfinder-racer.webp', './fitting-pathfinder-heavy.webp', './fitting-survey-farms.webp', './fitting-components.webp', './fitting-equipment.webp', './fitting-countermeasures.webp',
   './fitting-vanguard-standard.webp', './fitting-vanguard-compact.webp', './fitting-vanguard-heavy.webp', './fitting-bulk-hauler-standard.webp', './fitting-bulk-hauler-compact.webp', './fitting-bulk-hauler-heavy.webp', './fitting-bastion-standard.webp', './fitting-bastion-compact.webp', './fitting-bastion-heavy.webp', './fitting-large-weapons.webp', './fitting-mining.webp', './fitting-prospector-radar.webp', './fitting-seismic-charge.webp',
   './icon-192.png', './icon-512.png', './README.md', './skim-wind-loop-v2.wav', './cockpit-console-wide.webp', './cockpit-console-tall.webp', './cockpit-console-refinished.png', './cockpit-nav-monitor.png', './cockpit-console-dock.png', './cockpit-status-panel.png'];
 self.addEventListener('install', event => {
@@ -17,7 +17,7 @@ self.addEventListener('fetch', event => {
   if (url.pathname.startsWith('/api/')) return;
   if (event.request.method !== 'GET' || url.origin !== location.origin || !url.href.startsWith(self.registration.scope)) return;
   if (event.request.mode === 'navigate') {
-    event.respondWith(fetch(event.request).catch(() => caches.match('./index.html')));
+    event.respondWith(fetch(event.request).catch(() => caches.match(url.pathname.endsWith('/event-simulator.html') ? './event-simulator.html?embedded' : './index.html')));
   } else {
     event.respondWith(caches.match(event.request).then(hit => hit || fetch(event.request)));
   }

@@ -1331,3 +1331,64 @@ html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbital-spectral:ha
     top: calc(var(--pan-top) + 10px) !important;
   }
 }
+
+/* Shared instrument palette. Leave art, flight controls and status colors intact. */
+html[data-cockpit][data-cockpit-layout] {
+  --bg:var(--pan-canvas-well);
+  --panel:var(--pan-panel-bg);
+  --border:var(--pan-trim-soft);
+  --ink:var(--pan-ink);
+  --muted:var(--pan-label-ink);
+  --amber:var(--pan-accent);
+  --blue:var(--pan-heading);
+  --teal:var(--pan-accent);
+  --surface:color-mix(in srgb,var(--panel),var(--pan-trim) 8%);
+  accent-color:var(--pan-accent);
+}
+html[data-cockpit-layout] body {
+  color:var(--ink);
+  background:radial-gradient(ellipse at 68% 0,var(--pan-bezel),transparent 65%),var(--bg);
+}
+html[data-cockpit-layout] :is(#flight-header,.heading .tabs,.mobile-nav,.pilot-dialog,.landing-dialog,.sim-sidebar,.sim-topbar,.sim-toolbar,.port-contact-header,.landing-site-header,.landing-site-footer,.ship-workbench,.ship-workbench .bay-top,.bay-inspector,.sim-sidebar-foot) {
+  color:var(--ink); background:var(--pan-crt); border-color:var(--border);
+}
+html[data-cockpit-layout] :is(.panel:not(.inspect,.chart-panel),.sim-grid section,.bay-content,.bay-summary,.ship-workbench .bay-meter,.ship-workbench .bay-stats div,.ship-workbench .ship-stage,.port-account div,.port-comms,.port-line:not(.port-line-error),.port-list,.bookmark-card,.bookmark-card-main,.mission-card,.trade-card,.cargo-card,.stats div,.facility-tile,.floor-inspector,.construction-tile,.power-readout,.career-path,.fleet-thumb,.sim-main,.sim-stage-wrap,.landing-site-telemetry div,.sim-event-btn,.landing-readouts > *) {
+  background:var(--surface);color:var(--ink);border-color:var(--border);
+}
+html[data-cockpit-layout] :is(.sim-brand,.sim-back-link,.sim-active-meta h1,.sim-group h2,.brand,.view:not(#chart) h2,.view:not(#chart) h3,.pilot-dialog h2,.port-representative-id strong,.landing-dialog h2) {color:var(--pan-heading)}
+html[data-cockpit-layout] :is(.sim-event-btn small,.sim-active-meta span,.sim-header p,.sim-grid h3 small,.port-contact-header p,.landing-keys,.bay-stats dt) {color:var(--muted)}
+html[data-cockpit-layout] :is(.heading .tabs, .top-controls, .mobile-nav, .sim-topbar, .sim-toolbar, .sim-grid, .pilot-dialog, .landing-dialog, .view:not(#chart)) button:not(.fit-cell,.hardpoint,.facility-tile,.floor-add,.ship-armor-plate,.ship-mounted-name,.node,.atlas-system-pin,.ship-bay,.danger,.bay-rename-open) {
+  background:var(--pan-btn-bg);border-color:var(--border);color:var(--ink);
+}
+html[data-cockpit-layout] :is(select,input:not([type]),input[type=text],input[type=number],textarea,.sim-loadout select,.ship-workbench select,.sim-landing select,.pilot-dialog input:not([type=range])) {
+  color:var(--ink);border-color:var(--border);background:var(--pan-well);
+}
+html[data-cockpit-layout] :is(.heading .tabs,.top-controls,.mobile-nav,.sim-topbar,.sim-toolbar,.sim-sidebar,.sim-grid,.pilot-dialog,.view:not(#chart)) button:is([aria-pressed=true],.primary,.is-active,.active,:hover:not(:disabled)):not(.fit-cell,.hardpoint,.facility-tile,.node,.atlas-system-pin,.danger) {
+  background:linear-gradient(var(--pan-unread-bg),var(--pan-row-stripe)),var(--surface);
+  color:var(--pan-accent);border-color:var(--pan-trim);
+}
+html[data-cockpit-layout] :is(.heading .tabs,.practice-head,#practice-fleet) button[aria-pressed=true] {
+  box-shadow:inset 3px 0 var(--pan-accent);
+}
+#arena {width:100%;max-width:1450px}
+#sidebar-status .economy-wallet {color:var(--pan-heading);background:var(--pan-btn-bg);border-color:var(--border)}
+#combat-practice {min-width:0}
+.practice-head,.practice-head nav {display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
+.practice-head {gap:1.5rem;padding-bottom:1rem;border-bottom:1px solid var(--border)}
+.practice-head h2 {margin:0}
+.practice-layout {display:grid;grid-template-columns:clamp(156px,14vw,218px) minmax(0,1fr);gap:1rem;margin-top:1rem;align-items:start}
+#practice-fleet {display:grid;gap:.45rem;position:sticky;top:.8rem}
+#practice-fleet button {display:flex;align-items:center;text-align:left;gap:.6rem;font-weight:650;font-size:.92rem;padding:.65rem}
+#practice-fleet img {width:32%;height:72px;object-fit:contain;filter:drop-shadow(0 3px 3px #0009)}
+#practice-fleet small {display:block;color:var(--muted);font-weight:400;margin-top:.18rem}
+#arena #landing-practice {border:1px solid var(--border);background:var(--pan-crt);border-radius:.5rem;padding:1.25rem;margin:0}
+#landing-practice h3 {margin-top:0}
+#landing-practice select {display:block;margin:.45rem 0 1.2rem;padding:.7rem;width:min(100%,32rem);font:inherit;border-radius:.35rem}
+#combat-practice label:has([data-load=hull]),#combat-practice .sim-header h2 {display:none}
+#combat-practice .sim-header p {margin:0}
+#event-practice {border:1px solid var(--border);border-radius:.45rem;width:100%;height:max(640px,76vh)}
+@media(max-width:850px){
+  .practice-layout {grid-template-columns:1fr}
+  #practice-fleet {position:static;grid-template-columns:repeat(2,minmax(0,1fr))}
+  #practice-fleet img {height:46px}
+}

@@ -4289,6 +4289,7 @@ const ShipCombat = (() => {
     sim.args = { root, state, scene };
     const F = globalThis.Frontier, prefs = settings(), loadout = prefs.loadout;
     const subject = simSubject(state, loadout);
+    root.dispatchEvent(new CustomEvent('practice-ship', {detail:subject}));
     const fit = F.modules.stats(subject), armor = F.modules.armorOf(F.modules.assemblyOf(subject)), parts = F.modules.shipParts.armor;
     const mounted = F.modules.mountedWeapons(subject).filter(({weapon})=>!weapon.fittingOnly);
     const hullLength = (globalThis.fittingHullArt?.(subject) || {}).length || 104, handling = drive(fit.mass || 40, fit.thrust || 10, hullLength);
