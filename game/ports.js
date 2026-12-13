@@ -234,10 +234,17 @@
     let message;
     if(command.type==='port-dock'){
       next.portDock=site.id;
+      delete next.portBerth;
+      const berth=command.berth;
+      if(berth&&[berth.x,berth.y,berth.a].every(Number.isFinite)&&
+        (berth.bay===null||Number.isInteger(berth.bay))){
+        next.portBerth={bay:berth.bay,x:berth.x,y:berth.y,a:berth.a};
+      }
       message=(site.category==='space_station'?'Docked at ':'Landed at ')+site.name+'.';
     }else if(command.type==='port-undock'){
       if(next.portDock!==site.id)return failure('You are not docked here.');
       delete next.portDock;
+      delete next.portBerth;
       message='Departed '+site.name+'.';
     }else if(command.type==='port-maintenance'){
       if(next.portDock!==site.id)return failure('Land or dock before requesting service.');

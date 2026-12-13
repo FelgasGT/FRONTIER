@@ -453,13 +453,16 @@ $('port-contact-dialog').addEventListener('click',async event=>{
         return accepted;
       }finally{portRequest=false;if(control.isConnected)control.disabled=false;}
     };
-    if(docking){
+    if(docking||command.type==='port-undock'){
       const system=portContactSystem();
       const site=FrontierPorts.sites(state.seed,system).find(item=>item.id===command.site);
       if(!site||state.battle||state.scoop||state.interstice||state.home?.docked||FrontierPorts.standing(state,site)<=-25)return;
-      FrontierPortComms.say(command.site,'Clearance granted for a manual approach. I’ll be here when you’re on the pad.');
+      FrontierPortComms.say(command.site,!docking?'Departure approved. You have the controls.':'Clearance granted for a manual approach. I’ll be here when you’re on the pad.');
       FrontierPortComms.render(site);
-      FrontierLanding.open(FrontierLanding.courseAt(site,system),state,{land:send});
+      FrontierLanding.open(FrontierLanding.courseAt(site,system),state,{departing:!docking,land:berth=>{
+        if(docking)command.berth=berth;
+        return send();
+      }});
       return;
     }
     await send();
