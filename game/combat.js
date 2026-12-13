@@ -2249,7 +2249,7 @@ const ShipCombat = (() => {
   function arenaTally() {
     if (!g?.arena || !g.dom?.tally) return;
     const a = g.arena, here = g.hostiles.filter(h => h.hull > 0).length;
-    let text = (g.net ? 'Room ' + g.net.code + ' · ' : '') + 'Kills ' + (g.kills || 0) + ' · on the field ' + here + (a.auto || a.wave ? ' · wave ' + a.wave : '');
+    let text = (g.net ? 'Room ' + g.net.code + (g.net.down ? ' (reconnecting…)' : '') + ' · ' : '') + 'Kills ' + (g.kills || 0) + ' · on the field ' + here + (a.auto || a.wave ? ' · wave ' + a.wave : '');
     if (g.net) text += (g.pvp ? ' · friendly fire' : '') + '\n' + pilots().map(c => c.name + ' ' + (c.score?.kills || 0) + '/' + (c.score?.deaths || 0)).join(' · ');
     else if (g.player.score?.deaths) text += ' · deaths ' + g.player.score.deaths;
     if (g.dom.tally.textContent !== text) g.dom.tally.textContent = text;
@@ -2369,19 +2369,20 @@ const ShipCombat = (() => {
   // to the host 30 times a second, and draws the world from the host's snapshots, 20 a second. The server only relays
   // messages between the pilots in a room (backend/arena.cjs).
   const SNAP_RATE = 1 / 20, INPUT_RATE = 1 / 30;
+  const arenaURL = query => (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/arena/ws?' + query;
   function netConnect(state, scene, code, status) {
     if (g) return;
     const subject = simSubject(state, settings().loadout), lo = loadoutFrom(subject);
     const say = text => { if (status) status.textContent = text; };
     let ws;
-    try { ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/arena/ws?' + (code ? 'room=' + code : 'host=1')); }
+    try { ws = new WebSocket(arenaURL(code ? 'room=' + encodeURIComponent(code) : 'host=1')); }
     catch { say('Could not reach the arena server.'); return; }
     say(code ? 'Joining room ' + code + '…' : 'Opening a room…');
-    let room = null, started = false;
+    let room = null, started = false, refused = '';
     ws.onmessage = event => {
       if (started) return;
       let m; try { m = JSON.parse(event.data); } catch { return; }
-      if (m.t === 'error') { say(m.text); return; }
+      if (m.t === 'error') { refused = m.text; say(m.text); return; }
       if (m.t !== 'room' && m.t !== 'welcome') return;
       if (m.t === 'room') room = m;
       if (m.t === 'room' && m.host) {
@@ -2398,10 +2399,10 @@ const ShipCombat = (() => {
         return;
       }
       started = true;
-      open({ state: subject, scene, practice: 'arena', net: { host: false, ws, code: room.code, you: room.you, nid: m.you, pvp: m.pvp } });
+      open({ state: subject, scene, practice: 'arena', net: { host: false, ws, code: room.code, you: room.you, nid: m.you, pvp: m.pvp, lo } });
       say('');
     };
-    ws.onclose = () => { if (!started) say(room ? 'The arena closed.' : 'Could not open the arena. Check that you are signed in.'); };
+    ws.onclose = () => { if (!started) say(refused || (room ? 'The host closed the arena before you got in.' : 'Could not reach the arena server. Check that you are signed in.')); };
   }
   function netStart(info) {
     const net = g.net = { ...info, ev: [], snapT: 0, sendT: 0, pingT: 0, lag: .08, crafts: new Map(), names: {} };
@@ -2420,28 +2421,72 @@ const ShipCombat = (() => {
         };
       } catch {}
     } else { g.player.nid = info.nid; net.crafts.set(info.nid, g.player); }
-    const ws = net.ws;
+    netBind(net.ws);
+  }
+  function netBind(ws) {
+    const net = g.net;
+    net.ws = ws;
     ws.onmessage = event => {
-      if (!g || g.net !== net) return;
+      if (!g || g.net !== net || net.ws !== ws) return;
       let m; try { m = JSON.parse(event.data); } catch { return; }
       if (net.host) hostMessage(m); else guestMessage(m);
     };
-    ws.onclose = () => { if (g && g.net === net && !net.closing) netLost(); };
+    ws.onclose = () => { if (g && g.net === net && net.ws === ws && !net.closing) netLost(); };
   }
   function hostSend(to, m) { const ws = g.net?.ws; if (ws && ws.readyState === 1 && g.crew?.length) ws.send(JSON.stringify({ to, m })); }
   function guestSend(m) { const ws = g.net?.ws; if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
+  const REDIAL_TRIES = 30, REDIAL_WAIT = 2000;
   function netLost() {
     const net = g.net;
+    if (net.gone) { netEnd(); return; }
+    if (net.down) return;
+    net.down = true; net.tries = 0;
     if (net.host) {
       for (const c of g.crew) if (c.hull > 0) boom(c.x, c.y, .8);
+      for (const h of g.hostiles) if (h.latchedOn && h.latchedOn !== g.player) { h.latched = null; h.latchedOn = null; }
       g.crew = [];
-      net.closing = true;
-      say('Lost the connection to the arena server. You are flying alone now.', g.player);
-      arenaTally();
+      say('Lost the arena server. Reopening room ' + net.code + '…', g.player);
+    } else say('Lost the connection. Rejoining room ' + net.code + '…');
+    arenaTally();
+    setTimeout(netRedial, 600);
+  }
+  function netEnd() {
+    if (!g.ended) { g.ended = 'retreat'; g.ending = 0; g.dom.root.classList.add('sc-ended'); g.dom.panel.hidden = true; }
+  }
+  function netRedial() {
+    const net = g?.net;
+    if (!net || !net.down || net.closing || net.gone) return;
+    if (++net.tries > REDIAL_TRIES) {
+      net.down = false;
+      if (net.host) { net.closing = true; say('Could not reopen the room. You are flying alone now.', g.player); arenaTally(); }
+      else { net.gone = 'Lost the connection to the arena.'; netEnd(); }
       return;
     }
-    net.gone = net.gone || 'Lost the connection to the arena.';
-    if (!g.ended) { g.ended = 'retreat'; g.ending = 0; g.dom.root.classList.add('sc-ended'); g.dom.panel.hidden = true; }
+    let ws, back = false;
+    const retry = () => { if (!back) setTimeout(() => { if (g?.net === net) netRedial(); }, REDIAL_WAIT); };
+    try { ws = new WebSocket(arenaURL(net.host ? 'host=1&code=' + net.code : 'room=' + net.code)); } catch { retry(); return; }
+    ws.onmessage = event => {
+      if (!g || g.net !== net) { ws.close(); return; }
+      let m; try { m = JSON.parse(event.data); } catch { return; }
+      if (m.t === 'room' && net.host) {
+        back = true; net.down = false;
+        const same = m.code === net.code;
+        net.code = m.code; net.you = m.you;
+        netBind(ws);
+        say(same ? 'Room ' + m.code + ' is open again.' : 'Room reopened with a new code: ' + m.code + '.', g.player);
+        arenaTally();
+      } else if (m.t === 'room') ws.send(JSON.stringify({ t: 'hello', lo: net.lo, modes: g.player.weapons.map(fireModeOf) }));
+      else if (m.t === 'welcome') {
+        back = true; net.down = false;
+        g.player.nid = m.you; net.crafts = new Map([[m.you, g.player]]);
+        g.crew = []; g.hostiles = []; g.shots = []; g.missiles = [];
+        netBind(ws);
+        say('Back in room ' + net.code + '.');
+        arenaTally();
+      }
+      // An error here is the room not being open yet while its host reconnects; the close below retries.
+    };
+    ws.onclose = retry;
   }
 
   // --- Host ---
@@ -2550,7 +2595,7 @@ const ShipCombat = (() => {
     }
     g.enemy = focus();
     fxStep(dt);
-    if (net.gone) { if (!g.ended) netLost(); }
+    if (net.gone) { if (!g.ended) netEnd(); }
     else {
       if ((net.sendT -= dt) <= 0) {
         net.sendT = INPUT_RATE;
@@ -2568,7 +2613,7 @@ const ShipCombat = (() => {
     else if (m.t === 'say') say(m.text);
     else if (m.t === 'pong') net.lag = clamp((performance.now() - Number(m.ts)) / 2000 + .03, .03, .4);
     else if (m.t === 'join') say(m.name + ' is joining the arena.');
-    else if (m.t === 'closed' || m.t === 'error') { net.gone = m.reason || m.text || 'The arena closed.'; netLost(); }
+    else if (m.t === 'closed' || m.t === 'error') { net.gone = m.reason || m.text || 'The arena closed.'; netEnd(); }
   }
   function netApply(m) {
     const net = g.net, seen = new Set();

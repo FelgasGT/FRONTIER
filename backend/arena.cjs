@@ -73,9 +73,11 @@ module.exports = function arena({ auth, origins }) {
     const id = crypto.randomBytes(4).toString('hex'), name = String(user.username || 'Pilot').slice(0, 24);
 
     if (url.searchParams.get('host') === '1') {
-      // One room per pilot: hosting again closes the old one.
+      // One room per pilot: hosting again closes the old one. A host reconnecting after a server restart asks for its
+      // old code back (?code=) and gets it if no other room has taken it, so its guests can rejoin the same code.
       for (const room of rooms.values()) if (room.userId === user.id) room.host.close();
-      const room = { code: newCode(), userId: user.id, guests: new Map() };
+      const want = String(url.searchParams.get('code') || '').toUpperCase();
+      const room = { code: /^[A-Z]{4}$/.test(want) && !rooms.has(want) ? want : newCode(), userId: user.id, guests: new Map() };
       room.host = Object.assign(socketPeer(socket, msg => {
         if (!msg || typeof msg !== 'object' || !msg.m || typeof msg.m !== 'object') return;
         const text = JSON.stringify(msg.m);
