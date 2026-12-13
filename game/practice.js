@@ -2,7 +2,8 @@
 
 const FlightPractice = (() => {
   const byId = id => document.getElementById(id);
-  const ships = [0,3,2,4];
+  // The Fleet Carrier (5) is sim and debug only for now.
+  const ships = [0,3,2,4,5];
   let selected;
 
   function pilot() {
@@ -49,7 +50,7 @@ const FlightPractice = (() => {
     for (const i of ships) {
       const h = F.logistics.hulls[i], button = document.createElement('button');
       button.value = i;
-      const art = h.id === 'pathfinder' ? 'pathfinder-relief' : h.id+'-standard';
+      const art = h.id === 'pathfinder' ? 'pathfinder-relief' : h.fixedEngine ? h.id : h.id+'-standard';
       button.innerHTML = '<img alt="" src="fitting-'+art+'.webp"><span>'+h.name+'<small>'+h.role+'</small></span>';
       button.onclick = () => {
         const input = combat.querySelector('[data-load="hull"]');
