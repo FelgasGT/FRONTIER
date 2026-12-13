@@ -329,7 +329,7 @@ function displayPortContact(speak=false){
     const destinations=F.surveys(state).map(id=>F.recordAt(state.seed,id)).filter(record=>record&&record.id!==star.id);
     panel=(state.freightRuns??[]).map(run=>'<p>In transit · '+run.quantity+' × '+FrontierPorts.goods.find(g=>g.id===run.goods)?.name+
       ' · '+portEscape(passengerStop(state,run.destination))+' · '+new Date(run.arrives).toLocaleTimeString()+'</p>').join('');
-    panel+='<p>Dispatch a garage ship from a market in your homebase system. The ship keeps anything it cannot sell.</p>'+freightReportMarkup();
+    panel+='<p>Dispatch a hangar ship from a market in your homebase system. The ship keeps anything it cannot sell.</p>'+freightReportMarkup();
     if(state.home?.system===star.id&&ships.length&&destinations.length){
       const option=(value,label)=>'<option value="'+portEscape(value)+'">'+portEscape(label)+'</option>';
       panel+='<div class="port-freight-form"><label>Ship <select id="freight-ship">'+ships.map(s=>option(s.id,s.name)).join('')+'</select></label>'+
@@ -6038,11 +6038,11 @@ function planetLogistics(star, planet, atTarget) {
   } else if (atTarget && !state.battle) {
     if (state.clan?.leader && !state.clan.base) {
       const reason = FrontierClan.foundQuote(state, state.clan, { leader: true }, { members: state.clan.members });
-      availability.clanAction = button('Found clan base', 'clan-base-found', planet.name, reason);
+      availability.clanAction = button('Found clan base', 'clan-base-found', planet.name, reason, 'data-world="' + planet.type + '"');
     }
     if (!home) {
       availability.founding = true;
-      availability.action = button('Found homebase', 'base-found', planet.name, state.scoop ? 'Finish fuel collection.' : '');
+      availability.action = button('Found homebase', 'base-found', planet.name, state.scoop ? 'Finish fuel collection.' : '', 'data-world="' + planet.type + '"');
     } else if (home.routes.some(route => route.system === star.id && route.planet === planet.name)) {
       availability.status = 'Trade depot deployed';
     } else if (state.cargo.items.tradeDepot) {
@@ -8030,6 +8030,15 @@ document.addEventListener('click', async event => {
     await startCollection(value,target);
   } else if (action === 'scoop-cancel') {
     await stopCollection();
+  } else if ((action === 'base-found' || action === 'clan-base-found') && typeof openLandingSitePicker === 'function') {
+    let worldType = target.dataset.world || '';
+    if (!worldType) {
+      const rec = F.recordAt(state.seed, state.location);
+      const sys = rec ? worldStore.surveyed(state.seed, rec) : null;
+      const bodies = (sys?.planets || []).flatMap(p => [p, ...(p.moons || [])]);
+      worldType = bodies.find(b => b.name === value)?.type || 'Rocky';
+    }
+    openLandingSitePicker({ mode: action, planetName: value, worldType });
   } else if (action && !(await puzzleAction(action, value))) {
     change({ type: action, target: value, tier: Number(target.dataset.tier??value), direction: Number(value),
       cell:Number(target.dataset.cell??NaN) });

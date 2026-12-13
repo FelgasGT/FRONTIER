@@ -1382,14 +1382,16 @@ function terrainImpactRelief(key,seed){
   };
 }
 
-function orbitalTerrainTexture(type,key){
-  const cacheKey=type+'/'+key;
+function orbitalTerrainTexture(type,key,opts){
+  const baseKey=type+'/'+key;
+  const noClouds=!!opts?.noClouds;
+  const cacheKey=noClouds?baseKey+'/surface':baseKey;
   if(terrainTextures.has(cacheKey))return terrainTextures.get(cacheKey);
   const size=type==='Volcanic / Magma'?400:type==='Desert'?304:
     ['Ice world','Toxic / Greenhouse'].includes(type)||isOceanArt(type)?224:112, tile=document.createElement('canvas');
   tile.width=tile.height=size;
   const ctx=tile.getContext('2d'),image=ctx.createImageData(size,size);
-  const seed=Math.floor(F.random(cacheKey+'/terrain')*0xffffffff);
+  const seed=Math.floor(F.random(baseKey+'/terrain')*0xffffffff);
   const colors={
     Rocky:[[64,37,43],[225,169,116]], 'Iron world':[[38,43,53],[210,222,228]],
     'Ice world':[[21,61,103],[217,247,255]], Desert:[[111,56,40],[255,207,129]],
@@ -1400,22 +1402,22 @@ function orbitalTerrainTexture(type,key){
   if(!colors[type])return null;
   const ocean=isOceanArt(type), ammonia=type.startsWith('Ammonia');
   const continents=type==='Earthlike world'||type==='Ammonia terrestrial world';
-  const volcanoes=type==='Volcanic / Magma'?Array.from({length:3+Math.floor(F.random(cacheKey+'/volcano-count')*4)},(_,i)=>({
-    x:(F.random(cacheKey+i+'/volcano-x')-.5)*1.48,
-    y:(F.random(cacheKey+i+'/volcano-y')-.5)*1.35,
-    size:.012+F.random(cacheKey+i+'/volcano-size')*.028,
-    aspect:.47+F.random(cacheKey+i+'/vent-aspect')*.38,
-    orientation:F.random(cacheKey+i+'/vent-orientation')*Math.PI*2,
+  const volcanoes=type==='Volcanic / Magma'?Array.from({length:3+Math.floor(F.random(baseKey+'/volcano-count')*4)},(_,i)=>({
+    x:(F.random(baseKey+i+'/volcano-x')-.5)*1.48,
+    y:(F.random(baseKey+i+'/volcano-y')-.5)*1.35,
+    size:.012+F.random(baseKey+i+'/volcano-size')*.028,
+    aspect:.47+F.random(baseKey+i+'/vent-aspect')*.38,
+    orientation:F.random(baseKey+i+'/vent-orientation')*Math.PI*2,
   })):[];
-  const lavaFlows=volcanoes.flatMap((crater,index)=>Array.from({length:1+Math.floor(F.random(cacheKey+index+'/spring-count')*3)},(_,branch)=>({
-    ...crater,angle:F.random(cacheKey+index+'/flow-angle')*Math.PI*2+branch*2.1,
+  const lavaFlows=volcanoes.flatMap((crater,index)=>Array.from({length:1+Math.floor(F.random(baseKey+index+'/spring-count')*3)},(_,branch)=>({
+    ...crater,angle:F.random(baseKey+index+'/flow-angle')*Math.PI*2+branch*2.1,
     index,
-    width:.012+F.random(cacheKey+index+'/'+branch+'/flow-width')*.030,
-    length:.33+F.random(cacheKey+index+'/'+branch+'/flow-length')*.52,
-    curve:.10+(F.random(cacheKey+index+'/'+branch+'/flow-curve')-.5)*.24,
+    width:.012+F.random(baseKey+index+'/'+branch+'/flow-width')*.030,
+    length:.33+F.random(baseKey+index+'/'+branch+'/flow-length')*.52,
+    curve:.10+(F.random(baseKey+index+'/'+branch+'/flow-curve')-.5)*.24,
   })));
   const lavaPools=lavaFlows.filter((flow,i)=>flow.index%2===0&&lavaFlows[i-1]?.index!==flow.index).map(flow=>{
-    const roll=tag=>F.random(cacheKey+'/lava-pool/'+flow.index+'/'+tag);
+    const roll=tag=>F.random(baseKey+'/lava-pool/'+flow.index+'/'+tag);
     const angle=flow.angle+(roll('angle')-.5)*1.3;
     const distance=.07+roll('distance')*.085;
     return {
@@ -1442,19 +1444,19 @@ function orbitalTerrainTexture(type,key){
   ][dunes]:null;
   const brownAmmonia=ammonia&&rollAmmoniaTone(key);
   const [dark,light]=palette?[palette.dark,palette.light]:brownAmmonia?[[35,22,17],[133,93,53]]:showcasePalette??colors[type];
-  const coverage=ocean?oceanCloudCoverage(key):0;
-  const roll=tag=>F.random(cacheKey+'/weather/'+tag);
+  const coverage=ocean&&!noClouds?oceanCloudCoverage(key):0;
+  const roll=tag=>F.random(baseKey+'/weather/'+tag);
   const desert=type==='Desert';
   const caps=ocean?[.64+roll('north-cap')*.29,.65+roll('south-cap')*.28]
     :desert?[.73+roll('north-cap')*.16,.74+roll('south-cap')*.16]:null;
-  const dustStorms=Array.from({length:desert?(roll('dust-storms')<.23?2:roll('dust-storms')<.77?1:0):0},(_,i)=>({
+  const dustStorms=Array.from({length:desert&&!noClouds?(roll('dust-storms')<.23?2:roll('dust-storms')<.77?1:0):0},(_,i)=>({
     x:(roll(i+'/dust-x')-.5)*.98,
     y:(i===0?1:-1)*(.09+roll(i+'/dust-y')*.43),
     size:.18+roll(i+'/dust-size')*.25,
     turn:roll(i+'/dust-turn')*Math.PI*2,
   }));
   const toxicAtmosphere=type==='Toxic / Greenhouse';
-  const stormCount=toxicAtmosphere?(roll('storms')<.34?2:1)
+  const stormCount=noClouds?0:toxicAtmosphere?(roll('storms')<.34?2:1)
     :coverage>.18?(roll('storms')<.24?2:roll('storms')<.83?1:0):0;
   const storms=Array.from({length:stormCount},(_,i)=>({
     x:(roll(i+'/longitude')-.5)*.8,
@@ -1501,15 +1503,17 @@ function orbitalTerrainTexture(type,key){
       value+=envelope*(relief*.085+(detail-.5)*.042);
       const capEdge=caps[v<0?0:1]+(nebulaNoise(u*8,v*6,seed)-.5)*.10;
       ice=Math.max(0,Math.min(.88,(Math.abs(v)-capEdge)*15));
-      const cirrus=nebulaNoise(u*4+wind,v*11+medium,seed);
-      cloud=Math.max(0,cirrus-.56)*.19;
-      for(const storm of dustStorms){
-        const dx=(u-storm.x)/storm.size,dy=(v-storm.y)/(storm.size*.59);
-        const distance=Math.hypot(dx,dy);
-        if(distance>1.5)continue;
-        const swirl=Math.atan2(dy,dx)+distance*4.4+storm.turn+medium;
-        const plume=.48+.31*Math.cos(swirl)+.17*detail;
-        dust=Math.max(dust,plume*Math.max(0,1-distance/1.5)**1.45*.72);
+      if(!noClouds){
+        const cirrus=nebulaNoise(u*4+wind,v*11+medium,seed);
+        cloud=Math.max(0,cirrus-.56)*.19;
+        for(const storm of dustStorms){
+          const dx=(u-storm.x)/storm.size,dy=(v-storm.y)/(storm.size*.59);
+          const distance=Math.hypot(dx,dy);
+          if(distance>1.5)continue;
+          const swirl=Math.atan2(dy,dx)+distance*4.4+storm.turn+medium;
+          const plume=.48+.31*Math.cos(swirl)+.17*detail;
+          dust=Math.max(dust,plume*Math.max(0,1-distance/1.5)**1.45*.72);
+        }
       }
     }else if(ocean){
       value=.21+base*.30+medium*.09;
@@ -1520,61 +1524,68 @@ function orbitalTerrainTexture(type,key){
       }
       const capEdge=caps[v<0?0:1]+(nebulaNoise(u*8,v*5,seed)-.5)*.12;
       ice=Math.max(0,Math.min(1,(Math.abs(v)-capEdge)*23));
-      let wx=u,wy=v,stormCloud=0,eyeMask=1;
-      for(const storm of storms){
-        const dx=(wx-storm.x)/storm.radius,dy=(wy-storm.y)/(storm.radius*storm.stretch);
-        const radius=Math.hypot(dx,dy);
-        if(radius>2.65)continue;
-        const direction=storm.y>0?1:-1;
-        const angle=Math.atan2(dy,dx);
-        const influence=Math.max(0,1-radius/2.65);
-        const twist=direction*influence*influence*(2.9+storm.skew);
-        wx=storm.x+radius*Math.cos(angle+twist)*storm.radius;
-        wy=storm.y+radius*Math.sin(angle+twist)*storm.radius*storm.stretch;
-        if(radius>1.45)continue;
-        const turbulence=nebulaNoise(dx*3.1+storm.phase,dy*3.1,seed);
-        const curl=angle*direction-radius*(5.8+storm.skew)+storm.phase
-          +storm.skew*Math.sin(angle+radius*3)+(turbulence-.5)*.8;
-        const arm=Math.max(0,.40+.43*Math.cos(curl*2)+.18*Math.cos(curl+.7)+.22*turbulence)**2.4;
-        const envelope=Math.min(1,Math.max(0,(1.39-radius)/.65));
-        const eye=Math.min(1,radius/.15);
-        eyeMask=Math.min(eyeMask,eye);
-        stormCloud=Math.max(stormCloud,arm*envelope*eye*.88);
+      if(coverage>0){
+        let wx=u,wy=v,stormCloud=0,eyeMask=1;
+        for(const storm of storms){
+          const dx=(wx-storm.x)/storm.radius,dy=(wy-storm.y)/(storm.radius*storm.stretch);
+          const radius=Math.hypot(dx,dy);
+          if(radius>2.65)continue;
+          const direction=storm.y>0?1:-1;
+          const angle=Math.atan2(dy,dx);
+          const influence=Math.max(0,1-radius/2.65);
+          const twist=direction*influence*influence*(2.9+storm.skew);
+          wx=storm.x+radius*Math.cos(angle+twist)*storm.radius;
+          wy=storm.y+radius*Math.sin(angle+twist)*storm.radius*storm.stretch;
+          if(radius>1.45)continue;
+          const turbulence=nebulaNoise(dx*3.1+storm.phase,dy*3.1,seed);
+          const curl=angle*direction-radius*(5.8+storm.skew)+storm.phase
+            +storm.skew*Math.sin(angle+radius*3)+(turbulence-.5)*.8;
+          const arm=Math.max(0,.40+.43*Math.cos(curl*2)+.18*Math.cos(curl+.7)+.22*turbulence)**2.4;
+          const envelope=Math.min(1,Math.max(0,(1.39-radius)/.65));
+          const eye=Math.min(1,radius/.15);
+          eyeMask=Math.min(eyeMask,eye);
+          stormCloud=Math.max(stormCloud,arm*envelope*eye*.88);
+        }
+        const drift=nebulaNoise(wx*4,wy*4,seed), texture=nebulaNoise(wx*11+drift*2,wy*11,seed);
+        const belt=nebulaNoise(wx*4+texture*.7,wy*8+drift*2,seed);
+        const filaments=nebulaNoise(wx*38,wy*38,seed);
+        const density=belt*.57+texture*.28+filaments*.15;
+        const cover=coverage>.90?.79+.20*density:Math.max(0,Math.min(.86,(density-(.77-.54*coverage))*3.3));
+        cloud=Math.min(.99,Math.max(stormCloud,cover)*eyeMask);
       }
-      const drift=nebulaNoise(wx*4,wy*4,seed), texture=nebulaNoise(wx*11+drift*2,wy*11,seed);
-      const belt=nebulaNoise(wx*4+texture*.7,wy*8+drift*2,seed);
-      const filaments=nebulaNoise(wx*38,wy*38,seed);
-      const density=belt*.57+texture*.28+filaments*.15;
-      const cover=coverage>.90?.79+.20*density:Math.max(0,Math.min(.86,(density-(.77-.54*coverage))*3.3));
-      cloud=coverage===0?0:Math.min(.99,Math.max(stormCloud,cover)*eyeMask);
     }else if(type==='Ammonia terrestrial world'){
       const frost=nebulaNoise(u*4.5-medium,v*6+base,seed);
       value=.18+base*.24+Math.max(0,frost-.30)*.83+medium*.09;
     }else if(type==='Toxic / Greenhouse'){
-      let windX=u,windY=v,vortex=0;
-      for(const storm of storms){
-        const dx=(windX-storm.x)/storm.radius,dy=(windY-storm.y)/(storm.radius*storm.stretch);
-        const radial=Math.hypot(dx,dy);
-        if(radial>=2.6)continue;
-        const direction=storm.y>0?1:-1;
-        const bearing=Math.atan2(dy,dx);
-        const influence=1-radial/2.6;
-        const rotation=direction*influence*influence*3.1;
-        windX=storm.x+radial*Math.cos(bearing+rotation)*storm.radius;
-        windY=storm.y+radial*Math.sin(bearing+rotation)*storm.radius*storm.stretch;
-        const coil=bearing*direction-radial*4.8+storm.phase+.46*Math.sin(bearing+.6);
-        const arms=Math.max(0,.37+.54*Math.cos(coil*2)+.18*Math.cos(coil))**1.8;
-        const envelope=Math.min(1,Math.max(0,(1.48-radial)/.66));
-        const eye=Math.min(1,radial/.21);
-        vortex=Math.max(vortex,arms*envelope*eye);
+      if(noClouds){
+        const ridge=1-Math.abs(2*medium-1);
+        value=.22+base*.44+Math.max(0,ridge-.42)*.22+detail*.08;
+      }else{
+        let windX=u,windY=v,vortex=0;
+        for(const storm of storms){
+          const dx=(windX-storm.x)/storm.radius,dy=(windY-storm.y)/(storm.radius*storm.stretch);
+          const radial=Math.hypot(dx,dy);
+          if(radial>=2.6)continue;
+          const direction=storm.y>0?1:-1;
+          const bearing=Math.atan2(dy,dx);
+          const influence=1-radial/2.6;
+          const rotation=direction*influence*influence*3.1;
+          windX=storm.x+radial*Math.cos(bearing+rotation)*storm.radius;
+          windY=storm.y+radial*Math.sin(bearing+rotation)*storm.radius*storm.stretch;
+          const coil=bearing*direction-radial*4.8+storm.phase+.46*Math.sin(bearing+.6);
+          const arms=Math.max(0,.37+.54*Math.cos(coil*2)+.18*Math.cos(coil))**1.8;
+          const envelope=Math.min(1,Math.max(0,(1.48-radial)/.66));
+          const eye=Math.min(1,radial/.21);
+          vortex=Math.max(vortex,arms*envelope*eye);
+        }
+        const haze=nebulaNoise(windX*3.2,windY*3.8,seed);
+        const veil=nebulaNoise(windX*7+haze*1.6,windY*10,seed);
+        const swell=Math.sin(windY*15+haze*8+Math.sin(windX*6)*2)*.5+.5;
+        const highDeck=nebulaNoise(windX*3.5+haze*.72,windY*6.9+veil*.41,seed+7);
+        const cover=Math.min(.74,Math.max(0,(highDeck-.36)*1.46));
+        value=.20+swell*.30+veil*.19+vortex*.34;
+        value+=(.44+.30*highDeck-value)*cover;
       }
-      const haze=nebulaNoise(windX*3.2,windY*3.8,seed);
-      const veil=nebulaNoise(windX*7+haze*1.6,windY*10,seed);
-      const swell=Math.sin(windY*15+haze*8+Math.sin(windX*6)*2)*.5+.5;
-      const highDeck=nebulaNoise(windX*3.5+haze*.72,windY*6.9+veil*.41,seed+7);
-      const cover=Math.min(.74,Math.max(0,(highDeck-.36)*1.46));
-      value=.20+swell*.30+veil*.19+vortex*.34;
-      value+=(.44+.30*highDeck-value)*cover;
     }else if(type==='Volcanic / Magma'){
       let lava=0;
       for(const stream of lavaFlows){
@@ -1619,11 +1630,13 @@ function orbitalTerrainTexture(type,key){
         }else lava=Math.max(lava,melt*crust*.82);
       }
       const intensity=magma>=0?[.83,1.15,.85,1.35][magma]:1;
-      const plume=nebulaNoise(u*3.4+base*.9,v*4.8+medium*.6,seed);
-      const clouds=plume*.62+medium*.28+detail*.10;
-      const highAsh=redMagma?nebulaNoise(u*7.4+plume,v*5.2,seed+53):0;
-      ash=redMagma?Math.min(.86,Math.max(0,(clouds*.64+highAsh*.36-.28)*2.24)):
-        Math.min(.83,Math.max(0,(clouds-.36)*2.12));
+      if(!noClouds){
+        const plume=nebulaNoise(u*3.4+base*.9,v*4.8+medium*.6,seed);
+        const clouds=plume*.62+medium*.28+detail*.10;
+        const highAsh=redMagma?nebulaNoise(u*7.4+plume,v*5.2,seed+53):0;
+        ash=redMagma?Math.min(.86,Math.max(0,(clouds*.64+highAsh*.36-.28)*2.24)):
+          Math.min(.83,Math.max(0,(clouds-.36)*2.12));
+      }
       value=.21+base*.23+medium*.085+lava*intensity;
     }
     const impactShade=impactRelief&&z>0?1+impactRelief(u*1.57,v*1.57,x,y,z)*(type==='Iron world'?.78:1):1;
@@ -1692,8 +1705,8 @@ function anomalyBite(ctx,x,y,r,key){
   ctx.clip();
 }
 
-function paintPlanetGeology(ctx,x,y,r,type,key){
-  const texture=orbitalTerrainTexture(type,key);
+function paintPlanetGeology(ctx,x,y,r,type,key,opts){
+  const texture=orbitalTerrainTexture(type,key,opts);
   if(texture)ctx.drawImage(texture,x-r,y-r,r*2,r*2);
   const roll=tag=>F.random(key+'/geology/'+tag);
   if(type==='Barren / Airless'){

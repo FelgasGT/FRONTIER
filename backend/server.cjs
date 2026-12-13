@@ -705,6 +705,59 @@ async function foundingCheck(c,p,s){
  if(owner.owner_player_id&&owner.owner_player_id!==p.id)return 'This system was founded by '+(owner.pilot||'another pilot')+'. One founder per system.';
  return '';
 }
+function sanitizeLandingSite(raw){
+ if(!raw||typeof raw!=='object')return null;
+ let u=Number(raw.u),v=Number(raw.v);
+ if(!Number.isFinite(u)||!Number.isFinite(v))return null;
+ const d=Math.hypot(u,v);
+ if(d>0.82){u=u/d*0.82;v=v/d*0.82;}
+ u=Math.round(u*10000)/10000;
+ v=Math.round(v*10000)/10000;
+ let lat=Number(raw.lat),lon=Number(raw.lon);
+ if(!Number.isFinite(lat))lat=-Math.asin(Math.max(-1,Math.min(1,v)))*180/Math.PI;
+ if(!Number.isFinite(lon)){const cosLat=Math.max(0.08,Math.sqrt(Math.max(0,1-v*v)));lon=Math.asin(Math.max(-1,Math.min(1,u/cosLat)))*180/Math.PI;}
+ lat=Math.round(Math.max(-90,Math.min(90,lat))*10)/10;
+ lon=Math.round(Math.max(-180,Math.min(180,lon))*10)/10;
+ const terrain=typeof raw.terrain==='string'?raw.terrain.replace(/[^\w\s/-]/g,'').trim().slice(0,40):'';
+ return {u,v,lat,lon,water:Boolean(raw.water),...(terrain?{terrain}:{})};
+}
+const HANGAR_MAX_LEVEL=4;
+function hangarCapacity(s){const tier=F.logistics.level(s,'garage');return tier?4+tier*4:1;}
+function upgradeHangar(s,now){
+ const err=F.logistics.remoteError(s);if(err)return {error:err};
+ const tier=F.logistics.level(s,'garage');if(tier<1)return F.act(s,{type:'base-build',target:'garage'},now);
+ if(s.home.jobs.construction)return {error:'Construction queue is busy.'};
+ if(tier>=HANGAR_MAX_LEVEL)return {error:'Already at maximum level.'};
+ const cost=F.logistics.buildCost(s,'garage');
+ if(!F.debugMode(s)&&cost.some((v,i)=>(s.resources[i]||0)<v))return {error:'Gather the listed materials.'};
+ const next=structuredClone(s);
+ if(!F.debugMode(next))next.resources=next.resources.map((v,i)=>v-cost[i]);
+ const nextLevel=tier+1;
+ if(F.debugMode(next)){
+  next.home.buildings.garage=nextLevel;
+  next.log=[{text:'Completed Hangar level '+nextLevel+'.',kind:'flight'},...(next.log||[])].slice(0,60);
+  return {state:next,message:'Completed Hangar level '+nextLevel+'.'};
+ }
+ next.home.jobs.construction={recipe:'building',id:'garage',level:nextLevel,endsAt:now+F.logistics.constructionTime(next,'garage')};
+ return {state:next,message:'Started construction on Hangar level '+nextLevel+'.'};
+}
+function buildHullWithHangar(s,command,now){
+ const idx=Number(command.tier),hull=F.logistics.hulls[idx],err=F.logistics.remoteError(s);
+ if(!hull)return {error:'Select a hull.'};
+ if(err)return {error:err};
+ if(!F.logistics.level(s,'garage')||!F.logistics.level(s,'shipyard'))return {error:'Build a hangar and shipyard.'};
+ if(!F.debugMode(s)&&F.logistics.level(s,'shipyard')<hull.shipyardLevelReq)return {error:'Requires shipyard level '+hull.shipyardLevelReq+'.'};
+ if(s.home.jobs.shipyard)return {error:'The shipyard is busy.'};
+ const cap=hangarCapacity(s);
+ if(s.home.ships.length>=cap)return {error:F.logistics.level(s,'garage')<HANGAR_MAX_LEVEL?'The hangar is full. Upgrade the Hangar for more bays.':'The hangar is full.'};
+ if(!F.debugMode(s)){
+  if(!hull.cost.every((v,i)=>(s.resources[i]||0)>=v)||F.logistics.availableItem(s,'parts')<hull.parts)return {error:'Gather the materials and components.'};
+ }
+ const next=structuredClone(s);F.logistics.advance(next,now);
+ if(!F.debugMode(next)){next.resources=next.resources.map((v,i)=>v-hull.cost[i]);F.logistics.spendItem(next,'parts',hull.parts);}
+ next.home.jobs.shipyard={recipe:'hull',index:idx,endsAt:now+F.logistics.jobDuration(next,'shipyard',hull.time)};
+ return {state:next,message:'Started construction on a '+hull.name+'.'};
+}
 async function clanCommand(c,p,s,user,command){
  const found=await clanMembership(c,user,true);
  if(!found)return {error:'Join a clan first.'};
@@ -731,6 +784,8 @@ async function clanCommand(c,p,s,user,command){
  if(result.error)return result;
  if(result.base)await flushClanLedger(c,clan.id,result.base);
  if(command.type==='clan-base-found'){
+  const clanSite=sanitizeLandingSite(command.site);
+  if(clanSite&&result.base)result.base.site=clanSite;
   try{await c.query('INSERT INTO bases(id,world_id,owner_player_id,clan_id,system_id,planet_key,data) VALUES($1,$2,$3,$4,$5,$6,$7)',
    [result.base.id,WORLD,p.id,clan.id,result.base.system,result.base.planet,storedBase(result.base)]);}
   catch(e){if(e.code==='23505')throw error(409,'Another base already occupies this planet');throw e;}
@@ -859,13 +914,15 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
   const fees=refit?{total:Ports.refitLabor(s),license:0}:Ports.shipyardFees(s,data.command.tier);
   if(Ports.wallet(s)<fees.total)result={error:'Shipyard fee requires '+fees.total+' Mr.'};
   else{
-   result=F.act(s,data.command,Date.now());
+   result=refit?F.act(s,data.command,Date.now()):buildHullWithHangar(s,data.command,Date.now());
    if(!result.error){
     result.state.credits=Ports.wallet(s)-fees.total;
     if(fees.license)result.state.hullLicenses=[...(s.hullLicenses??[]),data.command.tier];
-    result.message+=' Shipyard fees '+fees.total+' Mr.';
+    if(fees.total>0)result.message+=' Shipyard fees '+fees.total+' Mr.';
    }
   }
+ }else if(data.command.type==='base-build'&&data.command.target==='garage'&&s.home&&F.logistics.level(s,'garage')>=1){
+  result=upgradeHangar(s,Date.now());
  }else if((s.freightRuns??[]).some(run=>(data.command.type==='base-select'&&run.ship===data.command.target)||
  (data.command.type==='base-route-ship'&&typeof data.command.target==='string'&&data.command.target.endsWith('/'+run.ship)))){result={error:'That ship is currently dispatched on a freight run.'};}else if(data.command.type==='ring-extract'){result=ringExtraction(s,await system(c,p,s.location),data.command,Date.now());}else if(data.command.type==='ring-mine'){result=ringMining(s,await system(c,p,s.location),data.command,Date.now());}else if(data.command.type==='mirror-investigate'){result=investigateMirror(s);}else if(data.command.type==='ruin-investigate'){
  const star=await system(c,p,s.location);
@@ -874,7 +931,7 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
   if(planet&&F.surveys(s).includes(star.id))s.ruinMission={system:star.id,planet:planet.name,logged:false};
  }
  result=surveyRuin(s,star);
- }else if(data.command.type.startsWith('port-')&&data.command.type!=='port-service'){result=await portCommand(c,p,s,data.command);}else if(data.command.type==='port-service'){result={error:'Contact the port and dock before requesting service.'};}else if(data.command.type==='name-home-system'){result=await nameHomeSystem(c,p,s,data.command);}else if(data.command.type==='bookmark-name'){result=nameBookmark(s,data.command);}else if(data.command.type==='sample-comet'){result=sampleComet(s,data.command);}else if(data.command.type==='combat-resolve'){result=combatResolve(s,data.command);if(!result.error&&s.battle?.raid){result.state.victories=s.victories;if(data.command.outcome==='victory'&&await clanRaidKill(c,user,s.battle.raid,Career.has(s,'raid-veteran')))result.message='Raider down. The clan defense counts your kill. '+result.message;}}else if(data.command.type.startsWith('clan-')){result=await clanCommand(c,p,s,user,data.command);}else if(data.command.type==='base-found'&&!s.home&&await foundingCheck(c,p,s)){result={error:await foundingCheck(c,p,s)};}else if(data.command.type==='debug-set-fuel'){result=debugSetFuel(s,data.command);}else if(data.command.type==='debug-interstice'){result=debugInterstice(s);}else if(data.command.type==='exit-interstice'&&s.interstice?.debug===true&&(!data.command.target||data.command.target===s.location)){delete s.interstice;result={state:s,message:'Returned from In-Between.'};}else if(data.command.type==='investigate'){result=investigateWithRandomRewards(s,data.command,Date.now());}else if(data.command.type==='track'){result=trackWithRandomRewards(s,data.command,Date.now());}else if(data.command.type==='rescue-choice'){result=rescueChoiceWithOutcome(s,data.command,Date.now());}else{try{result=F.act(s,data.command,Date.now(),rollInterstice(data.command));}catch{throw error(400,'Command is not valid for this game state');}}if(result.error)return {...await payload(c,p,s,user),error:result.error};const next=result.state;
+ }else if(data.command.type.startsWith('port-')&&data.command.type!=='port-service'){result=await portCommand(c,p,s,data.command);}else if(data.command.type==='port-service'){result={error:'Contact the port and dock before requesting service.'};}else if(data.command.type==='name-home-system'){result=await nameHomeSystem(c,p,s,data.command);}else if(data.command.type==='bookmark-name'){result=nameBookmark(s,data.command);}else if(data.command.type==='sample-comet'){result=sampleComet(s,data.command);}else if(data.command.type==='combat-resolve'){result=combatResolve(s,data.command);if(!result.error&&s.battle?.raid){result.state.victories=s.victories;if(data.command.outcome==='victory'&&await clanRaidKill(c,user,s.battle.raid,Career.has(s,'raid-veteran')))result.message='Raider down. The clan defense counts your kill. '+result.message;}}else if(data.command.type.startsWith('clan-')){result=await clanCommand(c,p,s,user,data.command);}else if(data.command.type==='base-found'&&!s.home&&await foundingCheck(c,p,s)){result={error:await foundingCheck(c,p,s)};}else if(data.command.type==='base-site'){const site=sanitizeLandingSite(data.command.site);if(!s.home)result={error:'Found a homebase first.'};else if(!site)result={error:'Invalid landing site coordinates.'};else{s.home.site=site;const ns=site.lat>=0?'N':'S',ew=site.lon>=0?'E':'W';result={state:s,message:`Landing coordinates locked: ${Math.abs(site.lat).toFixed(1)}°${ns}, ${Math.abs(site.lon).toFixed(1)}°${ew}.`};}}else if(data.command.type==='debug-set-fuel'){result=debugSetFuel(s,data.command);}else if(data.command.type==='debug-interstice'){result=debugInterstice(s);}else if(data.command.type==='exit-interstice'&&s.interstice?.debug===true&&(!data.command.target||data.command.target===s.location)){delete s.interstice;result={state:s,message:'Returned from In-Between.'};}else if(data.command.type==='investigate'){result=investigateWithRandomRewards(s,data.command,Date.now());}else if(data.command.type==='track'){result=trackWithRandomRewards(s,data.command,Date.now());}else if(data.command.type==='rescue-choice'){result=rescueChoiceWithOutcome(s,data.command,Date.now());}else{try{result=F.act(s,data.command,Date.now(),rollInterstice(data.command));}catch{throw error(400,'Command is not valid for this game state');}}if(result.error)return {...await payload(c,p,s,user),error:result.error};const next=result.state;
  if(next.location!==s.location||next.interstice)delete next.portDock;
  if(next.interstice&&!s.interstice&&!next.interstice.debug){
   if(!next.lightEaterMission){
@@ -894,6 +951,7 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
   }
  }
  if(next.clanDocked&&(next.location!==s.location||next.home?.docked||next.scoop||next.battle||next.interstice))delete next.clanDocked;
+ if(data.command.type==='base-found'&&next.home&&!s.home){const site=sanitizeLandingSite(data.command.site);if(site)next.home.site=site;}
  if(data.command.type==='base-found'&&next.home&&!s.home&&!Clan.neutral(SEED,next.home.system))await c.query('UPDATE systems SET owner_player_id=$3,claimed_at=now() WHERE world_id=$1 AND system_id=$2 AND owner_player_id IS NULL AND owner_clan_id IS NULL',[WORLD,next.home.system,p.id]);
  if((next.location!==s.location||s.interstice)&&['jump','route','debug-teleport','exit-interstice'].includes(data.command.type)&&!next.interstice){
   const destination=F.recordAt(next.seed,next.location);

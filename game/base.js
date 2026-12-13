@@ -1,1000 +1,1612 @@
 'use strict';
-// Homebase: an isometric colony plot with textured, animated facilities.
+// Homebase: top-down planetary colony map rendered directly over the chosen planet surface texture,
+// paired with an interactive orbital landing site picker.
 
 let baseView = 'factory';
 const logistics = Frontier.logistics;
+const TILE = 72;
+
 const yard = {
   selected: 'dock', menu: false, mode: null, camera: null, userCamera: false, hover: null, cursor: null,
-  canvas: null, ctx: null, dpr: 1, running: false, last: 0, t: 0, particles: [], patterns: null, patternCtx: null,
-  pointers: new Map(), drag: null, focusRing: false, picks: [], structureKey: '',
+  canvas: null, ctx: null, dpr: 1, running: false, last: 0, t: 0, particles: [],
+  pointers: new Map(), drag: null, focusRing: false, structureKey: '',
+  shipImg: null, shipSrc: '',
 };
+
 const equipmentPaint = {
-  dock:'#e3b678',garage:'#c7b48c',factory:'#d39360',depot:'#a1ad93',shipyard:'#e5ba6f',
-  power:'#d5a84a',scanner:'#9caed0',trade:'#ceaa77',refinery:'#b78364',lab:'#9bb4a4',beacon:'#ace0c9',
-  wormhole:'#b4a3ff',solar:'#ffc180',turrets:'#c9786a',shield:'#8fb8e8',rig:'#d8a23a',drill:'#b08868',atmos:'#7fc4b0',
+  dock:'#e3b678', garage:'#c7b48c', factory:'#d39360', depot:'#a1ad93', shipyard:'#e5ba6f',
+  power:'#d5a84a', scanner:'#9caed0', trade:'#ceaa77', refinery:'#b78364', lab:'#9bb4a4', beacon:'#ace0c9',
+  wormhole:'#b4a3ff', solar:'#ffc180', turrets:'#c9786a', shield:'#8fb8e8', rig:'#d8a23a', drill:'#b08868', atmos:'#7fc4b0',
 };
-const facilityHeight = { dock:1.75, garage:1.25, factory:1.3, depot:1.35, shipyard:2.15, power:1.45, scanner:1.75, trade:.9,
-  refinery:1.65, lab:1.2, beacon:2.9, turrets:1.1, shield:1.6, rig:1, drill:2.2, atmos:1.4 };
+
 const worldLooks = {
-  Rocky: { ground:['#4f4840','#7a6f61','#a8977d'], sky:['#1a1d26','#4a4037'], rock:'#6e655a', kind:'rock' },
-  'Ice world': { ground:['#6f8ea3','#a9c4ce','#e4f2f5'], sky:['#122033','#56738c'], rock:'#8fa9b8', kind:'ice' },
-  Desert: { ground:['#7a5434','#b0804d','#e0b47c'], sky:['#2b1c18','#8a5a3a'], rock:'#8d6a4b', kind:'sand' },
-  'Ocean world': { ground:['#1c4855','#2f7380','#79b6ad'], sky:['#0e1c2a','#2d5866'], rock:'#4d5a5c', kind:'water' },
-  'Barren / Airless': { ground:['#3f3f42','#68676a','#9a989a'], sky:['#07080c','#1d1f26'], rock:'#5d5c60', kind:'dust' },
-  'Volcanic / Magma': { ground:['#1d1716','#3b2f2b','#5d4b43'], sky:['#1a0c0a','#5a2414'], rock:'#3a302c', kind:'lava' },
-  'Toxic / Greenhouse': { ground:['#4d4a22','#7e7a36','#b8b05a'], sky:['#262410','#6d6a2a'], rock:'#5e5a33', kind:'toxic' },
-  'Anomalous / Ruin': { ground:['#3b3348','#5f5470','#8f80a3'], sky:['#120e1c','#3c2d52'], rock:'#5a4f6a', kind:'rock' },
-  'Iron world': { ground:['#4a2e22','#7a4a33','#a86f4d'], sky:['#1d1210','#5a3424'], rock:'#6b4231', kind:'rock' },
-  'Ammonia ocean world': { ground:['#1f4a4d','#3f7d78','#8cc4b5'], sky:['#0f2224','#3a6660'], rock:'#4f6461', kind:'water' },
-  'Ammonia terrestrial world': { ground:['#3f5a55','#6a8a7e','#a5c2b0'], sky:['#122422','#456c62'], rock:'#5c7068', kind:'ice' },
-  'Earthlike world': { ground:['#2e4a26','#4f7a3a','#8fae62'], sky:['#122238','#4f7fa8'], rock:'#6c6a5d', kind:'grass' },
+  Rocky: { ground:['#4f4840','#7a6f61','#a8977d'], rock:'#6e655a', kind:'rock' },
+  'Ice world': { ground:['#6f8ea3','#a9c4ce','#e4f2f5'], rock:'#8fa9b8', kind:'ice' },
+  Desert: { ground:['#7a5434','#b0804d','#e0b47c'], rock:'#8d6a4b', kind:'sand' },
+  'Ocean world': { ground:['#1c4855','#2f7380','#79b6ad'], rock:'#4d5a5c', kind:'water' },
+  'Barren / Airless': { ground:['#3f3f42','#68676a','#9a989a'], rock:'#5d5c60', kind:'dust' },
+  'Volcanic / Magma': { ground:['#1d1716','#3b2f2b','#5d4b43'], rock:'#3a302c', kind:'lava' },
+  'Toxic / Greenhouse': { ground:['#4d4a22','#7e7a36','#b8b05a'], rock:'#5e5a33', kind:'toxic' },
+  'Anomalous / Ruin': { ground:['#3b3348','#5f5470','#8f80a3'], rock:'#5a4f6a', kind:'ruin' },
+  'Iron world': { ground:['#4a2e22','#7a4a33','#a86f4d'], rock:'#6b4231', kind:'rock' },
+  'Ammonia ocean world': { ground:['#1f4a4d','#3f7d78','#8cc4b5'], rock:'#4f6461', kind:'water' },
+  'Ammonia terrestrial world': { ground:['#3f5a55','#6a8a7e','#a5c2b0'], rock:'#5c7068', kind:'ammonia' },
+  'Earthlike world': { ground:['#2e4a26','#4f7a3a','#8fae62'], rock:'#6c6a5d', kind:'grass' },
 };
-const TW = 64, TH = 32, ZS = 36, TEX = 32;
-const VX = [TW / 2, TH / 2], VY = [-TW / 2, TH / 2];
-const P = (x, y, z = 0) => [(x - y) * TW / 2, (x + y) * TH / 2 - z * ZS];
+
 const lerp = (a, b, t) => a + (b - a) * t;
-const clamp01 = v => Math.max(0, Math.min(1, v));
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const clamp01 = v => clamp(v, 0, 1);
 const hexRgb = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-const rgbStr = (c, a = 1) => 'rgba(' + c.map(v => Math.round(Math.max(0, Math.min(255, v)))).join(',') + ',' + a + ')';
+const rgbStr = (c, a = 1) => 'rgba(' + c.map(v => Math.round(clamp(v, 0, 255))).join(',') + ',' + a + ')';
 const mixRgb = (a, b, t) => a.map((v, i) => lerp(v, b[i], t));
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-// ---------- Procedural textures ----------
 function seeded(key) {
   let h = 1779033703 ^ key.length;
-  for (let i = 0; i < key.length; i++) { h = Math.imul(h ^ key.charCodeAt(i), 3432918353); h = h << 13 | h >>> 19; }
-  return () => { h = Math.imul(h ^ h >>> 16, 2246822507); h = Math.imul(h ^ h >>> 13, 3266489909); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
-}
-function noiseField(size, rand, octaves) {
-  const out = new Float32Array(size * size);
-  let total = 0;
-  for (const [cells, weight] of octaves) {
-    const grid = Float32Array.from({ length: cells * cells }, rand);
-    total += weight;
-    for (let y = 0; y < size; y++) {
-      const gy = y / size * cells, iy = Math.floor(gy), fy = gy - iy, sy = fy * fy * (3 - 2 * fy);
-      for (let x = 0; x < size; x++) {
-        const gx = x / size * cells, ix = Math.floor(gx), fx = gx - ix, sx = fx * fx * (3 - 2 * fx);
-        const a = grid[iy % cells * cells + ix % cells], b = grid[iy % cells * cells + (ix + 1) % cells];
-        const c = grid[(iy + 1) % cells * cells + ix % cells], d = grid[(iy + 1) % cells * cells + (ix + 1) % cells];
-        out[y * size + x] += lerp(lerp(a, b, sx), lerp(c, d, sx), sy) * weight;
-      }
-    }
+  for (let i = 0; i < key.length; i++) {
+    h = Math.imul(h ^ key.charCodeAt(i), 3432918353);
+    h = h << 13 | h >>> 19;
   }
-  for (let i = 0; i < out.length; i++) out[i] /= total;
-  return out;
+  return () => {
+    h = Math.imul(h ^ h >>> 16, 2246822507);
+    h = Math.imul(h ^ h >>> 13, 3266489909);
+    h ^= h >>> 16;
+    return (h >>> 0) / 4294967296;
+  };
 }
-function surface(size) {
+
+function surface(w, h = w) {
   const c = document.createElement('canvas');
-  c.width = c.height = size;
+  c.width = w;
+  c.height = h;
   return [c, c.getContext('2d')];
 }
-const wrapped = (size, fn) => { for (const ox of [-size, 0, size]) for (const oy of [-size, 0, size]) fn(ox, oy); };
-const textureCache = new Map();
-function cachedTexture(key, make) {
-  if (!textureCache.has(key)) textureCache.set(key, make());
-  return textureCache.get(key);
-}
-function terrainTexture(look, key) {
-  return cachedTexture('terrain:' + key, () => {
-    const size = 256, [c, ctx] = surface(size), rand = seeded(key);
-    const n = noiseField(size, rand, [[4, .45], [8, .3], [16, .15], [48, .1]]);
-    const [dark, base, light] = look.ground.map(hexRgb);
-    const img = ctx.createImageData(size, size);
-    for (let i = 0; i < n.length; i++) {
-      const x = i % size, y = Math.floor(i / size);
-      let t = n[i];
-      if (look.kind === 'sand') t = t * .75 + (.5 + .5 * Math.sin((y + x * .35 + n[i] * 60) * .3)) * .25;
-      if (look.kind === 'ice') t = t * .85 + .15 * (.5 + .5 * Math.sin((x - y * .2 + n[i] * 30) * .09));
-      const color = t < .5 ? mixRgb(dark, base, t * 2) : mixRgb(base, light, (t - .5) * 2);
-      const grain = (rand() - .5) * (look.kind === 'ice' ? 6 : 16);
-      img.data.set([color[0] + grain, color[1] + grain, color[2] + grain, 255], i * 4);
-    }
-    ctx.putImageData(img, 0, 0);
-    const r = seeded(key + '/features');
-    if (look.kind === 'rock' || look.kind === 'lava' || look.kind === 'dust') {
-      for (let i = 0; i < (look.kind === 'dust' ? 5 : 14); i++) {
-        const x = r() * size, y = r() * size, len = 20 + r() * 50;
-        wrapped(size, (ox, oy) => {
-          ctx.strokeStyle = look.kind === 'lava' ? 'rgba(255,110,40,.75)' : 'rgba(0,0,0,.28)';
-          ctx.lineWidth = look.kind === 'lava' ? 1.6 : 1;
-          ctx.beginPath(); ctx.moveTo(x + ox, y + oy);
-          let px = x, py = y, a = r() * Math.PI * 2;
-          for (let k = 0; k < 6; k++) { a += (r() - .5) * 1.2; px += Math.cos(a) * len / 6; py += Math.sin(a) * len / 6; ctx.lineTo(px + ox, py + oy); }
-          ctx.stroke();
-        });
-      }
-    }
-    if (look.kind === 'dust') {
-      for (let i = 0; i < 9; i++) {
-        const x = r() * size, y = r() * size, rad = 5 + r() * 16;
-        wrapped(size, (ox, oy) => {
-          ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.beginPath(); ctx.ellipse(x + ox, y + oy, rad, rad * .8, 0, 0, Math.PI * 2); ctx.fill();
-          ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.beginPath(); ctx.ellipse(x + ox, y + oy + 1, rad, rad * .8, 0, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke();
-        });
-      }
-    }
-    if (look.kind === 'grass' || look.kind === 'toxic') {
-      for (let i = 0; i < 600; i++) {
-        const x = r() * size, y = r() * size;
-        ctx.strokeStyle = look.kind === 'grass' ? 'rgba(170,210,110,.35)' : 'rgba(210,220,90,.3)';
-        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (r() - .5) * 3, y - 2 - r() * 3); ctx.stroke();
-      }
-    }
-    if (look.kind === 'toxic') {
-      for (let i = 0; i < 6; i++) {
-        const x = r() * size, y = r() * size, rad = 8 + r() * 14;
-        wrapped(size, (ox, oy) => { ctx.fillStyle = 'rgba(60,70,20,.45)'; ctx.beginPath(); ctx.ellipse(x + ox, y + oy, rad, rad * .6, 0, 0, Math.PI * 2); ctx.fill(); });
-      }
-    }
-    for (let i = 0; i < 260; i++) {
-      const x = r() * size, y = r() * size;
-      ctx.fillStyle = r() < .5 ? 'rgba(0,0,0,.25)' : 'rgba(255,255,255,.12)';
-      ctx.fillRect(x, y, 1 + r() * 1.5, 1 + r() * 1.5);
-    }
-    return c;
-  });
-}
-function metalTexture() {
-  return cachedTexture('metal', () => {
-    const size = 128, [c, ctx] = surface(size), rand = seeded('metal-plates');
-    const n = noiseField(size, rand, [[8, .6], [32, .4]]);
-    const img = ctx.createImageData(size, size);
-    for (let i = 0; i < n.length; i++) { const v = 150 + (n[i] - .5) * 40 + (rand() - .5) * 10; img.data.set([v, v, v, 255], i * 4); }
-    ctx.putImageData(img, 0, 0);
-    for (let row = 0; row < 4; row++) {
-      const y = row * 32, offset = row % 2 ? 32 : 0;
-      const grime = ctx.createLinearGradient(0, y, 0, y + 32);
-      grime.addColorStop(0, 'rgba(255,255,255,.06)'); grime.addColorStop(1, 'rgba(0,0,0,.14)');
-      ctx.fillStyle = grime; ctx.fillRect(0, y, size, 32);
-      ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(0, y, size, 1);
-      ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.fillRect(0, y + 1, size, 1);
-      for (let x = offset; x < size + 64; x += 64) {
-        ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.fillRect(x % size, y, 1, 32);
-        ctx.fillStyle = 'rgba(255,255,255,.12)'; ctx.fillRect((x + 1) % size, y, 1, 32);
-        for (let k = 4; k < 32; k += 9) {
-          ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect((x + 4) % size, y + k, 2, 2);
-          ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fillRect((x + 4) % size, y + k, 1, 1);
-        }
-      }
-    }
-    for (let i = 0; i < 18; i++) {
-      ctx.strokeStyle = 'rgba(255,255,255,' + (.05 + rand() * .08) + ')';
-      const x = rand() * size, y = rand() * size;
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (rand() - .5) * 30, y + (rand() - .5) * 8); ctx.stroke();
-    }
-    return c;
-  });
-}
-function corrugatedTexture() {
-  return cachedTexture('corrugated', () => {
-    const size = 64, [c, ctx] = surface(size), rand = seeded('corrugated');
-    for (let x = 0; x < size; x++) {
-      const v = 135 + Math.sin(x / 8 * Math.PI * 2) * 32;
-      ctx.fillStyle = 'rgb(' + v + ',' + v + ',' + v + ')'; ctx.fillRect(x, 0, 1, size);
-    }
-    for (let i = 0; i < 300; i++) { ctx.fillStyle = 'rgba(0,0,0,' + rand() * .12 + ')'; ctx.fillRect(rand() * size, rand() * size, 2, 2); }
-    ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.fillRect(0, 31, size, 1); ctx.fillRect(0, 63, size, 1);
-    return c;
-  });
-}
-function concreteTexture() {
-  return cachedTexture('concrete', () => {
-    const size = 128, [c, ctx] = surface(size), rand = seeded('concrete');
-    const n = noiseField(size, rand, [[6, .5], [24, .3], [64, .2]]);
-    const img = ctx.createImageData(size, size);
-    for (let i = 0; i < n.length; i++) { const v = 128 + (n[i] - .5) * 46 + (rand() - .5) * 14; img.data.set([v, v * .99, v * .96, 255], i * 4); }
-    ctx.putImageData(img, 0, 0);
-    ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.fillRect(0, 0, size, 1); ctx.fillRect(0, 0, 1, size); ctx.fillRect(0, 64, size, 1); ctx.fillRect(64, 0, 1, size);
-    for (let i = 0; i < 7; i++) {
-      const x = rand() * size, y = rand() * size, r = 6 + rand() * 14;
-      wrapped(size, (ox, oy) => {
-        const g = ctx.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r);
-        g.addColorStop(0, 'rgba(30,25,20,.18)'); g.addColorStop(1, 'rgba(30,25,20,0)');
-        ctx.fillStyle = g; ctx.fillRect(x + ox - r, y + oy - r, r * 2, r * 2);
-      });
-    }
-    return c;
-  });
-}
-function hazardTexture() {
-  return cachedTexture('hazard', () => {
-    const [c, ctx] = surface(32);
-    ctx.fillStyle = '#20201c'; ctx.fillRect(0, 0, 32, 32);
-    ctx.fillStyle = '#e6b43c';
-    for (const o of [-32, 0, 32]) { ctx.beginPath(); ctx.moveTo(o, 32); ctx.lineTo(o + 16, 32); ctx.lineTo(o + 48, 0); ctx.lineTo(o + 32, 0); ctx.closePath(); ctx.fill(); }
-    return c;
-  });
-}
-function glassTexture() {
-  return cachedTexture('glass', () => {
-    const [c, ctx] = surface(64);
-    const g = ctx.createLinearGradient(0, 0, 0, 64);
-    g.addColorStop(0, '#2b4a5e'); g.addColorStop(1, '#0d1a24');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64);
-    ctx.strokeStyle = 'rgba(190,230,255,.18)'; ctx.lineWidth = 6;
-    ctx.beginPath(); ctx.moveTo(-10, 50); ctx.lineTo(40, -6); ctx.stroke();
-    ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(0, 0, 64, 2); ctx.fillRect(0, 0, 2, 64); ctx.fillRect(31, 0, 2, 64);
-    return c;
-  });
-}
-function deckTexture() {
-  return cachedTexture('deck', () => {
-    const [c, ctx] = surface(64);
-    ctx.fillStyle = '#5a6168'; ctx.fillRect(0, 0, 64, 64);
-    for (let y = 2; y < 64; y += 8) for (let x = 2; x < 64; x += 8) { ctx.fillStyle = '#2a2f35'; ctx.fillRect(x, y, 5, 5); ctx.fillStyle = 'rgba(255,255,255,.1)'; ctx.fillRect(x, y + 5, 5, 1); }
-    ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.fillRect(0, 0, 64, 1); ctx.fillRect(0, 0, 1, 64);
-    return c;
-  });
-}
-function waterTexture(look) {
-  return cachedTexture('water:' + look.ground[1], () => {
-    const size = 128, [c, ctx] = surface(size), rand = seeded('water' + look.ground[1]);
-    const n = noiseField(size, rand, [[4, .5], [16, .5]]);
-    const [dark, base, light] = look.ground.map(hexRgb);
-    const img = ctx.createImageData(size, size);
-    for (let i = 0; i < n.length; i++) {
-      const y = Math.floor(i / size), x = i % size;
-      const wave = .5 + .5 * Math.sin((x + y * 2 + n[i] * 50) * .2);
-      const color = mixRgb(mixRgb(dark, base, n[i]), light, wave * wave * .35);
-      img.data.set([...color, 255], i * 4);
-    }
-    ctx.putImageData(img, 0, 0);
-    return c;
-  });
-}
-// Tinted copies of greyscale textures for each paint colour.
-function tinted(source, color, key) {
-  return cachedTexture('tint:' + key + ':' + color, () => {
-    const [c, ctx] = surface(source.width);
-    ctx.drawImage(source, 0, 0);
-    ctx.globalCompositeOperation = 'multiply';
-    ctx.fillStyle = color; ctx.fillRect(0, 0, c.width, c.height);
-    ctx.globalCompositeOperation = 'screen';
-    ctx.fillStyle = 'rgba(40,40,40,.35)'; ctx.fillRect(0, 0, c.width, c.height);
-    return c;
-  });
-}
-function pattern(name, color) {
-  if (yard.patternCtx !== yard.ctx) { yard.patterns = new Map(); yard.patternCtx = yard.ctx; }
-  const key = name + ':' + (color || '');
-  if (!yard.patterns.has(key)) {
-    const source = name === 'metal' ? tinted(metalTexture(), color || '#9aa1aa', 'metal') :
-      name === 'roof' ? tinted(corrugatedTexture(), color || '#8d949c', 'roof') :
-      name === 'concrete' ? concreteTexture() : name === 'hazard' ? hazardTexture() : name === 'glass' ? glassTexture() :
-      name === 'deck' ? deckTexture() : null;
-    yard.patterns.set(key, yard.ctx.createPattern(source, 'repeat'));
+
+// ---------- Facility top-down WebP sprites ----------
+const facilitySprites = new Map();
+const SPRITE_IDS = [
+  'dock', 'garage', 'factory', 'depot', 'shipyard', 'power', 'scanner', 'trade',
+  'refinery', 'lab', 'beacon', 'wormhole', 'solar', 'turrets', 'shield', 'rig', 'drill', 'atmos',
+];
+
+function getFacilitySprite(id) {
+  if (!SPRITE_IDS.includes(id)) return null;
+  let entry = facilitySprites.get(id);
+  if (!entry) {
+    const img = new Image();
+    entry = { img, loaded: false, failed: false };
+    img.onload = () => {
+      entry.loaded = true;
+      if (yard.canvas?.isConnected) withYardState(() => drawYard(performance.now()));
+    };
+    img.onerror = () => { entry.failed = true; };
+    img.src = 'outpost/facility-' + id + '.webp';
+    facilitySprites.set(id, entry);
   }
-  return yard.patterns.get(key);
+  return entry.loaded ? entry.img : null;
 }
 
-// ---------- Drawing primitives (scene coordinates) ----------
-function quadTex(o, ex, ey, u, v, fill, shade, decorate) {
-  const ctx = yard.ctx;
+function preloadFacilitySprites() {
+  for (const id of SPRITE_IDS) getFacilitySprite(id);
+}
+
+// ---------- Planet texture extraction & landing site sampling ----------
+const planetSurfaceCache = new Map();
+const landingPatchCache = new Map();
+const MAX_SITE_RADIUS = 0.78;
+
+function resolveWorldType(worldType) {
+  if (typeof moonSurface === 'function') return moonSurface(worldType);
+  return worldType || 'Rocky';
+}
+
+function planetFlatSurface(worldType, planetKey) {
+  const resolved = resolveWorldType(worldType);
+  const cacheKey = resolved + '|' + (planetKey || 'world');
+  if (planetSurfaceCache.has(cacheKey)) return planetSurfaceCache.get(cacheKey);
+  if (planetSurfaceCache.size > 16) {
+    const firstKey = planetSurfaceCache.keys().next().value;
+    planetSurfaceCache.delete(firstKey);
+  }
+  const size = 512, r = size / 2;
+  const [c, ctx] = surface(size);
+  const tones = (typeof planetTones !== 'undefined' && planetTones[resolved])
+    || (worldLooks[resolved]?.ground ? [worldLooks[resolved].ground[1], worldLooks[resolved].ground[0]] : ['#7a6f61', '#4f4840']);
+
+  // Neutral flat surface base matching planetTones (no night-side black terminator so any site is legible)
+  const bg = ctx.createRadialGradient(r * 0.85, r * 0.82, r * 0.08, r, r, r);
+  bg.addColorStop(0, tones[0]);
+  bg.addColorStop(1, tones[1] || tones[0]);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, size, size);
+
   ctx.save();
-  ctx.transform(ex[0] / TEX, ex[1] / TEX, ey[0] / TEX, ey[1] / TEX, o[0], o[1]);
-  ctx.fillStyle = fill; ctx.fillRect(0, 0, u * TEX, v * TEX);
-  if (shade) { ctx.fillStyle = shade; ctx.fillRect(0, 0, u * TEX, v * TEX); }
-  decorate?.(ctx, u * TEX, v * TEX);
-  ctx.restore();
-}
-function polygon(points, fill, stroke, width = .7) {
-  const ctx = yard.ctx;
   ctx.beginPath();
-  points.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
-  ctx.closePath();
-  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
-  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = width; ctx.stroke(); }
-}
-function windowsDecor(seedKey, color, rows) {
-  return (ctx, w, h) => {
-    const r = seeded(seedKey);
-    for (const row of rows) for (let x = 5; x < w - 8; x += 13) {
-      if (r() < .22) continue;
-      const flicker = r() < .08 && Math.sin(yard.t * 7 + x) > .6 ? .35 : 1;
-      ctx.fillStyle = color; ctx.globalAlpha = flicker;
-      ctx.fillRect(x, row * h, 7, 5);
-      ctx.globalAlpha = 1;
-    }
-  };
-}
-function box(x, y, z, w, d, h, mat = {}) {
-  const fill = mat.fill || pattern(mat.tex || 'metal', mat.tint);
-  const topFill = mat.top ? pattern(mat.top, mat.topTint || mat.tint) : fill;
-  quadTex(P(x, y + d, z + h), VX, [0, ZS], w, h, fill, 'rgba(0,0,0,' + (mat.dim ?? .16) + ')', mat.left);
-  quadTex(P(x + w, y, z + h), VY, [0, ZS], d, h, fill, 'rgba(0,0,0,' + ((mat.dim ?? .16) + .22) + ')', mat.right);
-  quadTex(P(x, y, z + h), VX, VY, w, d, topFill, mat.topShade || null, mat.topDecor);
-  const line = 'rgba(10,12,16,.55)';
-  polygon([P(x, y, z + h), P(x + w, y, z + h), P(x + w, y + d, z + h), P(x, y + d, z + h)], null, 'rgba(255,255,255,.16)', .6);
-  polygon([P(x + w, y, z + h), P(x + w, y, z), P(x + w, y + d, z), P(x, y + d, z), P(x, y + d, z + h)], null, line, .6);
-  const ctx = yard.ctx;
-  ctx.strokeStyle = line; ctx.beginPath(); ctx.moveTo(...P(x + w, y + d, z + h)); ctx.lineTo(...P(x + w, y + d, z)); ctx.stroke();
-}
-function ellipseAt(x, y, z, r) { const c = P(x, y, z); return [c[0], c[1], r * Math.SQRT2 * TW / 2, r * Math.SQRT2 * TH / 2]; }
-function frustum(x, y, z0, z1, r0, r1, color, opts = {}) {
-  const ctx = yard.ctx;
-  const [bx, by, brx, bry] = ellipseAt(x, y, z0, r0), [tx, ty, trx, try_] = ellipseAt(x, y, z1, r1);
-  const c = hexRgb(color);
-  const g = ctx.createLinearGradient(Math.min(bx - brx, tx - trx), 0, Math.max(bx + brx, tx + trx), 0);
-  g.addColorStop(0, rgbStr(mixRgb(c, [0, 0, 0], .55))); g.addColorStop(.32, rgbStr(mixRgb(c, [255, 255, 255], .18)));
-  g.addColorStop(.62, rgbStr(c)); g.addColorStop(1, rgbStr(mixRgb(c, [0, 0, 0], .62)));
-  ctx.beginPath();
-  ctx.moveTo(tx - trx, ty); ctx.lineTo(bx - brx, by);
-  ctx.ellipse(bx, by, brx, bry, 0, Math.PI, 0, true);
-  ctx.lineTo(tx + trx, ty);
-  ctx.ellipse(tx, ty, trx, try_, 0, 0, Math.PI, true);
-  ctx.closePath(); ctx.fillStyle = g; ctx.fill();
-  ctx.strokeStyle = 'rgba(10,12,16,.5)'; ctx.lineWidth = .6; ctx.stroke();
-  for (const ring of opts.rings || []) {
-    const [rx, ry, rrx, rry] = ellipseAt(x, y, lerp(z0, z1, ring), lerp(r0, r1, ring));
-    ctx.strokeStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(rx, ry, rrx, rry, 0, 0, Math.PI); ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.beginPath(); ctx.ellipse(rx, ry + 1, rrx, rry, 0, .2, Math.PI - .2); ctx.stroke();
+  ctx.arc(r, r, r, 0, Math.PI * 2);
+  ctx.clip();
+  if (typeof paintPlanetGeology === 'function') {
+    paintPlanetGeology(ctx, r, r, r, resolved, planetKey || 'world', { noClouds: true });
   }
-  if (opts.open) {
-    ctx.fillStyle = rgbStr(mixRgb(c, [0, 0, 0], .2)); ctx.beginPath(); ctx.ellipse(tx, ty, trx, try_, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(10,10,12,.85)'; ctx.beginPath(); ctx.ellipse(tx, ty + 1, trx * .82, try_ * .78, 0, 0, Math.PI * 2); ctx.fill();
-  } else if (!opts.noCap) {
-    ctx.fillStyle = rgbStr(mixRgb(c, [255, 255, 255], .12)); ctx.beginPath(); ctx.ellipse(tx, ty, trx, try_, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = 'rgba(10,12,16,.5)'; ctx.stroke();
-  }
-}
-const cylinder = (x, y, z, r, h, color, opts) => frustum(x, y, z, z + h, r, r, color, opts);
-function dome(x, y, z, r, color, alpha = 1, glowColor) {
-  const ctx = yard.ctx;
-  const [cx, cy, rx, ry] = ellipseAt(x, y, z, r);
-  const height = r * ZS * 1.15;
-  ctx.save(); ctx.globalAlpha = alpha;
-  const g = ctx.createRadialGradient(cx - rx * .35, cy - height * .6, 2, cx, cy - height * .3, rx * 1.2);
-  g.addColorStop(0, 'rgba(255,255,255,.85)'); g.addColorStop(.25, color); g.addColorStop(1, rgbStr(mixRgb(hexRgb(color), [0, 0, 0], .55)));
-  ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI); ctx.ellipse(cx, cy, rx, height, 0, Math.PI, Math.PI * 2);
-  ctx.fillStyle = g; ctx.fill();
   ctx.restore();
-  if (glowColor) light(x, y, z + r * .5, glowColor, r * 1.4, .35 + .15 * Math.sin(yard.t * 2));
-  ctx.strokeStyle = 'rgba(200,240,255,.35)'; ctx.lineWidth = .7;
-  for (let k = 1; k < 4; k++) { ctx.beginPath(); ctx.ellipse(cx, cy, rx * k / 4, height, 0, Math.PI, Math.PI * 2); ctx.stroke(); }
-  ctx.beginPath(); ctx.ellipse(cx, cy - height * .45, rx * .88, ry * .7, 0, 0, Math.PI * 2); ctx.stroke();
-}
-function light(x, y, z, color, size = .25, alpha = 1) {
-  if (alpha <= 0) return;
-  const ctx = yard.ctx, [cx, cy] = P(x, y, z), r = size * TW;
-  ctx.save(); ctx.globalCompositeOperation = 'lighter';
-  const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-  const c = hexRgb(color);
-  g.addColorStop(0, rgbStr(c, alpha)); g.addColorStop(.25, rgbStr(c, alpha * .45)); g.addColorStop(1, rgbStr(c, 0));
-  ctx.fillStyle = g; ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
-  ctx.restore();
-}
-const blink = (period, offset = 0, duty = .18) => ((yard.t + offset) % period) / period < duty ? 1 : .08;
-function line3(points, color, width = 1) {
-  const ctx = yard.ctx;
-  ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath();
-  points.forEach((p, i) => { const s = P(...p); i ? ctx.lineTo(s[0], s[1]) : ctx.moveTo(s[0], s[1]); });
-  ctx.stroke();
-}
-function emit(x, y, z, kind, rate) {
-  if (reducedMotion()) return;
-  if (Math.random() > rate * yard.dt) return;
-  const steam = kind === 'steam';
-  yard.particles.push({ x: x + (Math.random() - .5) * .1, y: y + (Math.random() - .5) * .1, z, vx: .08 + Math.random() * .05, vy: -.03,
-    vz: steam ? .55 : .4, age: 0, life: steam ? 3.6 : 2.8, size: steam ? .22 : .15, kind });
-}
-function hazardBand(x, y, z, w, d) {
-  quadTex(P(x, y, z), VX, VY, w, d, pattern('hazard'));
+
+  planetSurfaceCache.set(cacheKey, c);
+  return c;
 }
 
-// ---------- Facilities ----------
-function shipModel(cx, cy, z, hullIndex, alpha = 1) {
-  const ctx = yard.ctx;
-  ctx.save(); ctx.globalAlpha *= alpha;
-  const [sx, sy] = P(cx, cy, 0);
-  ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(sx, sy + 2, 52, 20, 0, 0, Math.PI * 2); ctx.fill();
-  const big = hullIndex >= 2, slim = hullIndex === 1;
-  const len = big ? 1.6 : 1.35, wid = slim ? .26 : big ? .46 : .34, ht = big ? .36 : .27;
-  const body = '#c4c8cd', accent = hullIndex === 3 ? '#b85a48' : hullIndex === 2 ? '#d09a4a' : '#5a8cc0';
-  const wing = (side) => {
-    const y0 = cy + side * wid / 2, y1 = cy + side * (wid / 2 + (big ? .45 : .62));
-    const pts = [P(cx - len * .35, y0, z + .22), P(cx + len * .15, y0, z + .22), P(cx - len * .18, y1, z + .2), P(cx - len * .5, y1, z + .2)];
-    polygon(pts, pattern('metal', '#9aa3ad'), 'rgba(10,12,16,.6)');
-    polygon([pts[2], pts[3], P(cx - len * .5, y1 - side * .08, z + .2), P(cx - len * .2, y1 - side * .08, z + .2)], accent);
-  };
-  wing(-1);
-  box(cx - len * .62, cy - .22, z + .1, .24, .14, .14, { tint: '#6b727c' });
-  box(cx - len / 2, cy - wid / 2, z + .1, len * .82, wid, ht, { tint: body, left: (c, w, h) => { c.fillStyle = accent; c.fillRect(0, h * .55, w, 3); } });
-  box(cx + len * .32, cy - wid * .36, z + .12, len * .2, wid * .72, ht * .78, { tint: body });
-  box(cx + len * .14, cy - wid * .3, z + .1 + ht, len * .2, wid * .6, .07, { fill: pattern('glass') });
-  if (big) for (let k = 0; k < 3; k++) box(cx - len * .4 + k * .3, cy - wid / 2 + .04, z + .1 + ht, .24, wid - .08, .14, { tint: ['#c8743a', '#3f8f8a', '#8b8f9a'][k] });
-  if (hullIndex === 3) { cylinder(cx, cy, z + .1 + ht, .1, .08, '#5b5f66'); line3([[cx, cy, z + .22 + ht], [cx + .35, cy, z + .24 + ht]], '#2a2d33', 2); }
-  box(cx - len * .62, cy + .08, z + .1, .24, .14, .14, { tint: '#6b727c' });
-  wing(1);
-  light(cx - len * .64, cy - .15, z + .17, '#7fc8ff', .2, .55);
-  light(cx - len * .64, cy + .15, z + .17, '#7fc8ff', .2, .55);
-  light(cx + len * .5, cy, z + .2, '#ffffff', .1, blink(1.6, cx));
-  ctx.restore();
+function clampSiteDisk(u, v) {
+  let x = Number(u) || 0, y = Number(v) || 0;
+  const d = Math.hypot(x, y);
+  if (d > MAX_SITE_RADIUS) {
+    x = (x / d) * MAX_SITE_RADIUS;
+    y = (y / d) * MAX_SITE_RADIUS;
+  }
+  return [x, y];
 }
-const designs = {
-  dock(b) {
-    const { level } = b;
-    box(.45, .45, 0, 2.45, 2.45, .14, { tex: 'concrete', top: 'concrete', topShade: 'rgba(20,22,26,.55)',
-      topDecor: (c, w, h) => {
-        c.strokeStyle = '#e6b43c'; c.lineWidth = 3; c.beginPath(); c.arc(w / 2, h / 2, w * .32, 0, Math.PI * 2); c.stroke();
-        c.lineWidth = 4; c.beginPath(); c.moveTo(w * .38, h * .36); c.lineTo(w * .38, h * .64); c.moveTo(w * .62, h * .36); c.lineTo(w * .62, h * .64);
-        c.moveTo(w * .38, h * .5); c.lineTo(w * .62, h * .5); c.stroke();
-        c.fillStyle = pattern('hazard'); c.fillRect(0, 0, w, 4); c.fillRect(0, h - 4, w, 4); c.fillRect(0, 0, 4, h); c.fillRect(w - 4, 0, 4, h);
-      } });
-    for (const [x, y] of [[.55, .55], [2.8, .55], [.55, 2.8], [2.8, 2.8]]) light(x, y, .16, '#7dff9b', .16, blink(2, x + y * 2, .35));
-    cylinder(1.25, .22, 0, .17, .55, '#b9b4a8', { rings: [.3, .7] });
-    cylinder(1.75, .22, 0, .17, .55, '#b9b4a8', { rings: [.3, .7] });
-    box(.08, 1.35, 0, .3, .9, .45, { tint: equipmentPaint.dock, left: windowsDecor('dock-hut', '#ffd89a', [.35]) });
-    box(.08, .08, 0, .55, .55, 1.25, { tint: '#8b8f96', left: windowsDecor('dock-tower', '#ffd89a', [.3, .6]), right: windowsDecor('dock-tower2', '#ffd89a', [.3, .6]) });
-    box(.02, .02, 1.25, .67, .67, .3, { fill: pattern('glass'), top: 'metal', topTint: '#6d727a' });
-    line3([[.35, .35, 1.55], [.35, .35, 1.95]], '#3a3e45', 1.2);
-    light(.35, .35, 1.97, '#ff4a3a', .2, blink(1.4));
-    if (level > 1) { box(.7, .1, .14, 1.6, .25, .32, { tint: equipmentPaint.dock }); line3([[1.5, .35, .46], [1.6, 1, .5]], '#4a4f57', 2); }
-  },
-  garage(b) {
-    const w = b.w, d = b.h, tint = '#8d8679';
-    box(.1, .1, 0, w - .2, d - .2, .55, { tint, left: windowsDecor('garage', '#ffd89a', [.35]) });
-    const segments = 10, base = .55, rise = .62;
-    const arc = k => [lerp(.1, d - .1, (1 - Math.cos(Math.PI * k / segments)) / 2), base + Math.sin(Math.PI * k / segments) * rise];
-    for (let k = 0; k < segments; k++) {
-      const [v0, z0] = arc(k), [v1, z1] = arc(k + 1);
-      const slope = Math.atan2(z1 - z0, v1 - v0);
-      const shade = .05 + .35 * clamp01((slope + .4) / 1.6);
-      quadTex(P(.1, v0, z0), VX, [P(.1, v1, z1)[0] - P(.1, v0, z0)[0], P(.1, v1, z1)[1] - P(.1, v0, z0)[1]], w - .2, 1, pattern('roof', equipmentPaint.garage), 'rgba(0,0,0,' + shade + ')');
-    }
-    const end = [P(w - .1, .1, 0), P(w - .1, .1, base), ...Array.from({ length: segments + 1 }, (_, k) => { const [v, z] = arc(k); return P(w - .1, v, z); }), P(w - .1, d - .1, 0)];
-    const ctx = yard.ctx;
-    ctx.save(); polygon(end); ctx.clip();
-    quadTex(P(w - .1, .1, base + rise), VY, [0, ZS], d - .2, base + rise, pattern('metal', tint), 'rgba(0,0,0,.32)');
-    ctx.restore();
-    polygon(end, null, 'rgba(10,12,16,.6)');
-    const door = [P(w - .1, .5, 0), P(w - .1, .5, .78), P(w - .1, d - .5, .78), P(w - .1, d - .5, 0)];
-    polygon(door, '#2b2f35', '#e6b43c', 1.4);
-    for (let z = .1; z < .78; z += .1) line3([[w - .1, .52, z], [w - .1, d - .52, z]], 'rgba(255,255,255,.08)');
-    light(w - .1, d / 2, .85, '#ffcc66', .25, .6);
-    if (b.level > 0 && state.home?.ships?.length > 1) light(w - .1, d / 2, .3, '#9fd0ff', .35, .25);
-  },
-  factory(b) {
-    const w = b.w, d = b.h, wall = .75, peak = 1.18, running = b.job;
-    box(.1, .1, 0, w - .2, d - .2, wall, { tint: '#8f8a82', left: windowsDecor('factory', running ? '#ffcf7a' : '#7d6d55', [.3, .62]),
-      right: (c, ww, hh) => { c.fillStyle = '#2a2d31'; c.fillRect(ww * .3, hh * .35, ww * .4, hh * .65); c.fillStyle = pattern('hazard'); c.fillRect(ww * .3 - 3, hh * .33, ww * .4 + 6, 3); } });
-    const sheds = 3;
-    for (let i = 0; i < sheds; i++) {
-      const u0 = .1 + i * (w - .2) / sheds, u1 = .1 + (i + 1) * (w - .2) / sheds;
-      const a = P(u0, .1, wall), bb = P(u1, .1, peak);
-      quadTex(a, [(bb[0] - a[0]) / (u1 - u0), (bb[1] - a[1]) / (u1 - u0)], VY, u1 - u0, d - .2, pattern('roof', equipmentPaint.factory), 'rgba(0,0,0,.08)');
-      quadTex(P(u1, .1, peak), VY, [0, ZS], d - .2, peak - wall, pattern('glass'), null, (c, ww, hh) => {
-        c.fillStyle = running ? 'rgba(255,200,120,' + (.45 + .2 * Math.sin(yard.t * 3 + i)) + ')' : 'rgba(120,160,190,.25)'; c.fillRect(0, 0, ww, hh);
-      });
-      polygon([P(u0, d - .1, wall), P(u1, d - .1, wall), P(u1, d - .1, peak)], rgbStr(hexRgb('#6f6a62')), 'rgba(10,12,16,.6)');
-    }
-    for (let k = 0; k < Math.min(3, b.level); k++) {
-      const y = .35 + k * .5;
-      cylinder(.35, y, wall, .11, .75, '#7c736a', { rings: [.5], open: true });
-      emit(.35, y, wall + .8, 'smoke', running ? 3 : .6);
-    }
-    if (running) light(w * .6, d - .1, .3, '#ffb060', .5, .25 + .1 * Math.sin(yard.t * 9));
-  },
-  depot(b) {
-    const w = b.w, d = b.h, stock = b.stock;
-    const colors = ['#c8743a', '#3f8f8a', '#b9b2a3', '#6f7d9c', '#a34a3c', '#5d8a4a'];
-    const crane = yard.t * .25 % 2, trolley = .2 + (crane < 1 ? crane : 2 - crane) * 1.3;
-    for (const [x, y] of [[.12, .12], [w - .27, .12]]) box(x, y, 0, .15, .15, 1.25, { tint: equipmentPaint.depot });
-    const count = Math.max(2, Math.min(9, 2 + stock));
-    const slots = [[.35, .35, 0], [.35, .9, 0], [.35, 1.45, 0], [1.15, .35, 0], [1.15, .9, 0], [1.15, 1.45, 0], [.35, .35, .38], [1.15, .9, .38], [.35, 1.45, .38]];
-    slots.slice(0, count).sort((a, c) => a[2] - c[2] || (a[0] + a[1]) - (c[0] + c[1])).forEach(([x, y, z], i) =>
-      box(x, y, z, .62, .42, .36, { tex: 'roof', tint: colors[(i * 7 + Math.round(x * 3)) % colors.length], top: 'roof' }));
-    for (const [x, y] of [[.12, d - .27], [w - .27, d - .27]]) box(x, y, 0, .15, .15, 1.25, { tint: equipmentPaint.depot });
-    box(.12, .12, 1.25, .15, d - .24, .1, { tint: '#d6a84a' });
-    box(w - .27, .12, 1.25, .15, d - .24, .1, { tint: '#d6a84a' });
-    box(.12, trolley, 1.18, w - .24, .18, .1, { tint: '#e0b354' });
-    line3([[w / 2, trolley + .09, 1.18], [w / 2, trolley + .09, .55]], '#2a2d33', 1);
-    light(w - .2, d - .2, 1.4, '#ff4a3a', .15, blink(1.8, 1));
-  },
-  shipyard(b) {
-    const w = b.w, d = b.h, job = b.job, progress = b.progress;
-    box(.15, .15, 0, w - .3, d - .3, .06, { tex: 'concrete', top: 'concrete', topShade: 'rgba(0,0,0,.2)' });
-    for (const v of [1.05, 1.95]) box(.3, v, .06, w - .6, .07, .05, { tint: '#3b3f46' });
-    const posts = [[.12, .12], [w - .3, .12], [.12, d - .3], [w - .3, d - .3]];
-    for (const [x, y] of posts.slice(0, 2)) box(x, y, 0, .18, .18, 1.95, { tint: equipmentPaint.shipyard });
-    box(.12, .12, 1.95, .18, d - .24, .14, { tint: '#d8a84d' });
-    if (job) {
-      const ribs = Math.max(1, Math.ceil(progress * 8));
-      const spark = Math.floor(yard.t * 6) % ribs;
-      light(.55 + spark * .24, 1.5 - .3, .55, '#bfe6ff', .25, Math.random() < .6 ? .9 : .2);
+
+function diskToLatLon(u, v) {
+  const lat = (-Math.asin(clamp(v, -1, 1)) * 180) / Math.PI;
+  const cosLat = Math.max(0.08, Math.sqrt(Math.max(0, 1 - v * v)));
+  const lon = (Math.asin(clamp(u / cosLat, -1, 1)) * 180) / Math.PI;
+  return {
+    lat: Math.round(lat * 10) / 10,
+    lon: Math.round(lon * 10) / 10,
+  };
+}
+
+function formatSiteCoords(site) {
+  if (!site || !Number.isFinite(site.lat) || !Number.isFinite(site.lon)) return '';
+  const ns = site.lat >= 0 ? 'N' : 'S';
+  const ew = site.lon >= 0 ? 'E' : 'W';
+  return Math.abs(site.lat).toFixed(1) + '°' + ns + ' · ' + Math.abs(site.lon).toFixed(1) + '°' + ew;
+}
+
+function sampleLandingSite(worldType, planetKey, rawU, rawV) {
+  const resolved = resolveWorldType(worldType);
+  const [u, v] = clampSiteDisk(rawU, rawV);
+  const { lat, lon } = diskToLatLon(u, v);
+  const flat = planetFlatSurface(resolved, planetKey);
+  const ctx = flat.getContext('2d', { willReadFrequently: true });
+  const cx = Math.round(256 + u * 256);
+  const cy = Math.round(256 + v * 256);
+  const rad = 7;
+  const sx = clamp(cx - rad, 0, 512 - rad * 2 - 1);
+  const sy = clamp(cy - rad, 0, 512 - rad * 2 - 1);
+  const img = ctx.getImageData(sx, sy, rad * 2 + 1, rad * 2 + 1).data;
+
+  let rSum = 0, gSum = 0, bSum = 0, count = img.length / 4;
+  let blueCount = 0, whiteCount = 0, hotCount = 0;
+  for (let i = 0; i < img.length; i += 4) {
+    const rr = img[i], gg = img[i + 1], bb = img[i + 2];
+    rSum += rr; gSum += gg; bSum += bb;
+    if (bb > rr * 1.16 && bb > gg * 1.04) blueCount++;
+    if (rr > 188 && gg > 192 && bb > 196) whiteCount++;
+    if (rr > 145 && rr > gg * 1.48 && rr > bb * 1.8) hotCount++;
+  }
+  const r = rSum / count, g = gSum / count, b = bSum / count;
+  const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+  const blueFrac = blueCount / count;
+  const whiteFrac = whiteCount / count;
+  const hotFrac = hotCount / count;
+
+  let water = false;
+  let terrain = 'Surface Flats';
+
+  if (resolved === 'Ocean world') {
+    water = true;
+    terrain = Math.abs(lat) > 64 || whiteFrac > 0.35 ? 'Polar Sea Ice' : luma > 105 ? 'Atoll Shoal' : 'Deep Pelagic Sea';
+  } else if (resolved === 'Ammonia ocean world') {
+    water = true;
+    terrain = Math.abs(lat) > 64 ? 'Frozen Ammonia Shelf' : luma > 105 ? 'Turquoise Shoal' : 'Ammonia Sea';
+  } else if (resolved === 'Earthlike world') {
+    if (whiteFrac > 0.42 || Math.abs(lat) > 67) {
+      terrain = 'Polar Ice Shelf';
+    } else if (blueFrac > 0.52) {
+      water = true;
+      terrain = blueFrac < 0.86 ? 'Coastal Waters' : 'Open Ocean';
+    } else if (blueFrac > 0.14) {
+      terrain = 'Coastal Plains';
+    } else if (g >= r * 0.96 && g > b * 1.06) {
+      terrain = luma < 105 ? 'Temperate Forest' : 'Verdant Plains';
     } else {
-      for (const u of [.9, 1.5, 2.1]) box(u, 1.25, .06, .16, .5, .12, { tint: '#5b5f66' });
+      terrain = luma > 145 ? 'Arid Highlands' : 'Continental Ridge';
     }
-    const travel = yard.t * .18 % 2, u = .3 + (travel < 1 ? travel : 2 - travel) * (w - .9);
-    for (const [x, y] of posts.slice(2)) box(x, y, 0, .18, .18, 1.95, { tint: equipmentPaint.shipyard });
-    box(w - .3, .12, 1.95, .18, d - .24, .14, { tint: '#d8a84d' });
-    box(u, .12, 2.05, .2, d - .24, .12, { tint: '#e5ba6f' });
-    line3([[u + .1, d / 2, 2.05], [u + .1, d / 2, 1.0]], '#2a2d33', 1);
-    for (const [x, y] of posts) light(x + .09, y + .09, 2.12, '#ffcf6a', .14, blink(2.4, x * 3 + y));
-  },
-  power(b) {
-    const w = b.w, d = b.h;
-    frustum(.72, .72, 0, .7, .62, .44, '#a8a39a', { noCap: true });
-    frustum(.72, .72, .7, 1.35, .44, .5, '#b1aca3', { open: true, rings: [.15] });
-    emit(.72, .72, 1.4, 'steam', 2.2);
-    if (b.level > 1) { frustum(.55, 1.55, 0, .5, .34, .25, '#a8a39a', { noCap: true }); frustum(.55, 1.55, .5, .9, .25, .29, '#b1aca3', { open: true }); emit(.55, 1.55, .95, 'steam', 1.2); }
-    box(1.3, .15, 0, .58, 1.7, .5, { tint: equipmentPaint.power, left: windowsDecor('power', '#ffe39a', [.35]), right: windowsDecor('power-r', '#ffe39a', [.35]) });
-    if (b.level > 2) dome(1.6, 1.0, .5, .25, '#c8c2b2');
-    for (const y of [.4, 1.0, 1.6]) { line3([[1.95, y, 0], [1.95, y, .75]], '#4b4f56', 1.4); light(1.95, y, .78, '#9fd6ff', .1, .5 + .4 * Math.sin(yard.t * 4 + y)); }
-  },
-  scanner(b) {
-    const w = b.w, d = b.h;
-    box(.12, .12, 0, .75, .75, .42, { tint: equipmentPaint.scanner, left: windowsDecor('scanner', '#bfe1ff', [.4]) });
-    box(1.02, 1.02, 0, .22, .22, .95, { tint: '#7a808a' });
-    const angle = yard.t * .45, n = [Math.cos(angle), Math.sin(angle), .45], c = [1.13, 1.13, 1.18], r = .58;
-    const len = Math.hypot(...n), nn = n.map(v => v / len);
-    const e1 = [-nn[1], nn[0], 0].map(v => v / Math.hypot(nn[0], nn[1])), e2 = [nn[1] * e1[2] - nn[2] * e1[1], nn[2] * e1[0] - nn[0] * e1[2], nn[0] * e1[1] - nn[1] * e1[0]];
-    const rim = Array.from({ length: 20 }, (_, i) => { const a = i / 20 * Math.PI * 2; return P(c[0] + r * (Math.cos(a) * e1[0] + Math.sin(a) * e2[0]), c[1] + r * (Math.cos(a) * e1[1] + Math.sin(a) * e2[1]), c[2] + r * (Math.cos(a) * e1[2] + Math.sin(a) * e2[2])); });
-    const facing = nn[0] + nn[1] > 0;
-    polygon(rim, facing ? '#d7dde4' : '#8b939d', 'rgba(10,12,16,.6)');
-    if (facing) { const center = P(...c); const g = yard.ctx.createRadialGradient(center[0], center[1], 0, center[0], center[1], 26); g.addColorStop(0, 'rgba(0,0,0,.25)'); g.addColorStop(1, 'rgba(0,0,0,0)'); yard.ctx.fillStyle = g; polygon(rim, g); }
-    line3([c, [c[0] + nn[0] * .45, c[1] + nn[1] * .45, c[2] + nn[2] * .45]], '#3a3e45', 1.4);
-    light(c[0] + nn[0] * .45, c[1] + nn[1] * .45, c[2] + nn[2] * .45, '#9cd8ff', .12, blink(1.2));
-    if (b.job) light(c[0], c[1], c[2], '#9cd8ff', .7, .2 + .15 * Math.sin(yard.t * 5));
-  },
-  trade(b) {
-    const berths = Math.min(4, Math.max(1, b.level)), routes = state.home?.routes?.length || 0;
-    const spots = [[.12, .12], [1.02, .12], [.12, 1.02], [1.02, 1.02]];
-    spots.slice(0, berths).forEach(([x, y], i) => {
-      box(x, y, 0, .86, .86, .08, { tex: 'concrete', top: 'concrete', topShade: 'rgba(0,0,0,.3)', topDecor: (c, w, h) => { c.fillStyle = pattern('hazard'); c.fillRect(0, 0, w, 3); c.fillRect(0, h - 3, w, 3); } });
-      if (i < routes) { box(x + .2, y + .2, .08, .46, .3, .3, { tex: 'roof', tint: ['#c8743a', '#3f8f8a', '#6f7d9c', '#a34a3c'][i] }); light(x + .43, y + .43, .5, '#ffcf6a', .12, blink(2, i)); }
-      else light(x + .43, y + .43, .1, '#7dff9b', .14, blink(2.2, i));
-    });
-    if (b.level > 4) box(1.65, 1.65, 0, .25, .25, .5, { tint: equipmentPaint.trade });
-  },
-  refinery(b) {
-    const running = b.job;
-    cylinder(.45, .45, 0, .32, .78, '#c7c1b4', { rings: [.25, .75] });
-    box(.78, .38, .3, .5, .1, .1, { tint: '#8a7a6a' });
-    cylinder(1.42, .55, 0, .17, 1.45, '#b9b2a4', { rings: [.2, .4, .6, .8] });
-    cylinder(.45, 1.3, 0, .32, .78, '#c7c1b4', { rings: [.25, .75] });
-    box(.6, .85, .5, .1, .5, .1, { tint: '#8a7a6a' });
-    box(1.05, 1.1, 0, .5, .45, .38, { tint: equipmentPaint.refinery, left: windowsDecor('refinery', '#ffd89a', [.4]) });
-    cylinder(1.72, 1.72, 0, .06, 1.35, '#8f8a80');
-    const flame = .7 + .3 * Math.sin(yard.t * 13) * Math.sin(yard.t * 7);
-    light(1.72, 1.72, 1.45, '#ff9b40', running ? .45 * flame + .1 : .2, running ? .95 : .55);
-    if (!reducedMotion()) emit(1.72, 1.72, 1.5, 'smoke', running ? 2 : .6);
-  },
-  lab(b) {
-    box(.12, .12, 0, 1.76, 1.76, .3, { tint: '#c9cdd0', left: windowsDecor('lab', '#bff3e0', [.4]), right: windowsDecor('lab-r', '#bff3e0', [.4]) });
-    box(.15, 1.35, .3, .45, .45, .28, { tint: equipmentPaint.lab });
-    dome(1.05, .95, .3, .7, '#6fb5a6', .82, b.job ? '#7affd2' : '#3fd0a8');
-    line3([[.38, 1.58, .58], [.38, 1.58, 1.05]], '#3a3e45', 1);
-    light(.38, 1.58, 1.07, '#7affd2', .12, blink(1.6, .5));
-  },
-  beacon(b) {
-    box(.15, .15, 0, .7, .55, .42, { tint: equipmentPaint.beacon, left: windowsDecor('beacon', '#bff3e0', [.4]) });
-    const c = [1.2, 1.2], top = 2.75, legs = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
-    const at = (z, [sx, sy]) => { const s = lerp(.32, .07, z / top); return [c[0] + sx * s, c[1] + sy * s, z]; };
-    for (const leg of legs) line3([at(0, leg), at(top, leg)], '#8d959e', 1.3);
-    for (let z = .25; z < top; z += .35) {
-      line3([at(z, legs[3]), at(z + .35, legs[2]), at(z + .35, legs[1])], 'rgba(150,160,170,.7)', .8);
-      line3([at(z, legs[0]), at(z, legs[1]), at(z, legs[2]), at(z, legs[3]), at(z, legs[0])], 'rgba(150,160,170,.55)', .7);
+  } else if (resolved === 'Ammonia terrestrial world') {
+    if (b > r * 1.15 && g > r * 1.08 && luma < 118) {
+      water = true;
+      terrain = 'Ammonia Basin Sea';
+    } else if (Math.abs(lat) > 62 || luma > 155) {
+      terrain = 'Cryo-Frost Cap';
+    } else {
+      terrain = 'Ammonia Tundra';
     }
-    light(c[0], c[1], top + .05, '#ff4a3a', .3, blink(1.5));
-    const ctx = yard.ctx;
-    for (let k = 0; k < b.level; k++) {
-      const phase = (yard.t * .45 + k / b.level) % 1;
-      const [ex, ey, rx, ry] = ellipseAt(c[0], c[1], top - .3, .2 + phase * 1.6);
-      ctx.strokeStyle = 'rgba(172,224,201,' + (1 - phase) * .55 + ')'; ctx.lineWidth = 1.2;
-      ctx.beginPath(); ctx.ellipse(ex, ey, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
-    }
-  },
-  turrets(b) {
-    box(.15, .15, 0, 1.7, 1.7, .22, { tex: 'concrete', top: 'concrete', topShade: 'rgba(0,0,0,.25)' });
-    const raid = !!state.home?.raid;
-    [[.6, .6], [1.4, 1.4], [1.4, .6]].slice(0, Math.max(1, b.level)).forEach(([x, y], i) => {
-      cylinder(x, y, .22, .26, .3, '#7d848c', { rings: [.5] });
-      const a = raid ? yard.t * 2.4 + i : yard.t * .5 + i * 2, dx = Math.cos(a) * .42, dy = Math.sin(a) * .42;
-      box(x - .14, y - .14, .52, .28, .28, .16, { tint: equipmentPaint.turrets });
-      line3([[x, y, .62], [x + dx, y + dy, .7]], '#3a3e45', 2.2);
-      light(x + dx, y + dy, .7, raid ? '#ff6a3a' : '#ffcf6a', .1, raid ? blink(.4, i) : .3);
-    });
-  },
-  rig(b) {
-    box(.12, .12, 0, 1.76, 1.76, .12, { tex: 'concrete', top: 'concrete', topShade: 'rgba(60,40,20,.3)' });
-    box(.25, .25, .12, .8, .6, .45, { tint: equipmentPaint.rig, left: windowsDecor('rig', '#ffd89a', [.4]) });
-    box(1.1, .3, .12, .65, .25, .1, { tint: '#5d6168' });
-    cylinder(1.3, 1.3, .12, .2, .25, '#7a7f87');
-    const a = yard.t * 1.6;
-    line3([[1.3, 1.3, .37], [1.3 + Math.cos(a) * .4, 1.3 + Math.sin(a) * .4, .8]], '#d8a23a', 3);
-    if (!reducedMotion()) emit(1.3, 1.3, .35, 'smoke', .5 * b.level);
-    light(.65, .55, .62, '#ffcf6a', .12, blink(1.8));
-  },
-  drill(b) {
-    box(.15, .15, 0, 1.7, 1.7, .12, { tex: 'concrete', top: 'concrete' });
-    const top = 1.6 + .25 * b.level, c = [1, 1];
-    const at = (z, [sx, sy]) => { const s = lerp(.55, .12, z / top); return [c[0] + sx * s, c[1] + sy * s, z]; };
-    for (const leg of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) line3([at(.12, leg), at(top, leg)], '#9a8f80', 1.4);
-    cylinder(1, 1, .3 + .15 * Math.sin(yard.t * 3), .08, top - .3, '#c9c2b4');
-    box(.25, 1.35, .12, .45, .4, .3, { tint: equipmentPaint.drill });
-    light(1, 1, top + .05, '#ff4a3a', .14, blink(1.3));
-  },
-  atmos(b) {
-    box(.12, .12, 0, 1.76, 1.76, .25, { tint: '#b7c2c9', left: windowsDecor('atmos', '#bff3e0', [.4]) });
-    cylinder(.65, .65, .25, .3, .9, equipmentPaint.atmos, { rings: [.3, .7] });
-    cylinder(1.35, 1.35, .25, .3, .7 + .2 * b.level, equipmentPaint.atmos, { rings: [.4] });
-    if (!reducedMotion()) { emit(.65, .65, 1.2, 'steam', 1.5); emit(1.35, 1.35, 1 + .2 * b.level, 'steam', 1.2); }
-    light(1.35, .6, .5, '#7affd2', .14, blink(2.2));
-  },
-  shield(b) {
-    box(.25, .25, 0, 1.5, 1.5, .35, { tint: equipmentPaint.shield, left: windowsDecor('shield', '#bfe1ff', [.4]) });
-    cylinder(1, 1, .35, .18, .6, '#9aa3ad', { rings: [.3, .6] });
-    const pulse = .5 + .5 * Math.sin(yard.t * 2);
-    dome(1, 1, .95, .35 + .1 * b.level, '#8fb8e8', .35 + .2 * pulse, '#bfe6ff');
-    light(1, 1, 1.2, '#bfe6ff', .25, .4 + .4 * pulse);
-  },
-};
-function drawSite(area) {  const p = area.progress ?? 0, w = area.w, d = area.h, ctx = yard.ctx;
-  box(.08, .08, 0, w - .16, d - .16, .05, { tex: 'concrete', top: 'concrete', topShade: 'rgba(60,40,20,.35)' });
-  const height = .35 + p * .9;
-  if (p > .15) box(.25, .25, .05, w - .5, d - .5, (height - .2) * p, { tint: '#8f8a82', dim: .3 });
-  const posts = [[.15, .15], [w - .15, .15], [.15, d - .15], [w - .15, d - .15]];
-  for (const [x, y] of posts) line3([[x, y, 0], [x, y, height]], '#d6a84a', 1.4);
-  for (let z = .3; z <= height; z += .3) line3([[.15, .15, z], [w - .15, .15, z], [w - .15, d - .15, z], [.15, d - .15, z], [.15, .15, z]], 'rgba(214,168,74,.85)', 1);
-  const mast = [w - .3, .3];
-  line3([[mast[0], mast[1], 0], [mast[0], mast[1], height + .8]], '#e0b354', 2);
-  const jib = yard.t * .3;
-  line3([[mast[0], mast[1], height + .8], [mast[0] + Math.cos(jib) * 1.1, mast[1] + Math.sin(jib) * 1.1, height + .8]], '#e0b354', 1.6);
-  light(mast[0], mast[1], height + .85, '#ff4a3a', .14, blink(1.2));
-  light(w / 2, d / 2, height * .6, '#bfe6ff', .3, Math.random() < .4 ? .8 : .15);
-  const [cx, cy] = P(w / 2, d / 2, height + .5);
-  ctx.fillStyle = 'rgba(8,12,20,.75)'; ctx.fillRect(cx - 26, cy - 4, 52, 8);
-  ctx.fillStyle = '#e6b43c'; ctx.fillRect(cx - 25, cy - 3, 50 * p, 6);
-}
-function drawRock(x, y, key, look) {
-  const r = seeded(key), cx = x + .5, cy = y + .5, n = 7;
-  const base = Array.from({ length: n }, (_, i) => { const a = i / n * Math.PI * 2; const rad = .32 + r() * .14; return [cx + Math.cos(a) * rad, cy + Math.sin(a) * rad, 0, a]; });
-  const h = .3 + r() * .3;
-  const top = base.map(([px, py, , a]) => [cx + (px - cx) * .55, cy + (py - cy) * .55, h * (.75 + r() * .3), a]);
-  const color = hexRgb(look.rock);
-  const order = base.map((_, i) => i).sort((a, b) => Math.cos(base[a][3] - Math.PI / 4) - Math.cos(base[b][3] - Math.PI / 4));
-  for (const i of order) {
-    const j = (i + 1) % n, facing = Math.cos((base[i][3] + base[j][3]) / 2 - Math.PI / 4);
-    if (facing < -.3) continue;
-    polygon([P(...base[i].slice(0, 3)), P(...base[j].slice(0, 3)), P(...top[j].slice(0, 3)), P(...top[i].slice(0, 3))],
-      rgbStr(mixRgb(color, [0, 0, 0], .2 + (1 - facing) * .25)), 'rgba(0,0,0,.35)', .5);
+  } else if (resolved === 'Ice world') {
+    terrain = Math.abs(lat) > 60 ? 'Polar Glacier' : luma > 170 ? 'Bright Ice Sheet' : 'Fractured Cryo-Basin';
+  } else if (resolved === 'Volcanic / Magma') {
+    terrain = hotFrac > 0.14 ? 'Active Magma Rift' : luma < 65 ? 'Obsidian Crust' : 'Basalt Flats';
+  } else if (resolved === 'Desert') {
+    terrain = luma > 165 ? 'Salt & Dune Basin' : r > g * 1.25 ? 'Red Mesa Plateau' : 'Wind-Swept Erg';
+  } else if (resolved === 'Iron world') {
+    terrain = r > g * 1.35 ? 'Ferric Ore Ridge' : luma < 75 ? 'Iron Crater Floor' : 'Rust Regolith';
+  } else if (resolved === 'Toxic / Greenhouse') {
+    terrain = luma > 145 ? 'Sulfur Flats' : 'Acidic Basin';
+  } else if (resolved === 'Anomalous / Ruin') {
+    terrain = luma > 125 ? 'Monolith Terrace' : 'Anomalous Basin';
+  } else if (resolved === 'Barren / Airless') {
+    terrain = luma < 85 ? 'Impact Mare' : luma > 130 ? 'Crater Rim Uplands' : 'Regolith Plains';
+  } else {
+    terrain = luma < 85 ? 'Lowland Basin' : luma > 135 ? 'Highland Terrace' : 'Rocky Plateau';
   }
-  polygon(top.map(p => P(...p.slice(0, 3))), rgbStr(mixRgb(color, [255, 255, 255], .12)), 'rgba(0,0,0,.3)', .5);
+
+  return {
+    u: Math.round(u * 10000) / 10000,
+    v: Math.round(v * 10000) / 10000,
+    lat,
+    lon,
+    water,
+    terrain,
+    rgb: [Math.round(r), Math.round(g), Math.round(b)],
+  };
 }
 
-// ---------- Scene ----------
-function lookFor(home) { return worldLooks[home.world] || worldLooks.Rocky; }
-function jobProgress(lane, now = Date.now()) {
-  const home = state.home, job = home?.jobs?.[lane];
-  if (!job) return null;
-  let duration;
-  if (lane === 'construction') duration = logistics.constructionTime(state, job.id);
-  else if (job.recipe === 'hull') duration = logistics.jobDuration(state, 'shipyard', logistics.hulls[job.index].time);
-  else duration = logistics.jobDuration(state, lane, logistics.recipes[job.recipe].time);
-  return { job, progress: clamp01(1 - (job.endsAt - now) / duration), remaining: Math.max(0, job.endsAt - now) };
-}
-function sceneItems() {
-  const home = state.home, look = lookFor(home), placed = logistics.layout(state), items = [];
-  const stockCount = Object.values(home.stock || {}).reduce((a, b) => a + b, 0) + Object.values(home.factoryStock || {}).reduce((a, b) => a + b, 0);
-  logistics.rocks(state).forEach(([x, y], i) => items.push({ key: x + y + 1, kind: 'rock', draw: () => drawRock(x, y, home.planet + '/rock/' + i, look) }));
-  const moving = yard.mode?.kind === 'move' ? yard.mode.id : null;
-  for (const area of placed) {
-    const level = logistics.level(state, area.id);
-    const info = { ...area, level, job: !!home.jobs[area.id], progress: jobProgress(area.id)?.progress ?? 0, stock: stockCount, docked: logistics.docked(state) };
-    if (area.site) info.progress = jobProgress('construction')?.progress ?? 0;
-    items.push({ key: area.x + area.y + (area.w + area.h) / 2, kind: 'facility', area: info, alpha: area.id === moving ? .3 : 1,
-      draw: () => area.site ? drawSite(info) : designs[area.id](info) });
+function defaultLandingSite(worldType, planetKey) {
+  const resolved = resolveWorldType(worldType);
+  const rand = seeded('site:' + resolved + ':' + (planetKey || 'world'));
+  // Try a handful of well-centered candidates; prefer dry land on Earthlike / Ammonia terrestrial if available
+  let fallback = null;
+  for (let i = 0; i < 14; i++) {
+    const angle = rand() * Math.PI * 2;
+    const rad = 0.08 + rand() * 0.44;
+    const candidate = sampleLandingSite(resolved, planetKey, Math.cos(angle) * rad, Math.sin(angle) * rad);
+    if (!fallback) fallback = candidate;
+    if (!candidate.water || resolved === 'Ocean world' || resolved === 'Ammonia ocean world') return candidate;
   }
-  // Links between touching facilities appear as conveyors or power conduits.
-  const seen = new Set();
-  for (const a of placed) {
-    if (a.site) continue;
-    for (const other of logistics.links(state, a.id)) {
-      const pair = [a.id, other].sort().join('/');
-      if (seen.has(pair)) continue;
-      seen.add(pair);
-      const b = placed.find(item => item.id === other);
-      let x, y, axis;
-      if (a.x + a.w === b.x || b.x + b.w === a.x) { x = a.x + a.w === b.x ? b.x : a.x; y = (Math.max(a.y, b.y) + Math.min(a.y + a.h, b.y + b.h)) / 2; axis = 'x'; }
-      else { y = a.y + a.h === b.y ? b.y : a.y; x = (Math.max(a.x, b.x) + Math.min(a.x + a.w, b.x + b.w)) / 2; axis = 'y'; }
-      const power = a.id === 'power' || other === 'power';
-      items.push({ key: Math.max(a.x + a.y + (a.w + a.h) / 2, b.x + b.y + (b.w + b.h) / 2) + .01, kind: 'link', draw: () => drawLink(x, y, axis, power) });
+  return fallback || sampleLandingSite(resolved, planetKey, 0.14, -0.12);
+}
+
+function activeLandingSite(home) {
+  const worldType = resolveWorldType(home.world);
+  if (home.site && Number.isFinite(home.site.u) && Number.isFinite(home.site.v)) {
+    const sampled = sampleLandingSite(worldType, home.planet, home.site.u, home.site.v);
+    return {
+      ...sampled,
+      ...home.site,
+      terrain: home.site.terrain || sampled.terrain,
+      water: typeof home.site.water === 'boolean' ? home.site.water : sampled.water,
+      rgb: sampled.rgb,
+    };
+  }
+  return defaultLandingSite(worldType, home.planet);
+}
+
+// Micro-relief overlay: adds crisp close-up surface texture (mineral grain, small craters,
+// wind ripples, ice cracks, lava fissures, or gentle ocean swell) while letting the real
+// zoomed planet texture dominate underneath.
+function paintMicroRelief(ctx, size, worldType, seedKey, isWater) {
+  const look = worldLooks[resolveWorldType(worldType)] || worldLooks.Rocky;
+  const kind = isWater ? 'water' : look.kind;
+  const rand = seeded('micro:' + seedKey);
+
+  // Fine mineral / surface grain noise
+  const grainSize = 256;
+  const [gc, gctx] = surface(grainSize);
+  const gimg = gctx.createImageData(grainSize, grainSize);
+  for (let i = 0; i < grainSize * grainSize; i++) {
+    const n = rand();
+    const v = kind === 'ice' ? 116 + n * 24 : kind === 'water' ? 118 + n * 20 : 96 + n * 64;
+    gimg.data[i * 4] = v;
+    gimg.data[i * 4 + 1] = v;
+    gimg.data[i * 4 + 2] = v;
+    gimg.data[i * 4 + 3] = kind === 'water' ? 28 : 44;
+  }
+  gctx.putImageData(gimg, 0, 0);
+  ctx.save();
+  ctx.globalCompositeOperation = 'overlay';
+  const pat = ctx.createPattern(gc, 'repeat');
+  ctx.fillStyle = pat;
+  ctx.fillRect(0, 0, size, size);
+  ctx.restore();
+
+  // Subtle world-specific macro/micro surface features
+  ctx.save();
+  if (kind === 'water') {
+    // Gentle organic ocean wave glints and soft depth ripples
+    for (let i = 0; i < 90; i++) {
+      const x = rand() * size, y = rand() * size;
+      const len = 14 + rand() * 34;
+      ctx.strokeStyle = i % 2 ? 'rgba(185,235,255,0.08)' : 'rgba(6,20,34,0.09)';
+      ctx.lineWidth = 1.1 + rand() * 1.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.quadraticCurveTo(x + len * 0.5, y - 3 + rand() * 6, x + len, y + (rand() - 0.5) * 3);
+      ctx.stroke();
+    }
+  } else if (kind === 'sand') {
+    for (let i = 0; i < 54; i++) {
+      const x = rand() * size, y = rand() * size, len = 60 + rand() * 140;
+      ctx.strokeStyle = i % 2 ? 'rgba(255,232,190,0.11)' : 'rgba(65,36,16,0.14)';
+      ctx.lineWidth = 2 + rand() * 3;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.bezierCurveTo(x + len * 0.3, y - 10, x + len * 0.7, y + 10, x + len, y - 2);
+      ctx.stroke();
+    }
+  } else if (kind === 'ice' || kind === 'ammonia') {
+    for (let i = 0; i < 24; i++) {
+      let px = rand() * size, py = rand() * size, a = rand() * Math.PI * 2;
+      ctx.strokeStyle = i % 3 === 0 ? 'rgba(235,250,255,0.22)' : 'rgba(24,52,72,0.22)';
+      ctx.lineWidth = 0.9 + rand() * 1.2;
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      for (let k = 0; k < 6; k++) {
+        a += (rand() - 0.5) * 0.85;
+        px += Math.cos(a) * (18 + rand() * 26);
+        py += Math.sin(a) * (18 + rand() * 26);
+        ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+  } else if (kind === 'lava') {
+    for (let i = 0; i < 20; i++) {
+      let px = rand() * size, py = rand() * size, a = rand() * Math.PI * 2;
+      const glowing = i < 7;
+      ctx.strokeStyle = glowing ? 'rgba(255,115,38,0.28)' : 'rgba(0,0,0,0.3)';
+      ctx.lineWidth = glowing ? 2.2 : 1.3;
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      for (let k = 0; k < 6; k++) {
+        a += (rand() - 0.5) * 1.05;
+        px += Math.cos(a) * (18 + rand() * 28);
+        py += Math.sin(a) * (18 + rand() * 28);
+        ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+  } else if (kind === 'grass') {
+    // Subtle terrain contour mottling & rocky outcrops
+    for (let i = 0; i < 42; i++) {
+      const x = rand() * size, y = rand() * size, rx = 10 + rand() * 34;
+      ctx.fillStyle = i % 2 ? 'rgba(20,45,18,0.09)' : 'rgba(180,210,120,0.07)';
+      ctx.beginPath();
+      ctx.ellipse(x, y, rx, rx * (0.55 + rand() * 0.45), rand() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (kind === 'ruin') {
+    // Subtle ancient weathered geometric masonry lines etched in the ground
+    ctx.strokeStyle = 'rgba(180,165,220,0.12)';
+    ctx.lineWidth = 1.2;
+    for (let i = 0; i < 16; i++) {
+      const x = rand() * size, y = rand() * size, w = 24 + rand() * 72, h = 24 + rand() * 72;
+      ctx.strokeRect(x, y, w, h);
     }
   }
-  if (yard.mode && yard.cursor) {
-    const { id } = yard.mode, [w, h] = logistics.footprints[id];
-    const x = yard.cursor.x - Math.floor((w - 1) / 2), y = yard.cursor.y - Math.floor((h - 1) / 2);
-    const reason = logistics.canPlace(state, id, x, y);
-    yard.mode.x = x; yard.mode.y = y; yard.mode.reason = reason;
-    items.push({ key: x + y + (w + h) / 2 + .02, kind: 'ghost', draw: () => drawGhost(id, x, y, w, h, reason) });
+
+  // Subtle surface craters & scattered boulders for solid rocky/dust/iron/lava/toxic worlds
+  if (!isWater && kind !== 'grass') {
+    const craters = kind === 'dust' ? 22 : kind === 'rock' ? 14 : 8;
+    for (let i = 0; i < craters; i++) {
+      const x = rand() * size, y = rand() * size, rad = 6 + rand() * 24;
+      ctx.fillStyle = 'rgba(0,0,0,0.13)';
+      ctx.beginPath();
+      ctx.arc(x, y, rad, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.09)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(x + 1, y + 1, rad, Math.PI * 0.9, Math.PI * 1.85);
+      ctx.stroke();
+    }
   }
-  return items.sort((a, b) => a.key - b.key);
-}
-function drawLink(x, y, axis, power) {
-  const ctx = yard.ctx;
-  if (power) {
-    const a = axis === 'x' ? [x - .25, y, .12] : [x, y - .25, .12], b = axis === 'x' ? [x + .25, y, .12] : [x, y + .25, .12];
-    line3([a, b], '#3a2c1e', 4); line3([a, b], '#e0a040', 1.5);
-    const k = (yard.t * 1.5) % 1;
-    light(lerp(a[0], b[0], k), lerp(a[1], b[1], k), .14, '#ffcf6a', .12, .9);
-    return;
+  if (!isWater) {
+    // Tiny scattered surface pebbles/outcrops for scale
+    for (let i = 0; i < 140; i++) {
+      const x = rand() * size, y = rand() * size, s = 1 + rand() * 2.4;
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.16)';
+      ctx.beginPath();
+      ctx.arc(x, y, s, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
-  const len = .5, wid = .22;
-  const bx = axis === 'x' ? x - len / 2 : x - wid / 2, by = axis === 'x' ? y - wid / 2 : y - len / 2;
-  box(bx, by, 0, axis === 'x' ? len : wid, axis === 'x' ? wid : len, .14, { tint: '#4a4f57', topDecor: (c, w, h) => {
-    c.fillStyle = '#23262b'; c.fillRect(0, 0, w, h);
-    const offset = (yard.t * 18) % 8;
-    c.fillStyle = '#e6b43c';
-    if (axis === 'x') for (let u = -8 + offset; u < w; u += 8) c.fillRect(u, h * .3, 3, h * .4);
-    else for (let v = -8 + offset; v < h; v += 8) c.fillRect(w * .3, v, w * .4, 3);
-  } });
-  ctx.globalAlpha = 1;
-}
-function drawGhost(id, x, y, w, h, reason) {
-  const ctx = yard.ctx;
-  polygon([P(x, y), P(x + w, y), P(x + w, y + h), P(x, y + h)], reason ? 'rgba(255,80,60,.32)' : 'rgba(110,255,160,.28)', reason ? '#ff6a50' : '#7dffa8', 1.6);
-  ctx.save(); ctx.globalAlpha = .62;
-  const [ox, oy] = P(x, y); ctx.translate(ox, oy);
-  designs[id]({ id, x, y, w, h, level: 1, job: false, progress: 0, stock: 0, docked: false });
   ctx.restore();
 }
-function drawGround(look, home) {
-  const ctx = yard.ctx, { cols, rows } = logistics.plotOf(state), E = 18;
-  const water = look.kind === 'water';
-  const ground = water ? ctx.createPattern(waterTexture(look), 'repeat') : ctx.createPattern(terrainTexture(look, home.planet + '/' + home.world), 'repeat');
-  const drift = water && !reducedMotion() ? (yard.t * 3) % 128 : 0;
-  quadTex(P(-E, -E), VX, VY, cols + E * 2, rows + E * 2, ground, null);
-  if (drift) quadTex(P(-E + drift / TEX, -E), VX, VY, cols + E * 2, rows + E * 2, ground, 'rgba(255,255,255,.03)');
-  if (water) {
-    box(-.2, -.2, -.45, cols + .4, rows + .4, .45, { fill: pattern('metal', '#6c747c'), top: 'deck' });
-  } else {
-    quadTex(P(0, 0), VX, VY, cols, rows, 'rgba(255,255,255,.035)', null, (c, w, h) => {
-      c.strokeStyle = 'rgba(255,255,255,.07)'; c.lineWidth = 1;
-      for (let i = 0; i <= cols; i++) { c.beginPath(); c.moveTo(i * TEX, 0); c.lineTo(i * TEX, h); c.stroke(); }
-      for (let j = 0; j <= rows; j++) { c.beginPath(); c.moveTo(0, j * TEX); c.lineTo(w, j * TEX); c.stroke(); }
-    });
-    for (const [x, y, w, d] of [[-.15, -.15, cols + .3, .15], [-.15, rows, cols + .3, .15], [-.15, 0, .15, rows], [cols, 0, .15, rows]])
-      box(x, y, 0, w, d, .08, { tex: 'concrete', top: 'concrete' });
-  }
-  // Foundations under every placed facility.
-  for (const area of logistics.layout(state)) box(area.x + .04, area.y + .04, 0, area.w - .08, area.h - .08, .04, { tex: 'concrete', top: 'concrete', topShade: 'rgba(0,0,0,.12)' });
-  for (const [x, y] of [[0, 0], [cols, 0], [0, rows], [cols, rows], [cols / 2, 0], [cols / 2, rows], [0, rows / 2], [cols, rows / 2]]) {
-    line3([[x, y, 0], [x, y, .5]], '#3c4048', 1.4);
-    light(x, y, .52, '#ffd27a', .18, .55 + .25 * Math.sin(yard.t * 1.3 + x + y));
-  }
-}
-function drawBackdrop(look, w, h) {
-  const ctx = yard.ctx;
-  const sky = ctx.createLinearGradient(0, 0, 0, h);
-  sky.addColorStop(0, look.sky[0]); sky.addColorStop(1, look.sky[1]);
-  ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h);
-  const r = seeded('stars');
-  ctx.fillStyle = 'rgba(255,255,255,.6)';
-  for (let i = 0; i < 90; i++) ctx.fillRect(r() * w, r() * h * .45, r() < .1 ? 2 : 1, r() < .1 ? 2 : 1);
-  const ridge = seeded('ridge/' + look.ground[1]);
-  ctx.fillStyle = rgbStr(mixRgb(hexRgb(look.sky[1]), [0, 0, 0], .45));
-  ctx.beginPath(); ctx.moveTo(0, h);
-  let y = h * .3;
-  for (let x = 0; x <= w + 20; x += 20) { y = Math.max(h * .16, Math.min(h * .42, y + (ridge() - .5) * 26)); ctx.lineTo(x, y); }
-  ctx.lineTo(w, h); ctx.closePath(); ctx.fill();
-}
-function drawParticles(dt) {
-  const ctx = yard.ctx;
-  for (const p of yard.particles) {
-    p.age += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.vz *= .995;
-    const k = p.age / p.life, [sx, sy] = P(p.x, p.y, p.z), r = (p.size + k * .5) * TW * .5;
-    const steam = p.kind === 'steam';
-    const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, r);
-    g.addColorStop(0, steam ? 'rgba(235,240,245,' + (1 - k) * .4 + ')' : 'rgba(70,66,62,' + (1 - k) * .45 + ')');
-    g.addColorStop(1, 'rgba(70,66,62,0)');
-    ctx.fillStyle = g; ctx.fillRect(sx - r, sy - r, r * 2, r * 2);
-  }
-  yard.particles = yard.particles.filter(p => p.age < p.life).slice(-260);
-}
-function drawHighlights() {
-  const ctx = yard.ctx;
-  const outline = (area, color, dash) => {
-    ctx.save(); ctx.setLineDash(dash ? [6, 4] : []); ctx.lineDashOffset = -yard.t * 18;
-    polygon([P(area.x, area.y, .05), P(area.x + area.w, area.y, .05), P(area.x + area.w, area.y + area.h, .05), P(area.x, area.y + area.h, .05)], null, color, 1.8);
-    ctx.restore();
-  };
-  const placed = logistics.layout(state);
-  if (yard.hover && !yard.mode) { const area = placed.find(a => a.id === yard.hover); if (area) outline(area, 'rgba(255,255,255,.45)'); }
-  if (!yard.mode) { const area = placed.find(a => a.id === yard.selected); if (area) outline(area, '#ffc68c', true); }
-  if (yard.focusRing && yard.cursor && !yard.mode) polygon([P(yard.cursor.x, yard.cursor.y, .06), P(yard.cursor.x + 1, yard.cursor.y, .06), P(yard.cursor.x + 1, yard.cursor.y + 1, .06), P(yard.cursor.x, yard.cursor.y + 1, .06)], 'rgba(159,186,255,.25)', '#9fbaff', 1.4);
-}
-function drawLabels() {
-  const ctx = yard.ctx, placed = logistics.layout(state), zoom = yard.camera.zoom;
-  for (const id of new Set([yard.hover, yard.selected].filter(Boolean))) {
-    const area = placed.find(a => a.id === id);
-    if (!area || yard.mode) continue;
-    const name = area.site ? logistics.buildings[id].name + ' · building' : logistics.buildings[id].name;
-    const [x, y] = P(area.x + area.w / 2, area.y + area.h / 2, (facilityHeight[id] || 1) + .35);
-    ctx.font = '600 ' + 12 / zoom + 'px system-ui, sans-serif'; ctx.textAlign = 'center';
-    const width = ctx.measureText(name).width + 14 / zoom;
-    ctx.fillStyle = 'rgba(10,15,26,.82)'; ctx.fillRect(x - width / 2, y - 11 / zoom, width, 18 / zoom);
-    ctx.strokeStyle = id === yard.selected ? '#ffc68c' : 'rgba(255,255,255,.35)'; ctx.lineWidth = 1 / zoom; ctx.strokeRect(x - width / 2, y - 11 / zoom, width, 18 / zoom);
-    ctx.fillStyle = '#f2f2fa'; ctx.fillText(name, x, y + 2 / zoom);
-  }
-}
-function fitCamera() {
-  const { cols, rows } = logistics.plotOf(state), w = yard.canvas.clientWidth, h = yard.canvas.clientHeight;
-  const corners = [P(0, 0, 2.6), P(cols, 0), P(0, rows), P(cols, rows)];
-  const minX = Math.min(...corners.map(c => c[0])), maxX = Math.max(...corners.map(c => c[0]));
-  const minY = Math.min(...corners.map(c => c[1])) - 30, maxY = Math.max(...corners.map(c => c[1])) + 20;
-  const zoom = Math.min(w / (maxX - minX), h / (maxY - minY)) * .94;
-  yard.camera = { zoom, x: w / 2 - (minX + maxX) / 2 * zoom, y: h / 2 - (minY + maxY) / 2 * zoom };
-}
-function drawYard(now) {
-  const canvas = yard.canvas;
-  if (!canvas || !state.home) return;
-  const w = canvas.clientWidth, h = canvas.clientHeight;
-  if (!w || !h) return;
-  const dpr = Math.min(2, devicePixelRatio || 1);
-  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
-    if (!yard.userCamera) yard.camera = null;
-  }
-  yard.dpr = dpr;
-  if (!yard.camera) fitCamera();
-  const dt = Math.min(.1, (now - (yard.last || now)) / 1000);
-  yard.last = now; yard.dt = dt;
-  if (!reducedMotion()) yard.t += dt;
-  const ctx = yard.ctx, look = lookFor(state.home), cam = yard.camera;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  drawBackdrop(look, w, h);
-  ctx.setTransform(dpr * cam.zoom, 0, 0, dpr * cam.zoom, dpr * cam.x, dpr * cam.y);
-  drawGround(look, state.home);
-  const items = sceneItems();
-  yard.picks = [];
-  for (const item of items) {
-    ctx.save();
-    if (item.kind === 'facility' || item.kind === 'rock') {
-      const area = item.area;
-      if (area) { const [ox, oy] = P(area.x, area.y); ctx.translate(ox, oy); ctx.globalAlpha = item.alpha; yard.picks.push(area); }
-    }
-    item.draw();
-    ctx.restore();
-  }
-  drawParticles(dt);
-  drawHighlights();
-  drawLabels();
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const vignette = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * .35, w / 2, h / 2, Math.max(w, h) * .75);
-  vignette.addColorStop(0, 'rgba(0,0,0,0)'); vignette.addColorStop(1, 'rgba(0,0,0,.45)');
-  ctx.fillStyle = vignette; ctx.fillRect(0, 0, w, h);
-}
-function yardLoop(now) {
-  if (!yard.canvas?.isConnected || view !== 'homebase' || !['factory', 'clan'].includes(baseView) || document.hidden) { yard.running = false; return; }
-  withYardState(() => {
-    drawYard(now);
-    if (now - (yard.lastMeters || 0) > 500) { yard.lastMeters = now; updateYardMeters(); }
-  });
-  requestAnimationFrame(yardLoop);
-}
-function startYard() {
-  if (yard.running) return;
-  yard.running = true; yard.last = performance.now();
-  requestAnimationFrame(yardLoop);
-}
-document.addEventListener('visibilitychange', () => { if (!document.hidden && view === 'homebase') startYard(); });
 
-// ---------- Interaction ----------
-function sceneFromScreen(sx, sy) { const c = yard.camera; return [(sx - c.x) / c.zoom, (sy - c.y) / c.zoom]; }
-function tileAt(sx, sy) {
-  const [X, Y] = sceneFromScreen(sx, sy), a = X / (TW / 2), b = Y / (TH / 2);
-  return { x: Math.floor((a + b) / 2), y: Math.floor((b - a) / 2) };
-}
-function hull(points) {
-  const pts = points.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-  const lower = [], upper = [];
-  for (const p of pts) { while (lower.length >= 2 && cross(lower.at(-2), lower.at(-1), p) <= 0) lower.pop(); lower.push(p); }
-  for (const p of pts.reverse()) { while (upper.length >= 2 && cross(upper.at(-2), upper.at(-1), p) <= 0) upper.pop(); upper.push(p); }
-  return lower.slice(0, -1).concat(upper.slice(0, -1));
-}
-function inside(poly, x, y) {
-  let hit = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [xi, yi] = poly[i], [xj, yj] = poly[j];
-    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) hit = !hit;
+function buildLandingPatch(worldType, planetKey, site, size = 1024, cropHalf = 48) {
+  const resolved = resolveWorldType(worldType);
+  const [u, v] = clampSiteDisk(site.u, site.v);
+  const cacheKey = resolved + '|' + (planetKey || 'world') + '|' + u.toFixed(3) + ',' + v.toFixed(3) + '|' + size + '|' + cropHalf + '|' + (site.water ? 1 : 0);
+  if (landingPatchCache.has(cacheKey)) return landingPatchCache.get(cacheKey);
+  if (landingPatchCache.size > 14) {
+    const firstKey = landingPatchCache.keys().next().value;
+    landingPatchCache.delete(firstKey);
   }
-  return hit;
+
+  const flat = planetFlatSurface(resolved, planetKey);
+  const [c, ctx] = surface(size);
+  const cx = 256 + u * 256;
+  const cy = 256 + v * 256;
+
+  // Keep source crop well inside the planet circle (radius 256)
+  const maxOffset = Math.max(8, 250 - cropHalf);
+  const dist = Math.hypot(cx - 256, cy - 256);
+  let scx = cx, scy = cy;
+  if (dist > maxOffset) {
+    scx = 256 + ((cx - 256) / dist) * maxOffset;
+    scy = 256 + ((cy - 256) / dist) * maxOffset;
+  }
+
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(flat, scx - cropHalf, scy - cropHalf, cropHalf * 2, cropHalf * 2, 0, 0, size, size);
+
+  paintMicroRelief(ctx, size, resolved, cacheKey, Boolean(site.water));
+
+  // Very gentle edge vignette (only at outermost 8%) to keep colony focus natural
+  const vig = ctx.createRadialGradient(size / 2, size / 2, size * 0.34, size / 2, size / 2, size * 0.72);
+  vig.addColorStop(0, 'rgba(0,0,0,0)');
+  vig.addColorStop(1, 'rgba(0,0,0,0.22)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, size, size);
+
+  landingPatchCache.set(cacheKey, c);
+  return c;
 }
+
+// ---------- Colony coordinate helpers (orthographic top-down) ----------
+function plotMetrics() {
+  const plot = logistics.plotOf(state);
+  return { cols: plot.cols, rows: plot.rows, w: plot.cols * TILE, h: plot.rows * TILE };
+}
+
+function fitCamera(canvas) {
+  const { w, h } = plotMetrics();
+  const cw = canvas.clientWidth || 720, ch = canvas.clientHeight || 480;
+  const pad = 44;
+  const zoom = clamp(Math.min((cw - pad * 2) / w, (ch - pad * 2) / h), 0.42, 1.55);
+  return { zoom, x: (cw - w * zoom) / 2, y: (ch - h * zoom) / 2 };
+}
+
+function sceneFromScreen(sx, sy) {
+  const cam = yard.camera || fitCamera(yard.canvas);
+  return [(sx - cam.x) / cam.zoom, (sy - cam.y) / cam.zoom];
+}
+
+function tileAt(sx, sy) {
+  const [X, Y] = sceneFromScreen(sx, sy);
+  return { x: Math.floor(X / TILE), y: Math.floor(Y / TILE) };
+}
+
 function facilityAt(sx, sy) {
   const [X, Y] = sceneFromScreen(sx, sy);
-  for (const area of yard.picks.slice().reverse()) {
-    const h = facilityHeight[area.id] || 1;
-    const corners = [];
-    for (const [x, y] of [[area.x, area.y], [area.x + area.w, area.y], [area.x, area.y + area.h], [area.x + area.w, area.y + area.h]])
-      for (const z of [0, h]) corners.push(P(x, y, z));
-    if (inside(hull(corners), X, Y)) return area.id;
+  const layout = logistics.layout(state);
+  for (let i = layout.length - 1; i >= 0; i--) {
+    const a = layout[i];
+    if (X >= a.x * TILE && X <= (a.x + a.w) * TILE && Y >= a.y * TILE && Y <= (a.y + a.h) * TILE) {
+      return a.id;
+    }
   }
   return null;
 }
+
+function jobProgress(lane) {
+  const job = state.home.jobs[lane];
+  if (!job) return null;
+  const now = Date.now(), span = Math.max(1, job.endsAt - job.startedAt);
+  return { job, progress: clamp01((now - job.startedAt) / span), remaining: Math.max(0, job.endsAt - now) };
+}
+
+function facilityBusy(id) {
+  if (state.home.jobs.construction?.id === id) return 'construction';
+  if (state.home.jobs[id]) return id;
+  return null;
+}
+
+function activeShipImage() {
+  if (typeof shipOverheadArt !== 'function') return null;
+  const src = shipOverheadArt(state);
+  if (src && src !== yard.shipSrc) {
+    yard.shipSrc = src;
+    const img = new Image();
+    img.onload = () => {
+      yard.shipImg = img;
+      if (yard.canvas?.isConnected) withYardState(() => drawYard(performance.now()));
+    };
+    img.src = src;
+  }
+  return yard.shipImg;
+}
+
+function placementState() {
+  if (!yard.mode) return null;
+  const { kind, id } = yard.mode;
+  const [w, h] = logistics.footprints[id];
+  const plot = logistics.plotOf(state);
+  const cur = yard.cursor || { x: Math.floor(plot.cols / 2), y: Math.floor(plot.rows / 2) };
+  const x = clamp(cur.x - Math.floor(w / 2), 0, plot.cols - w);
+  const y = clamp(cur.y - Math.floor(h / 2), 0, plot.rows - h);
+  const reason = logistics.canPlace(state, id, x, y) || (kind === 'build' ? logistics.buildingQuote(state, id) : '');
+  yard.mode.x = x;
+  yard.mode.y = y;
+  yard.mode.reason = reason;
+  return { id, kind, x, y, w, h, reason };
+}
+
+// ---------- Drawing helpers ----------
+function roundedRectPath(ctx, x, y, w, h, r) {
+  const rad = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.lineTo(x + w - rad, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+  ctx.lineTo(x + w, y + h - rad);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+  ctx.lineTo(x + rad, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+  ctx.lineTo(x, y + rad);
+  ctx.quadraticCurveTo(x, y, x + rad, y);
+  ctx.closePath();
+}
+
+function drawPlotGround(ctx, cw, ch, cam, home, site) {
+  const { cols, rows, w, h } = plotMetrics();
+  // Wider planet texture patch covers the plot plus generous surrounding planet terrain
+  const worldSpan = Math.max(w, h) * 2.25;
+  const patch = buildLandingPatch(home.world, home.planet, site, 1024, 52);
+  const backdrop = buildLandingPatch(home.world, home.planet, site, 512, 104);
+
+  // Fill entire viewport with wide planet backdrop so panning/zooming never shows a black void
+  ctx.save();
+  const baseScale = Math.max(cw, ch) * 1.4;
+  ctx.drawImage(backdrop, (cw - baseScale) / 2, (ch - baseScale) / 2, baseScale, baseScale);
+  ctx.restore();
+
+  // Draw zoomed, crisp planet surface texture in scene coordinates centered on the colony plot
+  ctx.save();
+  ctx.translate(cam.x, cam.y);
+  ctx.scale(cam.zoom, cam.zoom);
+
+  const px = (w - worldSpan) / 2;
+  const py = (h - worldSpan) / 2;
+  ctx.drawImage(patch, px, py, worldSpan, worldSpan);
+
+  // Animated subtle water shimmer if landed on ocean/water
+  if (site.water && !reducedMotion()) {
+    ctx.save();
+    ctx.globalAlpha = 0.09;
+    ctx.strokeStyle = '#c8f0ff';
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i < 16; i++) {
+      const wy = ((i * 73 + yard.t * 9) % (h + 240)) - 120;
+      const wx = ((i * 191) % (w + 220)) - 110 + Math.sin(yard.t * 0.7 + i) * 14;
+      ctx.beginPath();
+      ctx.moveTo(wx, wy);
+      ctx.quadraticCurveTo(wx + 34, wy - 4, wx + 68, wy);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Subtle surveyed colony perimeter & tile hairlines directly on the planet texture
+  const showStrongGrid = Boolean(yard.mode || yard.menu);
+  ctx.save();
+  ctx.strokeStyle = showStrongGrid ? 'rgba(235,214,165,0.28)' : 'rgba(255,255,255,0.11)';
+  ctx.lineWidth = showStrongGrid ? 1.15 : 0.85;
+  for (let c = 0; c <= cols; c++) {
+    ctx.beginPath();
+    ctx.moveTo(c * TILE, 0);
+    ctx.lineTo(c * TILE, h);
+    ctx.stroke();
+  }
+  for (let r = 0; r <= rows; r++) {
+    ctx.beginPath();
+    ctx.moveTo(0, r * TILE);
+    ctx.lineTo(w, r * TILE);
+    ctx.stroke();
+  }
+
+  // Survey perimeter frame with corner stakes
+  ctx.strokeStyle = showStrongGrid ? 'rgba(244,185,90,0.72)' : 'rgba(235,220,185,0.34)';
+  ctx.lineWidth = showStrongGrid ? 1.8 : 1.25;
+  ctx.setLineDash([8, 6]);
+  ctx.strokeRect(-3, -3, w + 6, h + 6);
+  ctx.setLineDash([]);
+
+  // Corner survey beacon posts
+  const corners = [[0, 0], [w, 0], [w, h], [0, h]];
+  const pulse = 0.55 + 0.45 * Math.sin(yard.t * 2.4);
+  for (const [cx, cy] of corners) {
+    ctx.fillStyle = 'rgba(12,16,24,0.72)';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(246,192,98,' + (0.55 + 0.4 * pulse).toFixed(2) + ')';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 2.3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  return { cols, rows, w, h };
+}
+
+function drawSynergyLinks(ctx, layout, isWater) {
+  const seen = new Set();
+  const byId = new Map(layout.map(a => [a.id, a]));
+  const pulsePhase = (yard.t * 0.75) % 1;
+
+  for (const a of layout) {
+    const partners = logistics.links(state, a.id) || [];
+    for (const pid of partners) {
+      const key = a.id < pid ? a.id + ':' + pid : pid + ':' + a.id;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const b = byId.get(pid);
+      if (!b) continue;
+
+      const ax = (a.x + a.w / 2) * TILE, ay = (a.y + a.h / 2) * TILE;
+      const bx = (b.x + b.w / 2) * TILE, by = (b.y + b.h / 2) * TILE;
+
+      // Industrial conduit / marine catwalk bridge between touching partners
+      ctx.save();
+      ctx.strokeStyle = isWater ? 'rgba(34,46,56,0.92)' : 'rgba(24,28,36,0.76)';
+      ctx.lineWidth = isWater ? 11 : 7;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(130,224,198,0.68)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+
+      if (!reducedMotion()) {
+        const px = lerp(ax, bx, pulsePhase), py = lerp(ay, by, pulsePhase);
+        ctx.fillStyle = '#c8fff0';
+        ctx.beginPath();
+        ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+}
+
+// Architectural scale profiles relative to each facility's tile footprint so starship megastructures
+// (Shipyard, Hangar, Personal Dock) tower over compact relays, sensors, and support buildings.
+const facilityProfiles = {
+  // Tier 1: Starship megastructures (3x3 / 3x2)
+  shipyard: { wRatio: 1.02, hRatio: 1.02, padMargin: 3, yShift: 0, fullPad: true },
+  dock:     { wRatio: 0.94, hRatio: 0.94, padMargin: 4, yShift: 0, fullPad: true },
+  garage:   { wRatio: 1.00, hRatio: 1.24, padMargin: 3, yShift: -12, tierBoost: 0.035, fullPad: true },
+  // Tier 2: Heavy industrial (3x2 / 2x2)
+  factory:  { wRatio: 0.88, hRatio: 1.06, padMargin: 4, yShift: -4, fullPad: true },
+  trade:    { wRatio: 0.84, hRatio: 0.84, padMargin: 6, yShift: 0 },
+  atmos:    { wRatio: 0.80, hRatio: 0.80, padMargin: 6, yShift: 0 },
+  refinery: { wRatio: 0.78, hRatio: 0.78, padMargin: 6, yShift: 0 },
+  rig:      { wRatio: 0.78, hRatio: 0.78, padMargin: 6, yShift: 0 },
+  power:    { wRatio: 0.74, hRatio: 0.74, padMargin: 6, yShift: 0 },
+  drill:    { wRatio: 0.74, hRatio: 0.74, padMargin: 6, yShift: 0 },
+  // Tier 3: Mid-size science & logistics (2x2)
+  lab:      { wRatio: 0.72, hRatio: 0.72, padMargin: 6, yShift: 0 },
+  depot:    { wRatio: 0.70, hRatio: 0.70, padMargin: 6, yShift: 0 },
+  // Tier 4: Compact sensors, shields, defenses & relays (2x2 footprint, compact pad)
+  scanner:  { wRatio: 0.64, hRatio: 0.64, padMargin: 6, yShift: 0 },
+  shield:   { wRatio: 0.62, hRatio: 0.62, padMargin: 6, yShift: 0 },
+  turrets:  { wRatio: 0.60, hRatio: 0.60, padMargin: 6, yShift: 0 },
+  beacon:   { wRatio: 0.54, hRatio: 0.54, padMargin: 6, yShift: 0 },
+};
+
+function facilityVisual(area, tier = 1) {
+  const x = area.x * TILE, y = area.y * TILE, w = area.w * TILE, h = area.h * TILE;
+  const cx = x + w / 2, cy = y + h / 2;
+  const prof = facilityProfiles[area.id] || { wRatio: 0.76, hRatio: 0.76, padMargin: 6, yShift: 0 };
+  const boost = 1 + Math.max(0, (tier || 1) - 1) * (prof.tierBoost || 0);
+  const dw = w * prof.wRatio * boost;
+  const dh = h * prof.hRatio * boost;
+  const sx = cx - dw / 2;
+  const sy = cy + (prof.yShift || 0) - dh / 2;
+
+  let padX, padY, padW, padH;
+  if (prof.fullPad) {
+    const m = prof.padMargin ?? 4;
+    padX = x + m;
+    padY = y + m;
+    padW = w - m * 2;
+    padH = h - m * 2;
+  } else {
+    const m = prof.padMargin ?? 6;
+    padW = Math.min(w - 6, dw + m * 2);
+    padH = Math.min(h - 6, dh + m * 2);
+    padX = cx - padW / 2;
+    padY = cy - padH / 2;
+  }
+  return { x, y, w, h, cx, cy, dw, dh, sx, sy, padX, padY, padW, padH };
+}
+
+function drawFacilityFoundation(ctx, area, vis, isWater) {
+  const { padX: x, padY: y, padW: w, padH: h } = vis;
+
+  ctx.save();
+  if (isWater) {
+    // Offshore marine platform with dark water shadow & corner pilings
+    ctx.fillStyle = 'rgba(4,14,22,0.48)';
+    roundedRectPath(ctx, x + 5, y + 7, w, h, 9);
+    ctx.fill();
+
+    // Subtle concentric water wake around platform
+    if (!reducedMotion()) {
+      const wave = (yard.t * 0.45 + (area.x + area.y) * 0.17) % 1;
+      ctx.strokeStyle = 'rgba(195,240,255,' + ((1 - wave) * 0.24).toFixed(3) + ')';
+      ctx.lineWidth = 1.4;
+      roundedRectPath(ctx, x - wave * 11, y - wave * 11, w + wave * 22, h + wave * 22, 11);
+      ctx.stroke();
+    }
+
+    // Steel marine deck
+    const deck = ctx.createLinearGradient(x, y, x + w, y + h);
+    deck.addColorStop(0, '#36434e');
+    deck.addColorStop(1, '#202a33');
+    ctx.fillStyle = deck;
+    roundedRectPath(ctx, x, y, w, h, 8);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(165,205,220,0.4)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Corner buoyant pylons
+    const pylons = [
+      [x + 6, y + 6],
+      [x + w - 6, y + 6],
+      [x + 6, y + h - 6],
+      [x + w - 6, y + h - 6],
+    ];
+    for (const [px, py] of pylons) {
+      ctx.fillStyle = '#4e5f6d';
+      ctx.beginPath();
+      ctx.arc(px, py, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f2b857';
+      ctx.beginPath();
+      ctx.arc(px, py, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else {
+    // Graded concrete / compacted surface pad blending softly into planet terrain
+    ctx.fillStyle = 'rgba(0,0,0,0.34)';
+    roundedRectPath(ctx, x + 5, y + 7, w, h, 8);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(26,30,36,0.44)';
+    roundedRectPath(ctx, x, y, w, h, 7);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawProceduralFallback(ctx, area, vis) {
+  const x = vis.sx + 4, y = vis.sy + 4;
+  const w = vis.dw - 8, h = vis.dh - 8;
+  const accent = equipmentPaint[area.id] || '#c7b48c';
+  ctx.save();
+  ctx.fillStyle = '#252c36';
+  roundedRectPath(ctx, x, y, w, h, 8);
+  ctx.fill();
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = accent;
+  ctx.globalAlpha = 0.25;
+  ctx.fillRect(x + 8, y + 8, w - 16, h - 16);
+  ctx.restore();
+}
+
+function drawFacility(ctx, area, isWater) {
+  const tier = logistics.level(state, area.id);
+  const vis = facilityVisual(area, tier);
+  const { cx, cy, dw, dh, sx, sy, padX, padY, padW, padH } = vis;
+  const busy = facilityBusy(area.id);
+  const building = busy === 'construction';
+  const selected = yard.selected === area.id && !yard.mode;
+  const hovered = yard.hover === area.id && !yard.mode;
+
+  drawFacilityFoundation(ctx, area, vis, isWater);
+
+  // Subtle expanded apron bay markers for upgraded multi-bay Hangars (Lv 2-4)
+  if (area.id === 'garage' && tier >= 2) {
+    ctx.save();
+    const bays = Math.min(4, tier);
+    ctx.fillStyle = 'rgba(242,184,87,0.48)';
+    for (let i = 0; i < bays; i++) {
+      const oy = padY + padH - 12 - i * 11;
+      ctx.fillRect(padX + 6, oy, 8, 3);
+      ctx.fillRect(padX + padW - 14, oy, 8, 3);
+    }
+    ctx.restore();
+  }
+
+  // Draw crisp orthographic top-down facility sprite using architectural scale profile
+  const sprite = getFacilitySprite(area.id);
+  const movingThis = yard.mode?.kind === 'move' && yard.mode.id === area.id;
+  ctx.save();
+  if (movingThis) ctx.globalAlpha = 0.34;
+  else if (building && !tier) ctx.globalAlpha = 0.56;
+  if (sprite) {
+    ctx.shadowColor = 'rgba(0,0,0,0.48)';
+    ctx.shadowBlur = 11;
+    ctx.shadowOffsetX = 4;
+    ctx.shadowOffsetY = 6;
+    ctx.drawImage(sprite, sx, sy, dw, dh);
+    ctx.shadowColor = 'transparent';
+  } else {
+    drawProceduralFallback(ctx, area, vis);
+  }
+  ctx.restore();
+
+  // Special live overlays per facility
+  if (area.id === 'dock' && tier > 0) {
+    // Approach beacon pulses aligned with the 4 octagonal pad corner lamps
+    const blink = 0.45 + 0.55 * Math.sin(yard.t * 3.2);
+    const insetB = 12;
+    ctx.save();
+    for (const [bx, by] of [
+      [sx + insetB, sy + insetB], [sx + dw - insetB, sy + insetB],
+      [sx + insetB, sy + dh - insetB], [sx + dw - insetB, sy + dh - insetB],
+    ]) {
+      ctx.fillStyle = 'rgba(255,198,96,' + blink.toFixed(2) + ')';
+      ctx.beginPath();
+      ctx.arc(bx, by, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Draw the player's overhead ship inside the circular landing ring (preserving natural aspect ratio)
+    const isDocked = yardOwner ? FrontierClan.landed(yardOwner, yardOwner.clan.base) : logistics.docked(state);
+    if (isDocked) {
+      const shipImg = activeShipImage();
+      if (shipImg && shipImg.naturalWidth && shipImg.naturalHeight) {
+        const sw = shipImg.naturalWidth, sh = shipImg.naturalHeight;
+        const maxDim = Math.min(dw, dh) * 0.46;
+        const scale = Math.min(maxDim / sw, maxDim / sh);
+        const shipW = sw * scale, shipH = sh * scale;
+        ctx.shadowColor = 'rgba(0,0,0,0.62)';
+        ctx.shadowBlur = 10;
+        ctx.shadowOffsetX = 4;
+        ctx.shadowOffsetY = 6;
+        ctx.drawImage(shipImg, cx - shipW / 2, cy + 5 - shipH / 2, shipW, shipH);
+        ctx.shadowColor = 'transparent';
+      }
+    }
+    ctx.restore();
+  }
+
+  if (area.id === 'scanner' && tier > 0 && !reducedMotion()) {
+    // Rotating radar sweep sized to match the dish
+    ctx.save();
+    const rad = Math.min(dw, dh) * 0.34;
+    const ang = yard.t * 1.45;
+    ctx.translate(cx, cy);
+    ctx.fillStyle = 'rgba(130,210,255,0.18)';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, rad, ang, ang + 0.72);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(160,228,255,0.58)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(ang + 0.72) * rad, Math.sin(ang + 0.72) * rad);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  if (area.id === 'beacon' && tier > 0 && !reducedMotion()) {
+    const wave = (yard.t * 0.55) % 1;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(140,240,210,' + ((1 - wave) * 0.55).toFixed(3) + ')';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 8 + wave * Math.min(dw, dh) * 0.68, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  if (area.id === 'shield' && tier > 0) {
+    const glow = 0.16 + 0.08 * Math.sin(yard.t * 2.1);
+    const rad = Math.min(dw, dh) * 0.56;
+    ctx.save();
+    const grad = ctx.createRadialGradient(cx, cy, 6, cx, cy, rad);
+    grad.addColorStop(0, 'rgba(135,195,255,0.02)');
+    grad.addColorStop(0.75, 'rgba(135,195,255,' + glow.toFixed(3) + ')');
+    grad.addColorStop(1, 'rgba(170,225,255,0.34)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Tight visual bounding box (hugs scaled pad & any overhanging roof)
+  const bx0 = Math.min(padX, sx) - 3;
+  const by0 = Math.min(padY, sy) - 3;
+  const bx1 = Math.max(padX + padW, sx + dw) + 3;
+  const by1 = Math.max(padY + padH, sy + dh) + 3;
+  const bw = bx1 - bx0, bht = by1 - by0;
+
+  // Construction scaffolding overlay
+  if (building) {
+    ctx.save();
+    ctx.strokeStyle = '#f2b857';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([7, 5]);
+    roundedRectPath(ctx, bx0 + 2, by0 + 2, bw - 4, bht - 4, 6);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  // Selection or hover tactical corner brackets
+  if (selected || hovered) {
+    const col = selected ? '#f4c063' : 'rgba(235,242,255,0.78)';
+    const arm = 11;
+    ctx.save();
+    ctx.strokeStyle = col;
+    ctx.lineWidth = selected ? 2.5 : 1.8;
+    ctx.beginPath();
+    // TL
+    ctx.moveTo(bx0, by0 + arm); ctx.lineTo(bx0, by0); ctx.lineTo(bx0 + arm, by0);
+    // TR
+    ctx.moveTo(bx1 - arm, by0); ctx.lineTo(bx1, by0); ctx.lineTo(bx1, by0 + arm);
+    // BL
+    ctx.moveTo(bx0, by1 - arm); ctx.lineTo(bx0, by1); ctx.lineTo(bx0 + arm, by1);
+    // BR
+    ctx.moveTo(bx1 - arm, by1); ctx.lineTo(bx1, by1); ctx.lineTo(bx1, by1 - arm);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Compact legible nameplate + active job meter anchored cleanly to the building's base
+  const tag = buildingName(area.id) + (tier > 0 ? ' · ' + (area.id === 'trade' ? tier + 'B' : 'L' + tier) : ' · Building');
+  const job = busy ? jobProgress(busy) : null;
+
+  ctx.save();
+  ctx.font = '600 11px system-ui, -apple-system, sans-serif';
+  const tw = Math.ceil(ctx.measureText(tag).width) + 14;
+  const bh = job ? 23 : 17;
+  const tagX = cx - tw / 2;
+  const tagY = Math.max(padY + padH, sy + dh) - bh + 4;
+
+  ctx.fillStyle = selected ? 'rgba(18,24,34,0.92)' : 'rgba(10,14,22,0.82)';
+  roundedRectPath(ctx, tagX, tagY, tw, bh, 4);
+  ctx.fill();
+  ctx.strokeStyle = selected ? 'rgba(244,192,99,0.85)' : 'rgba(255,255,255,0.16)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  ctx.fillStyle = selected ? '#ffe6b0' : '#eef3fa';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillText(tag, cx, tagY + 3);
+
+  if (job) {
+    const barW = tw - 12, barX = tagX + 6, barY = tagY + 16;
+    ctx.fillStyle = 'rgba(255,255,255,0.16)';
+    ctx.fillRect(barX, barY, barW, 3);
+    ctx.fillStyle = building ? '#f2b857' : '#7ae2c5';
+    ctx.fillRect(barX, barY, Math.max(2, barW * job.progress), 3);
+  }
+  ctx.restore();
+}
+
+function drawPlacementGhost(ctx, ghost, layout) {
+  const vis = facilityVisual(ghost, logistics.level(state, ghost.id) || 1);
+  const { x, y, w, h, cx, cy, sx, sy, dw, dh } = vis;
+  const ok = !ghost.reason;
+
+  ctx.save();
+  ctx.fillStyle = ok ? 'rgba(92,222,175,0.22)' : 'rgba(255,104,92,0.26)';
+  roundedRectPath(ctx, x + 2, y + 2, w - 4, h - 4, 8);
+  ctx.fill();
+  ctx.strokeStyle = ok ? '#72e8be' : '#ff7b6b';
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+
+  const sprite = getFacilitySprite(ghost.id);
+  if (sprite) {
+    ctx.globalAlpha = 0.68;
+    ctx.drawImage(sprite, sx, sy, dw, dh);
+    ctx.globalAlpha = 1;
+  }
+
+  // Preview potential touching-partner synergy links when spot is valid
+  if (ok) {
+    const partners = logistics.synergies[ghost.id] || [];
+    for (const a of layout) {
+      if (a.id === ghost.id || !partners.includes(a.id)) continue;
+      const touchingX = (ghost.x + ghost.w === a.x || a.x + a.w === ghost.x) && ghost.y < a.y + a.h && a.y < ghost.y + ghost.h;
+      const touchingY = (ghost.y + ghost.h === a.y || a.y + a.h === ghost.y) && ghost.x < a.x + a.w && a.x < ghost.x + ghost.w;
+      if (touchingX || touchingY) {
+        ctx.strokeStyle = '#7ef5cb';
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo((a.x + a.w / 2) * TILE, (a.y + a.h / 2) * TILE);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+  }
+  ctx.restore();
+}
+
+function tickParticles(dt, layout) {
+  if (reducedMotion()) { yard.particles.length = 0; return; }
+  for (const a of layout) {
+    const busy = facilityBusy(a.id);
+    const emits = busy || ['power', 'refinery', 'atmos', 'drill'].includes(a.id);
+    if (!emits || Math.random() > dt * (busy ? 3.5 : 1.4)) continue;
+    const cx = (a.x + a.w * (0.35 + Math.random() * 0.3)) * TILE;
+    const cy = (a.y + a.h * (0.35 + Math.random() * 0.3)) * TILE;
+    yard.particles.push({
+      x: cx, y: cy,
+      vx: 6 + Math.random() * 10,
+      vy: -8 - Math.random() * 10,
+      age: 0,
+      life: 1.6 + Math.random() * 1.2,
+      r: busy === 'construction' ? 2.2 : 5 + Math.random() * 5,
+      kind: busy === 'construction' ? 'spark' : 'steam',
+    });
+  }
+  if (yard.particles.length > 75) yard.particles.splice(0, yard.particles.length - 75);
+  for (let i = yard.particles.length - 1; i >= 0; i--) {
+    const p = yard.particles[i];
+    p.age += dt;
+    if (p.age >= p.life) { yard.particles.splice(i, 1); continue; }
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+  }
+}
+
+function drawParticles(ctx) {
+  ctx.save();
+  for (const p of yard.particles) {
+    const k = p.age / p.life;
+    if (p.kind === 'spark') {
+      ctx.fillStyle = 'rgba(255,210,120,' + (1 - k).toFixed(2) + ')';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r * (1 - k * 0.5), 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = 'rgba(220,230,242,' + ((1 - k) * 0.24).toFixed(3) + ')';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r * (0.7 + k * 1.3), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+function drawYard(now) {
+  const canvas = yard.canvas;
+  if (!canvas?.isConnected || !state?.home) return;
+  const cw = canvas.clientWidth, ch = canvas.clientHeight;
+  if (!cw || !ch) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (canvas.width !== Math.round(cw * dpr) || canvas.height !== Math.round(ch * dpr)) {
+    canvas.width = Math.round(cw * dpr);
+    canvas.height = Math.round(ch * dpr);
+    yard.dpr = dpr;
+    if (!yard.userCamera) yard.camera = fitCamera(canvas);
+  }
+  if (!yard.camera) yard.camera = fitCamera(canvas);
+
+  const dt = Math.min(0.05, Math.max(0.001, (now - (yard.last || now)) / 1000));
+  yard.last = now;
+  yard.t += dt;
+
+  const ctx = yard.ctx;
+  const home = state.home;
+  const site = activeLandingSite(home);
+  const layout = logistics.layout(state);
+  const cam = yard.camera;
+
+  preloadFacilitySprites();
+  tickParticles(dt, layout);
+
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  // 1. Planet texture ground + survey boundary (leaves ctx translated/scaled in scene coords)
+  drawPlotGround(ctx, cw, ch, cam, home, site);
+
+  // 2. Touching-partner conduits & catwalks
+  drawSynergyLinks(ctx, layout, site.water);
+
+  // 3. Outpost facilities (top-down WebP sprites grounded on pads / offshore platforms, sorted top-to-bottom)
+  const orderedLayout = [...layout].sort((a, b) => (a.y + a.h) - (b.y + b.h) || a.x - b.x);
+  for (const area of orderedLayout) drawFacility(ctx, area, site.water);
+
+  // 4. Particles (steam / construction sparks)
+  drawParticles(ctx);
+
+  // 5. Placement ghost preview
+  const ghost = placementState();
+  if (ghost) drawPlacementGhost(ctx, ghost, layout);
+
+  // 6. Keyboard focus cursor
+  if (yard.focusRing && yard.cursor && !yard.mode) {
+    ctx.strokeStyle = '#8ec5ff';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(yard.cursor.x * TILE + 2, yard.cursor.y * TILE + 2, TILE - 4, TILE - 4);
+  }
+
+  ctx.restore();
+
+  // Subtle corner HUD telemetry overlay inside canvas (coordinates & terrain)
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const coordLabel = formatSiteCoords(site) + (site.terrain ? ' · ' + site.terrain : '');
+  ctx.font = '500 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+  const lw = Math.ceil(ctx.measureText(coordLabel).width) + 18;
+  ctx.fillStyle = 'rgba(8,12,20,0.74)';
+  roundedRectPath(ctx, 10, ch - 30, lw, 21, 5);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(232,239,250,0.92)';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(coordLabel, 19, ch - 19);
+  ctx.restore();
+
+  updateYardMeters();
+}
+
+function startYard() {
+  if (yard.running) return;
+  yard.running = true;
+  yard.last = performance.now();
+  const loop = now => {
+    if (!yard.canvas?.isConnected || view !== 'homebase') {
+      yard.running = false;
+      return;
+    }
+    withYardState(() => drawYard(now));
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+}
+
+// ---------- Canvas interaction ----------
 function activateTile(tile, facility) {
   if (yard.mode) {
     const { kind, id } = yard.mode;
     yard.cursor = tile;
-    sceneItems();
+    placementState();
     if (yard.mode.reason) { setYardNote(yard.mode.reason); return; }
     const prefix = yardOwner ? 'clan-' : '';
-    const command = kind === 'build' ? { type: prefix + 'base-build', target: id, x: yard.mode.x, y: yard.mode.y } : { type: prefix + 'base-place', target: id, x: yard.mode.x, y: yard.mode.y };
+    const command = kind === 'build'
+      ? { type: prefix + 'base-build', target: id, x: yard.mode.x, y: yard.mode.y }
+      : { type: prefix + 'base-place', target: id, x: yard.mode.x, y: yard.mode.y };
     queueMicrotask(() => change(command));
     return;
   }
+  const plot = logistics.plotOf(state);
   yard.selected = facility || yard.selected;
-  yard.menu = !facility && tile.x >= 0 && tile.y >= 0 && tile.x < logistics.plotOf(state).cols && tile.y < logistics.plotOf(state).rows && !logistics.layout(state).some(a => tile.x >= a.x && tile.x < a.x + a.w && tile.y >= a.y && tile.y < a.y + a.h) ? true : false;
+  yard.menu = !facility && tile.x >= 0 && tile.y >= 0 && tile.x < plot.cols && tile.y < plot.rows &&
+    !logistics.layout(state).some(a => tile.x >= a.x && tile.x < a.x + a.w && tile.y >= a.y && tile.y < a.y + a.h);
   if (facility) yard.menu = false;
   renderYardPanels();
 }
-function setYardNote(text) { const note = $('yard-note'); if (note) note.textContent = text; }
+
+function setYardNote(text) {
+  const note = $('yard-note');
+  if (note) note.textContent = text;
+}
+
 function bindYard(canvas) {
-  yard.canvas = canvas; yard.ctx = canvas.getContext('2d');
+  yard.canvas = canvas;
+  yard.ctx = canvas.getContext('2d');
   const point = event => { const r = canvas.getBoundingClientRect(); return [event.clientX - r.left, event.clientY - r.top]; };
+  const pinchState = () => {
+    const [a, b] = [...yard.pointers.values()];
+    return { dist: Math.hypot(a[0] - b[0], a[1] - b[1]), mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], camera: { ...yard.camera } };
+  };
+
   canvas.addEventListener('pointerdown', event => {
     canvas.setPointerCapture?.(event.pointerId);
     yard.pointers.set(event.pointerId, point(event));
-    yard.drag = { start: point(event), moved: false, camera: { ...yard.camera }, pinch: yard.pointers.size === 2 ? pinchState() : null };
+    yard.drag = { start: point(event), moved: false, camera: { ...(yard.camera || fitCamera(canvas)) }, pinch: yard.pointers.size === 2 ? pinchState() : null };
   });
-  const pinchState = () => { const [a, b] = [...yard.pointers.values()]; return { dist: Math.hypot(a[0] - b[0], a[1] - b[1]), mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], camera: { ...yard.camera } }; };
-  canvas.addEventListener('pointermove', event => {
+
+  canvas.addEventListener('pointermove', event => withYardState(() => {
     const p = point(event);
     if (yard.pointers.has(event.pointerId)) yard.pointers.set(event.pointerId, p);
     if (yard.drag) {
       if (yard.pointers.size === 2) {
         const now = pinchState(), start = yard.drag.pinch || (yard.drag.pinch = now);
-        zoomAt(start.mid, now.dist / start.dist, start.camera);
-        yard.drag.moved = true; return;
+        zoomAt(start.mid, now.dist / Math.max(1, start.dist), start.camera);
+        yard.drag.moved = true;
+        return;
       }
       const dx = p[0] - yard.drag.start[0], dy = p[1] - yard.drag.start[1];
       if (Math.hypot(dx, dy) > 6) yard.drag.moved = true;
-      if (yard.drag.moved && !yard.mode) { yard.camera = { ...yard.drag.camera, x: yard.drag.camera.x + dx, y: yard.drag.camera.y + dy }; yard.userCamera = true; }
+      if (yard.drag.moved && !yard.mode) {
+        yard.camera = { ...yard.drag.camera, x: yard.drag.camera.x + dx, y: yard.drag.camera.y + dy };
+        yard.userCamera = true;
+      }
     }
     const tile = tileAt(...p);
     if (yard.mode) yard.cursor = tile;
     const hover = facilityAt(...p);
-    if (hover !== yard.hover) { yard.hover = hover; canvas.style.cursor = hover || yard.mode ? 'pointer' : 'grab'; }
-  });
+    if (hover !== yard.hover) {
+      yard.hover = hover;
+      canvas.style.cursor = hover || yard.mode ? 'pointer' : 'grab';
+    }
+  }));
+
   const end = event => {
     const p = point(event);
     const drag = yard.drag;
     yard.pointers.delete(event.pointerId);
     if (yard.pointers.size === 0) yard.drag = null;
-    if (drag && !drag.moved && event.type === 'pointerup') withYardState(() => activateTile(tileAt(...p), facilityAt(...p)));
+    if (drag && !drag.moved && event.type === 'pointerup') {
+      withYardState(() => activateTile(tileAt(...p), facilityAt(...p)));
+    }
   };
   canvas.addEventListener('pointerup', end);
   canvas.addEventListener('pointercancel', end);
   canvas.addEventListener('pointerleave', () => { yard.hover = null; });
   canvas.addEventListener('wheel', event => {
     event.preventDefault();
-    zoomAt(point(event), Math.exp(-event.deltaY * .0015), yard.camera);
+    zoomAt(point(event), Math.exp(-event.deltaY * 0.0015), yard.camera || fitCamera(canvas));
   }, { passive: false });
+
   canvas.addEventListener('focus', () => { yard.focusRing = true; yard.cursor ??= { x: 5, y: 4 }; });
   canvas.addEventListener('blur', () => { yard.focusRing = false; });
   canvas.addEventListener('keydown', event => withYardState(() => {
-    const move ={ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
+    const move = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
     yard.cursor ??= { x: 5, y: 4 };
     if (move) {
       event.preventDefault();
-      yard.cursor = { x: Math.max(0, Math.min(logistics.plotOf(state).cols - 1, yard.cursor.x + move[0])), y: Math.max(0, Math.min(logistics.plotOf(state).rows - 1, yard.cursor.y + move[1])) };
+      const plot = logistics.plotOf(state);
+      yard.cursor = { x: clamp(yard.cursor.x + move[0], 0, plot.cols - 1), y: clamp(yard.cursor.y + move[1], 0, plot.rows - 1) };
       const over = logistics.layout(state).find(a => yard.cursor.x >= a.x && yard.cursor.x < a.x + a.w && yard.cursor.y >= a.y && yard.cursor.y < a.y + a.h);
       yard.hover = over?.id || null;
-      setYardNote(over ? logistics.buildings[over.id].name : 'Open ground · row ' + (yard.cursor.y + 1) + ', column ' + (yard.cursor.x + 1));
+      setYardNote(over ? buildingName(over.id) : 'Open ground · row ' + (yard.cursor.y + 1) + ', column ' + (yard.cursor.x + 1));
     } else if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       const over = logistics.layout(state).find(a => yard.cursor.x >= a.x && yard.cursor.x < a.x + a.w && yard.cursor.y >= a.y && yard.cursor.y < a.y + a.h);
       activateTile(yard.cursor, yard.mode ? null : over?.id || null);
-    } else if (event.key === 'Escape' && yard.mode) { event.preventDefault(); yardAction('yard-cancel'); }
-    else if (event.key === '+' || event.key === '=') zoomAt([canvas.clientWidth / 2, canvas.clientHeight / 2], 1.2, yard.camera);
-    else if (event.key === '-') zoomAt([canvas.clientWidth / 2, canvas.clientHeight / 2], 1 / 1.2, yard.camera);
+    } else if (event.key === 'Escape' && yard.mode) {
+      event.preventDefault();
+      yardAction('yard-cancel');
+    } else if (event.key === '+' || event.key === '=') {
+      zoomAt([canvas.clientWidth / 2, canvas.clientHeight / 2], 1.2, yard.camera || fitCamera(canvas));
+    } else if (event.key === '-') {
+      zoomAt([canvas.clientWidth / 2, canvas.clientHeight / 2], 1 / 1.2, yard.camera || fitCamera(canvas));
+    }
   }));
 }
+
 function zoomAt([sx, sy], factor, from) {
-  const zoom = Math.max(.35, Math.min(3, from.zoom * factor)), k = zoom / from.zoom;
-  yard.camera = { zoom, x: sx - (sx - from.x) * k, y: sy - (sy - from.y) * k };
+  const base = from || fitCamera(yard.canvas);
+  const zoom = clamp(base.zoom * factor, 0.35, 2.8);
+  const k = zoom / base.zoom;
+  yard.camera = { zoom, x: sx - (sx - base.x) * k, y: sy - (sy - base.y) * k };
   yard.userCamera = true;
+}
+
+// ---------- Interactive Planetary Landing Site Picker ----------
+const sitePicker = {
+  open: false,
+  mode: 'base-found', // 'base-found' | 'clan-base-found' | 'base-site'
+  planetName: '',
+  worldType: 'Rocky',
+  site: null,
+  globeCache: null,
+  globeCacheKey: '',
+  dragging: false,
+  bound: false,
+};
+
+function ensureGlobeCache(worldType, planetName) {
+  const resolved = resolveWorldType(worldType);
+  const key = resolved + '|' + planetName;
+  if (sitePicker.globeCache && sitePicker.globeCacheKey === key) return sitePicker.globeCache;
+  const size = 512;
+  const [c, ctx] = surface(size);
+  // Subtle starfield behind the planet
+  const rand = seeded('picker-stars:' + key);
+  ctx.fillStyle = '#050810';
+  ctx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 65; i++) {
+    const sx = rand() * size, sy = rand() * size, sr = 0.6 + rand() * 1.1;
+    ctx.fillStyle = 'rgba(220,232,255,' + (0.18 + rand() * 0.48).toFixed(2) + ')';
+    ctx.beginPath();
+    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const r = 204;
+  if (typeof paintBody === 'function') {
+    paintBody(ctx, size / 2, size / 2, r, resolved, planetName, null, true);
+  } else {
+    const flat = planetFlatSurface(resolved, planetName);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(size / 2, size / 2, r, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.drawImage(flat, size / 2 - r, size / 2 - r, r * 2, r * 2);
+    ctx.restore();
+  }
+  sitePicker.globeCache = c;
+  sitePicker.globeCacheKey = key;
+  return c;
+}
+
+function drawSitePickerGlobe() {
+  const canvas = $('landing-site-globe');
+  if (!canvas || !sitePicker.site) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const size = canvas.clientWidth || 340;
+  if (canvas.width !== Math.round(size * dpr) || canvas.height !== Math.round(size * dpr)) {
+    canvas.width = Math.round(size * dpr);
+    canvas.height = Math.round(size * dpr);
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const globe = ensureGlobeCache(sitePicker.worldType, sitePicker.planetName);
+  ctx.drawImage(globe, 0, 0, size, size);
+
+  const cx = size / 2, cy = size / 2, r = size * (204 / 512);
+
+  // Spherical latitude/longitude graticule clipped to the planet disc
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(220,236,255,0.14)';
+  ctx.lineWidth = 1;
+  // Parallels (latitudes)
+  for (const deg of [-60, -30, 0, 30, 60]) {
+    const py = cy - Math.sin((deg * Math.PI) / 180) * r;
+    ctx.beginPath();
+    ctx.moveTo(cx - r, py);
+    ctx.lineTo(cx + r, py);
+    ctx.stroke();
+  }
+  // Meridians (longitudes)
+  for (const deg of [-60, -30, 0, 30, 60]) {
+    const rx = Math.abs(Math.sin((deg * Math.PI) / 180)) * r;
+    ctx.beginPath();
+    if (rx < 1) {
+      ctx.moveTo(cx, cy - r);
+      ctx.lineTo(cx, cy + r);
+    } else {
+      ctx.ellipse(cx, cy, rx, r, 0, deg < 0 ? Math.PI / 2 : -Math.PI / 2, deg < 0 ? Math.PI * 1.5 : Math.PI / 2);
+    }
+    ctx.stroke();
+  }
+  // Safe landing boundary ring (radius = MAX_SITE_RADIUS * r)
+  ctx.strokeStyle = 'rgba(244,192,99,0.22)';
+  ctx.setLineDash([4, 5]);
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * MAX_SITE_RADIUS, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  // Target landing reticle at (site.u, site.v)
+  const tx = cx + sitePicker.site.u * r;
+  const ty = cy + sitePicker.site.v * r;
+
+  ctx.save();
+  // Crosshair hairlines
+  ctx.strokeStyle = 'rgba(255,212,126,0.45)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(tx - 24, ty); ctx.lineTo(tx - 10, ty);
+  ctx.moveTo(tx + 10, ty); ctx.lineTo(tx + 24, ty);
+  ctx.moveTo(tx, ty - 24); ctx.lineTo(tx, ty - 10);
+  ctx.moveTo(tx, ty + 10); ctx.lineTo(tx, ty + 24);
+  ctx.stroke();
+
+  // Outer lock box
+  ctx.strokeStyle = '#ffd076';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.arc(tx, ty, 11, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Center pinpoint
+  ctx.fillStyle = '#fff5dc';
+  ctx.beginPath();
+  ctx.arc(tx, ty, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.restore();
+}
+
+function drawSitePickerPreview() {
+  const canvas = $('landing-site-preview');
+  if (!canvas || !sitePicker.site) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = canvas.clientWidth || 260, h = canvas.clientHeight || 180;
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const patch = buildLandingPatch(sitePicker.worldType, sitePicker.planetName, sitePicker.site, 512, 48);
+  const side = Math.max(w, h);
+  ctx.drawImage(patch, (w - side) / 2, (h - side) / 2, side, side);
+
+  // Subtle colony plot footprint & landing pad indicator in center
+  const pw = w * 0.56, ph = pw * (9 / 12);
+  const px = (w - pw) / 2, py = (h - ph) / 2;
+  ctx.strokeStyle = 'rgba(255,216,135,0.75)';
+  ctx.lineWidth = 1.3;
+  ctx.setLineDash([5, 4]);
+  ctx.strokeRect(px, py, pw, ph);
+  ctx.setLineDash([]);
+
+  // Center landing pad preview box
+  const dockW = pw * (3 / 12), dockH = ph * (3 / 9);
+  ctx.fillStyle = sitePicker.site.water ? 'rgba(38,54,66,0.85)' : 'rgba(22,28,36,0.72)';
+  ctx.fillRect(w / 2 - dockW / 2, h / 2 - dockH / 2, dockW, dockH);
+  ctx.strokeStyle = '#ffd27d';
+  ctx.lineWidth = 1.2;
+  ctx.strokeRect(w / 2 - dockW / 2, h / 2 - dockH / 2, dockW, dockH);
+  ctx.fillStyle = '#ffe5ad';
+  ctx.font = '700 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('PAD', w / 2, h / 2 + 0.5);
+
+  ctx.restore();
+}
+
+function updateSitePickerTelemetry() {
+  const s = sitePicker.site;
+  if (!s) return;
+  const coords = $('landing-site-coords');
+  const terrain = $('landing-site-terrain');
+  const foundation = $('landing-site-foundation');
+  const worldEl = $('landing-site-world');
+  if (coords) coords.textContent = formatSiteCoords(s);
+  if (terrain) terrain.textContent = s.terrain || 'Surface Flats';
+  if (foundation) foundation.textContent = s.water ? 'Offshore Marine Deck' : 'Graded Surface Pad';
+  if (worldEl) worldEl.textContent = sitePicker.worldType;
+}
+
+function setSitePickerUV(rawU, rawV) {
+  sitePicker.site = sampleLandingSite(sitePicker.worldType, sitePicker.planetName, rawU, rawV);
+  drawSitePickerGlobe();
+  drawSitePickerPreview();
+  updateSitePickerTelemetry();
+}
+
+function bindSitePickerOnce() {
+  if (sitePicker.bound) return;
+  sitePicker.bound = true;
+  const dialog = $('landing-site-dialog');
+  const globe = $('landing-site-globe');
+  if (!dialog || !globe) return;
+
+  const uvFromEvent = event => {
+    const rect = globe.getBoundingClientRect();
+    const cx = rect.width / 2, cy = rect.height / 2;
+    const r = rect.width * (204 / 512);
+    return [(event.clientX - rect.left - cx) / r, (event.clientY - rect.top - cy) / r];
+  };
+
+  globe.addEventListener('pointerdown', event => {
+    globe.setPointerCapture?.(event.pointerId);
+    sitePicker.dragging = true;
+    const [u, v] = uvFromEvent(event);
+    setSitePickerUV(u, v);
+  });
+  globe.addEventListener('pointermove', event => {
+    if (!sitePicker.dragging) return;
+    const [u, v] = uvFromEvent(event);
+    setSitePickerUV(u, v);
+  });
+  const stopDrag = () => { sitePicker.dragging = false; };
+  globe.addEventListener('pointerup', stopDrag);
+  globe.addEventListener('pointercancel', stopDrag);
+
+  globe.addEventListener('keydown', event => {
+    const step = event.shiftKey ? 0.12 : 0.04;
+    const delta = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[event.key];
+    if (!delta || !sitePicker.site) return;
+    event.preventDefault();
+    setSitePickerUV(sitePicker.site.u + delta[0], sitePicker.site.v + delta[1]);
+  });
+
+  $('landing-site-random')?.addEventListener('click', () => {
+    const a = Math.random() * Math.PI * 2;
+    const rad = Math.sqrt(Math.random()) * (MAX_SITE_RADIUS * 0.92);
+    setSitePickerUV(Math.cos(a) * rad, Math.sin(a) * rad);
+  });
+
+  $('landing-site-cancel')?.addEventListener('click', () => dialog.close());
+  $('landing-site-close')?.addEventListener('click', () => dialog.close());
+
+  $('landing-site-confirm')?.addEventListener('click', async () => {
+    if (!sitePicker.site) return;
+    const { u, v, lat, lon, water, terrain } = sitePicker.site;
+    const sitePayload = { u, v, lat, lon, water, terrain };
+    const mode = sitePicker.mode;
+    const target = sitePicker.planetName;
+    dialog.close();
+    if (mode === 'base-site') {
+      await change({ type: 'base-site', site: sitePayload });
+      if (yard.canvas?.isConnected) withYardState(() => drawYard(performance.now()));
+    } else {
+      await change({ type: mode, target, site: sitePayload });
+    }
+  });
+}
+
+function openLandingSitePicker({ mode = 'base-found', planetName, worldType, currentSite = null }) {
+  const dialog = $('landing-site-dialog');
+  if (!dialog) {
+    change({ type: mode, target: planetName });
+    return;
+  }
+  bindSitePickerOnce();
+  sitePicker.mode = mode;
+  sitePicker.planetName = planetName;
+  sitePicker.worldType = resolveWorldType(worldType || 'Rocky');
+  sitePicker.open = true;
+
+  const title = $('landing-site-title');
+  const subtitle = $('landing-site-subtitle');
+  const confirmBtn = $('landing-site-confirm');
+  if (title) {
+    title.textContent = mode === 'base-site'
+      ? 'Select Landing Site · ' + planetName
+      : mode === 'clan-base-found'
+        ? 'Charter Clan Base · ' + planetName
+        : 'Found Homebase · ' + planetName;
+  }
+  if (subtitle) {
+    subtitle.textContent = mode === 'base-site'
+      ? 'Click or drag anywhere on the planet to relocate your colony surface coordinates.'
+      : 'Click or drag on the planet globe to choose where your landing pad touches down. Colony kit: ' + materials(logistics.colonyKit) + '.';
+  }
+  if (confirmBtn) {
+    confirmBtn.textContent = mode === 'base-site'
+      ? 'Update Landing Site'
+      : mode === 'clan-base-found'
+        ? 'Land & Charter Clan Base'
+        : 'Land & Found Homebase';
+  }
+
+  const start = currentSite && Number.isFinite(currentSite.u) && Number.isFinite(currentSite.v)
+    ? sampleLandingSite(sitePicker.worldType, planetName, currentSite.u, currentSite.v)
+    : defaultLandingSite(sitePicker.worldType, planetName);
+  sitePicker.site = start;
+
+  if (!dialog.open) dialog.showModal();
+  requestAnimationFrame(() => {
+    drawSitePickerGlobe();
+    drawSitePickerPreview();
+    updateSitePickerTelemetry();
+  });
 }
 
 // ---------- Panels ----------
@@ -1011,6 +1623,7 @@ const progressBar = (lane, label) => {
   return '<div class="yard-progress" data-yard-lane="' + lane + '"><span>' + label + '</span><progress max="1" value="' + info.progress.toFixed(3) + '"></progress>' +
     '<strong data-base-clock="' + info.job.endsAt + '">' + baseTime(info.remaining) + '</strong></div>';
 };
+
 function updateYardMeters() {
   for (const row of document.querySelectorAll('[data-yard-lane]')) {
     const info = jobProgress(row.dataset.yardLane);
@@ -1018,13 +1631,82 @@ function updateYardMeters() {
     if (info && bar) bar.value = info.progress;
   }
 }
+
+const HANGAR_MAX_LEVEL = 4;
+const hangarCapacity = (s = state) => {
+  const tier = logistics.level(s, 'garage');
+  return tier ? 4 + tier * 4 : 1;
+};
+const buildingName = id => id === 'garage' ? 'Hangar' : (logistics.buildings[id]?.name || id);
+const buildingMax = id => id === 'garage' ? HANGAR_MAX_LEVEL : (logistics.buildings[id]?.max || 1);
+const buildingInfo = id => id === 'garage'
+  ? 'Stores personal and trade ships. Level 1 holds 8 ships; each upgrade adds +4 hangar bays (up to 20 ships).'
+  : (logistics.buildings[id]?.info || '');
+
+function facilityBuildQuote(id) {
+  if (id === 'garage' && logistics.level(state, 'garage') >= 1) {
+    const err = logistics.remoteError(state);
+    if (err) return err;
+    if (state.home.jobs.construction) return 'Construction queue is busy.';
+    if (logistics.level(state, 'garage') >= HANGAR_MAX_LEVEL) return 'Already at maximum level.';
+    if (F.debugMode(state)) return '';
+    const cost = logistics.buildCost(state, 'garage');
+    if (cost.some((v, i) => (state.resources[i] || 0) < v)) return 'Gather the listed materials.';
+    return '';
+  }
+  return logistics.buildingQuote(state, id);
+}
+
+function shipyardHullQuote(index) {
+  const hull = logistics.hulls[index];
+  const err = logistics.remoteError(state);
+  if (!hull) return 'Select a hull.';
+  if (err) return err;
+  if (!logistics.level(state, 'garage') || !logistics.level(state, 'shipyard')) return 'Build a hangar and shipyard.';
+  if (!F.debugMode(state) && logistics.level(state, 'shipyard') < hull.shipyardLevelReq) return 'Requires shipyard level ' + hull.shipyardLevelReq + '.';
+  if (state.home.jobs.shipyard) return 'The shipyard is busy.';
+  if (state.home.ships.length >= hangarCapacity(state)) {
+    return logistics.level(state, 'garage') < HANGAR_MAX_LEVEL
+      ? 'The hangar is full. Upgrade the Hangar for more bays.'
+      : 'The hangar is full.';
+  }
+  if (!F.debugMode(state)) {
+    if (!hull.cost.every((v, i) => (state.resources[i] || 0) >= v) || logistics.availableItem(state, 'parts') < hull.parts) {
+      return 'Gather the materials and components.';
+    }
+    const fees = typeof FrontierPorts !== 'undefined' ? FrontierPorts.shipyardFees(state, index) : { total: 0 };
+    if (fees.total > 0 && FrontierPorts.wallet(state) < fees.total) {
+      return 'Shipyard fee requires ' + fees.total + ' Mr.';
+    }
+  }
+  return '';
+}
+
+function shipyardOrderRows() {
+  return logistics.hulls.map((hull, index) => {
+    if (!hull) return '';
+    const reason = shipyardHullQuote(index);
+    const fees = typeof FrontierPorts !== 'undefined' ? FrontierPorts.shipyardFees(state, index) : { total: 0, license: 0, labor: 0 };
+    const costText = F.debugMode(state)
+      ? 'No materials'
+      : materials(hull.cost) + ' · ' + hull.parts + ' ship ' + (hull.parts === 1 ? 'component' : 'components') +
+        (fees.total ? ' · ' + fees.total + ' Mr.' + (fees.license ? ' (incl. license)' : '') : '');
+    return '<div class="base-row"><div><strong>' + hull.name + '</strong><p>' +
+      hull.role + ' · Shipyard L' + hull.shipyardLevelReq + ' · ' + hull.hull + ' hull · ' + hull.cells + ' cells · ' + hull.slots + ' ' + (hull.slots === 1 ? 'slot' : 'slots') +
+      '</p><p>' + costText + ' · ' + durationText(logistics.jobDuration(state, 'shipyard', hull.time)) + '</p>' +
+      reasonText(reason) + '</div>' +
+      button('Build', 'base-hull', String(index), reason, 'data-tier="' + index + '"') + '</div>';
+  }).filter(Boolean).join('');
+}
+
 function jobLabel(lane) {
   const job = state.home.jobs[lane];
   if (!job) return '';
-  if (lane === 'construction') return logistics.buildings[job.id].name + (job.level > 1 ? ' → level ' + job.level : '');
+  if (lane === 'construction') return buildingName(job.id) + (job.level > 1 ? ' → level ' + job.level : '');
   if (job.recipe === 'hull') return logistics.hulls[job.index].name + ' hull';
   return logistics.recipes[job.recipe].name;
 }
+
 function linksSummary(id) {
   const partners = logistics.synergies[id] || [];
   if (!partners.length) return '';
@@ -1033,10 +1715,11 @@ function linksSummary(id) {
   const bonus = Math.round(logistics.linkBonus * Math.min(logistics.maxLinks, linked.length) * 100);
   return '<div class="yard-links"><h4>Links</h4><p class="subtle">' + (lane ? 'Each touching partner cuts job time by ' + Math.round(logistics.linkBonus * 100) +
     '% (up to ' + logistics.maxLinks + ').' : id === 'trade' ? 'Touching the dock raises route throughput by 10%.' : 'Place partners edge to edge to connect them.') + '</p><ul>' +
-    partners.map(other => '<li class="' + (linked.includes(other) ? 'linked' : '') + '">' + (linked.includes(other) ? '● ' : '○ ') + logistics.buildings[other].name +
+    partners.map(other => '<li class="' + (linked.includes(other) ? 'linked' : '') + '">' + (linked.includes(other) ? '● ' : '○ ') + buildingName(other) +
       (logistics.level(state, other) ? '' : ' <small>not built</small>') + '</li>').join('') + '</ul>' +
     (lane && bonus ? '<p class="trade-rate">−' + bonus + '% job time</p>' : '') + '</div>';
 }
+
 function itemRows(filter) {
   const output = state.home.factoryStock || {}, stock = state.home.stock;
   return Object.entries(logistics.items).filter(([id]) => id !== 'parcel' && (id !== 'drone' || state.home.clanId)).filter(([id]) => filter(id, output[id] || 0, stock[id] || 0)).map(([id, name]) =>
@@ -1047,20 +1730,24 @@ function itemRows(filter) {
     (output[id] ? button('Store in depot', 'base-store', id, logistics.remoteError(state) || (!logistics.level(state, 'depot') ? 'Build the Parts depot first.' : '')) : '') +
     '</div></div>').join('');
 }
+
 function recipeRows(lane) {
   return Object.entries(logistics.recipes).filter(([, r]) => r.lane === lane && (!r.clan || state.home.clanId)).map(([id, spec]) => {
     const reason = logistics.productionQuote(state, id);
-    return '<div class="base-row"><div><strong>' + spec.name + '</strong><p>' + (F.debugMode(state)?'No materials':materials(spec.cost) || 'No materials') + ' · ' +
+    return '<div class="base-row"><div><strong>' + spec.name + '</strong><p>' + (F.debugMode(state) ? 'No materials' : materials(spec.cost) || 'No materials') + ' · ' +
       durationText(logistics.jobDuration(state, spec.lane, spec.time)) + (spec.reward ? ' · yields ' + materials(spec.reward) : '') + '</p>' + reasonText(reason) + '</div>' +
       button('Queue', 'base-produce', id, reason) + '</div>';
   }).join('');
 }
-const buildingTiming = id => F.debugMode(state)?'Instant':durationText(logistics.constructionTime(state,id));
+
+const buildingTiming = id => F.debugMode(state) ? 'Instant' : durationText(logistics.constructionTime(state, id));
+
 function facilityPanel(id) {
   const spec = logistics.buildings[id], tier = logistics.level(state, id), home = state.home;
+  const maxTier = buildingMax(id);
   const construction = home.jobs.construction;
   const building = construction?.id === id;
-  const issue = logistics.buildingQuote(state, id);
+  const issue = facilityBuildQuote(id);
   const [fw, fh] = logistics.footprints[id];
   let body = '';
   if (!tier) body = '<p class="subtle">Crews are raising the structure. It opens when construction finishes.</p>';
@@ -1075,9 +1762,12 @@ function facilityPanel(id) {
     body = '<h4>Production</h4>' + (progressBar(id, jobLabel(id)) || '<p class="subtle">Line idle.</p>') + recipeRows(id) +
       (id === 'scanner' && home.research.length ? '<h4>Discoveries</h4><ul class="log">' + home.research.slice(-5).map(t => '<li>' + t + '</li>').join('') + '</ul>' : '');
   } else if (id === 'shipyard') {
-    body = (progressBar('shipyard', jobLabel('shipyard')) || '<p class="subtle">Slipway clear.</p>') + (yardOwner ? '<p class="subtle">Clan shipyard · members with the Refit permission refit hulls here when landed, paid from the treasury.</p>' : '<div class="actions">' + button('Open shipyard orders', 'base-tab', 'fleet') + '</div>');
+    body = (progressBar('shipyard', jobLabel('shipyard')) || '<p class="subtle">Slipway clear.</p>') +
+      (yardOwner
+        ? '<p class="subtle">Clan shipyard · members with the Refit permission refit hulls here when landed, paid from the treasury.</p>'
+        : '<h4>Build hulls</h4>' + shipyardOrderRows() + '<div class="actions">' + button('Open hangar & shipyard', 'base-tab', 'fleet') + '</div>');
   } else if (id === 'garage') {
-    body = '<p>' + home.ships.length + ' / ' + (tier ? 8 : 1) + ' ships in the roster.</p>' + (yardOwner ? '' : '<div class="actions">' + button('Open garage', 'base-tab', 'fleet') + '</div>');
+    body = '<p>' + home.ships.length + ' / ' + hangarCapacity(state) + ' ships in the hangar.</p>' + (yardOwner ? '' : '<div class="actions">' + button('Open hangar', 'base-tab', 'fleet') + '</div>');
   } else if (id === 'trade') {
     body = '<p>' + home.routes.length + ' / ' + tier + ' berths in use.</p>' + (yardOwner ? '' : '<div class="actions">' + button('Manage routes', 'base-tab', 'routes') + '</div>');
   } else if (id === 'beacon') {
@@ -1086,37 +1776,40 @@ function facilityPanel(id) {
     const grid = logistics.grid(state);
     body = '<p class="trade-rate">' + grid.draw + ' / ' + grid.supply + ' grid power in use</p>';
   }
-  const upgrade = tier < spec.max && !building ? '<div class="yard-upgrade"><p class="detail-note">' + (tier ? (id === 'trade' ? 'Add berth' : 'Upgrade to level ' + (tier + 1)) : 'Build') + ' · ' +
+  const upgrade = tier < maxTier && !building ? '<div class="yard-upgrade"><p class="detail-note">' + (tier ? (id === 'trade' ? 'Add berth' : id === 'garage' ? 'Upgrade to level ' + (tier + 1) + ' (+4 ship bays)' : 'Upgrade to level ' + (tier + 1)) : 'Build') + ' · ' +
     materials(logistics.buildCost(state, id)) + ' · ' + buildingTiming(id) + '</p><div class="actions">' +
     button(id === 'trade' ? 'Build berth' : 'Upgrade', 'base-build', id, issue) + '</div>' + reasonText(issue) + '</div>' : '';
-  return '<header class="yard-title"><span class="yard-swatch" style="background:' + equipmentPaint[id] + '"></span><div><h3>' + spec.name + '</h3><p class="subtle">' +
-    (building && !tier ? 'Under construction' : id === 'trade' ? tier + ' berth' + (tier === 1 ? '' : 's') : 'Level ' + tier + ' of ' + spec.max) + ' · ' + fw + '×' + fh + ' plot' +
-    (spec.power ? ' · ' + spec.power + ' power per level' : '') + '</p></div></header><p>' + spec.info + '</p>' +
+  return '<header class="yard-title"><img class="yard-thumb" src="outpost/facility-' + id + '.webp" alt="" onerror="this.style.display=\'none\'"><div><h3>' + buildingName(id) + '</h3><p class="subtle">' +
+    (building && !tier ? 'Under construction' : id === 'trade' ? tier + ' berth' + (tier === 1 ? '' : 's') : 'Level ' + tier + ' of ' + maxTier) + ' · ' + fw + '×' + fh + ' plot' +
+    (spec.power ? ' · ' + spec.power + ' power per level' : '') + '</p></div></header><p>' + buildingInfo(id) + '</p>' +
     (building ? progressBar('construction', jobLabel('construction')) : '') + body + linksSummary(id) + upgrade +
     (tier && !building ? '<div class="actions">' + button('Move facility', 'yard-move', id, logistics.remoteError(state)) + '</div>' : '');
 }
+
 function blueprintPanel() {
   const options = Object.entries(logistics.buildings).filter(([id, spec]) => (!spec.clan || state.home.clanId) && !logistics.level(state, id) && state.home.jobs.construction?.id !== id);
   return '<header class="yard-title"><div><h3>Blueprints</h3><p class="subtle">Choose a facility, then place it on open ground.</p></div></header>' +
     (options.length ? '<div class="yard-blueprints">' + options.map(([id, spec]) => {
-      const reason = logistics.buildingQuote(state, id);
+      const reason = facilityBuildQuote(id);
       const [w, h] = logistics.footprints[id];
       return '<button type="button" class="yard-blueprint" data-action="yard-blueprint" data-value="' + id + '"' + (reason ? ' aria-describedby="why-' + id + '"' : '') + '>' +
-        '<span class="yard-swatch" style="background:' + equipmentPaint[id] + '"></span><span><b>' + spec.name + '</b><small>' + w + '×' + h + ' · ' + materials(logistics.buildCost(state, id)) +
+        '<img class="yard-thumb yard-thumb-sm" src="outpost/facility-' + id + '.webp" alt="" onerror="this.style.display=\'none\'"><span><b>' + buildingName(id) + '</b><small>' + w + '×' + h + ' · ' + materials(logistics.buildCost(state, id)) +
         ' · ' + buildingTiming(id) + (spec.power ? ' · ' + spec.power + ' power' : '') + '</small>' +
         (reason ? '<small class="yard-why" id="why-' + id + '">' + reason + '</small>' : '') + '</span></button>';
     }).join('') + '</div>' : '<p class="subtle">Every facility is built.</p>') +
     '<div class="actions">' + button('Close blueprints', 'yard-close', '') + '</div>';
 }
+
 function placementPanel() {
-  const { kind, id } = yard.mode, spec = logistics.buildings[id], [w, h] = logistics.footprints[id];
-  return '<header class="yard-title"><span class="yard-swatch" style="background:' + equipmentPaint[id] + '"></span><div><h3>' + (kind === 'build' ? 'Place ' : 'Move ') + spec.name +
+  const { kind, id } = yard.mode, [w, h] = logistics.footprints[id];
+  return '<header class="yard-title"><img class="yard-thumb" src="outpost/facility-' + id + '.webp" alt="" onerror="this.style.display=\'none\'"><div><h3>' + (kind === 'build' ? 'Place ' : 'Move ') + buildingName(id) +
     '</h3><p class="subtle">' + w + '×' + h + ' footprint' + (kind === 'build' ? ' · ' + materials(logistics.buildCost(state, id)) + ' · ' + buildingTiming(id) : '') +
     '</p></div></header><p>Click open ground on the plot. Green means the spot is clear. Touching partners link up: ' +
-    (logistics.synergies[id] || []).map(other => logistics.buildings[other].name).join(', ') + '.</p>' +
+    (logistics.synergies[id] || []).map(other => buildingName(other)).join(', ') + '.</p>' +
     '<p class="yard-keys subtle">Keyboard: focus the plot, use the arrow keys, then press Enter. Esc cancels.</p>' +
     '<div class="actions">' + button('Cancel', 'yard-cancel', '') + '</div>';
 }
+
 function yardPanel() {
   if (yard.mode) return placementPanel();
   if (yard.menu) return blueprintPanel();
@@ -1124,12 +1817,13 @@ function yardPanel() {
   if (!placed.some(a => a.id === yard.selected)) yard.selected = 'dock';
   return facilityPanel(yard.selected);
 }
+
 function yardStrip() {
   const home = state.home;
   const lanes = ['construction', 'factory', 'refinery', 'lab', 'scanner', 'shipyard'].filter(lane => lane === 'construction' || logistics.level(state, lane));
   const tiles = lanes.map(lane => {
     const info = jobProgress(lane);
-    const name = lane === 'construction' ? 'Construction' : logistics.buildings[lane].name;
+    const name = lane === 'construction' ? 'Construction' : buildingName(lane);
     const target = lane === 'construction' ? home.jobs.construction?.id || 'dock' : lane;
     return '<button type="button" class="yard-lane' + (info ? ' busy' : '') + '" data-action="yard-select" data-value="' + target + '"><b>' + name + '</b>' +
       (info ? '<span>' + jobLabel(lane) + '</span><span class="yard-progress" data-yard-lane="' + lane + '"><progress max="1" value="' + info.progress.toFixed(3) + '"></progress><strong data-base-clock="' +
@@ -1138,11 +1832,13 @@ function yardStrip() {
   const items = Object.entries(logistics.items).filter(([id]) => id !== 'parcel').map(([id, name]) => [name, logistics.availableItem(state, id)]).filter(([, n]) => n);
   return '<div class="yard-lanes">' + tiles + '</div><p class="subtle yard-items">' + (items.length ? 'Parts on hand · ' + items.map(([n, c]) => c + ' ' + n.toLowerCase()).join(' · ') : 'No finished parts on hand.') + '</p>';
 }
+
 function yardHead() {
   const home = state.home, docked = logistics.docked(state), local = state.location === home.system, grid = logistics.grid(state);
   const repair = Math.ceil((F.modules.stats(state).hull - state.hullHP) / 4);
+  const site = activeLandingSite(home);
   return '<div><div class="eyebrow">' + (docked ? 'Landed at homebase' : local ? 'In orbit over homebase · remote command' : 'Homebase · remote command') + '</div><h2>' + home.planet + '</h2><p class="subtle">' +
-    systemName(F.recordAt(state.seed, home.system)) + ' · ' + home.world + '</p></div>' +
+    systemName(F.recordAt(state.seed, home.system)) + ' · ' + home.world + ' · ' + formatSiteCoords(site) + (site.terrain ? ' (' + site.terrain + ')' : '') + '</p></div>' +
     '<div class="yard-stats">' + F.resources.map((name, i) => '<div class="cargo-card"><span>' + name + '</span><strong data-base-stock="' + i + '">' + state.resources[i] + '</strong></div>').join('') +
     '<div class="cargo-card yard-power"><span>Grid</span><strong>' + grid.draw + ' / ' + grid.supply + '</strong><meter min="0" max="' + grid.supply + '" value="' + grid.draw + '"></meter></div></div>' +
     '<div class="actions">' + homeSystemNameButton(home.system) +
@@ -1151,9 +1847,9 @@ function yardHead() {
       (repair > 0 ? button('Repair hull · ' + repair + ' alloy', 'base-repair', '', state.resources[0] < repair ? 'Not enough alloy.' : '') : '') +
       (logistics.rearmCost(state) > 0 ? button('Restock ammo · ' + logistics.rearmCost(state) + ' alloy', 'base-rearm', '', state.resources[0] < logistics.rearmCost(state) ? 'Not enough alloy.' : '') : '') +
       button('Refuel', 'refuel', '', state.fuel === F.capacity(state) ? 'Tank full.' : '') +
-      button('Load probe crystal', 'base-probe-supply', '', state.resources[1] ? logistics.cargoError(state, [0, 1, 0]) : 'No crystal in storage.') +
-      button('Open ship fitting', 'fitting', '') : '') + '</div>';
+      button('Load probe crystal', 'base-probe-supply', '', state.resources[1] ? logistics.cargoError(state, [0, 1, 0]) : 'No crystal in storage.') : '') + '</div>';
 }
+
 function renderYardPanels() {
   if (!yardOwner && baseView === 'clan') return withYardState(renderYardPanels);
   const head = $('yard-head'), panel = $('yard-inspector'), strip = $('yard-strip'), tools = $('yard-tools');
@@ -1169,21 +1865,33 @@ function renderYardPanels() {
   tools.innerHTML = yardTools();
   return true;
 }
+
 function yardTools() {
   const reason = logistics.remoteError(state) || (yardOwner && !clanCan('build') ? 'Your clan role cannot build facilities.' : '') ||
     (state.home.jobs.construction ? 'Construction queue is busy.' : '');
   return button(yard.menu ? 'Hide blueprints' : 'Build facility', yard.menu ? 'yard-close' : 'yard-build', '', yard.mode ? 'Finish placing first.' : '', 'class="primary"' + (reason ? ' title="' + reason + '"' : '')) +
+    (!yardOwner ? button('Landing site', 'yard-site', '', yard.mode ? 'Finish placing first.' : '') : '') +
     button('+', 'yard-zoom', 'in', '', 'aria-label="Zoom in"') + button('−', 'yard-zoom', 'out', '', 'aria-label="Zoom out"') + button('Recenter', 'yard-zoom', 'fit') +
     '<span id="yard-note" class="subtle" role="status" aria-live="polite">' + (state.home.jobs.construction ? 'Construction in progress: ' + jobLabel('construction') + '.' : reason || 'Drag to pan · scroll to zoom · click a facility.') + '</span>';
 }
+
 function yardAction(action, value) {
   if (!yardOwner && baseView === 'clan') return withYardState(() => yardAction(action, value));
   if (action === 'yard-select') { yard.selected = value; yard.menu = false; yard.mode = null; }
   if (action === 'yard-build') { yard.menu = true; yard.mode = null; }
   if (action === 'yard-close') yard.menu = false;
+  if (action === 'yard-site' && !yardOwner && state.home) {
+    openLandingSitePicker({
+      mode: 'base-site',
+      planetName: state.home.planet,
+      worldType: state.home.world,
+      currentSite: activeLandingSite(state.home),
+    });
+    return;
+  }
   if (action === 'yard-blueprint') {
-    const reason = logistics.buildingQuote(state, value);
-    if (reason) { renderYardPanels(); setYardNote(logistics.buildings[value].name + ': ' + reason); return; }
+    const reason = facilityBuildQuote(value);
+    if (reason) { renderYardPanels(); setYardNote(buildingName(value) + ': ' + reason); return; }
     yard.mode = { kind: 'build', id: value }; yard.menu = false; yard.cursor ??= { x: 5, y: 4 };
   }
   if (action === 'yard-move') { yard.mode = { kind: 'move', id: value }; yard.cursor = { x: 5, y: 4 }; }
@@ -1191,18 +1899,25 @@ function yardAction(action, value) {
   if (action === 'yard-zoom') {
     const c = yard.canvas;
     if (value === 'fit') { yard.camera = null; yard.userCamera = false; }
-    else if (c) zoomAt([c.clientWidth / 2, c.clientHeight / 2], value === 'in' ? 1.25 : .8, yard.camera);
+    else if (c) zoomAt([c.clientWidth / 2, c.clientHeight / 2], value === 'in' ? 1.25 : 0.8, yard.camera);
   }
   renderYardPanels();
   if (['yard-blueprint', 'yard-move'].includes(action)) yard.canvas?.focus({ preventScroll: true });
 }
+
 function baseAfterCommand(command) {
-  if (command.type === 'base-build' || command.type === 'base-place') {
+  if (/^(clan-)?base-(build|place)$/.test(command.type)) {
     yard.mode = null; yard.menu = false;
     if (command.target) yard.selected = command.target;
   }
 }
-function baseArt() { if (yard.canvas?.isConnected) { if (!yard.userCamera) yard.camera = null; withYardState(() => drawYard(performance.now())); } }
+
+function baseArt() {
+  if (yard.canvas?.isConnected) {
+    if (!yard.userCamera) yard.camera = null;
+    withYardState(() => drawYard(performance.now()));
+  }
+}
 
 function baseFleet() {
   const { ships, routes } = state.home;
@@ -1218,8 +1933,20 @@ function baseFleet() {
       F.drives[F.modules.stats(config).drive].name + (!active && ship.cargo && logistics.hasCargo(state, ship.cargo) ? ' · Cargo aboard' : '') + '</p></div>' +
       (!active && !route ? button('Board ship', 'base-select', ship.id, logistics.dockError(state)) : '') + '</div></div>';
   }).join('');
-  return card('Garage', ships.length + ' / ' + (logistics.level(state, 'garage') ? 8 : 1) + ' ships in roster · Refit your ship from the Ship tab.', rows);
+  const hangarTier = logistics.level(state, 'garage');
+  const shipyardTier = logistics.level(state, 'shipyard');
+  const shipyardCard = card(
+    'Shipyard orders',
+    shipyardTier
+      ? 'Shipyard level ' + shipyardTier + ' · ' + (logistics.availableItem(state, 'parts') || 0) + ' ship components available · Build new personal and freight hulls.'
+      : 'Build a Hangar and Shipyard on the Colony plot to construct additional ships.',
+    (progressBar('shipyard', jobLabel('shipyard')) || '') + shipyardOrderRows()
+  );
+  return '<div class="base-split">' +
+    card('Hangar', ships.length + ' / ' + hangarCapacity(state) + ' ships in roster' + (hangarTier ? ' · Hangar level ' + hangarTier + ' of ' + HANGAR_MAX_LEVEL : '') + ' · Refit your ship from the Ship tab.', rows) +
+    shipyardCard + '</div>';
 }
+
 function baseRoutes() {
   const home = state.home;
   return card('Trade routes', home.routes.length + ' / ' + logistics.level(state, 'trade') + ' berths used. Build a berth, load a packed depot, and deploy it on a landable world.' +
@@ -1240,6 +1967,7 @@ function baseRoutes() {
       }).join('') + '</div></article>';
   }).join('') + '</div>' : '<p class="detail-note">No depots deployed.</p>');
 }
+
 function baseMarket() {
   const range = logistics.beaconRange(state);
   const body = logistics.beaconOffers.map(offer => {
@@ -1255,11 +1983,12 @@ function baseMarket() {
   return card('Trade Beacon', range ? range + ' ly range · Exchanges use and deliver to home stock.' :
     'Build the Trade Beacon to open local barter, then upgrade it to reach more suppliers.', '<div class="route-grid">' + body + '</div>');
 }
+
 function baseProgression() {
   const milestones = [
     ['0–45 min · Break ground', 'Found a base on a surveyed, landable world. The colony kit adds ' + materials(logistics.colonyKit) + '. Place a Factory and a Parts depot edge to edge so they link, then fit the Veil Drive.'],
     ['45 min–2 h · Tool up', 'Add a Power plant beside the Factory and a Refinery to turn spare crystal into alloy. Queue components and module chassis while you explore.'],
-    ['2–5 h · First trade route', 'Build a Garage, Shipyard and Trade dock. Put the Trade dock against the landing pad for +10% throughput, then deploy a packed depot and assign a second ship.'],
+    ['2–5 h · First trade route', 'Build a Hangar, Shipyard and Trade dock. Put the Trade dock against the landing pad for +10% throughput, then deploy a packed depot and assign a second ship.'],
     ['5–12 h · Build a fleet', 'Upgrade the Shipyard, build Bulk Haulers and add berths. Reach Vesper with the Slipstream Drive.'],
     ['12 h onward · Deep-field economy', 'Link the Research lab and Deep scanner, then run rare-signature searches to build the exotic reserve.'],
   ];
@@ -1269,14 +1998,15 @@ function baseProgression() {
       '<div class="project-card"><strong>Wormhole aperture</strong><p>Deep-space jumping from home. Planned cost 1,200 alloy, 750 crystal, and 220 exotics.</p></div>' +
       '<div class="project-card"><strong>Stellar collector</strong><p>Collect power from a star to supply orbital industry. Planned cost 800 alloy, 450 crystal, and 120 exotics.</p></div>') + '</div>';
 }
+
 function renderHomebase() {
-  if (baseView === 'clan' && !state.clan || !['factory','fleet','routes','market','progression','clan'].includes(baseView)) baseView = 'factory';
+  if (baseView === 'clan' && !state.clan || !['factory', 'fleet', 'routes', 'market', 'progression', 'clan'].includes(baseView)) baseView = 'factory';
   if (baseView === 'clan') return renderClanBase();
   const home = state.home;
   if (!home) {
     yard.canvas = null;
     $('homebase').innerHTML = card('Homebase', 'Survey a system, then found your base on a landable planet from its planet list.',
-      '<p class="detail-note">Founding provides a landing pad and a colony kit of ' + materials(logistics.colonyKit) + ' to raise your first Factory and Parts depot.</p>' +
+      '<p class="detail-note">Founding opens an orbital landing site selector so you can choose where on the planet to build. The colony kit provides a landing pad and ' + materials(logistics.colonyKit) + ' to raise your first Factory and Parts depot.</p>' +
       (state.clan ? '<div class="actions">' + button('Open the ' + state.clan.name + ' clan base', 'base-tab', 'clan', '', 'class="primary"') + '</div>' : ''));
     return;
   }
@@ -1308,7 +2038,6 @@ function renderHomebase() {
 }
 
 // ---------- Clan base ----------
-// The colony view renders the clan base by standing a clan "state" in for the pilot while it draws and handles input.
 let yardOwner = null;
 function withYardState(fn) {
   if (yardOwner || baseView !== 'clan' || !state.clan?.base) return fn();
@@ -1317,13 +2046,12 @@ function withYardState(fn) {
   try { return fn(); } finally { state = yardOwner; yardOwner = null; }
 }
 const clanCan = key => !!(yardOwner || state).clan?.perms?.includes(key);
-// Colony buttons are shared; on the clan base they send the clan version of the command.
 function clanCommandFor(command) {
   if (view === 'homebase' && baseView === 'clan' && /^base-(build|place|produce|store|load)$/.test(command.type)) return { ...command, type: 'clan-' + command.type };
   return command;
 }
 function baseNav() {
-  const tabs = { factory: 'Colony', fleet: 'Garage', routes: 'Trade routes', market: 'Beacon market', progression: 'Progression' };
+  const tabs = { factory: 'Colony', fleet: 'Hangar', routes: 'Trade routes', market: 'Beacon market', progression: 'Progression' };
   if (state.clan) tabs.clan = 'Clan base';
   return '<nav class="tabs base-tabs" aria-label="Homebase views">' + Object.entries(tabs).map(([id, name]) => button(name, 'base-tab', id, '', 'aria-pressed="' + (baseView === id) + '"')).join('') + '</nav>';
 }
@@ -1414,7 +2142,8 @@ function clanDefense() {
     '<h4>Posture</h4><div class="actions clan-postures">' + postures + '</div><p class="subtle">' + FrontierClan.postures[d.posture].info + '</p>' +
     (recent ? '<h4>Recent raids</h4><ol class="clan-raids">' + recent + '</ol>' : '') + test;
 }
-function renderClanBase() {  const clan = state.clan, base = clan.base, nav = state.home ? baseNav() : '';
+function renderClanBase() {
+  const clan = state.clan, base = clan.base, nav = state.home ? baseNav() : '';
   if (!base) {
     yard.canvas = null; yard.structureKey = 'clan/none';
     const charter = FrontierClan.charter;
