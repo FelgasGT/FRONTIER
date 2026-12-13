@@ -1995,17 +1995,35 @@ function dockLocation(){
   if(index<0)return null;
   const site=sites[index],station=site.category==='space_station';
   const key=station?'station-'+index:orbitalObjects(star).bodies.find(body=>body.name===site.body)?.key;
-  const focused=view==='chart'&&selected===star.id&&(orbitalFocus?.key??null)===(key??null);
-  return {site,index,star,key,station,focused};
+  return {site,index,star,key,station};
 }
 function dockShortcut(){
   const dock=dockLocation();
   if(!dock||flight)return '';
   const name=portEscape(dock.site.name),label=dock.station?'Docked at':'Landed at';
-  const action=dock.focused?'Open services':'Focus location';
-  return '<button type="button" class="dock-shortcut" data-current-dock title="'+action+' · '+name+'">'+
-    '<span>'+label+'</span> <strong>'+name+'</strong> <span>'+(dock.focused?'Services ↗':'⌖')+'</span></button>';
+  return '<button type="button" class="dock-shortcut" data-current-dock title="Open services · '+name+'">'+
+    '<span>'+label+'</span> <strong>'+name+'</strong> <span>↗</span></button>';
 }
+
+function locationPlate(system,controls,status,region){
+  const dock=dockLocation(),remote=controls.remote;
+  const here=state.interstice?'In-Between':portEscape(systemName(F.originFor(state)));
+  const place=dock?portEscape(dock.site.name):'';
+  const label=dock?(dock.station?'Docked at':'Landed at'):'Current system';
+  const hint=dock?'Open services · '+place:'Focus '+here;
+  const current='<div class="plate-current">'+
+    '<button type="button" data-current-dock title="'+hint+'"'+(flight||state.interstice?' disabled':'')+'>'+
+    '<small>'+label+'</small><strong>'+here+'</strong>'+
+    (place?'<span>'+place+'</span>':!remote?region:'')+'</button>'+
+    '<div class="plate-tools"><button type="button" data-copy-system="'+here+'" aria-label="Copy current system name" title="Copy '+here+'">⧉</button>'+
+    (!remote?controls.bookmark||'':'')+'</div></div>';
+  const destination=remote?status+
+    '<span class="cockpit-name-row"><button type="button" class="cockpit-system-name" data-copy-system title="Copy '+system+'">'+
+    '<span>'+system+'</span></button>'+(controls.bookmark||'')+'</span>'+region:'';
+  return '<div class="cockpit-system-label split-plate">'+current+
+    '<div class="plate-target" aria-label="Selected system">'+destination+(controls.jump||'')+'</div></div>';
+}
+
 function cockpitConsole(name,content,controls={}) {
   const attributes=' id="orbit-cockpit"';
   const system=portEscape(name);
@@ -2016,11 +2034,8 @@ function cockpitConsole(name,content,controls={}) {
   const fallback=menus?'<div class="orbit-list-fallback">'+orbitalMenuButton(menus,'orbit')+orbitalMenuButton(menus,'ports')+'</div>':'';
   const console='<div class="'+frameClass+'"'+attributes+'>'+claudeCockpitMarkup(menus)+fallback+cockpitStatusMarkup()+cockpitFuelMarkup(controls.fuelCost)+'<div class="cockpit-console-base">'+
     '<div class="cockpit-frame-art" aria-hidden="true"><i></i><i></i><i></i></div>'+
-    '<aside class="cockpit-screen cockpit-readout" aria-label="Cockpit readout">'+dockShortcut()+content+'</aside>'+
-    '<div class="cockpit-system-label">'+status+
-    '<span class="cockpit-name-row"><button type="button" class="cockpit-system-name" data-copy-system title="Copy system name" aria-label="Copy system name '+system+'">'+
-    '<span>'+system+'</span></button>'+(controls.bookmark||'')+'</span>'+region+nextSystemMarkup()+
-    (controls.jump||'')+'</div>'+
+    '<aside class="cockpit-screen cockpit-readout" aria-label="Cockpit readout">'+nextSystemMarkup()+content+'</aside>'+
+    locationPlate(system,controls,status,region)+
     (controls.nav?'<div class="cockpit-nav-unit"><div class="cockpit-nav-track"><div class="cockpit-nav-carriage">'+
       '<div class="cockpit-nav-art" aria-hidden="true"></div>'+
       '<div id="cockpit-nav-display" class="cockpit-nav-slot" aria-label="Cockpit navigation" inert></div>'+
@@ -2213,12 +2228,12 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
   const known=surveyed||classified;
   const status=star.id===state.location?'CURRENT SYSTEM':
     (surveyed?'SCANNED':classified?'SURVEYED':'UNSURVEYED')+distance;
-  const cockpitContext={region,status,fuelCost:quote?.fuel,fitted:true};
+  const cockpitContext={remote:star.id!==state.location,region,status,fuelCost:quote?.fuel,fitted:true};
   if(flight?.system.id===star.id){
     const readout='<h3 id="jump-cockpit-phase">'+jumpCockpitPhase(flight.phase)+'</h3>'+
       (quote?.ly!=null?'<small>'+quote.ly.toFixed(1)+' ly</small>':'');
     return '<div class="system-art"><canvas id="system-art" role="img" aria-label="View from the cockpit during jump"></canvas>'+
-      cockpitConsole(systemName(star),readout,{region,status,fuelCost:quote?.fuel,fitted:true})+'</div>';
+      cockpitConsole(systemName(star),readout,cockpitContext)+'</div>';
   }
   const collection=scoopScene(star.id);
   const collectionView=cockpit=>'<div class="system-art scoop-camera"><canvas id="system-art" role="img" aria-label="Fuel collection flight"></canvas>'+cockpit+
@@ -7799,7 +7814,7 @@ $('debug-fuel-form').onsubmit=async event=>{
   }
 };
 async function copySystemName(control){
-  const name=control.textContent.trim();
+  const name=control.dataset.copySystem||control.textContent.trim();
   let copied=false;
   try{
     await navigator.clipboard.writeText(name);
@@ -7828,13 +7843,13 @@ document.addEventListener('click', async event => {
   FlightAudio.unlock();
   if(target.hasAttribute('data-current-dock')){
     const dock=dockLocation();
-    if(!dock||flight)return;
-    if(dock.focused){contactPort(dock.index,'service');return;}
-    selected=dock.star.id;
+    if(flight||state.interstice)return;
+    selected=state.location;
     orbitalMenu=orbitalSignal=orbitalPhoto=puzzle=null;
-    orbitalFocus=dock.key?{id:selected,key:dock.key}:null;
+    orbitalFocus=dock?.key?{id:selected,key:dock.key}:null;
     view='chart';setMobilePane('orbit');render();
-    document.querySelector('#inspect [data-current-dock]')?.focus({preventScroll:true});
+    if(dock)contactPort(dock.index,'service');
+    else document.querySelector('#inspect [data-current-dock]')?.focus({preventScroll:true});
     return;
   }
   if (target.id === 'sound-toggle') {
