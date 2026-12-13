@@ -11,11 +11,7 @@ const FrontierLanding = (() => {
   const inRect=(p,r)=>p.x>=r.x0&&p.x<=r.x1&&p.y>=r.y0&&p.y<=r.y1;
   const touches=(r,R)=>r.x1>=R.x0&&r.x0<=R.x1&&r.y1>=R.y0&&r.y0<=R.y1;
 
-  // ---------- Haven: the fuel depot as a station you fly into ----------
-  // Laid out like the depot's own picture: a grey machinery spine, a fuel tank at each corner with solar arrays
-  // beyond. Inside, the docking mouth on the south face opens into the main chamber; two tunnels run out each side,
-  // with hangar bays on both walls of every tunnel. Bays are numbered by tunnel: 11–16 port upper, 21–26 port lower,
-  // 31–36 starboard upper, 41–46 starboard lower; odd numbers on the north wall, counting out from the chamber.
+  // Numbered branches share the same bay convention across all six station plans.
   const WALL=40,TUN=230,BAY_W=270,BAY_D=250,SPINE=370,TANK_W=380,TANK_H=760,ARRAY_W=220;
   const INNER_CEIL=40,ARRAY_HEIGHT=30,PARKED_HEIGHT=22,SCALE=.8;
   const atlas=new Image();
@@ -31,32 +27,78 @@ const FrontierLanding = (() => {
   };
   function buildStation(subtype='fuel_depot',name='Haven'){
     const [PER_SIDE,gate,accent,paint,title]=layouts[subtype]??layouts.trade_concourse;
-    const WING=PER_SIDE*BAY_W+(PER_SIDE+1)*WALL;
-    const CX=250+ARRAY_W+40+TANK_W+20+WING+SPINE,Y0=420;
-    const blocks=[Y0+WALL,Y0+WALL+850],wingBottom=Y0+1740,spineTop=Y0-260,spineBottom=wingBottom+400;
+    const ring=subtype==='trade_concourse',dock=subtype==='deep_drydock';
+    const depot=subtype==='fuel_depot',forge=subtype==='orbital_foundry';
+    const bazaar=subtype==='freeport',fort=subtype==='reaver_bastion';
+    const CX=ring?2420:dock?2140:depot?2260:forge?2070:1840;
+    const Y0=ring?1260:420,spacing=ring?1270:dock?1550:forge?1550:bazaar?1240:fort?980:850;
+    const blocks=[Y0+WALL,Y0+WALL+spacing],wingBottom=Y0+spacing+890;
+    const cyRing=Y0+445+spacing/2,spineTop=ring?cyRing-2140:Y0-260;
+    const spineBottom=ring?cyRing+2140:wingBottom+(fort?760:dock?320:400);
     const rect=(x0,y0,x1,y1,extra={})=>({x0,y0,x1,y1,...extra});
     const footprint=[],rooms=[],bays=[],tanks=[],arrays=[],struts=[],pipes=[],tunnels=[];
-    footprint.push(rect(CX-SPINE,spineTop,CX+SPINE,spineBottom));
-    footprint.push(rect(CX-SPINE-WING,Y0,CX-SPINE,wingBottom));
-    footprint.push(rect(CX+SPINE,Y0,CX+SPINE+WING,wingBottom));
-    const chamber=rect(CX-310,blocks[0]+290,CX+310,blocks[1]+520);
+    if(!dock)footprint.push(rect(CX-SPINE,spineTop,CX+SPINE,spineBottom));
+    else footprint.push(rect(CX-1610,spineTop,CX+1610,Y0+100));
+    const features=[];
+    if(ring){
+      // Thin slices give the collision mask and the navigation inset the same annulus.
+      for(let y=-2140;y<2140;y+=10){
+        const edge=Math.sqrt(2140**2-(y+5)**2),hole=Math.sqrt(Math.max(0,1640**2-(y+5)**2));
+        for(const s of [-1,1])footprint.push(rect(CX+Math.min(s*hole,s*edge),cyRing+y,CX+Math.max(s*hole,s*edge),cyRing+y+10));
+      }
+    }
+    for(const s of [-1,1]){
+      const flank=(x,y,w,h)=>footprint.push(rect(CX+s*x-w/2,y,CX+s*x+w/2,y+h));
+      if(dock){
+        flank(860,Y0,980,spineBottom-Y0);
+        flank(760,spineBottom-210,1140,210);
+        for(let i=0;i<5;i++)flank(420,Y0+i*480,330,76);
+      }
+      if(forge){
+        flank(1040,Y0,1420,wingBottom-Y0);
+        features.push({kind:'kiln',x:CX+s*925,y:Y0+1215,r:285});
+        flank(890,wingBottom,880,245);
+      }
+      if(fort){
+        for(let j=0;j<20;j++){
+          const extent=1390-j*49;
+          flank((extent+340)/2,Y0+650+j*90,extent-340,92);
+        }
+        flank(875,Y0-245,185,470);
+      }
+      if(bazaar){
+        for(let i=0;i<6;i++)flank(480+i*160,Y0+820,176,160+hash(s,i)*295);
+        flank(650,wingBottom-90,350,240);
+      }
+    }
+    const chamber=rect(CX-310,blocks[0]+290,CX+310,blocks[1]+520+(bazaar?170:0));
     const entry=rect(CX-gate,chamber.y1-10,CX+gate,spineBottom+6);
     rooms.push(chamber,entry);
     for(const side of [-1,1])for(let k=0;k<2;k++){
-      const number=(side<0?1:3)+k,ty0=blocks[k]+290,ty1=ty0+TUN;
+      const number=(side<0?1:3)+k;
+      const count=dock?3:forge&&k===1?2:fort&&k===1?1:bazaar?[3,1,1,3][number-1]:PER_SIDE;
+      const shift=ring?440:dock?140:bazaar?70:0;
+      const blockY=blocks[k]+(bazaar&&side>0?170:0);
+      const ty0=blockY+290,ty1=ty0+TUN;
+      const WING=count*BAY_W+(count+1)*WALL+shift;
+      const extent=SPINE+WING;
+      const wing=(inner,outer,y,h)=>footprint.push(rect(CX+(side<0?-outer:inner),y,CX+(side<0?-inner:outer),y+h));
+      wing(SPINE+shift-5,extent,blockY-WALL,890);
+      wing(310,SPINE+shift,ty0-WALL,TUN+2*WALL);
       const xIn=CX+side*300,xOut=CX+side*(SPINE+WING-WALL);
-      const tunnel=rect(Math.min(xIn,xOut),ty0,Math.max(xIn,xOut),ty1,{number,side,y:(ty0+ty1)/2,first:number*10+1,last:number*10+PER_SIDE*2});
+      const tunnel=rect(Math.min(xIn,xOut),ty0,Math.max(xIn,xOut),ty1,{number,side,y:(ty0+ty1)/2,first:number*10+1,last:number*10+count*2});
       tunnels.push(tunnel);rooms.push(tunnel);
-      for(let i=0;i<PER_SIDE;i++){
-        const near=CX+side*(SPINE+WALL+i*(BAY_W+WALL)),far=near+side*BAY_W,bx0=Math.min(near,far),bx1=Math.max(near,far);
+      for(let i=0;i<count;i++){
+        const near=CX+side*(SPINE+shift+WALL+i*(BAY_W+WALL)),far=near+side*BAY_W,bx0=Math.min(near,far),bx1=Math.max(near,far);
         for(const north of [true,false]){
-          const by0=north?blocks[k]:ty1+WALL,by1=by0+BAY_D;
+          const by0=north?blockY:ty1+WALL,by1=by0+BAY_D;
           const room=rect(bx0,by0,bx1,by1),door=north?rect(bx0+30,by1-4,bx1-30,ty0+4):rect(bx0+30,ty1-4,bx1-30,by0+4);
           rooms.push(room,door);
           bays.push({id:number*10+i*2+(north?1:2),room,door,north,tunnel:number,
             pad:{x:(bx0+bx1)/2,y:(by0+by1)/2+(north?-6:6),w:200,h:190,heading:north?-Math.PI/2:Math.PI/2}});
         }
       }
+      if(!depot)continue;
       // A fuel tank on the wing's end, struts and fuel lines to it, and a solar array beyond.
       const cy=blocks[k]+405,wingEnd=CX+side*(SPINE+WING);
       const tx0=side<0?wingEnd-20-TANK_W:wingEnd+20;
@@ -68,13 +110,16 @@ const FrontierLanding = (() => {
     }
     // Fuel mains along the spine, from the tanks' lines up to the tower.
     // They dive under the deck where a tunnel passes.
-    for(const s of [-1,1]){
+    if(depot||forge)for(const s of [-1,1]){
       let y=spineTop+120;
       for(const t of tunnels.filter(t=>t.side===s).sort((a,b)=>a.y0-b.y0)){pipes.push({x0:CX+s*(SPINE-26),y0:y,x1:CX+s*(SPINE-26),y1:t.y0-14});y=t.y1+14;}
       pipes.push({x0:CX+s*(SPINE-26),y0:y,x1:CX+s*(SPINE-26),y1:wingBottom+60});
     }
     const W=CX*2,H=spineBottom+620;
-    return {W,H,CX,Y0,accent,paint,title,name,subtype,spineTop,spineBottom,wingBottom,chamber,entry,footprint,rooms,bays,tanks,arrays,struts,pipes,tunnels,
+    // The drydock's handling lane is open vacuum between two service arms.
+    const decks=dock?rooms.filter(r=>r!==chamber&&r!==entry).map(r=>r.side?
+      {...r,x0:r.side>0?CX+370:r.x0,x1:r.side<0?CX-370:r.x1}:r):rooms;
+    return {W,H,CX,Y0,decks,features,cyRing,accent,paint,title,name,subtype,spineTop,spineBottom,wingBottom,chamber,entry,footprint,rooms,bays,tanks,arrays,struts,pipes,tunnels,
       solids:[...footprint,...tanks,...struts],start:[CX,spineBottom+430]};
   }
   const station=buildStation();
@@ -324,7 +369,7 @@ const FrontierLanding = (() => {
   // Where a point m metres up shows on screen: higher things sit a little further from the view's centre and look bigger,
   // matching how the ship is drawn.
   function lift(run,x,y,m){
-    const {course,cam}=run,S=course.scale||1,cx=cam.x+width/S/2,cy=cam.y+height/S/2,k=m/course.ceiling;
+    const {course,cam}=run,S=cam.scale,cx=cam.x+width/S/2,cy=cam.y+height/S/2,k=m/course.ceiling;
     return {x:cx+(x-cx)*(1+k*.08),y:cy+(y-cy)*(1+k*.08),s:1+k*.32};
   }
   function standingProp(ctx,run,p){
@@ -521,20 +566,78 @@ const FrontierLanding = (() => {
     ctx.lineWidth=Math.max(3,size*.12);ctx.strokeStyle='rgba(10,14,18,.75)';ctx.strokeText(text,x,y);
     ctx.fillStyle=color;ctx.fillText(text,x,y);ctx.restore();
   }
+  // Material passes are baked into the same masked tiles as the collision walls.
+  function wallFinish(ctx,st,R){
+    const type=st.subtype;
+    const rect=(x,y,w,h,color)=>{ctx.fillStyle=color;ctx.fillRect(x,y,w,h);};
+    if(type==='fuel_depot')return;
+    if(type==='trade_concourse'){
+      rect(R.x0,R.y0,R.x1-R.x0,R.y1-R.y0,'#e6d9c486');
+      ctx.save();ctx.translate(st.CX,st.cyRing);
+      for(const [r,w,col] of [[1890,477,'#ede2c97d'],[1670,50,'#182c41'],[2092,62,'#142d44'],[1880,5,'#625949'],[2127,8,'#dcd3be']]){
+        ctx.lineWidth=w;ctx.strokeStyle=col;ctx.beginPath();ctx.arc(0,0,r,0,TAU);ctx.stroke();
+      }
+      for(let i=0;i<180;i++){
+        ctx.rotate(TAU/180);
+        rect(1660,-3,27,6,'#9bfbff');rect(2080,-4,30,8,'#80dfff');
+        if(i%3===0)rect(1710,0,342,4,'#352f2899');
+        if(i%15===0)rect(1710,4,342,80,'#29527cbf');
+      }
+      ctx.restore();
+    }
+    const size=type==='freeport'?96:144;
+    for(let y=Math.floor(R.y0/size)*size;y<R.y1;y+=size)for(let x=Math.floor(R.x0/size)*size;x<R.x1;x+=size){
+      const f=hash(x,y,59);
+      if(type==='trade_concourse'){
+        rect(x,y,size,3,'#493f3366');rect(x,y,2,size,'#64574466');
+        if(f>.6)rect(x+4,y+6,47,5,'#f8f2d4');
+      }else if(type==='deep_drydock'){
+        rect(x,y,size-4,size-4,'#d4e4eba0');
+        rect(x+8,y,22,size,'#da9521db');rect(x+32,y,4,size,'#252824');
+        rect(x+46,y+8,80,20,'#202830');
+        for(let i=0;i<5;i++)rect(x+50+i*15,y+14,10,6,'#8adaff');
+      }else if(type==='orbital_foundry'){
+        rect(x,y,size,size,'#48260b77');
+        for(let i=0;i<3;i++){
+          rect(x+14+i*18,y,16,size,'#1b1617');rect(x+15+i*18,y,12,size,'#954025');
+          rect(x+17+i*18,y,3,size,'#d78852');
+        }
+        rect(x+9,y+10,63,12,'#645446');
+        for(let i=0;i<6;i++)rect(x+81,y+14+i*11,41,4,i===1?'#ff9b43':'#241912');
+      }else if(type==='freeport'){
+        const col=['#65fcff','#ff7bcf','#ffca58','#af96ff'][Math.floor(f*4)];
+        rect(x+3,y+3,90,90,col+'34');rect(x+7,y+6,80,18,'#181728');
+        for(let j=0;j<7;j++)rect(x+10+j*11,y+9,7,10,col);
+        rect(x+12,y+82,72,3,col);
+      }else if(type==='reaver_bastion'){
+        ctx.fillStyle=f>.6?'#9c2a22aa':'#17171999';ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+140,y);ctx.lineTo(x+140,y+96);ctx.lineTo(x+70,y+142);ctx.lineTo(x,y+96);ctx.fill();
+        ctx.strokeStyle='#191212';ctx.lineWidth=5;ctx.stroke();
+        rect(x+21,y+12,100,16,'#080810');for(let j=0;j<8;j++)rect(x+26+j*12,y+16,7,7,'#ff4329');
+      }
+    }
+  }
+  function furnace(ctx,x,y,r){
+    ctx.save();ctx.translate(x,y);
+    const heat=ctx.createRadialGradient(0,0,0,0,0,r);
+    for(const [k,c] of [[0,'#fffed9'],[.32,'#ffcd42'],[.49,'#ff6314'],[.53,'#651d0a'],[.58,'#291c19'],[.63,'#955f41'],[.92,'#38241f'],[1,'#15141a']])heat.addColorStop(k,c);
+    ctx.shadowColor='#ff6416';ctx.shadowBlur=42;ctx.fillStyle=heat;ctx.beginPath();ctx.arc(0,0,r,0,TAU);ctx.fill();ctx.shadowBlur=0;
+    for(let i=0;i<36;i++){ctx.rotate(TAU/36);box(ctx,r*.8,0,r*.36,9,'#171217');box(ctx,r*.9,9,13,6,'#ffa744');}
+    ctx.restore();
+  }
   function paintStationTile(st,R){
     const pw=Math.ceil((R.x1-R.x0)*SCALE),ph=Math.ceil((R.y1-R.y0)*SCALE);
     const frame=c=>{const x=c.getContext('2d');x.setTransform(SCALE,0,0,SCALE,-R.x0*SCALE,-R.y0*SCALE);return x;};
     const flat=x=>x.setTransform(1,0,0,1,0,0);
     const out=canvasOf(pw,ph),o=frame(out);
     // Deck inside the rooms.
-    o.save();rectPath(o,st.rooms);o.clip();paintDeck(o,R,st);o.restore();
+    o.save();rectPath(o,st.decks);o.clip();paintDeck(o,R,st);o.restore();
     // The station's solid structure: its footprint less the rooms.
     const mask=canvasOf(pw,ph),m=frame(mask);
     m.fillStyle='#000';rectPath(m,st.footprint);m.fill();m.globalCompositeOperation='destination-out';rectPath(m,st.rooms);m.fill();
     // Walls throw a soft shadow on the deck.
     flat(o);o.save();o.globalCompositeOperation='source-atop';o.filter='blur(7px)';o.globalAlpha=.7;o.drawImage(mask,4,6);o.restore();
     const hull=canvasOf(pw,ph),h=frame(hull);paintHull(h,R);plating(h,R,0);
-    h.fillStyle=st.paint+'50';h.fillRect(R.x0,R.y0,R.x1-R.x0,R.y1-R.y0);flat(h);h.globalCompositeOperation='destination-in';h.drawImage(mask,0,0);
+    h.fillStyle=st.paint+'50';h.fillRect(R.x0,R.y0,R.x1-R.x0,R.y1-R.y0);wallFinish(h,st,R);flat(h);h.globalCompositeOperation='destination-in';h.drawImage(mask,0,0);
     o.drawImage(hull,0,0);
     // Bevels: a lit top-left edge and a dark bottom-right one.
     for(const [dx,dy,col] of [[2,2,'rgba(190,200,210,.55)'],[-2,-2,'rgba(10,12,16,.7)']]){
@@ -547,12 +650,24 @@ const FrontierLanding = (() => {
     return out;
   }
   function paintDetails(ctx,st,R){
+    for(const f of st.features)furnace(ctx,f.x,f.y,f.r);
     // Struts, fuel lines, tanks and arrays on the outside.
     for(const s of st.struts){ctx.fillStyle='#43484e';ctx.fillRect(s.x0,s.y0,s.x1-s.x0,s.y1-s.y0);ctx.fillStyle='#6d747b';ctx.fillRect(s.x0,s.y0,s.x1-s.x0,2);}
     for(const a of st.arrays)if(touches({x0:a.x0-60,y0:a.y0,x1:a.x1+60,y1:a.y1},R))paintArray(ctx,a);
     for(const t of st.tanks)if(touches({x0:t.x0-20,y0:t.y0-20,x1:t.x1+30,y1:t.y1+30},R))paintTank(ctx,t);
     for(const p of st.pipes)paintPipe(ctx,p);
     const {CX,spineTop,chamber,entry,spineBottom}=st;
+    if(st.subtype==='deep_drydock'){
+      ctx.save();
+      for(const s of [-1,1])for(let y=st.Y0+12;y<spineBottom-16;y+=55){
+        if(st.tunnels.some(t=>t.side===s&&y>=t.y0-10&&y<=t.y1+10))continue;
+        const x=CX+s*390;
+        box(ctx,x,y,32,42,'#0c1826','#65788a');
+        ctx.shadowColor='#12bfff';ctx.shadowBlur=14;
+        box(ctx,x,y,9,23,'#bdecff');ctx.shadowBlur=0;
+      }
+      ctx.restore();
+    }
     // The tower: a dish and antenna mast at the spine's head, and the station's name on the roof below it.
     ctx.fillStyle='#3d4247';ctx.beginPath();ctx.arc(CX,spineTop+150,92,0,TAU);ctx.fill();
     const dish=ctx.createRadialGradient(CX-30,spineTop+120,10,CX,spineTop+150,84);
@@ -567,7 +682,9 @@ const FrontierLanding = (() => {
       const edge=side<0?entry.x0:entry.x1;
       const span=SPINE-(entry.x1-CX)-48;
       const mid=edge+side*(40+span/2);
-      for(let j=0;j<2;j++)plate(ctx,2,mid-span/2,spineBottom-2*span+j*span,span,span);
+      if(st.subtype==='fuel_depot')for(let j=0;j<2;j++)plate(ctx,2,mid-span/2,spineBottom-2*span+j*span,span,span);
+      if(st.subtype==='deep_drydock')box(ctx,mid,spineBottom-106,span+12,212,'#233c52','#dea941');
+      if(st.subtype==='orbital_foundry')furnace(ctx,mid,spineBottom-278,79);
       box(ctx,mid,spineBottom-97,span,74,'#09131bf5',st.accent);
       sign(ctx,st.title,mid,spineBottom-104,15,st.accent);
       sign(ctx,'SOUTH  01',mid,spineBottom-77,19,'#e1eaf2');
@@ -757,6 +874,33 @@ const FrontierLanding = (() => {
     setTimeout(()=>run.flight.tone?.(1180,1180,.06,'sine',.025),90);
   }
   // One shared transit lane. The berth stays reserved while its ship is outside.
+  // Round the route through the tunnel, spine and gate. Sample it by distance
+  // so tightly spaced curve samples don't slow a ship down or snap its nose.
+  function transitPath(points){
+    const path=[];
+    function add(x,y,i){
+      const last=path.at(-1),d=last?Math.hypot(x-last.x,y-last.y):0;
+      if(!last||d>.001)path.push({x,y,i,s:(last?.s||0)+d});
+    }
+    add(...points[0],0);
+    for(let i=1;i<points.length-1;i++){
+      const [x,y]=points[i],a=points[i-1],b=points[i+1];
+      const da=Math.hypot(a[0]-x,a[1]-y),db=Math.hypot(b[0]-x,b[1]-y);
+      const radius=Math.min(da*.43,db*.43,190);
+      for(let j=0;j<=24;j++){
+        const t=j/24,u=1-t,l=u*u*radius/da,r=t*t*radius/db;
+        add(x+(a[0]-x)*l+(b[0]-x)*r,y+(a[1]-y)*l+(b[1]-y)*r,i);
+      }
+    }
+    add(...points.at(-1),points.length-1);
+    return path;
+  }
+  function along(path,d){
+    const n=path.findIndex(q=>q.s>=d);
+    if(n<=0)return n===0?path[0]:path.at(-1);
+    const a=path[n-1],b=path[n],f=(d-a.s)/(b.s-a.s);
+    return {x:a.x+(b.x-a.x)*f,y:a.y+(b.y-a.y)*f};
+  }
   function scheduleTransit(run,first=false){
     const st=run.course.station;
     const visitor=run.visitor;
@@ -768,9 +912,11 @@ const FrontierLanding = (() => {
     if(visitor)points.reverse();
     else run.parked.splice(run.parked.indexOf(p),1);
     if(first)points[2][1]=south-325;
-    const i=first?2:0;
-    run.transit={...p,home:p,points,i,inbound:!!visitor,x:points[i][0],y:points[i][1],
-      heading:visitor?-2.8:first?Math.PI/2:p.heading};
+    const path=transitPath(first?points.slice(2):points);
+    const junction=first?0:path.find(q=>q.i===2).s;
+    const edge=path.find(q=>q.i===(first?2:visitor?1:4)).s;
+    run.transit={...p,home:p,path,junction,edge,inbound:!!visitor,x:path[0].x,y:path[0].y,
+      travel:0,speed:first||visitor?210:0,heading:visitor?-2.8:first?Math.PI/2:p.heading};
     run.visitor=null;
   }
   function advanceTransit(run,dt){
@@ -779,8 +925,8 @@ const FrontierLanding = (() => {
     if(!run.transit&&run.time>=run.nextTransit&&!lane)scheduleTransit(run);
     const p=run.transit;
     // Once the pilot enters the central lane they have priority until clear.
-    if(p&&!p.inbound&&p.i<2&&lane)return;
-    const hold=!!p&&(p.inbound?p.i<3:p.i===2||p.i===3);
+    const yieldLane=p&&!p.inbound&&p.travel<p.junction&&lane;
+    const hold=!!p&&(p.inbound?p.travel<p.junction+260:p.travel>=p.junction&&p.travel<p.edge+115);
     if(hold!==run.hold){
       run.hold=hold;
       if(hold){
@@ -792,16 +938,23 @@ const FrontierLanding = (() => {
       }
     }
     if(!p)return;
-    const [x,y]=p.points[p.i+1],dx=x-p.x,dy=y-p.y,d=Math.hypot(dx,dy);
-    const reverse=(!p.inbound&&p.i===0);
-    const turn=Math.atan2(dy,dx)+(reverse?Math.PI:0)-p.heading;
-    const angle=Math.atan2(Math.sin(turn),Math.cos(turn));
-    p.heading+=clamp(angle,-dt*3.6,dt*3.6);
-    if(Math.abs(angle)>.3)return;
-    const step=dt*(p.i===0&&!p.inbound||p.i===4&&p.inbound?108:265);
-    if(d>step){p.x+=dx*step/d;p.y+=dy*step/d;return;}
-    p.x=x;p.y=y;
-    if(++p.i===p.points.length-1){
+    const length=p.path.at(-1).s,left=length-p.travel;
+    const berth=p.inbound?left:p.travel;
+    const cruise=125+135*clamp((berth-150)/340,0,1);
+    const brake=yieldLane?p.junction-p.travel-25:p.inbound?left:Infinity;
+    const target=Math.min(cruise,Math.sqrt(Math.max(0,320*brake)));
+    p.speed+=clamp(target-p.speed,-210*dt,135*dt);
+    p.travel=Math.min(length,p.travel+p.speed*dt);
+    const pos=along(p.path,p.travel),ahead=along(p.path,p.travel+55),behind=along(p.path,p.travel-22);
+    p.x=pos.x;p.y=pos.y;
+    const bearing=Math.atan2(ahead.y-behind.y,ahead.x-behind.x);
+    // Back out of the bay, then blend the heading onto the outbound tangent.
+    const blend=p.inbound||!p.junction?1:clamp((p.travel-85)/190,0,1);
+    const turn=Math.atan2(Math.sin(bearing-p.home.heading),Math.cos(bearing-p.home.heading));
+    const aim=p.home.heading+turn*blend*blend*(3-2*blend);
+    const delta=Math.atan2(Math.sin(aim-p.heading),Math.cos(aim-p.heading));
+    p.heading+=delta*(1-Math.exp(-10*dt));
+    if(p.travel>=length-.05){
       if(p.inbound)run.parked.push(p.home);
       else run.visitor=p.home;
       run.transit=null;run.nextTransit=run.time+6;
@@ -906,12 +1059,17 @@ const FrontierLanding = (() => {
   }
   function draw(run){
     const {ctx,ship,raster,course,altitude,flight,cam}=run,st=course.station;
-    const intro=run.intro**2,S=(course.scale||1)*(1-(st?.52:.23)*intro),VW=width/S,VH=height/S;
+    // The camera descends with the pilot. Only the scenery changes scale.
+    const intro=run.intro**2,base=course.scale||1;
+    const S=base*(1+.43*(1-altitude/course.ceiling))*(1-(st?.52:.23)*intro);
+    const VW=width/S,VH=height/S;
+    cam.scale=S;
     // The camera follows the ship, a little ahead of where it is going.
-    const goalX=clamp(ship.x+ship.vx*.35-VW/2,0,course.w-VW),goalY=clamp(ship.y+ship.vy*.35-VH/2,0,course.h-VH);
+    const axis=(value,span,field)=>span>=field?(field-span)/2:clamp(value-span/2,0,field-span);
+    const goalX=axis(ship.x+ship.vx*.35,VW,course.w),goalY=axis(ship.y+ship.vy*.35,VH,course.h);
     if(cam.snap||run.intro>0){cam.x=goalX;cam.y=goalY;cam.snap=false;}else{cam.x+=(goalX-cam.x)*.12;cam.y+=(goalY-cam.y)*.12;}
     if(run.sky){
-      const sx=(run.sky.width-width)*(cam.x/Math.max(1,course.w-VW)),sy=(run.sky.height-height)*(cam.y/Math.max(1,course.h-VH));
+      const sx=(run.sky.width-width)*(VW>=course.w?.5:cam.x/(course.w-VW)),sy=(run.sky.height-height)*(VH>=course.h?.5:cam.y/(course.h-VH));
       ctx.drawImage(run.sky,-sx,-sy);
     }else{
       if(intro){
@@ -919,7 +1077,8 @@ const FrontierLanding = (() => {
         ctx.drawImage(raster.tiles[0].c,-32,-32,width+64,height+64);
         ctx.restore();
       }
-      cam.x=(width-VW)/2;cam.y=(height-VH)/2;
+      // Map the field edges onto the viewport so the craft never slips under a border.
+      cam.x=(width-VW)*ship.x/width;cam.y=(height-VH)*ship.y/height;
     }
     ctx.save();
     if(run.shake>0)ctx.translate((Math.random()-.5)*run.shake*16,(Math.random()-.5)*run.shake*16);
@@ -943,7 +1102,7 @@ const FrontierLanding = (() => {
     // Under the ship: engine glow, wash and the hull's shadow. On the station they fall only on decks and arrays.
     const k=altitude/course.ceiling;
     ctx.save();
-    if(st){rectPath(ctx,[...st.rooms,...st.arrays]);ctx.clip();}
+    if(st){rectPath(ctx,[...st.decks,...st.arrays]);ctx.clip();}
     const glow=ctx.createRadialGradient(ship.x,ship.y,0,ship.x,ship.y,ship.L*(.5+k*.6));
     const glowA=clamp(1-altitude/30,0,1)*.35;
     glow.addColorStop(0,st?'rgba(140,220,255,'+glowA+')':'rgba(255,180,110,'+glowA+')');glow.addColorStop(1,'rgba(0,0,0,0)');
@@ -976,15 +1135,13 @@ const FrontierLanding = (() => {
       ctx.strokeStyle='#8de4e4bc';ctx.lineWidth=2;ctx.setLineDash([4,6]);ctx.beginPath();
       ctx.moveTo(ship.x+ship.vx*.48,ship.y+ship.vy*.48);ctx.lineTo(ship.x+ship.vx*.94,ship.y+ship.vy*.94);ctx.stroke();ctx.setLineDash([]);
     }
-    // The ship: nearer the camera it looks bigger and sits a touch further from the view's centre.
-    const cx=cam.x+VW/2,cy=cam.y+VH/2,lean=1+k*.08,grow=1+k*.32;
+    // Cancel the camera zoom about the hull centre, including the first wreck frame.
     ctx.save();
+    const px=wr?wr.x0:ship.x,py=wr?wr.y0:ship.y;
+    ctx.translate(px,py);ctx.scale(base/S,base/S);ctx.translate(-px,-py);
     if(wr){
-      const ln=1+wr.k0*.08,gr=1+wr.k0*.32;
-      ctx.translate(cx+(wr.x0-cx)*ln,cy+(wr.y0-cy)*ln);ctx.scale(gr,gr);ctx.translate(-wr.x0,-wr.y0);
       flight.drawWreck(ctx,wr);
     }else{
-      ctx.translate(cx+(ship.x-cx)*lean,cy+(ship.y-cy)*lean);ctx.scale(grow,grow);ctx.translate(-ship.x,-ship.y);
       flight.paint(ctx,ship);
     }
     ctx.restore();
@@ -1050,7 +1207,7 @@ const FrontierLanding = (() => {
     if(!c)return;
     const age=run.time-c.t,fade=clamp((10-age)/1.2,0,1);
     if(fade<=0)return;
-    const w=640,h=76,x=(width-w)/2,y=(run.ship.y-run.cam.y)*SCALE>height-144?50:height-h-14,shown=c.text.slice(0,Math.floor(age*70));
+    const w=640,h=76,x=(width-w)/2,y=(run.ship.y-run.cam.y)*run.cam.scale>height-144?50:height-h-14,shown=c.text.slice(0,Math.floor(age*70));
     ctx.save();ctx.globalAlpha=fade;
     ctx.fillStyle='#08111aeb';ctx.fillRect(x,y,w,h);ctx.strokeStyle='#6fb8ff88';ctx.lineWidth=1.5;ctx.strokeRect(x+.5,y+.5,w-1,h-1);
     if(run.portrait?.naturalWidth){const pw=run.portrait.naturalWidth/3,ph=run.portrait.naturalHeight/3;const i=run.course.representative?.portrait??0;ctx.drawImage(run.portrait,i%3*pw,Math.floor(i/3)*ph,pw,ph,x+9,y+9,58,58);}
@@ -1078,10 +1235,10 @@ const FrontierLanding = (() => {
     ctx.fillStyle=st.accent;ctx.font='bold 13px monospace';
     ctx.fillText(st.title,12,22);
     ctx.fillStyle='#e2f6ff';ctx.fillText('BAY '+target.id,131,22);
-    const scale=Math.min(172/(st.W-500),133/st.H);
+    const scale=Math.min(172/(st.W-400),133/st.H);
     ctx.translate(96,30);ctx.scale(scale,scale);ctx.translate(-st.CX,0);
     rectPath(ctx,[...st.solids,...st.arrays]);ctx.fillStyle='#293946';ctx.fill();
-    rectPath(ctx,st.rooms);ctx.fillStyle='#8096a6';ctx.fill();
+    rectPath(ctx,st.decks);ctx.fillStyle='#8096a6';ctx.fill();
     ctx.strokeStyle='#6bfad1';ctx.lineWidth=2/scale;ctx.beginPath();
     ctx.moveTo(st.CX,st.spineBottom);ctx.lineTo(st.CX,tunnel.y);ctx.lineTo(target.pad.x,tunnel.y);ctx.lineTo(target.pad.x,target.pad.y);ctx.stroke();
     box(ctx,run.departing?st.CX:target.pad.x,run.departing?st.spineBottom:target.pad.y,8/scale,8/scale,'#83ffca');
@@ -1223,7 +1380,7 @@ const FrontierLanding = (() => {
         else if(st){run.time+=dt;traffic(run,dt);}
         // Hitting something, or slamming down, blows the ship apart.
         if(run.outcome&&CRASH.test(run.outcome)&&flight.wreck){
-          run.wreck=Object.assign(flight.wreck(run.ship,1),{x0:run.ship.x,y0:run.ship.y,k0:run.altitude/course.ceiling});
+          run.wreck=Object.assign(flight.wreck(run.ship,1),{x0:run.ship.x,y0:run.ship.y});
           run.shake=1;flight.boom?.(1.1);clear();
         }
       }else run.time+=dt;
