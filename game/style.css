@@ -1805,6 +1805,10 @@ dialog.orbital-photo::backdrop { background:#03060e; }
 .sim-grid h3 { margin:0 0 .6rem; font-size:.95rem; }
 .sim-launch { display:grid; gap:.45rem; }
 .sim-launch button { min-height:2.4rem; }
+.sim-online { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; padding:.45rem .55rem; border:1px solid #2c394d; border-radius:.45rem; }
+.sim-online span { flex:1 0 100%; font-size:.82rem; color:var(--muted); }
+.sim-online input { width:5.2rem; text-transform:uppercase; letter-spacing:.12em; font:600 .9rem ui-monospace,monospace; padding:.35rem .45rem; }
+.sim-online small { flex:1 0 100%; min-height:1em; }
 .sim-fit,.sc-keys { display:grid; gap:.3rem; margin:0; font-size:.82rem; }
 .sim-fit div,.sc-keys div { display:flex; justify-content:space-between; gap:.6rem; border-bottom:1px solid #22304a; padding-bottom:.2rem; }
 .sim-fit dt,.sc-keys dt { color:#9fb0c8; }
@@ -1849,7 +1853,7 @@ dialog.orbital-photo::backdrop { background:#03060e; }
 .ship-combat .sc-spawn button{background:#111a29d9;color:var(--ink);border:1px solid #3c4b63;border-radius:.35rem;padding:.22rem .45rem;font:600 .72rem system-ui,sans-serif;cursor:pointer}
 .ship-combat .sc-spawn button:hover{border-color:#ffc68c}
 .ship-combat .sc-spawn button[aria-pressed=true]{background:#5a4320;border-color:#ffc68c;color:#ffe2a8}
-.ship-combat .sc-spawn .sc-tally{margin:0 0 .1rem;color:#ffd59a}
+.ship-combat .sc-spawn .sc-tally{margin:0 0 .1rem;color:#ffd59a;white-space:pre-line}
 .ship-combat.sc-ended .sc-spawn{display:none}
 @media (max-width:700px){.ship-combat .sc-spawn{max-width:calc(100vw - 1rem);font-size:.68rem}.ship-combat .sc-spawn span{display:none}}
 
