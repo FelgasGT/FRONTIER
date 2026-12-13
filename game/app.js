@@ -525,6 +525,7 @@ function acceptServer(data) {
   if (serverReady) announceRescue(state, data.state);
   const wasActive=serverPollingActive(state);
   state=data.state;serverRevision=data.revision;
+  globalThis.FrontierParty?.accept(data);
   if(serverReady&&wasActive!==serverPollingActive(state))scheduleServerPoll();
   if (passengerLock && !passengerNavigation(state).some(stop=>stop.id===passengerLock)) {
     if (selected === passengerLock) selected = state.location;
@@ -552,7 +553,7 @@ function chartStateChanged(before,after,continuing) {
   return false;
 }
 
-const serverPollingActive=flightState=>Boolean(flightState.scoop||flightState.freightRuns?.length||Object.keys(flightState.home?.jobs??{}).length);
+const serverPollingActive=flightState=>Boolean(globalThis.FrontierParty?.active()||flightState.scoop||flightState.freightRuns?.length||Object.keys(flightState.home?.jobs??{}).length);
 let serverPollTimer;
 function scheduleServerPoll() {
   clearTimeout(serverPollTimer);
@@ -900,10 +901,16 @@ function dropToRing(star,object,bandIndex){
 }
 function openCockpitCombat(){
   if(!state.battle||ShipCombat.active)return;
-  ShipCombat.open({state,enemy:state.battle.enemy,ambush:state.battle.ambush||null,scene:combatScene(),onEnd:result=>{
+  const onEnd=result=>{
     change({type:'combat-resolve',outcome:result.outcome,hull:result.hull,absorbed:result.absorbed,ammo:result.ammo});
-  }});
+  };
+  // In a crew or squadron the helm hosts the fight online and the others join it.
+  if(globalThis.FrontierParty?.fight({state,enemy:state.battle.enemy,ambush:state.battle.ambush||null,scene:combatScene(),onEnd}))return;
+  ShipCombat.open({state,enemy:state.battle.enemy,ambush:state.battle.ambush||null,scene:combatScene(),onEnd});
 }
+globalThis.FrontierParty?.hook({state:()=>state,scene:()=>combatScene(),refresh:()=>refreshServer(),feedback:text=>{$('feedback').textContent=text;},
+  // Joining or leaving a crew or squadron changes the ship on screen: close any tuning puzzle and load it.
+  switch:async()=>{puzzle=null;await refreshServer();render();}});
 
 function canvas(id) {
   const element = typeof id === 'string' ? $(id) : id;
@@ -1691,6 +1698,8 @@ function claudeAlerts(){
     alerts.push({id:'friend/'+friend.pilot,kind:'friend',view:'social',text:friend.pilot+' sent you a friend request.'});
   for(const invite of claudeSocial?.invites||[])
     alerts.push({id:'invite/'+invite.id,kind:'friend',view:'social',text:invite.leader+' invited you to join the clan '+invite.name+'.'});
+  for(const invite of claudeSocial?.party?.invites||[])
+    alerts.push({id:'party/'+invite.pilot+'/'+invite.kind,kind:'friend',view:'social',text:invite.pilot+(invite.kind==='crew'?' invited you to join their crew.':' invited you to fly in their squadron.')});
   return alerts;
 }
 function claudeAlertSeen(){try{return new Set(JSON.parse(localStorage.getItem(claudeAlertSeenKey)||'[]'));}catch{return new Set();}}

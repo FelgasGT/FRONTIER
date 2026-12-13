@@ -802,20 +802,31 @@ const ShipCombat = (() => {
       const cls = kind === 'Dummy' ? null : ENEMY_CLASSES[kind].find(c => c.id === options.enemyClass) || pickClass(kind, options.state, options.practice);
       hostiles = [enemyCraft(kind, cls)];
     }
+    // A squadron meets one more hostile for every ship past the first.
+    const party = options.party || null;
+    if (party?.extra > 0 && !party.guest && hostiles.length && kind && kind !== 'Dummy') {
+      for (let i = 0; i < party.extra; i++) {
+        const like = hostiles[i % hostiles.length], side = (i % 2 ? 1 : -1) * (Math.floor(i / 2) + 1) * 260;
+        const h = like.fauna ? faunaCraft('gnawer', i, party.extra) : enemyCraft(like.kind, (ENEMY_CLASSES[like.kind] || []).find(c => c.id === like.cls));
+        if (!like.fauna) { h.x = like.x + side; h.y = like.y - 120; }
+        hostiles.push(h);
+      }
+    }
     g = {
       options, practice: Boolean(options.practice), t: 0, last: performance.now(), frame: 0, paused: false, ended: null, ending: 0,
       player: playerCraft(options.state, options.practice, Boolean(mining)), hostiles, enemy: hostiles[0] || null,
       shots: [], missiles: [], particles: [], wrecks: [], texts: [], keys: new Set(), pointer: { x: 0, y: 0, sx: 0, sy: 0, down: false },
       zoom: 1, shake: 0, absorbed: 0, autofire: false, spool: 0, spooling: false, hintUntil: 14, respawn: 0, binds: settings().keys,
-      dummyLog: [], mining, arena: arena ? { auto: false, wave: 0, next: 3, deaths: 0, best: 0 } : null, crew: arena ? [] : null, pvp: false, nidSeq: 1, ambush: options.ambush || null, props: [], rocks: [], frags: [], ore: [], haul: {}, pulses: [], charges: [], scan: null, lock: null,
+      dummyLog: [], mining, arena: arena ? { auto: false, wave: 0, next: 3, deaths: 0, best: 0 } : null, crew: arena || options.net ? [] : null, party, gunners: party && !party.guest ? [] : null, pvp: false, nidSeq: 1, ambush: options.ambush || null, props: [], rocks: [], frags: [], ore: [], haul: {}, pulses: [], charges: [], scan: null, lock: null,
     };
     if (mining) setupMining(mining);
     if (g.ambush) setupAmbush();
     if (arena) Object.assign(g.player, { nid: 1, score: { kills: 0, deaths: 0 } });
+    if (party && !party.guest) { g.player.nid = 1; for (const h of g.hostiles) h.nid = ++g.nidSeq; }
     if (options.net) netStart(options.net);
     mount();
     Sound.init();
-    say(mining ? mining.intro : g.net ? (g.net.host ? 'Room ' + g.net.code + ' is open. Give the code to the pilots you want to fly with.' : 'Joined room ' + g.net.code + '.')
+    say(party ? partyIntro(kind) : mining ? mining.intro : g.net ? (g.net.host ? 'Room ' + g.net.code + ' is open. Give the code to the pilots you want to fly with.' : 'Joined room ' + g.net.code + '.')
       : arena ? 'Arena open. Call in enemies from the bar, or start endless waves.' : g.ambush ? g.ambush.intro : kind === 'Dummy' ? 'Target dummy deployed. Each side carries different plating.' : g.enemy.intro);
     g.frame = requestAnimationFrame(loop);
   }
@@ -1025,7 +1036,7 @@ const ShipCombat = (() => {
   // itself carries that guest's ship id (`src`) and is not played back to it.
   function sfx(name, x, y, k = 1, who = null, src = g?.netSrc || 0) {
     if (!g) return;
-    if (g.net?.host && g.crew?.length) {
+    if (g.net?.host && listening()) {
       const key = name + '/' + (who?.nid || 0), gate = g.sfxGate || (g.sfxGate = new Map());
       if (g.t - (gate.get(key) ?? -9) < .03) return;
       gate.set(key, g.t);
@@ -1078,7 +1089,7 @@ const ShipCombat = (() => {
   function toggleSpool() {
     if (g.ended) return;
     // Online there is no jump to charge: the key opens the menu, where the pilot can leave.
-    if (g.net) { togglePause(true); return; }
+    if (g.net && !g.party) { togglePause(true); return; }
     g.spooling = !g.spooling;
     g.spool = 0; g.spoolTick = 0;
     const secs = spoolTime();
@@ -1095,8 +1106,10 @@ const ShipCombat = (() => {
     const panel = g.dom.panel;
     // Online the menu does not stop the fight; it only takes the pilot's hands off the controls.
     if (g.paused && g.net) {
-      panel.innerHTML = '<h2>Online arena · room ' + g.net.code + '</h2><p>The fight goes on while this menu is open.</p>' + controlsHelp() + '<div class="actions">' +
-        '<button type="button" data-sc="resume" class="primary">Resume</button><button type="button" data-sc="leave">' + (g.net.host ? 'Close the room' : 'Leave arena') + '</button></div>';
+      const out = !g.party ? '<button type="button" data-sc="leave">' + (g.net.host ? 'Close the room' : 'Leave arena') + '</button>'
+        : g.gunner != null ? '<button type="button" data-sc="leave">Leave the turret</button>' : '<button type="button" data-sc="spool-now">Jump out</button>';
+      panel.innerHTML = '<h2>' + (g.party ? (g.party.kind === 'crew' ? 'Crew fight' : 'Squadron fight') : 'Online arena · room ' + g.net.code) + '</h2><p>The fight goes on while this menu is open.</p>' + controlsHelp() + '<div class="actions">' +
+        '<button type="button" data-sc="resume" class="primary">Resume</button>' + out + '</div>';
       panel.hidden = false;
       panel.querySelector('button').focus();
     } else if (g.paused) {
@@ -1207,6 +1220,7 @@ const ShipCombat = (() => {
     }
     if (!g.ended) {
       if (g.arena) { for (const c of pilots()) if (c.hull <= 0 && !c.downed) arenaDown(c); arenaPanel(); }
+      else if (g.party) partyStep();
       else if (p.hull <= 0) endGame('defeat');
       else if (e?.kind === 'Dummy') { if (e.hull <= 0 && !(g.respawn > 0)) dummyDown(); }
       else if (!g.mining && !g.arena && g.hostiles.length && g.hostiles.every(h => h.hull <= 0)) endGame('victory');
@@ -1491,6 +1505,9 @@ const ShipCombat = (() => {
       // Online, a guest's guns fire on the guest's own screen (guestStep) and the host only shows them. Missiles stay
       // with the host.
       if (c.net && g.net?.host && !gun.missile) { remoteGun(c, w, dt); continue; }
+      // A turret a crew member mans points and fires where they say; on their own screen it is the only gun they work.
+      if (g.gunners?.length && c === g.player && !gun.missile) { const gn = g.gunners.find(x => x.wi === c.weapons.indexOf(w)); if (gn) { remoteGun(c, w, dt, gn.guns); continue; } }
+      if (g.gunner != null && c === g.player && c.weapons.indexOf(w) !== g.gunner) continue;
       const base = artPoint(c, w.mount[0], w.mount[1]);
       const auto = !player || k.autofire || w.auto;
       w.cooldown -= dt; w.flash = Math.max(0, w.flash - dt * 6);
@@ -1510,7 +1527,7 @@ const ShipCombat = (() => {
       const reach = Math.hypot(target ? target.x - base.x : 0, target ? target.y - base.y : 0);
       const inRange = target && reach < gun.range + (gun.ram ? target.L * .5 : target.rock ? target.r * .45 : 0);
       // The Seismic Charge is thrown one at a time from its own key, never by holding the mouse or on auto.
-      const trigger = gun.seismic ? player && k.throwCharge : auto ? inRange : held(w, k) && (!gun.ram || inRange);
+      const trigger = gun.seismic ? player && k.throwCharge : auto ? inRange : (g.gunner != null && c === g.player ? k.down || k.down2 : held(w, k)) && (!gun.ram || inRange);
       if (gun.missile && guest()) continue;
       if (gun.beam) { beamWeapon(c, w, target, auto, dt); continue; }
       const requiresAlignment = (!w.fixed || auto || gun.ram) && !gun.seismic;
@@ -2658,7 +2675,7 @@ const ShipCombat = (() => {
       p.x = 0; p.y = 220; p.a = -Math.PI / 2;
       crew.forEach((h, i) => { h.x = spread(i) + rand(-30, 30); h.y = 1050 + rand(-40, 40) + Math.abs(spread(i)) * .3; h.a = -Math.PI / 2; h.vy = -120; });
     } else {
-      g.props.push(a.kind === 'relay' ? relayProp() : wreckProp(g.options.state));
+      g.props.push(a.kind === 'relay' ? relayProp() : wreckProp(g.options.propState || g.options.state));
       // The ship arrives on one side of the site; the crew waits on the other, spread across it.
       p.x = 0; p.y = 720; p.a = -Math.PI / 2;
       crew.forEach((h, i) => { h.x = spread(i) + rand(-30, 30); h.y = -680 - Math.abs(spread(i)) * .25 + rand(-30, 30); h.a = Math.PI / 2; });
@@ -2834,6 +2851,8 @@ const ShipCombat = (() => {
   const ARENA_MAX = 14;
   const pilots = () => g.crew ? [g.player, ...g.crew] : [g.player];
   const guest = () => Boolean(g?.net && !g.net.host);
+  // Whether anyone is on the other end: wingmen in their own ships, or crew on the turrets.
+  const listening = () => Boolean(g.crew?.length || g.gunners?.length);
   function nearestPilot(x, y) {
     let best = null, near = Infinity;
     for (const c of pilots()) { if (c.hull <= 0) continue; const d = Math.hypot(c.x - x, c.y - y); if (d < near) { near = d; best = c; } }
@@ -2922,6 +2941,7 @@ const ShipCombat = (() => {
   }
   // The pilot's own death panel, once the wreck has had a moment.
   function arenaPanel() {
+    if (!g.arena) return;
     const p = g.player;
     if (!p.downed || g.t - p.downAt < 1.6 || g.panelUp === 'down') return;
     g.panelUp = 'down'; g.paused = false; g.keys.clear(); g.pointer.down = g.pointer.down2 = false;
@@ -2964,6 +2984,87 @@ const ShipCombat = (() => {
       ctx.fillStyle = '#0a1019cc'; ctx.fillRect(c.x - w / 2, y + 4 * px, w, 4 * px);
       ctx.fillStyle = '#ff6a52'; ctx.fillRect(c.x - w / 2, y + 4 * px, w * clamp(c.hull / c.hullMax, 0, 1), 4 * px);
     }
+  }
+
+  // ---------- Crew and squadron fights ----------
+  // The pilot at the helm opens the fight as its host; the rest of the party joins: a squadron's wingmen in their own
+  // ships, a crew on the helm ship's turrets. If the relay can't be reached, the helm fights alone.
+  function partyFight(o) {
+    if (g) return false;
+    const status = text => o.status?.(text);
+    const base = { state: o.state, enemy: o.enemy, ambush: o.ambush || null, scene: o.scene, onEnd: o.onEnd, propState: o.state };
+    const ship = o.role === 'wing' ? o.ownState : o.state, lo = loadoutFrom(ship);
+    let ws, done = false, room = null;
+    const giveUp = text => {
+      if (done) return;
+      done = true; clearTimeout(timer);
+      try { ws?.close(); } catch {}
+      if (o.role === 'host') open(base); else status(text || 'Could not reach the party\'s fight.');
+    };
+    const timer = setTimeout(() => giveUp(), 6000);
+    try { ws = new WebSocket(arenaURL(o.role === 'host' ? 'host=1' : 'room=' + encodeURIComponent(o.code))); } catch { giveUp(); return true; }
+    const hello = o.role === 'gun' ? { gun: 1 } : {};
+    ws.onmessage = event => {
+      if (done) return;
+      let m; try { m = JSON.parse(event.data); } catch { return; }
+      if (m.t === 'error') { giveUp(m.text); return; }
+      if (m.t === 'room') room = m;
+      if (m.t === 'room' && m.host) {
+        done = true; clearTimeout(timer);
+        open({ ...base, party: { kind: o.kind, extra: o.extra || 0 }, net: { host: true, ws, code: m.code, you: m.you, lo } });
+        o.onRoom?.(m.code);
+        return;
+      }
+      if (m.t === 'room') {
+        ws.send(JSON.stringify({ t: 'hello', lo, modes: playerCraft(ship, false, false).weapons.map(fireModeOf), ...hello, ...(o.role === 'wing' ? { hp: ship.hullHP, am: ship.ammo } : {}) }));
+        status('Joining the fight…');
+        return;
+      }
+      if (m.t === 'welcome' && room) {
+        done = true; clearTimeout(timer);
+        open({ ...base, state: ship, party: { kind: o.kind, guest: true, leader: o.leader }, net: { host: false, ws, code: room.code, you: room.you, nid: m.you, gun: m.gun, pvp: 0, lo, hello } });
+        if (g && Array.isArray(m.pa)) g.props.forEach((p, i) => { if (Number.isFinite(m.pa[i])) p.a = m.pa[i]; });
+        status('');
+      }
+    };
+    ws.onclose = () => giveUp();
+    return true;
+  }
+  function partyIntro(kind) {
+    const p = g.party, host = !p.guest;
+    if (host) return (g.ambush ? g.ambush.intro : g.enemy?.intro || '') + (p.kind === 'crew' ? ' Your crew is taking the turrets.' : ' Your wingmen are joining. ' + (p.extra ? p.extra + ' more hostile' + (p.extra === 1 ? '' : 's') + ' for the squadron.' : ''));
+    if (g.gunner != null) return g.gunner >= 0 ? 'You are on turret ' + (g.gunner + 1) + '. Aim with the pointer; either button fires.' : 'Every turret is manned. You are watching from the bridge.';
+    return 'Flying with the squadron. Your own ship, your own guns.';
+  }
+  // Ships that go down stay down; the fight is lost when every pilot's ship is out, won when every hostile is.
+  function partyStep() {
+    const crew = pilots();
+    if (crew.every(c => c.hull <= 0)) { endGame('defeat'); return; }
+    for (const c of crew) if (c.hull <= 0 && !c.downed) {
+      c.downed = true; c.downAt = g.t;
+      boom(c.x, c.y, 1.2); wreck(c, 1.3); jolt(c, 1.6, 1.6);
+      say(c === g.player ? 'Your ship is down. The squadron fights on.' : c.name + '\'s ship is down.');
+    }
+    if (g.hostiles.length && g.hostiles.every(h => h.hull <= 0)) endGame('victory');
+  }
+  // The host ended the fight for everyone.
+  function partyOver(outcome) {
+    if (!g || g.ended || !['victory', 'defeat', 'retreat'].includes(outcome)) return;
+    g.party.over = true;
+    g.ended = outcome; g.ending = 0; g.spooling = false; g.paused = false; g.pointer.down = g.pointer.down2 = false;
+    g.dom.root.classList.add('sc-ended'); g.dom.panel.hidden = true;
+    say(outcome === 'victory' ? 'The last hostile is breaking up.' : outcome === 'defeat' ? 'The fight is lost.' : 'Jump drive engaged.');
+  }
+  function partyResult() {
+    const p = g.player, crew = g.party.kind === 'crew', lead = g.party.leader || 'the leader';
+    if (g.net?.gone && !g.party.over) return ['Fight over', g.net.gone];
+    const down = !crew && p.hull <= 0, hull = Math.ceil(Math.max(1, p.hull)) + '/' + p.hullMax;
+    const tail = crew ? '' : down ? ' Your ship was knocked out and limped clear with 1 hull.' : ' Your hull: ' + hull + '.';
+    return {
+      victory: ['Victory', (crew ? 'The ship won the fight. Salvage goes to ' + lead + '.' : 'The squadron won. The salvage is split between the ships when ' + lead + ' returns to the console.') + tail],
+      defeat: ['Fight lost', (crew ? 'The ship escaped with 1 hull.' : 'Every ship in the squadron was knocked out.') + tail],
+      retreat: [crew ? 'Off the turret' : 'Disengaged', (g.party.over ? (crew ? 'The ship jumped out.' : 'The squadron jumped out.') : crew ? 'You left the turret.' : 'You jumped out of the fight.') + tail],
+    }[g.ended] || ['Fight over', tail];
   }
 
   // ---------- Online arena ----------
@@ -3022,7 +3123,7 @@ const ShipCombat = (() => {
           g.last = now; g.t += dt; step(dt); hostTick(dt);
         };
       } catch {}
-    } else { g.player.nid = info.nid; net.crafts.set(info.nid, g.player); }
+    } else { g.player.nid = info.nid; net.crafts.set(info.nid, g.player); if (info.gun != null) g.gunner = info.gun; }
     netBind(net.ws);
   }
   function netBind(ws) {
@@ -3035,7 +3136,7 @@ const ShipCombat = (() => {
     };
     ws.onclose = () => { if (g && g.net === net && net.ws === ws && !net.closing) netLost(); };
   }
-  function hostSend(to, m) { const ws = g.net?.ws; if (ws && ws.readyState === 1 && g.crew?.length) ws.send(JSON.stringify({ to, m })); }
+  function hostSend(to, m) { const ws = g.net?.ws; if (ws && ws.readyState === 1 && listening()) ws.send(JSON.stringify({ to, m })); }
   function guestSend(m) { const ws = g.net?.ws; if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
   const REDIAL_TRIES = 30, REDIAL_WAIT = 2000;
   function netLost() {
@@ -3046,7 +3147,7 @@ const ShipCombat = (() => {
     if (net.host) {
       for (const c of g.crew) if (c.hull > 0) boom(c.x, c.y, .8);
       for (const h of g.hostiles) if (h.latchedOn && h.latchedOn !== g.player) { h.latched = null; h.latchedOn = null; }
-      g.crew = [];
+      g.crew = []; if (g.gunners) g.gunners = [];
       say('Lost the arena server. Reopening room ' + net.code + '…', g.player);
     } else say('Lost the connection. Rejoining room ' + net.code + '…');
     arenaTally();
@@ -3077,10 +3178,10 @@ const ShipCombat = (() => {
         netBind(ws);
         say(same ? 'Room ' + m.code + ' is open again.' : 'Room reopened with a new code: ' + m.code + '.', g.player);
         arenaTally();
-      } else if (m.t === 'room') ws.send(JSON.stringify({ t: 'hello', lo: net.lo, modes: g.player.weapons.map(fireModeOf) }));
+      } else if (m.t === 'room') ws.send(JSON.stringify({ t: 'hello', lo: net.lo, modes: g.player.weapons.map(fireModeOf), ...(net.hello || {}), ...(g.party && g.gunner == null ? { hp: g.player.hull, am: g.player.ammo } : {}) }));
       else if (m.t === 'welcome') {
         back = true; net.down = false;
-        g.player.nid = m.you; net.crafts = new Map([[m.you, g.player]]);
+        g.player.nid = m.you; net.crafts = new Map([[m.you, g.player]]); if (m.gun != null) g.gunner = m.gun;
         g.crew = []; g.hostiles = []; g.shots = []; g.missiles = [];
         netBind(ws);
         say('Back in room ' + net.code + '.');
@@ -3096,18 +3197,18 @@ const ShipCombat = (() => {
     const net = g.net;
     if ((net.snapT -= dt) > 0) return;
     net.snapT = SNAP_RATE;
-    if (!g.crew.length) { net.ev = []; return; }
+    if (!listening()) { net.ev = []; return; }
     const styles = [], styleKey = new Map();
     const shots = g.shots.map(s => {
       const key = s.color + '|' + s.width + '|' + s.length + '|' + (s.glob ? 1 : 0);
       let i = styleKey.get(key);
       if (i == null) { i = styles.length; styleKey.set(key, i); styles.push([s.color, s.width, s.length, s.glob ? 1 : 0]); }
-      return [r1(s.x), r1(s.y), r1(s.vx), r1(s.vy), i, s.ghost ? s.from.nid : 0];
+      return [r1(s.x), r1(s.y), r1(s.vx), r1(s.vy), i, s.ghost ? s.from.nid : 0, s.gw ?? -1];
     });
     const missiles = g.missiles.map(m => [r1(m.x), r1(m.y), r3(m.a), r1(m.vx), r1(m.vy), m.barb ? 1 : 0, m.color || 0, m.owner === 'player' ? 1 : 0]);
     const a = g.arena;
     hostSend(null, { t: 'snap', c: [...pilots(), ...g.hostiles.filter(h => !h.gone || h.hull > 0)].map(craftRecord), s: shots, st: styles, m: missiles, ev: net.ev,
-      k: g.kills || 0, wave: a.wave, best: a.best, auto: a.auto ? 1 : 0, pvp: g.pvp ? 1 : 0 });
+      k: g.kills || 0, wave: a?.wave || 0, best: a?.best || 0, auto: a?.auto ? 1 : 0, pvp: g.pvp ? 1 : 0 });
     net.ev = [];
   }
   function craftRecord(c) {
@@ -3121,29 +3222,57 @@ const ShipCombat = (() => {
   }
   function hostMessage(m) {
     const net = g.net;
-    if (m.t === 'join') { net.names[m.id] = String(m.name || 'Pilot'); say(net.names[m.id] + ' is joining the arena.'); return; }
+    if (m.t === 'join') { net.names[m.id] = String(m.name || 'Pilot'); say(net.names[m.id] + (g.party ? ' is joining the fight.' : ' is joining the arena.')); return; }
     if (m.t === 'leave') {
+      const gn = g.gunners?.find(x => x.id === m.id);
+      if (gn) { g.gunners.splice(g.gunners.indexOf(gn), 1); say(gn.name + ' left the turret.'); return; }
       const c = g.crew.find(c => c.net.id === m.id);
       if (!c) return;
       g.crew.splice(g.crew.indexOf(c), 1);
       for (const h of g.hostiles) if (h.latchedOn === c) h.latched = null;
       if (c.hull > 0) boom(c.x, c.y, .8);
-      say(c.name + ' left the arena.'); arenaTally();
+      say(c.name + (g.party ? ' jumped out of the fight.' : ' left the arena.')); arenaTally();
       return;
     }
     if (m.t !== 'from' || !m.m || typeof m.m !== 'object') return;
     const id = String(m.id), msg = m.m;
-    let c = g.crew.find(c => c.net.id === id);
+    let c = g.crew.find(c => c.net.id === id), gn = g.gunners?.find(x => x.id === id);
+    // A crew member takes the first free turret on the helm's ship. With every turret manned they watch.
+    if (msg.t === 'hello' && !c && !gn && g.party && msg.gun) {
+      const taken = new Set(g.gunners.map(x => x.wi));
+      const wi = g.player.weapons.findIndex((w, i) => !w.fixed && !w.gun.missile && !w.mining && !taken.has(i));
+      gn = { id, name: net.names[id] || 'Pilot', wi, guns: null };
+      g.gunners.push(gn);
+      hostSend(id, { t: 'welcome', you: g.player.nid, gun: wi, pvp: 0, pa: g.props.map(p => r3(p.a)) });
+      say(gn.name + (wi >= 0 ? ' is on turret ' + (wi + 1) + '.' : ' is aboard. Every turret is manned.'));
+      return;
+    }
+    if (gn) {
+      if (msg.t === 'in') {
+        gn.guns = Array.isArray(msg.w) ? msg.w[gn.wi] : null;
+        if (gn.wi >= 0 && g.player.hull > 0) {
+          if (Array.isArray(msg.s)) for (const shot of msg.s.slice(0, 40)) if (Array.isArray(shot) && (shot[0] | 0) === gn.wi) ghostShot(g.player, shot, gn.wi);
+          if (Array.isArray(msg.h)) for (const hit of msg.h.slice(0, 40)) if (Array.isArray(hit) && (hit[1] | 0) === gn.wi) netHit(g.player, hit);
+        }
+      } else if (msg.t === 'ping') hostSend(id, { t: 'pong', ts: msg.ts });
+      return;
+    }
     if (msg.t === 'hello' && !c) {
       if (g.crew.length >= 3) return;
       const lo = msg.lo && typeof msg.lo === 'object' ? msg.lo : null;
       c = netShip({ id, name: net.names[id] || 'Pilot', lo, modes: Array.isArray(msg.modes) ? msg.modes : [] });
       c.nid = ++g.nidSeq; c.score = { kills: 0, deaths: 0 };
+      // A wingman brings their own ship as it is: its damage and what is left in its magazines.
+      if (g.party) {
+        const hp = Number(msg.hp);
+        if (Number.isFinite(hp) && hp > 0) c.hull = clamp(hp, 1, c.hullMax);
+        if (msg.am && typeof msg.am === 'object') for (const k of Object.keys(c.ammo)) { const v = Number(msg.am[k]); if (Number.isFinite(v)) c.ammo[k] = clamp(Math.floor(v), 0, c.ammoMax[k] ?? v); }
+      }
       const p = g.player;
       Object.assign(c, { x: p.x + rand(-260, 260), y: p.y + 280, a: p.a });
       g.crew.push(c);
-      hostSend(id, { t: 'welcome', you: c.nid, pvp: g.pvp ? 1 : 0 });
-      say(c.name + ' joined the arena.'); arenaTally();
+      hostSend(id, { t: 'welcome', you: c.nid, pvp: g.pvp ? 1 : 0, pa: g.props.map(p => r3(p.a)) });
+      say(c.name + (g.party ? ' joined the fight.' : ' joined the arena.')); arenaTally();
       return;
     }
     if (!c) return;
@@ -3185,8 +3314,7 @@ const ShipCombat = (() => {
   }
 
   // A guest's gun as the host shows it: pointing where the guest says, its beam out to where the guest says it ends.
-  function remoteGun(c, w, dt) {
-    const r = c.net.guns?.[c.weapons.indexOf(w)];
+  function remoteGun(c, w, dt, r = c.net.guns?.[c.weapons.indexOf(w)]) {
     w.flash = Math.max(0, w.flash - dt * 6); w.cooldown = 0; w.beam = null;
     if (!Array.isArray(r)) return;
     const angle = Number(r[0]), len = Number(r[1]);
@@ -3199,12 +3327,12 @@ const ShipCombat = (() => {
   }
   // A shot a guest fired, placed against the host's copy of its ship, drawn here and passed on to the other guests.
   // It does no damage itself: the guest reports what it hits.
-  function ghostShot(c, shot) {
+  function ghostShot(c, shot, gw) {
     const w = c.weapons[shot[0] | 0], gun = w?.gun, [ox, oy, vx, vy] = shot.slice(1, 5).map(Number);
     if (!gun || gun.beam || gun.missile || gun.seismic || ![ox, oy, vx, vy].every(Number.isFinite) || Math.hypot(ox, oy) > c.L * 2) return;
     const x = c.x + ox, y = c.y + oy;
     w.flash = 1;
-    g.shots.push({ owner: 'player', from: c, ghost: true, x, y, vx, vy, life: gun.range / gun.speed, damage: 0, type: w.type,
+    g.shots.push({ owner: 'player', from: c, ghost: true, gw, x, y, vx, vy, life: gun.range / gun.speed, damage: 0, type: w.type,
       color: gun.color, width: gun.width, length: gun.length, glob: gun.glob, burst: gun.burst });
     // Fixed kinetic guns kick back through the host's copy of the hull too.
     if (w.fixed && w.type === 'Kinetic' && !gun.ram) shove(c, gun.damage(w.power) * KNOCK.Kinetic * .35, c.vx - vx, c.vy - vy);
@@ -3272,15 +3400,17 @@ const ShipCombat = (() => {
   }
   function guestStep(dt) {
     const p = g.player, net = g.net;
-    p.input = p.hull > 0 && !g.paused && !g.ended ? pilotInput(g.keys, g.binds) : { thrust: 0, strafe: 0, turn: 0 };
+    // A gunner rides the helm's ship: it moves as the host says, and only the turret is theirs.
+    const gunner = g.gunner != null;
+    if (!gunner) p.input = p.hull > 0 && !g.paused && !g.ended ? pilotInput(g.keys, g.binds) : { thrust: 0, strafe: 0, turn: 0 };
     g.aim = screenToWorld(g.pointer.sx, g.pointer.sy);
     // Our own ship is flown here at once and pulled towards the host's copy as snapshots arrive. Its guns fire here
     // too, so shots and beams leave the ship the moment you fire; what they hit goes to the host, which applies it.
-    if (p.hull > 0) fly(p, dt);
+    if (p.hull > 0) { if (!gunner) fly(p, dt); else { p.x += p.vx * dt; p.y += p.vy * dt; p.a = wrap(p.a + p.va * dt); } }
     g.enemy = focus();
     if (p.hull > 0 && !g.ended && !net.gone) fireWeapons(p, playerTarget(), dt);
     else for (const w of p.weapons) { w.beam = null; w.flash = Math.max(0, w.flash - dt * 6); }
-    if (p.hull > 0 && !p.boosting) p.cap.hp = Math.min(p.cap.max, p.cap.hp + p.cap.regen * dt);
+    if (p.hull > 0 && !p.boosting && !gunner) p.cap.hp = Math.min(p.cap.max, p.cap.hp + p.cap.regen * dt);
     for (const s of g.shots) if (s.from === p && !s.sent) { s.sent = true; net.shots.push([s.wi, r1(s.x - p.x), r1(s.y - p.y), r1(s.vx), r1(s.vy)]); }
     for (const c of [...g.crew, ...g.hostiles]) {
       if (c.hull <= 0) continue;
@@ -3297,6 +3427,8 @@ const ShipCombat = (() => {
     }
     g.enemy = focus();
     fxStep(dt);
+    // A wingman can charge their own drive and leave the squadron's fight.
+    if (g.spooling && !g.ended && (g.spool += dt / spoolTime()) >= 1) endGame('retreat');
     if (net.gone) { if (!g.ended) netEnd(); }
     else {
       if ((net.sendT -= dt) <= 0) {
@@ -3318,6 +3450,7 @@ const ShipCombat = (() => {
     else if (m.t === 'say') say(m.text);
     else if (m.t === 'pong') net.lag = clamp((performance.now() - Number(m.ts)) / 2000 + .03, .03, .4);
     else if (m.t === 'join') say(m.name + ' is joining the arena.');
+    else if (m.t === 'end') partyOver(m.o);
     else if (m.t === 'closed' || m.t === 'error') { net.gone = m.reason || m.text || 'The arena closed.'; netEnd(); }
   }
   function netApply(m) {
@@ -3344,10 +3477,11 @@ const ShipCombat = (() => {
     const st = m.st || [];
     // Our own shots stay as they are; the host's copies of them are left out.
     const mine = g.shots.filter(s => s.from === g.player);
-    g.shots = mine.concat((m.s || []).filter(r => !r[5] || r[5] !== g.player.nid).map(([x, y, vx, vy, i]) => { const [color, width, length, glob] = st[i] || ['#fff', 2, 10, 0]; return { x, y, vx, vy, color, width, length, glob: Boolean(glob) }; }));
+    g.shots = mine.concat((m.s || []).filter(r => !r[5] || r[5] !== g.player.nid || (g.gunner != null && r[6] !== g.gunner)).map(([x, y, vx, vy, i]) => { const [color, width, length, glob] = st[i] || ['#fff', 2, 10, 0]; return { x, y, vx, vy, color, width, length, glob: Boolean(glob) }; }));
     g.missiles = (m.m || []).map(([x, y, a, vx, vy, barb, color, mine]) => ({ x, y, a, vx, vy, barb: Boolean(barb), color: color || undefined, owner: mine ? 'player' : 'enemy' }));
-    g.kills = m.k || 0; g.arena.wave = m.wave || 0; g.arena.best = m.best || 0;
-    if (g.arena.auto !== Boolean(m.auto)) { g.arena.auto = Boolean(m.auto); g.dom.root.querySelector('[data-sc="waves"]')?.setAttribute('aria-pressed', String(g.arena.auto)); }
+    g.kills = m.k || 0;
+    if (g.arena) { g.arena.wave = m.wave || 0; g.arena.best = m.best || 0; }
+    if (g.arena && g.arena.auto !== Boolean(m.auto)) { g.arena.auto = Boolean(m.auto); g.dom.root.querySelector('[data-sc="waves"]')?.setAttribute('aria-pressed', String(g.arena.auto)); }
     g.pvp = Boolean(m.pvp);
     arenaTally();
   }
@@ -3364,15 +3498,15 @@ const ShipCombat = (() => {
     } catch { return null; }
   }
   function netState(c, rec) {
-    const own = c === g.player, net = g.net;
-    if (own && rec.h > 0 && c.hull > 0) {
+    const own = c === g.player, net = g.net, gunner = own && g.gunner != null;
+    if (own && !gunner && rec.h > 0 && c.hull > 0) {
       // Where the host has us, moved on by the delay, then a third of the way there each snapshot.
       const lag = net.lag, tx = rec.x + rec.vx * lag, ty = rec.y + rec.vy * lag, far = Math.hypot(tx - c.x, ty - c.y) > 160, k = far ? 1 : .3;
       c.x += (tx - c.x) * k; c.y += (ty - c.y) * k; c.vx += (rec.vx - c.vx) * k; c.vy += (rec.vy - c.vy) * k;
       c.a = wrap(c.a + wrap(rec.a + rec.va * lag - c.a) * k);
     } else {
       c.x = rec.x; c.y = rec.y; c.a = rec.a; c.vx = rec.vx; c.vy = rec.vy; c.va = rec.va;
-      if (!own) { c.input = { thrust: rec.i[0], strafe: rec.i[1], turn: 0 }; c.boosting = Boolean(rec.i[2]); }
+      if (!own || gunner) { c.input = { thrust: rec.i[0], strafe: rec.i[1], turn: 0 }; c.boosting = Boolean(rec.i[2]); }
     }
     if (own && rec.h <= 0 && !c.downed) { c.downed = true; c.downAt = g.t; }
     if (own && rec.h > 0 && c.downed) { c.downed = false; panelDown(); }
@@ -3383,17 +3517,18 @@ const ShipCombat = (() => {
       const w = c.weapons?.[i];
       if (!w) return;
       // Our own guns run here; only the host's word on ammunition counts.
-      if (own) { w.dry = Boolean(wr[5]); return; }
+      if (own && (!gunner || i === g.gunner)) { w.dry = Boolean(wr[5]); return; }
       w.angle = wr[0]; w.flash = Math.max(w.flash, wr[1]); w.cooldown = wr[3]; w.starved = Boolean(wr[4]); w.dry = Boolean(wr[5]);
       w.beam = wr[2] ? { x0: wr[2][0], y0: wr[2][1], x1: wr[2][2], y1: wr[2][3], hit: Boolean(wr[2][4]) } : null;
     });
-    if (rec.p) { if (!own) c.cap.hp = rec.cap; if (rec.am) c.ammo = rec.am; c.score = { kills: rec.sc?.[0] || 0, deaths: rec.sc?.[1] || 0 }; c.name = rec.name || c.name; }
+    if (rec.p) { if (!own || gunner) c.cap.hp = rec.cap; if (rec.am) c.ammo = rec.am; c.score = { kills: rec.sc?.[0] || 0, deaths: rec.sc?.[1] || 0 }; c.name = rec.name || c.name; }
     else { c.latched = rec.lat ? c.latched || {} : null; c.sucking = Boolean(rec.su); }
   }
 
   // ---------- Endings ----------
   function endGame(outcome) {
     if (g.ended) return;
+    if (g.party && g.net?.host) hostSend(null, { t: 'end', o: outcome });
     g.ended = outcome; g.ending = 0; g.spooling = false; g.paused = false; g.pointer.down = g.pointer.down2 = false;
     g.dom.root.classList.add('sc-ended');
     g.dom.panel.hidden = true;
@@ -3412,7 +3547,7 @@ const ShipCombat = (() => {
   const haulText = haul => Object.entries(haul).sort((a, b) => b[1] - a[1]).map(([mineral, n]) => n + ' × ' + mineral).join(', ');
   function showResult() {
     const p = g.player, hull = Math.ceil(Math.max(1, p.hull)) + '/' + p.hullMax, haul = haulText(g.haul);
-    const text = g.arena ? [g.net?.gone ? 'Arena closed' : 'Arena over', g.net?.gone ? g.net.gone + ' ' + arenaSummary() : arenaSummary()]
+    const text = g.party && guest() ? partyResult() : g.arena ? [g.net?.gone ? 'Arena closed' : 'Arena over', g.net?.gone ? g.net.gone + ' ' + arenaSummary() : arenaSummary()]
       : g.mining && g.practice ? ['Mining run over', (haul ? 'Hauled ' + haul + '. ' : 'Nothing hauled. ') + (g.kills ? 'Gnawers killed: ' + g.kills + '. ' : '') + 'Nothing is saved from the simulator.']
       : g.mining ? {
         retreat: ['Back in orbit', (haul ? 'Hauled ' + haul + '. It loads into the freight hold when you return to the console. ' : 'Nothing hauled. ') + (g.raidKills ? 'Raiders destroyed: ' + g.raidKills + '. ' : '') + 'Hull ' + hull + '.'],
@@ -3436,7 +3571,7 @@ const ShipCombat = (() => {
   function finish() {
     if (!g) return;
     const result = { outcome: g.ended || 'retreat', hull: Math.max(1, Math.ceil(g.player.hull)), absorbed: Math.round(g.absorbed), ammo: { ...g.player.ammo }, haul: { ...g.haul } };
-    result.raidKills = g.raidKills || 0; result.raiders = g.mining?.raiders || 0;
+    result.raidKills = g.raidKills || 0; result.raiders = g.mining?.raiders || 0; result.down = g.player.hull <= 0;
     const callback = g.practice ? null : g.options.onEnd;
     close();
     callback?.(result);
@@ -3503,7 +3638,7 @@ const ShipCombat = (() => {
     // Latched gnawers ride on top of the hull they are chewing.
     for (const prop of g.props) drawProp(ctx, prop);
     for (const h of g.hostiles) if (live(h) && !h.latched) drawCraft(ctx, h);
-    if (g.arena) for (const c of pilots()) { if (c.hull > 0) drawCraft(ctx, c); }
+    if (g.arena || g.party) for (const c of pilots()) { if (c.hull > 0) drawCraft(ctx, c); }
     else if (p.hull > 0 || g.ended !== 'defeat') drawCraft(ctx, p);
     for (const h of g.hostiles) if (live(h) && h.latched) drawCraft(ctx, h);
     for (const wr of g.wrecks) drawWreck(ctx, wr);
@@ -4452,5 +4587,5 @@ const ShipCombat = (() => {
     boom:(size=1)=>{try{Sound.play('boom',{k:size});}catch{}},
     tone:(...args)=>{try{Sound.tone(...args);}catch{}},
   };
-  return { open, close, renderPractice, landingFlight, mineralIconURL, get active() { return Boolean(g); }, get session() { return g; } };
+  return { open, close, partyFight, renderPractice, landingFlight, mineralIconURL, get active() { return Boolean(g); }, get session() { return g; } };
 })();

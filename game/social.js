@@ -17,6 +17,7 @@ const FrontierSocial=(()=>{
       const changed=JSON.stringify(data)!==JSON.stringify(snapshot);
       snapshot=data;
       if(command)message='Saved.';
+      if(command&&/^(crew|squad|party)-/.test(command.type))globalThis.FrontierParty?.changed(data.party);
       if(command||changed||!root.hasChildNodes())draw(root);
     }catch(error){
       message=error.message;
@@ -57,9 +58,37 @@ const FrontierSocial=(()=>{
       '<p class="subtle">Clan XP is a fifth of every member\'s career XP, plus 150 per base building level and 300 per repelled raid.</p>'+
       '<ul class="perk-list">'+standing.perks.map(perk=>'<li class="perk'+(perk.unlocked?' on':'')+'"><b>'+escape(perk.name)+'</b><small>Level '+perk.level+' · '+escape(perk.info)+'</small></li>').join('')+'</ul></div>';
   }
+  // The crew or squadron you fly in, and invitations to one.
+  function partyMarkup(data){
+    const party=data.party,lead=party&&party.leader===party.you,crew=party?.kind==='crew';
+    let html='<section class="panel"><h3>Crew &amp; squadron</h3>';
+    if(party){
+      html+='<p class="subtle">'+(crew?'Crew aboard '+(lead?'your':escape(party.leader)+'\'s')+' ship'+(party.seats!=null?' · '+(party.members.length-1)+' of '+party.seats+' crew seats':''):
+        'Squadron led by '+(lead?'you':escape(party.leader))+' · '+party.members.length+' of '+party.max+' ships')+'. '+(party.helm===party.you?'You have':escape(party.helm)+' has')+' the helm.</p>'+
+        '<p class="subtle">'+(crew?'Everything the ship gains goes to its owner. Every member gets the full XP and every survey and scan. In a fight each crew member mans a turret.':
+          'The squadron jumps together, each ship on its own fuel. Materials and credits are split between the ships; XP, surveys and scans go to everyone in full. In a fight everyone flies their own ship.')+'</p>';
+      html+=list(party.members.map(m=>{
+        const tags=[m.leader?(crew?'Owner':'Leader'):'',m.helm?'Helm':'',m.you?'You':'',!crew?'Hull '+m.hull+'/'+m.hullMax+' · fuel '+m.fuel:''].filter(Boolean).join(' · ');
+        let controls='';
+        if(lead&&!m.you)controls=(m.helm?'':action('Give helm','party-helm',m.pilot))+action(crew?'Send off':'Remove','party-remove',m.pilot);
+        if(lead&&m.you&&!m.helm)controls=action('Take helm','party-helm',m.pilot);
+        return row(m.pilot,tags,controls);
+      }),'');
+      html+=action(lead?(crew?'Release crew':'Disband squadron'):crew?'Leave crew':'Split from squadron','party-leave');
+    }else html+='<p class="subtle">Invite a friend aboard as crew from your friends list, or form a squadron with a friend in the same system.</p>';
+    const invites=(data.invites||[]).map(i=>row(i.pilot,i.kind==='crew'?'Invites you to their crew':'Invites you to their squadron',
+      action('Accept','party-accept',i.pilot)+action('Decline','party-decline',i.pilot)));
+    const sent=(data.sent||[]).map(i=>row(i.pilot,'Invited to your '+(i.kind==='crew'?'crew':'squadron'),action('Cancel','party-cancel',i.pilot)));
+    if(invites.length||sent.length)html+='<h4>Invitations</h4>'+list([...invites,...sent],'');
+    return html+'</section>';
+  }
   function draw(root){
     const data=snapshot??{friends:[],clan:null,invites:[]};
-    const friends=data.friends.filter(f=>f.accepted).map(f=>row(f.pilot,'',action('Remove','friend-remove',f.pilot)));
+    // Friends can be invited aboard as crew, or, in the same system, to fly as a squadron.
+    const partyData=data.party||{party:null,invites:[],sent:[],here:[]},party=partyData.party;
+    const partyInvite=pilot=>party?.members?.some(m=>m.pilot===pilot)?'':party&&party.kind==='squad'?(partyData.here.includes(pilot)?action('Add to squadron','squad-invite',pilot):''):
+      action('Invite to crew','crew-invite',pilot)+(partyData.here.includes(pilot)&&!party?action('Create squadron','squad-invite',pilot):'');
+    const friends=data.friends.filter(f=>f.accepted).map(f=>row(f.pilot,partyData.here.includes(f.pilot)?'In your system':'',partyInvite(f.pilot)+action('Remove','friend-remove',f.pilot)));
     const requests=data.friends.filter(f=>!f.accepted).map(f=>row(f.pilot,f.outgoing?'Sent':'Incoming',
       f.outgoing?action('Cancel','friend-remove',f.pilot):
         action('Accept','friend-accept',f.pilot)+action('Decline','friend-remove',f.pilot)));
@@ -75,6 +104,7 @@ const FrontierSocial=(()=>{
       '<div class="social-layout"><section class="panel"><h3>Friends</h3>'+
       form('friend-request','Pilot name','pilot','Send request')+list(friends,'No friends added yet.')+
       '<h4>Friend requests</h4>'+list(requests,'No pending requests.')+'</section>'+
+      partyMarkup(partyData)+
       '<section class="panel"><h3>Clan</h3>'+
       (clan?'<h4>'+escape(clan.name)+'</h4><p class="subtle">Your role: '+roleName(clan)+'</p>'+standingMarkup(clan.standing)+list(clan.members.map(member=>memberRow(clan,member)),'')+
         (clan.perms?.includes('invite')||clan.leader?form('clan-invite','Pilot name','pilot','Invite'):'')+action('Leave clan','clan-leave'):

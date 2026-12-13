@@ -129,3 +129,31 @@ WITH migration AS (
 UPDATE systems s SET owner_player_id=f.owner_player_id,claimed_at=COALESCE(f.at,now())
 FROM founders f
 WHERE s.world_id=f.world_id AND s.system_id=f.system_id AND s.owner_player_id IS NULL AND s.owner_clan_id IS NULL;
+
+-- Crews and squadrons: friends flying together on the leader's ship (backend/party.cjs).
+CREATE TABLE IF NOT EXISTS social_parties (
+  id uuid PRIMARY KEY,
+  world_id text NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
+  kind text NOT NULL CHECK (kind IN ('crew','squad')),
+  leader_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  helm_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  room text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS social_party_members (
+  world_id text NOT NULL,
+  party_id uuid NOT NULL REFERENCES social_parties(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  joined_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY(world_id,user_id)
+);
+CREATE INDEX IF NOT EXISTS social_party_members_party_idx ON social_party_members(party_id);
+CREATE TABLE IF NOT EXISTS social_party_invites (
+  world_id text NOT NULL,
+  from_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind text NOT NULL CHECK (kind IN ('crew','squad')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY(world_id,from_id,user_id)
+);
+CREATE INDEX IF NOT EXISTS social_party_invitee_idx ON social_party_invites(world_id,user_id);
