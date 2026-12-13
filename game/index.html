@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="style.css?v=201">
 <link rel="stylesheet" href="docking.css?v=2">
-<link rel="stylesheet" href="cockpit-layouts.css?v=20">
+<link rel="stylesheet" href="cockpit-layouts.css?v=21">
 <script src="engine.js?v=83" defer></script>
 <script src="logistics.js?v=35" defer></script>
 <script src="modules.js?v=28" defer></script>
@@ -37,7 +37,7 @@
 <script src="landing.js?v=13" defer></script>
 <script src="practice.js?v=1" defer></script>
 <script src="port-comms.js?v=3" defer></script>
-<script src="app.js?v=339" defer></script>
+<script src="app.js?v=340" defer></script>
 </head>
 <body>
 <header class="top" id="flight-header">
@@ -59,7 +59,7 @@
   <div class="heading">
     <div id="sidebar-brand"></div>
     <nav class="tabs" aria-label="Console views">
-      <button data-view="chart" aria-pressed="true">Star chart</button><button data-view="atlas" aria-pressed="false">Galaxy map</button><button data-view="ship" aria-pressed="false">Ship</button><button data-view="homebase" aria-pressed="false">Homebase</button><button data-view="missions" aria-pressed="false">Missions</button><button data-view="journal" aria-pressed="false">Flight log</button><button data-view="economy" aria-pressed="false">Economy</button><button data-view="library" aria-pressed="false">Library</button><button data-view="catalogue" aria-pressed="false">Catalogue</button><button data-view="arena" aria-pressed="false">Simulator</button><button data-view="profile" aria-pressed="false">Profile</button><button id="systems-toggle" type="button" aria-haspopup="dialog" aria-controls="bookmarks-dialog"><span aria-hidden="true"></span>Bookmarks</button>
+      <button data-view="chart" aria-pressed="true">Star chart</button><button data-view="atlas" aria-pressed="false">Galaxy map</button><button data-view="ship" aria-pressed="false">Ship</button><button data-view="homebase" aria-pressed="false">Homebase</button><button data-view="missions" aria-pressed="false">Missions</button><button data-view="economy" aria-pressed="false">Economy</button><button data-view="library" aria-pressed="false">Library</button><button data-view="catalogue" aria-pressed="false">Catalogue</button><button data-view="arena" aria-pressed="false">Simulator</button><button data-view="profile" aria-pressed="false">Profile</button><button id="systems-toggle" type="button" aria-haspopup="dialog" aria-controls="bookmarks-dialog"><span aria-hidden="true"></span>Bookmarks</button>
     </nav>
     <div id="sidebar-status"></div>
   </div>
@@ -116,7 +116,7 @@
     <button id="mobile-more" aria-expanded="false" aria-controls="mobile-menu">More</button>
   </nav>
   <div id="mobile-menu" class="mobile-only" hidden>
-    <button data-view="atlas">Galaxy map</button><button data-view="journal">Flight log</button><button data-view="economy">Economy</button><button data-view="library">Library</button><button data-view="catalogue">Catalogue</button><button data-view="arena" aria-pressed="false">Simulator</button><button data-view="profile" aria-pressed="false">Profile</button><button type="button" data-action="open-bookmarks">Bookmarks</button>
+    <button data-view="atlas">Galaxy map</button><button data-view="economy">Economy</button><button data-view="library">Library</button><button data-view="catalogue">Catalogue</button><button data-view="arena" aria-pressed="false">Simulator</button><button data-view="profile" aria-pressed="false">Profile</button><button type="button" data-action="open-bookmarks">Bookmarks</button>
   </div>
   <section id="atlas" class="view" hidden></section>
   <section id="ship" class="view" hidden></section>
@@ -227,6 +227,6 @@
   </dialog>
   <p id="feedback" role="status" aria-live="polite"></p>
 </main>
-<footer><span id="save-status" role="status">Connecting to server…</span><a href="README.md">Pilot guide</a></footer>
+<div id="save-status" role="status">Connecting to server…</div>
 </body>
 </html>

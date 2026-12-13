@@ -59,7 +59,7 @@ const orbitalDebugControls=document.querySelector('.system-debug-controls');
 function saveFlight() {
   // Emergency local cache never overwrites the original browser save.
   try { localStorage.setItem('frontier.server-cache.v1',JSON.stringify(state)); } catch (_) {}
-  $('save-status').textContent='Saved on server';
+  $('save-status').textContent='';
 }
 let passengerNoticeTimer, passengerLock = null;
 function passengerDestinations(flightState) {
@@ -794,7 +794,7 @@ async function change(command,retryConflict=true,stopJob=null) {
   $('feedback').textContent = result.error || displayFlightMessage(result.message?.replace(/^Deep Scan classified/,"Spectral Survey classified"));
   if (result.error) {
     finishJumpCamera();
-    $('save-status').textContent = 'Saved on server';
+    $('save-status').textContent = '';
     if (timing) FlightAudio.play('miss');
     const status = $('puzzle-status');
     if (status) {
@@ -6633,8 +6633,7 @@ function renderChart() {
     (planetActions.length ? '<section class="planet-actions"><h3>Planet operations</h3>' + planetActions.map(({ planet, action }) =>
       '<div><strong>' + planet.name + '</strong>' + action + '</div>').join('') + '</section>' : '') + combat + '</section></div>';
   const inspection=$('inspect').querySelector('.system-inspection');
-  if(!orbitalPhoto)inspection.firstElementChild.after(orbitalDebugControls);
-  else inspection.append(orbitalDebugControls);
+  placeDebugControls();
   orbitalDebugControls.hidden=Boolean(orbitalPhoto||flight);
   syncCockpitMap();
   renderMap();
@@ -7576,12 +7575,18 @@ const flightHeader=$('flight-header');
 const flightBrand=flightHeader.querySelector('.brand');
 const flightStatus=[$('telemetry'),flightHeader.querySelector('.top-controls'),$('install')];
 
+function placeDebugControls(){
+  const target=desktopSidebar.matches?$('sidebar-status'):$('inspect');
+  if(orbitalDebugControls.parentElement!==target)target.append(orbitalDebugControls);
+}
+
 function placeFlightHeader() {
   const sidebar=serverReady&&desktopSidebar.matches;
   const brandTarget=sidebar?$('sidebar-brand'):flightHeader;
   const statusTarget=sidebar?$('sidebar-status'):flightHeader;
   if(flightBrand.parentElement!==brandTarget)brandTarget.prepend(flightBrand);
   if(flightStatus[0].parentElement!==statusTarget)statusTarget.append(...flightStatus);
+  if(serverReady)placeDebugControls();
   flightHeader.hidden=sidebar;
 }
 desktopSidebar.addEventListener('change',placeFlightHeader);

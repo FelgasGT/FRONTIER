@@ -1396,3 +1396,40 @@ html[data-cockpit-layout] :is(.heading .tabs,.practice-head,#practice-fleet) but
 /* Keep destination shortcuts and the live scoop clock available in the sidebar. */
 #sidebar-status #telemetry > :is(.telemetry-readout,.economy-wallet,#telemetry-passengers),
 #sidebar-status #telemetry:not(:has(.passenger-destinations,.scoop-hud)) {display:none}
+
+#save-status:empty {display:none}
+#save-status:not(:empty) {position:fixed;bottom:1rem;left:50%;transform:translateX(-50%);z-index:1001;padding:.4rem .8rem;background:var(--panel);color:var(--ink);pointer-events:none}
+#atlas .flight-atlas .panel-heading {background:var(--pan-crt);color:var(--pan-heading);border-color:var(--border)}
+#atlas .panel-heading p {color:var(--muted)}
+@media(min-width:681px){
+  main:not(:has(#chart:not([hidden]))) #sidebar-status :is(.system-debug-controls,.chart-panel),
+  #sidebar-status .chart-panel:not(:has(#routes:not(:empty),#itinerary:not(:empty))) {display:none}
+  #sidebar-status .system-debug-controls {display:grid;grid-template-columns:minmax(0,1fr);gap:4px;padding:.4rem 0 0;border-color:var(--border)}
+  #sidebar-status .system-debug-controls :is(button,input,select,.sim-link-btn) {width:100%;min-width:0;font:inherit;font-size:.73rem;color:var(--ink);background:var(--panel);border:1px solid var(--border);border-radius:5px;text-align:center;padding:3px}
+  #sidebar-status .system-debug-controls button:hover,#sidebar-status #orbital-debug-mode[aria-pressed=true] {border-color:var(--pan-trim);color:var(--pan-accent)}
+  #sidebar-status .debug-coordinate-jump:not([hidden]) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;font-size:.71rem;padding:0}
+  #sidebar-status .debug-coordinate-jump :is(label,select,button) {min-width:0}
+  #sidebar-status #debug-name-jump > *,#sidebar-status #debug-coordinate-jump button {grid-column:1/-1}
+  #sidebar-status .debug-coordinate-jump input {display:block}
+  main:has(#chart:not([hidden])) > .heading {scrollbar-width:none}
+  main:has(#chart:not([hidden])) .heading .tabs {gap:3px;padding:4px}
+  main:has(#chart:not([hidden])) .heading .tabs button {padding-block:clamp(2px,calc(2.6dvh - 16px),8px)}
+}
+@media(min-width:960px){
+  #chart .system-inspection .system-art:not(.orbital-photo) > #system-art {height:calc(100dvh - 2px)}
+  main:has(#chart:not([hidden])) #feedback {position:fixed;bottom:0;pointer-events:none}
+}
+
+@media(min-width:960px){
+  #chart #inspect .system-inspection:not(:has(.orbital-photo)) {display:grid;height:calc(100dvh - 2px);grid-template-rows:minmax(0,1fr) auto}
+  #chart #inspect .system-inspection .system-art:not(.orbital-photo) > #system-art {height:100%}
+  #chart #inspect .system-operations {padding:0;max-height:25dvh;overflow:auto;border:none}
+}
+@media(min-width:681px) and (max-height:900px){
+  main:has(#chart:not([hidden])) .heading .tabs button {min-height:0;padding-block:2px;line-height:1.28}
+  #sidebar-status .system-debug-controls :is(button,input,select,.sim-link-btn) {padding:2px;line-height:1.2}
+  #sidebar-status .top-controls :is(button,select) {padding-block:2px;min-height:0}
+}
+@media(min-width:960px){
+  #chart #inspect .system-inspection :is(.orbital-overview,.system-art:not(.orbital-photo)) {min-height:0;height:100%}
+}
