@@ -4586,6 +4586,23 @@ const ShipCombat = (() => {
     drawWreck,
     boom:(size=1)=>{try{Sound.play('boom',{k:size});}catch{}},
     tone:(...args)=>{try{Sound.tone(...args);}catch{}},
+    // The fight's own sound engine on the pad. `sound` runs every frame: the drive is a held voice that opens up with the
+    // controls (power 0 lets it fade out), the same one a ship has in combat. `cue` plays a one-off combat sound.
+    wake:()=>{try{Sound.init();}catch{}},
+    sound(ship,{power=1,lift=0}={}){
+      try{
+        Sound.init();
+        Sound.listen(ship.x,ship.y,1,640);
+        if(power>0){
+          const i=ship.input||{},p=Math.min(1,power);
+          const drive=Math.max(Math.max(0,i.thrust||0),Math.abs(i.thrust||0)*.5,Math.abs(i.strafe||0)*.6,Math.abs(i.turn||0)*.25,Math.abs(lift)*.7);
+          Sound.hold('landing-engine','engine',{level:.45*p,pan:0},drive*p,lift>0?.3*p:0);
+        }
+        Sound.sweep();
+      }catch{}
+    },
+    cue:(name,v=1)=>{try{Sound.init();Sound.play(name,{v,own:true});}catch{}},
+    quiet:()=>{try{Sound.sweep();}catch{}},
   };
   return { open, close, partyFight, renderPractice, landingFlight, mineralIconURL, get active() { return Boolean(g); }, get session() { return g; } };
 })();

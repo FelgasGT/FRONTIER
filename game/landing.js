@@ -940,6 +940,7 @@ const FrontierLanding = (() => {
       run.lifted=true;
       run.verticalSpeed=11;
       FlightAudio.play('lift-ready');
+      flight.cue?.('boost');
     }
     const wasInside=run.inside;
     flight.step(ship,keys,bindings,dt,has(vertical,'KeyX'));
@@ -1566,6 +1567,7 @@ const FrontierLanding = (() => {
       if(run.intro>0){
         run.entered??=now;
         run.intro=clamp(1-(now-run.entered)/920,0,1);
+        engine(run);
         draw(run);raf=requestAnimationFrame(frame);return;
       }
       if(!run.outcome){
@@ -1577,9 +1579,12 @@ const FrontierLanding = (() => {
         // Hitting something, or slamming down, blows the ship apart.
         if(run.outcome&&CRASH.test(run.outcome)&&flight.wreck){
           run.wreck=Object.assign(flight.wreck(run.ship,1),{x0:run.ship.x,y0:run.ship.y});
-          run.shake=1;flight.boom?.(1.1);clear();
+          run.shake=1;flight.cue?.('crunch');flight.boom?.(1.1);clear();
         }
+        // The skids taking the ship's weight.
+        if(run.outcome==='landed')flight.cue?.('crunch',.3);
       }else run.time+=dt;
+      engine(run);
       if(run.wreck&&!run.wreck.done&&!flight.stepWreck(run.wreck,dt))run.wreck.done=true;
       run.shake=Math.max(0,(run.shake||0)-dt*1.4);
       draw(run);
@@ -1596,7 +1601,14 @@ const FrontierLanding = (() => {
       result.hidden=false;
       (finish.hidden?retry:finish).focus();
     }
+    // The drive: silent on the pad until the pilot powers it up, humming on approach, spooling down once it is over.
+    function engine(run){
+      const lift=Number(has(run.vertical,'Space','ArrowUp'))-Number(has(run.vertical,'ShiftLeft','ShiftRight','ArrowDown'));
+      const power=run.outcome?0:run.departing&&!run.lifted?(run.chargingAt==null?0:.25+.75*run.charge):1;
+      flight.sound?.(run.ship,{power,lift:run.departing&&!run.lifted?0:lift});
+    }
     const bind=event=>{
+      flight.wake?.();
       const key=event.key.toLowerCase(),down=event.type==='keydown';
       const alt=['Space','ShiftLeft','ShiftRight','KeyX','ArrowUp','ArrowDown'].includes(event.code);
       if(run.outcome||(!alt&&!Object.values(bindings).includes(key))||(down&&(event.ctrlKey||event.metaKey||event.altKey)))return;
@@ -1621,7 +1633,7 @@ const FrontierLanding = (() => {
       }catch{verdict.textContent='Port confirmation failed. Try again.';}
       finally{completing=false;finish.disabled=retry.disabled=close.disabled=false;}
     },{signal});
-    dialog.addEventListener('close',()=>{cancelAnimationFrame(raf);scope.abort();clear();},{signal,once:true});
+    dialog.addEventListener('close',()=>{cancelAnimationFrame(raf);scope.abort();clear();flight.quiet?.();},{signal,once:true});
     dialog.showModal();
     start();
   }
