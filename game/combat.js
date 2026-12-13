@@ -209,7 +209,7 @@ const ShipCombat = (() => {
   const SETTINGS_KEY = 'frontier-combat-settings';
   const ACTIONS = [['thrust', 'Thrust', 'w'], ['reverse', 'Reverse', 's'], ['left', 'Turn left', 'a'], ['right', 'Turn right', 'd'],
     ['strafeLeft', 'Strafe left', 'q'], ['strafeRight', 'Strafe right', 'e'], ['shield', 'Raise or lower shields', 'f'],
-    ['autofire', 'Autofire all weapons', 'v'], ['missile', 'Launch missile', ' '], ['jump', 'Spool jump drive', 'j'], ['scan', 'Scan a rock (mining)', 'r']];
+    ['boost', 'Boost (drains capacitor)', 'shift'], ['autofire', 'Autofire all weapons', 'v'], ['missile', 'Launch missile', ' '], ['jump', 'Spool jump drive', 'j'], ['scan', 'Scan a rock (mining)', 'r']];
   const DEFAULT_KEYS = Object.fromEntries(ACTIONS.map(([id, , key]) => [id, key]));
   function settings() {
     let saved = {};
@@ -480,7 +480,8 @@ const ShipCombat = (() => {
     root.setAttribute('aria-modal', 'true');
     root.setAttribute('aria-label', g.mining ? 'Mining run in a ' + g.mining.material.toLowerCase() + ' ring' : g.arena ? 'Combat arena' : 'Engagement with ' + g.enemy.name);
     root.innerHTML = '<canvas class="sc-view" tabindex="0" aria-label="Top-down combat view. Default keys: W and S thrust, A and D turn, Q and E strafe. Aim with the pointer and hold to fire."></canvas>' +
-      '<div class="sc-controls"><button type="button" data-sc="autofire" aria-pressed="false">Autofire <kbd>V</kbd></button>' +
+      '<div class="sc-controls"><button type="button" data-sc="boost" aria-pressed="false" title="Hold to boost. Drains the capacitor fast.">Boost <kbd>' + keyLabel(g.binds.boost) + '</kbd></button>' +
+      '<button type="button" data-sc="autofire" aria-pressed="false">Autofire <kbd>V</kbd></button>' +
       '<button type="button" data-sc="disengage" aria-pressed="false">Jump out <kbd>' + keyLabel(g.binds.jump) + '</kbd></button>' +
       '<button type="button" data-sc="pause">' + (g.practice ? 'Menu' : 'Pause') + ' <kbd>Esc</kbd></button></div>' +
       '<p class="sc-status" role="status" aria-live="polite"></p><div class="sc-panel" hidden></div>' + (g.arena ? arenaBar() : '');
@@ -537,6 +538,12 @@ const ShipCombat = (() => {
       if (!g) return;
       canvas.focus({ preventScroll: true });
     });
+    // The boost button is held, not clicked: it adds a pseudo key while a pointer presses it.
+    const boostButton = root.querySelector('[data-sc="boost"]');
+    const holdBoost = on => event => { if (!g) return; if (on) { event.preventDefault(); Sound.init(); g.keys.add('boost-button'); boostButton.setPointerCapture?.(event.pointerId); } else g.keys.delete('boost-button'); };
+    boostButton.addEventListener('pointerdown', holdBoost(true));
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) boostButton.addEventListener(type, holdBoost(false));
+    boostButton.addEventListener('contextmenu', event => event.preventDefault());
     g.onKey = event => {
       if (!g) return;
       const key = event.key.toLowerCase();
@@ -733,7 +740,7 @@ const ShipCombat = (() => {
   function controlsRows(binds, opts = {}) {
     const k = id => keyLabel(binds[id]);
     return [[k('thrust') + ' / ' + k('reverse'), 'Thrust / reverse'], [k('left') + ' / ' + k('right'), 'Turn'], [k('strafeLeft') + ' / ' + k('strafeRight'), 'Strafe'],
-      ['Mouse', 'Aim turrets'], ['Left click', 'Hold to fire group 1'], ['Right click', 'Hold to fire group 2'], [k('shield'), 'Raise or lower shields'],
+      ['Mouse', 'Aim turrets'], ['Left click', 'Hold to fire group 1'], ['Right click', 'Hold to fire group 2'], [k('shield'), 'Raise or lower shields'], [k('boost'), 'Hold to boost (drains the capacitor fast)'],
       ...(opts.fixed ? [['Fixed weapons', 'Aim with the bow']] : []), ...(opts.missile !== false ? [[k('missile'), opts.charge ? 'Throw a Seismic Charge' : 'Launch missile']] : []),
       ['1–9', 'Set a weapon to group 1, group 2 or auto'], [k('autofire'), 'Autofire all weapons'], ['Wheel', 'Zoom'],
       ...(opts.scan ? [[k('scan'), 'Hold on a rock to scan it']] : []), ...(opts.jump !== false ? [[k('jump'), 'Charge the jump drive and jump out']] : [])];
@@ -777,7 +784,7 @@ const ShipCombat = (() => {
     if (g.crew) for (const c of g.crew) { if (c.hull > 0 && !g.ended) fireWeapons(c, targetFor(c), dt); if (c.net) c.net.throwCharge = false; }
     for (const h of g.hostiles) if (h.hull > 0 && !g.ended && h.prey?.hull > 0) fireWeapons(h, h.prey, dt);
     for (const c of all) shields(c, dt);
-    for (const c of all) c.cap.hp = Math.min(c.cap.max, c.cap.hp + c.cap.regen * dt);
+    for (const c of all) if (!c.boosting) c.cap.hp = Math.min(c.cap.max, c.cap.hp + c.cap.regen * dt);
     for (const h of g.hostiles) if (h.regrow && h.hull > 0) for (const f of FACINGS) h.armor[f].hp = Math.min(h.armor[f].max, h.armor[f].hp + h.regrow * dt);
     moveShots(dt);
     moveMissiles(dt);
@@ -975,13 +982,29 @@ const ShipCombat = (() => {
     return {
       thrust:Number(keys.has(binds.thrust))-Number(keys.has(binds.reverse)),
       turn:Number(keys.has(binds.right))-Number(keys.has(binds.left)),
-      strafe:Number(keys.has(binds.strafeRight))-Number(keys.has(binds.strafeLeft))
+      strafe:Number(keys.has(binds.strafeRight))-Number(keys.has(binds.strafeLeft)),
+      boost:keys.has(binds.boost)||keys.has('boost-button')
     };
   }
+  // Boost: forward drive at BOOST_PUSH times the normal acceleration and up to BOOST_TOP times the top speed, burning
+  // the capacitor (shared with the energy weapons) at BOOST_DRAIN of its size a second. Run dry, it waits for the bank
+  // to refill to a quarter before it will light again. The extra top speed fades over a second after letting go.
+  const BOOST_PUSH = 2.2, BOOST_TOP = 1.7, BOOST_DRAIN = .45;
+  function boostStep(c, dt, want) {
+    const cap = c.cap, burn = cap.max * BOOST_DRAIN * dt;
+    if (cap.boostRest && cap.hp > cap.max * .25) cap.boostRest = false;
+    const on = Boolean(want) && c.hull > 0 && !cap.boostRest && cap.hp >= burn;
+    if (want && !on && !cap.boostRest && c.side === 'player') { cap.boostRest = true; if (c === g?.player) Sound.tone(240, 120, .18, 'sawtooth', .04); }
+    if (on) { cap.hp -= burn; if (!c.boosting && c === g?.player) Sound.noise(.35, 900, .12); }
+    c.boosting = on;
+    c.surge = on ? 1 : Math.max(0, (c.surge || 0) - dt);
+    return on;
+  }
   function fly(c, dt, landing = false, brake = false) {
-    const { thrust, strafe, turn } = c.input;
+    const { strafe, turn } = c.input, boost = !landing && boostStep(c, dt, c.input.boost);
+    const thrust = boost ? 1 : c.input.thrust;
     const fx = Math.cos(c.a), fy = Math.sin(c.a);
-    const forward = thrust > 0 ? c.accel : thrust < 0 ? -c.accel * .6 : 0;
+    const forward = thrust > 0 ? c.accel * (boost ? BOOST_PUSH : 1) : thrust < 0 ? -c.accel * .6 : 0;
     const side = strafe * c.accel * .65;
     c.vx += (fx * forward - fy * side) * dt;
     c.vy += (fy * forward + fx * side) * dt;
@@ -990,7 +1013,7 @@ const ShipCombat = (() => {
       const drop = Math.min(speed, c.accel * (brake ? 1.2 : .35) * dt);
       if (speed) { c.vx -= c.vx / speed * drop; c.vy -= c.vy / speed * drop; }
     }
-    const speed = Math.hypot(c.vx, c.vy), top = c.top * (c.shield?.up && c.side === 'player' ? .9 : 1);
+    const speed = Math.hypot(c.vx, c.vy), top = c.top * (c.shield?.up && c.side === 'player' ? .9 : 1) * (1 + (BOOST_TOP - 1) * (landing ? 0 : c.surge || 0));
     if (speed > top) { c.vx *= top / speed; c.vy *= top / speed; }
     c.va = turn ? clamp(c.va + turn * c.turnAccel * dt, -c.turn, c.turn) : toward(c.va, 0, c.turnAccel * 1.4 * dt);
     c.a = wrap(c.a + c.va * dt);
@@ -999,7 +1022,8 @@ const ShipCombat = (() => {
     // Soft walls keep the fight together.
     const d = Math.hypot(c.x, c.y), limit = 2600;
     if (d > limit && !g.mining) { c.vx -= c.x / d * 160 * dt; c.vy -= c.y / d * 160 * dt; }
-    if (thrust > 0 && Math.random() < .5) exhaust(c);
+    if (boost) exhaust(c, true);
+    else if (thrust > 0 && Math.random() < .5) exhaust(c);
   }
   // Hulls bump off each other; a hard ram scrapes the plating on the side that hit.
   function collide(a, b) {
@@ -1036,12 +1060,13 @@ const ShipCombat = (() => {
       if (hurt > 4) Sound.noise(Math.min(.6, .15 + hurt / 60), 260, .3);
     }
   }
-  function exhaust(c) {
+  function exhaust(c, boost = false) {
     if (!c.art?.nozzles?.length) return;
-    for (const [u, v] of c.art.nozzles) {
+    const k = boost ? 1.9 : 1;
+    for (const [u, v] of c.art.nozzles) for (let i = 0; i < (boost ? 2 : 1); i++) {
       const n = artPoint(c, u, v + .02);
-      g.particles.push({ x: n.x, y: n.y, vx: c.vx - Math.cos(c.a) * rand(60, 120) + rand(-10, 10), vy: c.vy - Math.sin(c.a) * rand(60, 120) + rand(-10, 10),
-        life: rand(.2, .45), max: .45, r: rand(1.5, 3), color: c.art.flame, glow: true });
+      g.particles.push({ x: n.x, y: n.y, vx: c.vx - Math.cos(c.a) * rand(60, 120) * k + rand(-10, 10), vy: c.vy - Math.sin(c.a) * rand(60, 120) * k + rand(-10, 10),
+        life: rand(.2, .45) * (boost ? 1.4 : 1), max: .45 * (boost ? 1.4 : 1), r: rand(1.5, 3) * (boost ? 1.35 : 1), color: boost && i ? '#fff3d6' : c.art.flame, glow: true });
     }
   }
   function shields(c, dt) {
@@ -2440,7 +2465,7 @@ const ShipCombat = (() => {
   }
   function craftRecord(c) {
     const rec = { n: c.nid, x: r1(c.x), y: r1(c.y), a: r3(c.a), vx: r1(c.vx), vy: r1(c.vy), va: r3(c.va), h: r1(c.hull),
-      ar: FACINGS.map(f => r1(c.armor[f].hp)), i: [c.input.thrust, c.input.strafe],
+      ar: FACINGS.map(f => r1(c.armor[f].hp)), i: [c.input.thrust, c.input.strafe, c.boosting ? 1 : 0],
       w: c.weapons.map(w => [r3(w.angle), r1(w.flash), w.beam ? [r1(w.beam.x0), r1(w.beam.y0), r1(w.beam.x1), r1(w.beam.y1), w.beam.hit ? 1 : 0] : 0, r1(Math.max(0, w.cooldown)), w.starved ? 1 : 0, w.dry ? 1 : 0]) };
     if (c.shield) rec.sh = [r1(c.shield.hp), c.shield.up ? 1 : 0, r3(c.shield.dir), r1(c.shield.flash), r1(c.shield.overload)];
     if (c.side === 'player') Object.assign(rec, { p: 1, name: c.name, lo: c.lo, cap: r1(c.cap.hp), am: c.ammo, sc: [c.score?.kills || 0, c.score?.deaths || 0] });
@@ -2478,7 +2503,7 @@ const ShipCombat = (() => {
     const n = c.net;
     if (msg.t === 'in') {
       const unit = v => clamp(Math.round(Number(v) || 0), -1, 1), ax = Number(msg.a?.[0]), ay = Number(msg.a?.[1]);
-      n.input = { thrust: unit(msg.i?.[0]), strafe: unit(msg.i?.[1]), turn: unit(msg.i?.[2]) };
+      n.input = { thrust: unit(msg.i?.[0]), strafe: unit(msg.i?.[1]), turn: unit(msg.i?.[2]), boost: Boolean(msg.i?.[3]) };
       if (Number.isFinite(ax) && Number.isFinite(ay)) n.aim = { x: ax, y: ay };
       n.down = Boolean(msg.d); n.down2 = Boolean(msg.d2); n.autofire = Boolean(msg.af);
     } else if (msg.t === 'ping') hostSend(id, { t: 'pong', ts: msg.ts });
@@ -2513,7 +2538,8 @@ const ShipCombat = (() => {
     for (const c of [...g.crew, ...g.hostiles]) {
       if (c.hull <= 0) continue;
       c.x += c.vx * dt; c.y += c.vy * dt; c.a = wrap(c.a + c.va * dt);
-      if (c.input?.thrust > 0 && Math.random() < .5) exhaust(c);
+      if (c.boosting) exhaust(c, true);
+      else if (c.input?.thrust > 0 && Math.random() < .5) exhaust(c);
     }
     for (const c of [p, ...g.crew, ...g.hostiles]) for (const w of c.weapons || []) w.flash = Math.max(0, w.flash - dt * 6);
     for (const s of g.shots) { s.x += s.vx * dt; s.y += s.vy * dt; }
@@ -2529,7 +2555,7 @@ const ShipCombat = (() => {
       if ((net.sendT -= dt) <= 0) {
         net.sendT = INPUT_RATE;
         const k = !g.paused && p.hull > 0;
-        guestSend({ t: 'in', i: [p.input.thrust, p.input.strafe, p.input.turn], a: [r1(g.aim.x), r1(g.aim.y)], d: k && g.pointer.down ? 1 : 0, d2: k && g.pointer.down2 ? 1 : 0, af: g.autofire ? 1 : 0 });
+        guestSend({ t: 'in', i: [p.input.thrust, p.input.strafe, p.input.turn, p.input.boost ? 1 : 0], a: [r1(g.aim.x), r1(g.aim.y)], d: k && g.pointer.down ? 1 : 0, d2: k && g.pointer.down2 ? 1 : 0, af: g.autofire ? 1 : 0 });
       }
       if ((net.pingT -= dt) <= 0) { net.pingT = 2; guestSend({ t: 'ping', ts: performance.now() }); }
       if (!g.ended) arenaPanel();
@@ -2593,7 +2619,7 @@ const ShipCombat = (() => {
       c.a = wrap(c.a + wrap(rec.a + rec.va * lag - c.a) * k);
     } else {
       c.x = rec.x; c.y = rec.y; c.a = rec.a; c.vx = rec.vx; c.vy = rec.vy; c.va = rec.va;
-      if (!own) c.input = { thrust: rec.i[0], strafe: rec.i[1], turn: 0 };
+      if (!own) { c.input = { thrust: rec.i[0], strafe: rec.i[1], turn: 0 }; c.boosting = Boolean(rec.i[2]); }
     }
     if (own && rec.h <= 0 && !c.downed) { c.downed = true; c.downAt = g.t; }
     if (own && rec.h > 0 && c.downed) { c.downed = false; panelDown(); }
@@ -2684,6 +2710,8 @@ const ShipCombat = (() => {
     return { x: c.x + (sx - g.w / 2) / c.scale, y: c.y + (sy - g.h / 2) / c.scale };
   }
   function draw() {
+    const lit = String(Boolean(g.player.boosting)), boostButton = g.dom.root.querySelector('[data-sc="boost"]');
+    if (boostButton && boostButton.getAttribute('aria-pressed') !== lit) boostButton.setAttribute('aria-pressed', lit);
     const { ctx, canvas } = g.dom, w = g.w, h = g.h;
     ctx.setTransform(g.dpr, 0, 0, g.dpr, 0, 0);
     const cam = camera();
@@ -3295,7 +3323,7 @@ const ShipCombat = (() => {
     } else { ctx.fillStyle = '#7c8799'; ctx.fillText('No shield', bx, py + 32); }
     const cap = p.cap;
     ctx.fillStyle = cap.hp < cap.max * .15 ? '#ff8a6a' : '#c9d4e4';
-    ctx.fillText('Capacitor ' + Math.floor(cap.hp) + '/' + cap.max, bx, py + 56);
+    ctx.fillText('Capacitor ' + Math.floor(cap.hp) + '/' + cap.max + (p.boosting ? ' · boosting' : cap.boostRest ? ' · boost recharging' : ''), bx, py + 56);
     bar(ctx, bx, py + 60, bw, 6, cap.hp / cap.max, '#e8d36a');
     let wy = py + 82;
     for (const [index, weapon] of p.weapons.entries()) {
@@ -3373,7 +3401,7 @@ const ShipCombat = (() => {
       const k = id => keyLabel(g.binds[id]), align = ctx.textAlign;
       ctx.textAlign = 'right';
       ctx.fillText(k('thrust') + '/' + k('reverse') + ' thrust · ' + k('left') + '/' + k('right') + ' turn · ' + k('strafeLeft') + '/' + k('strafeRight') + ' strafe · ' +
-        k('shield') + ' shields', w - 14, h - 52);
+        k('shield') + ' shields · ' + k('boost') + ' boost', w - 14, h - 52);
       ctx.fillText(g.mining ? 'Left / right click fire groups 1 and 2 to cut rock · hold ' + k('scan') + ' on a rock to scan it · mining tools cut fastest and waste least' + (p.weapons.some(x => x.gun.seismic) ? ' · ' + k('missile') + ' throws a Seismic Charge' : '') : 'Left click fires group 1 · right click group 2 · 1–9 set a weapon to group 1, 2 or auto' +
         (p.weapons.some(x => x.type === 'Missile') ? ' · ' + k('missile') + ' missile' : '') + ' · ' + k('autofire') + ' autofire all', w - 14, h - 34);
       ctx.textAlign = align;
