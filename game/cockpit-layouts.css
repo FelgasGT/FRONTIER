@@ -571,9 +571,12 @@ html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-buttons {
   width: calc(var(--pan-right) - var(--pan-label) - 12px);
   height: clamp(54px, calc(var(--pan-h) - 102px), 84px);
   min-height: 46px;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   grid-auto-rows: 1fr;
   gap: 4px;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-buttons:not(:has(.orbit-list-toggle)) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-key {
   display: flex;

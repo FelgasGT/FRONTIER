@@ -1622,7 +1622,6 @@ const claudeProxies={
     });
   }},
   scoop:{label:'Scoop',find:()=>document.querySelector('#chart [data-action="scoop-start"]:not(:disabled)')},
-  plan:{label:'Plan',find:()=>document.querySelector('#chart [data-action="plan-mode"][data-value="target"]:not(:disabled)')},
   land:{label:'Land',find:()=>document.querySelector('#chart :is([data-action="base-dock"],[data-action="clan-base-land"]):not(:disabled)')},
   home:{label:'Home',find:()=>document.querySelector('#chart [data-action="plan-mode"][data-value="home"]:not(:disabled)')},
 };
@@ -2173,7 +2172,9 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
     '<div class="orbital-picture-controls scoop-flight-controls"><button type="button" data-scoop-camera="off">Back to Orbit</button>'+
     (scoopExit?'':stopCollectionButton(F.giantBody(collection.type)?'Stop skimming':'Stop collection','class="scoop-stop"'))+'</div>'+coreTuningMarkup(collection)+'</div>';
   const orbitalMenus=surveyed&&!collection?star.id:null;
-  const cockpitControls={...cockpitContext,orbitalMenus,bookmark,jump:quote&&known?button('JUMP','jump',star.id,state.battle?'Finish the engagement first.':quote.error,
+  const beyondRange=quote&&!F.debugJumps(state)&&quote.ly>F.range(state);
+  const cockpitControls={...cockpitContext,orbitalMenus,bookmark,jump:beyondRange?
+    button('PLAN','plan-mode','target','','class="cockpit-jump" aria-label="Plan route to selected system"'):quote&&known?button('JUMP','jump',star.id,state.battle?'Finish the engagement first.':quote.error,
     'class="cockpit-jump" aria-label="Jump to selected system"'):''};
   const systemReadout=(nav=false)=>cockpitConsole(systemName(star),orbitalStats([
     '<div class="system-owner-row" hidden><dt><span aria-hidden="true">⌂</span> Owned by</dt><dd id="system-owners" data-system="'+star.id+'"></dd></div>',
@@ -2182,9 +2183,12 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
     surveyed&&orbitalStat('●','Planets',star.planets.length),
     surveyed&&star.disk&&orbitalStat('⊚','Disk',star.diskRadiusAu&&star.type==='Protostar'?'Protoplanetary':star.disk==='asteroid-belt'?'Asteroid belt':'Debris'),
   ]) + (!orbitalFocus&&surveyed?'<small id="system-discovery" data-system="'+star.id+'" hidden></small>':''),{...cockpitControls,nav});
+  const sites=surveyed?FrontierPorts.sites(state.seed,star):[];
+  const settled=new Set(sites.filter(site=>site.body&&site.category!=='space_station').map(site=>site.body));
+  const house='<span class="orbital-home-symbol" aria-hidden="true">⌂</span>';
   const canvas='<div class="system-art"><canvas id="system-art" role="img" aria-label="Orbital view"></canvas>'+
     (surveyed?'<button type="button" class="orbital-photo-open" data-photo-open title="Orbital photo" aria-label="Orbital photo"></button>':'')+
-    (orbitalMenus?orbitalMenusMarkup(star,FrontierPorts.sites(state.seed,star),signals,hasFaint):'')+'</div>';
+    (orbitalMenus?orbitalMenusMarkup(star,sites,signals,hasFaint):'')+'</div>';
   if(!surveyed){
     if(collection)return collectionView(systemReadout());
     const scan=surveyConsole?'<div class="orbital-tuning">'+surveyConsole+'</div>':
@@ -2264,8 +2268,9 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
     const homeMarker=ownHomePlanet(star,object)?'<button type="button" class="orbital-home-marker" data-view="homebase" title="Open homebase"><span aria-hidden="true">⌂</span> Homebase</button>':'';
     const moons=(object.moons??[]).map((moon,index)=>
       '<button type="button" class="orbital-designation moon-designation" data-orbital="'+
-      object.key.replace('body-','moon-')+'-'+index+'" title="'+moon.name+'" aria-label="'+moon.name+'" hidden>'+
-      String.fromCharCode(97+index)+'</button>').join('');
+      object.key.replace('body-','moon-')+'-'+index+'" title="'+portEscape(moon.name)+'" aria-label="'+portEscape(moon.name)+
+      (settled.has(moon.name)?' · Settlement':'')+'" hidden>'+
+      String.fromCharCode(97+index)+(settled.has(moon.name)?' '+house:'')+'</button>').join('');
     const screenControls='<div class="cockpit-screen-actions"><button type="button" data-orbital="overview">◎ Orbital plane</button>'+
         (parent?'<button type="button" data-orbital="'+parent+'">Back to planet</button>':'')+'</div>'+
         (planetOps.get(object.name)?'<div class="cockpit-planet-ops">'+planetOps.get(object.name)+'</div>':'');
@@ -2282,11 +2287,12 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
     const prefix=prefixes.find(name=>body.name.startsWith(name));
     const designation=prefix?body.name.slice(prefix.length):body.name;
     const home=ownHomePlanet(star,body);
+    const settlement=body.key.startsWith('body-')&&settled.has(body.name);
+    const title=portEscape(body.name)+(home?' · Homebase':'')+(settlement?' · Settlement':'');
     const contacts=body.key.startsWith('body-')?planetContacts.get(body.name)||'':'';
     return '<div class="orbital-designation orbital-designation-group" data-orbital-label="'+body.key+'" hidden>'+
-      '<button type="button" class="orbital-designation-name" data-orbital="'+body.key+'" title="'+portEscape(body.name)+
-      '" aria-label="'+portEscape(body.name)+(home?' · Homebase':'')+'">'+
-      (home?'<span class="orbital-home-symbol" aria-hidden="true">⌂</span> ':'')+portEscape(designation)+'</button>'+contacts+'</div>';
+      '<button type="button" class="orbital-designation-name" data-orbital="'+body.key+'" title="'+title+'" aria-label="'+title+'">'+
+      portEscape(designation)+(home||settlement?' '+house:'')+'</button>'+contacts+'</div>';
   }).join('');
   return '<section class="orbital-overview">'+canvas.replace('</canvas>','</canvas>' +signalLayer+labels+(flight?'':systemReadout(!orbitalSignal&&!puzzle&&!surveyConsole&&!remoteSurvey)))+'</section>';
 }
@@ -3181,7 +3187,7 @@ function systemArt(star, surveyed) {
           const phase=track.phase+(movingOrbits?time:0)*track.rate;
           const sx=(parent?.px??0)+Math.cos(phase)*radius;
           const sy=(parent?.py??0)+Math.sin(phase)*radius*.68;
-          FrontierOddities.station(ctx,sx,sy,StellarPlasma.enabled&&!StellarPlasma.failed?3.2:2.4,object.site.subtype,time);
+          FrontierOddities.station(ctx,sx,sy,StellarPlasma.enabled&&!StellarPlasma.failed?2.1:1.6,object.site.subtype,time);
           mark(object.key,sx,sy,4);
         }else{
           const sx=-Math.max(33,outerOrbit*.61),sy=-Math.max(24,starRadius*.97);
@@ -5995,7 +6001,7 @@ function nextSystemMarkup(){
 }
 function renderItinerary(star){
   const panel=$('itinerary');
-  $('nav-chart-plans').innerHTML=button('Plan to','plan-mode','target','','class="nav-plan-target" aria-label="Plan to selected system"')+
+  $('nav-chart-plans').innerHTML=
     '<span class="nav-plan-right">'+button('Plan home','plan-mode','home',state.home?'':'Found a homebase first.','class="nav-plan-home"')+
     '<button type="button" class="nav-chart-galaxy" data-view="atlas" aria-label="Open the galaxy map" title="Galaxy map">MAP</button></span>';
   const controls=itinerary?'<div class="actions">'+button('Clear path','clear-path','')+'</div>':'';
