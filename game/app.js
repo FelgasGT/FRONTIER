@@ -848,7 +848,7 @@ async function change(command,retryConflict=true,stopJob=null) {
   if (command.type === 'clan-base-found'){discoveryCredits.delete(state.location);view='homebase';baseView='clan';}
   saveFlight();
   render();
-  if ((command.type === 'engage' || command.type === 'clan-base-sortie') && state.battle) openCockpitCombat();
+  if ((command.type === 'engage' || command.type === 'clan-base-sortie' || command.type === 'investigate') && state.battle) openCockpitCombat();
   return true;
 }
 // The fight's backdrop is the object where it started: the system's star (or black hole) at the ship's location.
@@ -903,7 +903,7 @@ function dropToRing(star,object,bandIndex){
 }
 function openCockpitCombat(){
   if(!state.battle||ShipCombat.active)return;
-  ShipCombat.open({state,enemy:state.battle.enemy,scene:combatScene(),onEnd:result=>{
+  ShipCombat.open({state,enemy:state.battle.enemy,ambush:state.battle.ambush||null,scene:combatScene(),onEnd:result=>{
     change({type:'combat-resolve',outcome:result.outcome,hull:result.hull,absorbed:result.absorbed,ammo:result.ammo});
   }});
 }

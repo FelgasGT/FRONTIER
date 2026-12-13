@@ -77,6 +77,30 @@ function sampleComet(state,command){
  next.cometSamples=[...(next.cometSamples??[]),state.location];
  return {state:next,message:'Collected a comet sample · '+band.mineral+'.'};
 }
+// Pirates wait at some salvage sites. The roll is seeded by the signal, so a site that hid an ambush still does
+// when the pilot comes back after breaking off; winning the fight opens the site. Pirate country is worse, and
+// public depots are watched too closely for it.
+const AMBUSH_SITES={wreck:{chance:.35,crew:2},cache:{chance:.3,crew:2},relay:{chance:.45,crew:3}};
+function ambushFor(state,here,signal){
+ const site=AMBUSH_SITES[signal.kind];
+ if(!site||here.depot||String(here.id).endsWith(':0'))return null;
+ const pirates=here.encounter==='Pirate'&&!(state.victories||[]).includes(here.id);
+ const chance=site.chance*(pirates?1.6:here.encounter==='Alien'?.5:1);
+ if(F.random(state.seed+'/'+signal.id+'/ambush-v1')>=chance)return null;
+ return {kind:signal.kind,signal:signal.id,name:signal.name,site:signal.site,crew:site.crew};
+}
+// After an ambush is beaten, the site pays out as an investigation would.
+function ambushSpoils(next,ambush){
+ const here=F.generateSystem(next.seed,F.originFor(next));
+ const signal=here.signals.find(item=>item.id===ambush.signal);
+ if(!signal||(next.investigated||[]).includes(signal.id))return null;
+ next.investigated??=[];next.investigated.push(signal.id);
+ const variant=pickOne(EVENT_OUTCOME_TABLES[signal.kind]||EVENT_OUTCOME_TABLES.dust);
+ const rewards=applyRandomOutcomeRewards(next,here.id,variant);
+ return {summary:signal.name+' at '+signal.site+' · '+variant.title+(rewards.summary?' ('+rewards.summary+')':'')+(rewards.overflow?' · Excess salvage cached in orbit.':'.'),
+  eventOutcome:{kind:signal.kind,mode:F.signalMode(signal),signalId:signal.id,signalName:signal.name,site:signal.site,photo:SIGNAL_EVENT_PHOTOS[signal.kind]||'events/cosmic-anomaly.jpg',
+   title:variant.title,description:'With the ambush broken, your crew went over the site. '+variant.describe(signal.site),...rewards}};
+}
 // Cockpit combat runs in the client; the server applies its single outcome.
 function combatResolve(state,command){
  if(!state.battle)return {error:'No active engagement.'};
@@ -111,11 +135,18 @@ function combatResolve(state,command){
   const overflow=F.logistics.cargoError(next,spoils);
   if(overflow)next.cargoDrops[next.location]=(next.cargoDrops[next.location]||[0,0,0]).map((a,i)=>a+spoils[i]);
   else F.logistics.addCargo(next,spoils);
-  if(!next.victories.includes(next.location))next.victories.push(next.location);
-  message=overflow?'Patrol defeated. +'+bounty+' Mr bounty claimed; salvage remains in orbital drop cache.':
-   'Patrol defeated. Loaded '+spoils.map((amount,i)=>amount?amount+' '+F.resources[i].toLowerCase():'').filter(Boolean).join(', ')+' and +'+bounty+' Mr bounty.';
- }else if(outcome==='defeat')message='Emergency disengagement with 1 hull. Land at homebase for repairs.';
- else message='Disengaged. The patrol remains in the system.';
+  const ambush=state.battle.ambush;
+  if(!ambush&&!next.victories.includes(next.location))next.victories.push(next.location);
+  const loaded=spoils.map((amount,i)=>amount?amount+' '+F.resources[i].toLowerCase():'').filter(Boolean).join(', ');
+  message=ambush?(overflow?'Ambush broken. +'+bounty+' Mr bounty claimed; pirate salvage remains in orbital drop cache.':'Ambush broken. Loaded '+loaded+' from the pirates and +'+bounty+' Mr bounty.'):
+   overflow?'Patrol defeated. +'+bounty+' Mr bounty claimed; salvage remains in orbital drop cache.':
+   'Patrol defeated. Loaded '+loaded+' and +'+bounty+' Mr bounty.';
+  if(ambush){
+   const site=ambushSpoils(next,ambush);
+   if(site){next.log=[{text:message,kind:'combat'},...(next.log||[])].slice(0,60);next.log=[{text:site.summary,kind:ambush.kind==='relay'?'discovery':'salvage'},...next.log].slice(0,60);return {state:next,message:message+' '+site.summary,eventOutcome:site.eventOutcome};}
+  }
+ }else if(outcome==='defeat')message='Emergency disengagement with 1 hull. Land at homebase for repairs.'+(state.battle.ambush?' The pirates still hold the '+state.battle.ambush.name.toLowerCase()+'.':'');
+ else message=state.battle.ambush?'Disengaged. The pirates still hold the '+state.battle.ambush.name.toLowerCase()+' at '+state.battle.ambush.site+'.':'Disengaged. The patrol remains in the system.';
  next.log=[{text:message,kind:'combat'},...(next.log||[])].slice(0,60);
  return {state:next,message};
 }
@@ -273,6 +304,17 @@ function investigateWithRandomRewards(state,command,now){
  if(!signal||(state.investigated||[]).includes(signal.id))return {error:'No new signal to investigate.'};
  if(F.faintSignal(signal)&&!(state.faintScans||[]).includes(here.id))return {error:'Isolate the faint signal first.'};
  if(String(command.proof)!==String(F.signalPuzzle(state.seed,signal).answer))return {error:'The signal is still unresolved. Try again.'};
+ const ambush=ambushFor(state,here,signal);
+ if(ambush){
+  const next=structuredClone(state);
+  F.logistics.init(next);F.logistics.advance(next,now);F.modules.sync(next);
+  const harvest=F.advanceHarvest(next,now);if(harvest.ejected)return {state:next,message:harvest.ejected};
+  if(next.home)next.home.docked=false;
+  next.battle={enemy:'Pirate',hp:F.opponents.Pirate.hp,hull:next.hullHP,shield:F.modules.stats(next).shield,turn:1,focused:false,ambush};
+  const message='Pirate ambush at '+signal.site+'! The '+signal.name.toLowerCase()+' was bait.';
+  next.log=[{text:message,kind:'combat'},...(next.log||[])].slice(0,60);
+  return {state:next,message};
+ }
  const mode=F.signalMode(signal);
  const photo=SIGNAL_EVENT_PHOTOS[signal.kind]||'events/cosmic-anomaly.jpg';
  if(signal.kind==='rescue'){

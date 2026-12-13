@@ -11,7 +11,7 @@
 <script src="/logistics.js?v=35" defer></script>
 <script src="/modules.js?v=28" defer></script>
 <script src="/shipview.js?v=18" defer></script>
-<script src="/combat.js?v=42" defer></script>
+<script src="/combat.js?v=43" defer></script>
 <script src="/stellar-plasma.js?v=9" defer></script>
 <script src="/oddities.js?v=12" defer></script>
 <script src="/port-comms.js?v=3" defer></script>
@@ -613,6 +613,8 @@ window.addEventListener('DOMContentLoaded', () => {
     } else {
       actionsHtml =
         '<button type="button" class="primary" data-sim-act="sim-reroll">Roll Another Outcome</button>' +
+        // Salvage sites can hide a pirate ambush; this flies one with a fresh pilot and a random crew.
+        (['wreck', 'cache', 'relay'].includes(activeEvent.kind) ? '<button type="button" data-sim-act="sim-ambush">Fly the pirate ambush</button>' : '') +
         '<button type="button" data-sim-act="sim-replay">Replay Minigame</button>';
     }
 
@@ -1236,6 +1238,11 @@ window.addEventListener('DOMContentLoaded', () => {
       if (act === 'sim-complete' || act === 'sim-reroll') showCompletedPopup();
       else if (act === 'sim-replay') { simPuzzle = {}; simView = 'minigame'; renderStage(); }
       else if (act === 'tri-reset') { simPuzzle.buoys = []; renderStage(); }
+      else if (act === 'sim-ambush' && !ShipCombat.active) {
+        const pilot = F.create(); F.logistics.init(pilot); F.modules.sync(pilot);
+        ShipCombat.open({ state: pilot, practice: true, enemy: 'Pirate', scene: {},
+          ambush: { kind: activeEvent.kind, signal: 'sim/' + Math.random(), name: activeEvent.name, site: activeEvent.site } });
+      }
     }
   });
 

@@ -143,12 +143,14 @@ const ShipCombat = (() => {
   // Magazines are switched off for now: kinetic slugs and missiles never run out, for players or hostiles.
   const UNLIMITED_AMMO = true;
   // A seeded pick, so the same patrol is always the same ship.
-  function pickClass(kind, state, practice) {
-    const list = ENEMY_CLASSES[kind] || ENEMY_CLASSES.Pirate;
-    const mass = globalThis.Frontier?.modules.stats(state).mass || 40, band = mass < 35 ? 0 : mass < 55 ? 1 : mass < 85 ? 2 : 3;
+  const weightBand = state => { const mass = globalThis.Frontier?.modules.stats(state).mass || 40; return mass < 35 ? 0 : mass < 55 ? 1 : mass < 85 ? 2 : 3; };
+  function pickClass(kind, state, practice, salt = '', pool = null, shift = 0) {
+    const list = pool || ENEMY_CLASSES[kind] || ENEMY_CLASSES.Pirate;
+    const band = clamp(weightBand(state) + shift, 0, 3);
     let h = 2166136261;
-    for (const ch of practice ? String(Math.random()) : JSON.stringify([state.location, state.sector, state.galaxy, kind])) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+    for (const ch of practice ? String(Math.random()) : JSON.stringify([state.location, state.sector, state.galaxy, kind, salt])) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
     const total = list.reduce((sum, c) => sum + c.odds[band], 0);
+    if (!total) return list[0];
     let roll = ((h >>> 0) / 4294967296) * total;
     return list.find(c => (roll -= c.odds[band]) < 0) || list[0];
   }
@@ -452,7 +454,8 @@ const ShipCombat = (() => {
       const [id, , count] = FAUNA_SPARS.find(([spar]) => spar === options.enemyClass) || FAUNA_SPARS[0];
       const species = id === 'maw' ? 'maw' : 'gnawer';
       hostiles = Array.from({ length: count }, (_, i) => faunaCraft(species, i, count));
-    } else if (kind) {
+    } else if (options.ambush && kind === 'Pirate') hostiles = ambushParty(options.state, options.ambush, options.practice);
+    else if (kind) {
       const cls = kind === 'Dummy' ? null : ENEMY_CLASSES[kind].find(c => c.id === options.enemyClass) || pickClass(kind, options.state, options.practice);
       hostiles = [enemyCraft(kind, cls)];
     }
@@ -461,15 +464,16 @@ const ShipCombat = (() => {
       player: playerCraft(options.state, options.practice, Boolean(mining)), hostiles, enemy: hostiles[0] || null,
       shots: [], missiles: [], particles: [], wrecks: [], texts: [], keys: new Set(), pointer: { x: 0, y: 0, sx: 0, sy: 0, down: false },
       zoom: 1, shake: 0, absorbed: 0, autofire: false, spool: 0, spooling: false, hintUntil: 14, respawn: 0, binds: settings().keys,
-      dummyLog: [], mining, arena: arena ? { auto: false, wave: 0, next: 3, deaths: 0, best: 0 } : null, crew: arena ? [] : null, pvp: false, nidSeq: 1, rocks: [], frags: [], ore: [], haul: {}, pulses: [], charges: [], scan: null, lock: null,
+      dummyLog: [], mining, arena: arena ? { auto: false, wave: 0, next: 3, deaths: 0, best: 0 } : null, crew: arena ? [] : null, pvp: false, nidSeq: 1, ambush: options.ambush || null, props: [], rocks: [], frags: [], ore: [], haul: {}, pulses: [], charges: [], scan: null, lock: null,
     };
     if (mining) setupMining(mining);
+    if (g.ambush) setupAmbush();
     if (arena) Object.assign(g.player, { nid: 1, score: { kills: 0, deaths: 0 } });
     if (options.net) netStart(options.net);
     mount();
     Sound.init();
     say(mining ? mining.intro : g.net ? (g.net.host ? 'Room ' + g.net.code + ' is open. Give the code to the pilots you want to fly with.' : 'Joined room ' + g.net.code + '.')
-      : arena ? 'Arena open. Call in enemies from the bar, or start endless waves.' : kind === 'Dummy' ? 'Target dummy deployed. Each side carries different plating.' : g.enemy.intro);
+      : arena ? 'Arena open. Call in enemies from the bar, or start endless waves.' : g.ambush ? g.ambush.intro : kind === 'Dummy' ? 'Target dummy deployed. Each side carries different plating.' : g.enemy.intro);
     g.frame = requestAnimationFrame(loop);
   }
 
@@ -771,6 +775,7 @@ const ShipCombat = (() => {
     // Each hostile goes for the nearest pilot still flying; a gnawer stays on the hull it has latched on to.
     for (const h of g.hostiles) if (h.hull > 0) { h.prey = preyOf(h) || p; think(h, h.prey, dt); }
     for (const c of all) if (c.hull > 0 && !c.latched) fly(c, dt);
+    if (g.props.length) propStep(all, dt);
     for (const h of g.hostiles) {
       if (h.fauna) { if (h.hull > 0 && h.prey?.hull > 0 && !g.ended) melee(h, h.prey, dt); continue; }
       for (const c of crew) if (c.hull > 0 && live(h)) collide(c, h);
@@ -1164,7 +1169,8 @@ const ShipCombat = (() => {
     const gun = w.gun, tip = artPoint(p, w.mount[0], w.mount[1] - .055), dir = p.a + w.angle, dx = Math.cos(dir), dy = Math.sin(dir);
     const player = p.side === 'player';
     // A player beam burns whatever it meets first: any hostile, or rock on a mining run.
-    const hit = player ? rayFirst(tip.x, tip.y, dx, dy, gun.range, p) : rayHit(tip.x, tip.y, dx, dy, gun.range, target);
+    let hit = player ? rayFirst(tip.x, tip.y, dx, dy, gun.range, p) : rayHit(tip.x, tip.y, dx, dy, gun.range, target);
+    if (!player && g.props.length) { const cover = propRay(tip.x, tip.y, dx, dy, hit ? hit.d ?? gun.range : gun.range); if (cover) hit = cover; }
     const firing = auto ? Boolean(hit) : held(w, ctl(p));
     // A hostile beam that ran its bank dry waits for a third of it before it lights again.
     if (!player && p.cap.resting && p.cap.hp > p.cap.max * .33) p.cap.resting = false;
@@ -1183,7 +1189,8 @@ const ShipCombat = (() => {
     if (w.beamTick <= 0) {
       w.beamTick = .12;
       if (hit && w.beamAcc > 0) {
-        if (hit.rock) biteRock(hit.rock, hit.x, hit.y, w.beamAcc, { mining: w.mining, yieldBonus: w.miningYield, vx: dx * 40, vy: dy * 40 });
+        if (hit.cover) spark(hit.x, hit.y, '#ffd9a0', 3, -dx, -dy);
+        else if (hit.rock) biteRock(hit.rock, hit.x, hit.y, w.beamAcc, { mining: w.mining, yieldBonus: w.miningYield, vx: dx * 40, vy: dy * 40 });
         else strike(hit.target || target, w.beamAcc, 'Energy', hit.x, hit.y, dx, dy, p);
         // The Leech Tendril knits its own hull back with part of what it burns.
         if (gun.leech) { p.hull = Math.min(p.hullMax, p.hull + w.beamAcc * gun.leech); float(p.x, p.y - p.L * .3, w.beamAcc * gun.leech, '#8fe3a2'); }
@@ -1265,6 +1272,7 @@ const ShipCombat = (() => {
           if (s.burst || s.seismic) { if (shieldCovers(t, s.x, s.y) || insideHull(t, s.x, s.y)) { hit = true; struck = t; break; } continue; }
           if (strike(t, s.damage, s.type, s.x, s.y, s.vx, s.vy, s.from)) { hit = true; struck = t; shove(t, s.damage * (s.knock || 0), s.vx, s.vy); break; }
         }
+        if (!hit && g.props.length && propAt(s.x, s.y)) { hit = true; if (!s.burst && !s.seismic) spark(s.x, s.y, '#ffd9a0', 4, -s.vx, -s.vy); break; }
         if (!hit && g.rocks.length && (rock = rockAt(s.x, s.y))) {
           hit = true;
           if (!s.burst && !s.seismic) biteRock(rock, s.x, s.y, s.damage, s);
@@ -1295,6 +1303,7 @@ const ShipCombat = (() => {
       const type = m.type || 'Missile';
       let hit = false;
       for (const t of targets) if (strike(t, m.damage, type, m.x, m.y, m.vx, m.vy, m.from)) { hit = true; shove(t, m.damage * (KNOCK[type] || 0), m.vx, m.vy); break; }
+      if (!hit && g.props.length && propAt(m.x, m.y)) hit = true;
       const rock = !hit && g.rocks.length ? rockAt(m.x, m.y) : null;
       if (rock) { hit = true; biteRock(rock, m.x, m.y, m.damage * 1.3, { blast: true }); }
       if (hit) { if (m.barb) spark(m.x, m.y, m.color, 6, m.vx, m.vy); else boom(m.x, m.y, .7); continue; }
@@ -1403,6 +1412,7 @@ const ShipCombat = (() => {
       const hit = rayHit(x, y, dx, dy, best ? best.d : range, t);
       if (hit && (!best || hit.d < best.d)) best = { ...hit, target: t };
     }
+    if (g.props.length) { const cover = propRay(x, y, dx, dy, best ? best.d : range); if (cover) best = cover; }
     for (const rock of g.rocks) {
       const along = (rock.x - x) * dx + (rock.y - y) * dy, off = Math.abs((rock.x - x) * dy - (rock.y - y) * dx), limit = best ? best.d : range;
       if (along < -rock.r || along - rock.r > limit || off > rock.r) continue;
@@ -2225,6 +2235,204 @@ const ShipCombat = (() => {
     g.lastSpawn = g.t + 3;
   }
 
+  // ---------- Ambushes ----------
+  // Pirates lie in wait at salvage sites. A crashed ship or a derelict relay sits in the middle of the field with the
+  // crew on its far side; at a buried cache they were waiting in orbit and come in behind the ship as it lifts off.
+  // The crew is seeded by the site, so the same signal always hides the same ships. Ambushers are opportunists in
+  // numbers: the lead is picked as a patrol would be for a ship one weight class lighter, and its wingmen fly lighter
+  // classes still.
+  const AMBUSH = {
+    wreck: { what: 'crashed ship', crew: 2, intro: n => 'Pirates were waiting at the crashed ship. ' + n + ' contacts beyond the wreck.' },
+    relay: { what: 'relay', crew: 3, intro: n => 'The relay was bait. ' + n + ' pirate ships powering up on the far side of it.' },
+    cache: { what: 'cache', crew: 2, intro: n => 'Drive flares behind you: ' + n + ' pirates were waiting for someone to dig up the cache.' },
+  };
+  function ambushParty(state, ambush, practice) {
+    const site = AMBUSH[ambush.kind] || AMBUSH.wreck, key = ambush.signal || ambush.kind;
+    const band = weightBand(state);
+    // A light ship faces one ship fewer at the relay; never fewer than two.
+    const count = clamp(Math.round(Number(ambush.crew) || site.crew) - (band === 0 && site.crew > 2 ? 1 : 0), 2, 4);
+    const lead = pickClass('Pirate', state, practice, key, null, -1);
+    const lighter = ENEMY_CLASSES.Pirate.filter(c => c.hp < lead.hp), wing = lighter.length ? lighter : [lead];
+    return Array.from({ length: count }, (_, i) => enemyCraft('Pirate', i ? pickClass('Pirate', state, practice, key + '/' + i, wing, -1) : lead));
+  }
+  function setupAmbush() {
+    const a = g.ambush, site = AMBUSH[a.kind] || AMBUSH.wreck, p = g.player, crew = g.hostiles;
+    a.what = site.what; a.intro = site.intro(crew.length);
+    const spread = i => (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 230;
+    if (a.kind === 'cache') {
+      // The crew comes up behind the ship, in a loose line.
+      p.x = 0; p.y = 220; p.a = -Math.PI / 2;
+      crew.forEach((h, i) => { h.x = spread(i) + rand(-30, 30); h.y = 1050 + rand(-40, 40) + Math.abs(spread(i)) * .3; h.a = -Math.PI / 2; h.vy = -120; });
+    } else {
+      g.props.push(a.kind === 'relay' ? relayProp() : wreckProp(g.options.state));
+      // The ship arrives on one side of the site; the crew waits on the other, spread across it.
+      p.x = 0; p.y = 720; p.a = -Math.PI / 2;
+      crew.forEach((h, i) => { h.x = spread(i) + rand(-30, 30); h.y = -680 - Math.abs(spread(i)) * .25 + rand(-30, 30); h.a = Math.PI / 2; });
+    }
+    g.enemy = crew[0];
+  }
+  // A prop is a picture plus solid circles (in its own frame) that ships bump off and fire stops on.
+  function propWorld(prop, [u, v, r]) {
+    const ca = Math.cos(prop.a), sa = Math.sin(prop.a);
+    return { x: prop.x + u * ca - v * sa, y: prop.y + u * sa + v * ca, r };
+  }
+  function propAt(x, y) {
+    for (const prop of g.props) for (const c of prop.solids) { const w = propWorld(prop, c); if (Math.hypot(x - w.x, y - w.y) < w.r) return prop; }
+    return null;
+  }
+  function propRay(x, y, dx, dy, range) {
+    let best = null;
+    for (const prop of g.props) for (const c of prop.solids) {
+      const w = propWorld(prop, c), along = (w.x - x) * dx + (w.y - y) * dy, off = (w.x - x) * dy - (w.y - y) * dx;
+      if (Math.abs(off) >= w.r) continue;
+      const d = along - Math.sqrt(w.r * w.r - off * off);
+      if (d < 0 || d > (best ? best.d : range)) continue;
+      best = { x: x + dx * d, y: y + dy * d, d, cover: prop };
+    }
+    return best;
+  }
+  function propStep(crafts, dt) {
+    for (const prop of g.props) {
+      for (const c of crafts) {
+        if (c.hull <= 0 || c.latched) continue;
+        const cr = Math.min(c.L, hitWidth(c)) * .5;
+        for (const sc of prop.solids) {
+          const w = propWorld(prop, sc), dx = c.x - w.x, dy = c.y - w.y, d = Math.hypot(dx, dy) || 1, reach = w.r + cr;
+          if (d >= reach) continue;
+          const nx = dx / d, ny = dy / d, into = c.vx * nx + c.vy * ny;
+          c.x = w.x + nx * reach; c.y = w.y + ny * reach;
+          if (into < 0) {
+            c.vx -= nx * into * 1.4; c.vy -= ny * into * 1.4;
+            // A hard landing on the hulk scrapes the plating, like a ram.
+            if (into < -110) { strike(c, (-into - 110) * c.mass * 3e-4, 'Kinetic', c.x - nx * cr, c.y - ny * cr, -nx, -ny); spark(c.x - nx * cr, c.y - ny * cr, '#ffd28a', 8, nx, ny); }
+          }
+        }
+      }
+      // The wreck still smoulders; the relay throws the odd spark from a torn panel.
+      if ((prop.emit -= dt) <= 0) {
+        prop.emit = prop.kind === 'wreck' ? .09 : .5;
+        const [u, v] = prop.vents[Math.floor(rand(0, prop.vents.length))], w = propWorld(prop, [u, v, 0]);
+        if (prop.kind === 'wreck') g.particles.push({ x: w.x, y: w.y, vx: rand(-10, 10), vy: rand(-10, 10), life: rand(1.6, 3), max: 3, r: rand(6, 12), color: '#5b544d', smoke: true });
+        if (Math.random() < (prop.kind === 'wreck' ? .12 : .6)) spark(w.x, w.y, '#ffcf8a', 4, rand(-1, 1), rand(-1, 1));
+      }
+    }
+  }
+  function drawProp(ctx, prop) {
+    if (!prop.art && !prop.paint()) return;
+    ctx.save();
+    ctx.translate(prop.x, prop.y); ctx.rotate(prop.a);
+    const { canvas, cx, cy } = prop.art;
+    ctx.drawImage(canvas, -cx, -cy);
+    if (prop.kind === 'relay') {
+      // The dead beacon still pulses, faintly.
+      const on = Math.max(0, Math.sin(g.t * 2.2)) ** 6;
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = .25 + on * .75;
+      const r = 9 + on * 10; ctx.drawImage(glowSprite('#ff3a2a'), 232 - r, -r, r * 2, r * 2);
+    } else {
+      // Embers glow along the break.
+      ctx.globalCompositeOperation = 'lighter';
+      for (const [u, v] of prop.embers) { const f = .35 + .25 * Math.sin(g.t * 3 + u), r = 14 + 6 * f; ctx.globalAlpha = f; ctx.drawImage(glowSprite('#ff7a2a'), u - r, v - r, r * 2, r * 2); }
+    }
+    ctx.restore();
+  }
+  // A crashed Bulk Hauler, broken in two across its hold. Same art and length as the hauler a player can fly.
+  function wreckProp(state) {
+    let ghost;
+    try { ghost = playerCraft(simSubject(state, { ...loadoutFrom(state), hull: 2, weapons: [], large: [], shield: null, survey: null }), true, false); }
+    catch { ghost = playerCraft(state, true, false); }
+    Object.assign(ghost, { x: 0, y: 0, a: 0, weapons: [], shield: null, input: { thrust: 0, strafe: 0, turn: 0 } });
+    const L = ghost.L, cut = -L * .08, gap = { x: -26, y: 16, turn: .32 };
+    const prop = { kind: 'wreck', x: 0, y: 0, a: rand(-.5, .5) + (Math.random() < .5 ? 0 : Math.PI), emit: 0, solids: [], vents: [], embers: [] };
+    // The rear half is pushed back and twisted away from the break.
+    const rear = (u, v) => { const ca = Math.cos(gap.turn), sa = Math.sin(gap.turn), du = u - cut, dv = v; return [cut + gap.x + du * ca - dv * sa, gap.y + du * sa + dv * ca]; };
+    prop.paint = () => {
+      if (!ready(ghost.img)) return false;
+      const W = widthOf(ghost), size = Math.ceil(L * 1.7), c = document.createElement('canvas'); c.width = c.height = size;
+      const hullArt = document.createElement('canvas'); hullArt.width = hullArt.height = size;
+      const h = hullArt.getContext('2d'); h.translate(size / 2, size / 2); drawCraft(h, ghost, true);
+      // Scorched and dulled: it has been lying here a while.
+      h.setTransform(1, 0, 0, 1, 0, 0); h.globalCompositeOperation = 'source-atop';
+      h.fillStyle = 'rgba(24,20,18,.5)'; h.fillRect(0, 0, size, size);
+      for (let i = 0; i < 9; i++) { const r = rand(.08, .2) * W, x = size / 2 + rand(-.45, .45) * L, y = size / 2 + rand(-.3, .3) * W; h.globalAlpha = .7; h.drawImage(glowSprite('#140c08'), x - r, y - r, r * 2, r * 2); }
+      const x = c.getContext('2d'), mid = size / 2, jag = i => (i % 2 ? 1 : -1) * L * .03;
+      const half = front => {
+        x.save();
+        x.beginPath();
+        x.moveTo(mid + cut + jag(0), 0);
+        for (let i = 1; i <= 6; i++) x.lineTo(mid + cut + jag(i), size * i / 6);
+        x.lineTo(front ? size : 0, size); x.lineTo(front ? size : 0, 0); x.closePath(); x.clip();
+        x.drawImage(hullArt, 0, 0);
+        x.restore();
+      };
+      half(true);
+      x.save(); x.translate(mid + cut + gap.x, mid + gap.y); x.rotate(gap.turn); x.translate(-(mid + cut), -mid); half(false); x.restore();
+      prop.art = { canvas: c, cx: mid, cy: mid };
+      // Solid along both halves, a little inside the art.
+      const r = W * .42, step = r * 1.3;
+      for (let u = cut + r * .6; u < L * .48 - r * .4; u += step) prop.solids.push([u, 0, r]);
+      for (let u = cut - r * .6; u > -L * .48 + r * .4; u -= step) prop.solids.push([...rear(u, 0), r]);
+      prop.vents = [[cut + 6, -W * .2], [cut + 4, W * .25], rear(cut - 10, 0), [L * .2, W * .1], rear(-L * .3, -W * .15)];
+      prop.embers = [[cut + 4, -W * .18], [cut + 2, W * .2], rear(cut - 6, W * .05)];
+      return true;
+    };
+    // Rough solids until the art has loaded.
+    prop.solids = [[L * .2, 0, L * .17], [-L * .25, 0, L * .17]];
+    return prop;
+  }
+  // A long-dead comms relay: a truss with a hub, two pairs of solar wings (one torn), a dish and a beacon mast.
+  function relayProp() {
+    const prop = { kind: 'relay', x: 0, y: 0, a: rand(-.35, .35) + (Math.random() < .5 ? 0 : Math.PI), emit: 0,
+      solids: [[0, 0, 46], [-182, 0, 34], [-120, -62, 30], [-120, 62, 30], [120, -62, 30], [120, 44, 22]],
+      vents: [[120, 30], [128, 52], [0, 30], [-120, 20]], embers: [] };
+    prop.paint = () => {
+      const w = 520, h = 260, cx = 260, cy = 130, c = document.createElement('canvas'); c.width = w; c.height = h;
+      const x = c.getContext('2d'); x.translate(cx, cy);
+      const metal = '#5d6672', dark = '#343a44', light = '#8b95a3';
+      // Truss.
+      x.fillStyle = dark; x.fillRect(-200, -7, 430, 14);
+      x.strokeStyle = metal; x.lineWidth = 2;
+      x.beginPath(); for (let u = -196; u < 226; u += 16) { x.moveTo(u, -6); x.lineTo(u + 16, 6); x.moveTo(u, 6); x.lineTo(u + 16, -6); } x.stroke();
+      x.strokeRect(-200, -7, 430, 14);
+      // Solar wings: struts out to panels with cell grids. The starboard pair at the beacon end is torn half off.
+      const panel = (u, v0, v1, torn) => {
+        x.fillStyle = dark; x.fillRect(u - 3, Math.min(0, v0), 6, Math.abs(v0));
+        x.save();
+        if (torn) { x.translate(u, v0); x.rotate(.35); x.translate(-u, -v0); }
+        const top = Math.min(v0, v1), hgt = Math.abs(v1 - v0);
+        x.fillStyle = '#1b2944'; x.fillRect(u - 26, top, 52, hgt);
+        x.strokeStyle = '#3a5684'; x.lineWidth = 1;
+        x.beginPath(); for (let i = 1; i < 4; i++) { x.moveTo(u - 26 + i * 13, top); x.lineTo(u - 26 + i * 13, top + hgt); }
+        for (let j = 1; j < hgt / 13; j++) { x.moveTo(u - 26, top + j * 13); x.lineTo(u + 26, top + j * 13); } x.stroke();
+        x.strokeStyle = light; x.lineWidth = 1.5; x.strokeRect(u - 26, top, 52, hgt);
+        x.restore();
+      };
+      panel(-120, -22, -100); panel(-120, 22, 100); panel(120, -22, -100); panel(120, 22, 62, true);
+      // Torn edge on the broken wing.
+      x.strokeStyle = '#a07850'; x.lineWidth = 2; x.beginPath(); x.moveTo(96, 63); x.lineTo(104, 58); x.lineTo(112, 66); x.lineTo(124, 57); x.lineTo(134, 64); x.lineTo(146, 58); x.stroke();
+      // Hub.
+      x.beginPath(); for (let i = 0; i < 8; i++) { const a = i / 8 * TAU + TAU / 16; x.lineTo(Math.cos(a) * 44, Math.sin(a) * 44); } x.closePath();
+      const grad = x.createRadialGradient(-12, -12, 4, 0, 0, 46); grad.addColorStop(0, light); grad.addColorStop(1, '#3f4651');
+      x.fillStyle = grad; x.fill(); x.strokeStyle = '#272c34'; x.lineWidth = 2; x.stroke();
+      x.fillStyle = dark; x.fillRect(-16, -16, 32, 32); x.strokeStyle = metal; x.strokeRect(-16, -16, 32, 32);
+      x.fillStyle = '#1a1d22'; for (const [u, v] of [[-30, 0], [30, 0], [0, -30], [0, 30]]) { x.beginPath(); x.arc(u, v, 4, 0, TAU); x.fill(); }
+      // Scorch where something hit the hub once.
+      x.globalAlpha = .8; x.drawImage(glowSprite('#140c08'), 2, 6, 40, 40); x.globalAlpha = 1;
+      // Dish at the far end, facing away.
+      x.save(); x.translate(-190, 0);
+      const dish = x.createLinearGradient(-30, 0, 20, 0); dish.addColorStop(0, '#c3cad3'); dish.addColorStop(1, '#6b7480');
+      x.fillStyle = dish; x.beginPath(); x.ellipse(0, 0, 16, 38, 0, 0, TAU); x.fill();
+      x.strokeStyle = '#3d434c'; x.lineWidth = 2; x.stroke();
+      x.strokeStyle = light; x.beginPath(); x.moveTo(0, 0); x.lineTo(-30, 0); x.stroke();
+      x.restore();
+      // Beacon mast.
+      x.strokeStyle = metal; x.lineWidth = 3; x.beginPath(); x.moveTo(226, 0); x.lineTo(232, 0); x.stroke();
+      x.fillStyle = '#4a1612'; x.beginPath(); x.arc(232, 0, 5, 0, TAU); x.fill();
+      prop.art = { canvas: c, cx, cy };
+      return true;
+    };
+    return prop;
+  }
+
   // ---------- Arena ----------
   // A practice ground with no end: pilots call in any hostile class, as many as they like, or let endless waves come
   // at them, each harder than the last. A ship that goes down is rebuilt where it fell; the hostiles stay.
@@ -2691,7 +2899,7 @@ const ShipCombat = (() => {
     const p = g.player, e = g.enemy;
     if (outcome === 'victory') {
       const swarm = g.hostiles.length > 1;
-      say(swarm ? 'The swarm is broken.' : 'The ' + e.name.toLowerCase().replace(/^the /, '') + (e.kind === 'Alien' || e.kind === 'Fauna' ? ' is coming apart.' : ' is breaking up.'));
+      say(swarm ? (g.ambush ? 'The last pirate is breaking up. The ambush is broken.' : 'The swarm is broken.') : 'The ' + e.name.toLowerCase().replace(/^the /, '') + (e.kind === 'Alien' || e.kind === 'Fauna' ? ' is coming apart.' : ' is breaking up.'));
       for (let i = 0; i < (swarm ? 1 : 5); i++) setTimeout(() => g && boom(e.x + rand(-30, 30) * e.L / 200, e.y + rand(-30, 30) * e.L / 200, (1 + i * .2) * clamp(e.L / 220, .4, 2.2)), i * 260);
     }
     if (outcome === 'defeat') {
@@ -2709,6 +2917,11 @@ const ShipCombat = (() => {
         retreat: ['Back in orbit', (haul ? 'Hauled ' + haul + '. It loads into the freight hold when you return to the console. ' : 'Nothing hauled. ') + (g.raidKills ? 'Raiders destroyed: ' + g.raidKills + '. ' : '') + 'Hull ' + hull + '.'],
         defeat: ['Emergency jump', 'Hull failure. The haul was lost and the ship escaped with 1 hull. Land at homebase or a port for repairs.'],
       }[g.ended] || ['Back in orbit', 'Hull ' + hull + '.']
+      : g.ambush && !g.practice ? {
+        victory: ['Ambush broken', 'The pirates are scattered and the ' + g.ambush.what + ' is yours to search. Its salvage and the pirates\' loot load when you return to the console. Hull ' + hull + '.'],
+        defeat: ['Emergency jump', 'The ship escaped with 1 hull. The pirates still hold the ' + g.ambush.what + '. Land at homebase or a port for repairs.'],
+        retreat: ['Disengaged', 'You broke off. The pirates still hold the ' + g.ambush.what + '. Hull ' + hull + '.'],
+      }[g.ended]
       : g.practice ? ['Practice over', g.kills ? (g.enemy?.kind === 'Dummy' ? 'Dummies destroyed: ' : 'Kills: ') + g.kills + '.' : 'Nothing is saved from the simulator.'] : {
       victory: ['Patrol defeated', 'Salvage is loaded when you return to the console. Hull ' + hull + '.'],
       defeat: ['Emergency jump', 'The ship escaped with 1 hull. Land at homebase or a port for repairs.'],
@@ -2787,6 +3000,7 @@ const ShipCombat = (() => {
     for (const q of g.particles) if (q.chip) { ctx.globalAlpha = Math.min(1, 1.5 * q.life / q.max); ctx.fillStyle = q.color; ctx.fillRect(q.x - q.r / 2, q.y - q.r / 2, q.r, q.r); }
     ctx.globalAlpha = 1;
     // Latched gnawers ride on top of the hull they are chewing.
+    for (const prop of g.props) drawProp(ctx, prop);
     for (const h of g.hostiles) if (live(h) && !h.latched) drawCraft(ctx, h);
     if (g.arena) for (const c of pilots()) { if (c.hull > 0) drawCraft(ctx, c); }
     else if (p.hull > 0 || g.ended !== 'defeat') drawCraft(ctx, p);
