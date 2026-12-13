@@ -6887,6 +6887,8 @@ function renderShip() {
   const fittingTarget=weaponSelected?(slot==='largeWeapon'?'Forward mount ':'Selected hardpoint ')+(fitPoint+1):
     moving!==null?'Select an open cell to move the module.':
     markedCell;
+  const fixedEngine=logistics.hulls[state.hull??0]?.fixedEngine;
+  if(fixedEngine&&shipBay.part==='engine')shipBay.part=null;
   const partSelected=shipBay.part;
   const panel=shipBay.panel;
   const tabs=['fitting','systems','cargo'].map(key=>button(key[0].toUpperCase()+key.slice(1),'ship-panel',key,'',
@@ -6904,7 +6906,7 @@ function renderShip() {
   const systems='<h3>Flight performance</h3>'+shipBayStats(stats)+
     (stats.capabilities.length?'<p class="bay-notice">'+stats.capabilities.join(' · ')+'</p>':'')+
     '<h3>Equipment</h3><div class="ship-equipment-panel">'+equipment+'</div>'+hullArmorControls()+
-    button('Engine · '+M.shipParts.engine[M.assemblyOf(state).engine].name,'ship-part-select','engine')+
+    (fixedEngine?'':button('Engine · '+M.shipParts.engine[M.assemblyOf(state).engine].name,'ship-part-select','engine'))+
     '<h3>Hardpoints</h3><div class="hardpoint-row">'+hardpoints()+hardpoints(false,'largeWeapon')+'</div>';
   const manifest=cargo+'<h3>People aboard · '+F.peopleAboard(state)+'/'+stats.people+
     '</h3><p class="subtle">1 pilot</p>'+state.passengerGroups.map(group=>'<p class="detail-note">'+group.people+

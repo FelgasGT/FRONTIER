@@ -908,6 +908,8 @@ const ShipCombat = (() => {
       zoom: 1, shake: 0, absorbed: 0, autofire: false, spool: 0, spooling: false, hintUntil: 14, respawn: 0, binds: settings().keys,
       dummyLog: [], mining, arena: arena ? { auto: false, wave: 0, next: 3, deaths: 0, best: 0 } : null, crew: arena || options.net ? [] : null, party, gunners: party && !party.guest ? [] : null, pvp: false, nidSeq: 1, ambush: options.ambush || null, props: [], rocks: [], frags: [], ore: [], haul: {}, pulses: [], charges: [], scan: null, lock: null,
     };
+    // A capital hull starts further back with the camera pulled out, so its nose doesn't sit on the opponent.
+    if (g.player.L > 400) { g.player.y += g.player.L / 2 - 52; g.zoom = .55; }
     if (mining) setupMining(mining);
     if (g.ambush) setupAmbush();
     if (arena) Object.assign(g.player, { nid: 1, score: { kills: 0, deaths: 0 } });
@@ -4467,7 +4469,7 @@ const ShipCombat = (() => {
     if (loadout.hull !== (s.hull ?? 0) || !F.logistics.hulls[s.hull ?? 0]) {
       s.hull = loadout.hull; s.assembly = F.modules.presetAssembly(loadout.hull); s.layout = null;
     }
-    s.assembly = { ...structuredClone(F.modules.assemblyOf(s)), engine: loadout.engine };
+    s.assembly = { ...structuredClone(F.modules.assemblyOf(s)), engine: F.logistics.hulls[s.hull]?.fixedEngine || loadout.engine };
     s.assembly.armor = { ...F.modules.armorOf(s.assembly), ...loadout.armor };
     F.modules.sync(s);
     const fit = structuredClone(F.modules.layout(s)), large = F.logistics.hulls[s.hull].largeHardpoints || 0;
@@ -4529,11 +4531,12 @@ const ShipCombat = (() => {
     const weaponOptions = list => [['', 'Empty'], ...list.flatMap((w,i)=>w.fittingOnly?(w.miningHardware?[[i,w.name+' · mining only']]:[]):[[i,w.name]])];
     const shoulders = F.modules.layout(subject).weapons.length, large = hulls[L.hull].largeHardpoints || 0;
     const editor = '<div class="sim-loadout">' +
-      select('hull', L.hull, hulls.flatMap((h, i) => h.debugOnly && i !== L.hull ? [] : [[i, h.name + ' · ' + h.role]]), 'Hull') +
-      select('engine', L.engine, Object.entries(F.modules.shipParts.engine).map(([id, part]) => [id, part.name]), 'Engine') +
+      select('hull', L.hull, hulls.map((h, i) => [i, h.name + ' · ' + h.role]), 'Hull') +
+      // A hull with its own engine cluster (the Fleet Carrier) has no engine to pick.
+      (hulls[L.hull].fixedEngine ? '' : select('engine', L.engine, Object.entries(F.modules.shipParts.engine).map(([id, part]) => [id, part.name]), 'Engine')) +
       select('shield', ('shield' in L ? L.shield : loadoutFrom(subject).shield) ?? '', [['', 'None'], ...specs.shield.map((s, i) => [i, s.name + (s.arc ? ' · ' + s.arc + '°' : ' · bubble')])], 'Shield') +
       select('survey', ('survey' in L ? L.survey : loadoutFrom(subject).survey) ?? '', [['', 'None'], ...specs.survey.map((s, i) => [i, s.name + (s.surveyLevel === 0 ? ' · rock scanner' : '')])], 'Survey bay') +
-      Array.from({ length: shoulders }, (_, i) => select('weapons.' + i, L.weapons[i] ?? '', weaponOptions(specs.weapon), (i ? 'Starboard' : 'Port') + ' turret')).join('') +
+      Array.from({ length: shoulders }, (_, i) => select('weapons.' + i, L.weapons[i] ?? '', weaponOptions(specs.weapon), shoulders > 2 ? 'Turret ' + (i + 1) : (i ? 'Starboard' : 'Port') + ' turret')).join('') +
       Array.from({ length: large }, (_, i) => select('large.' + i, L.large[i] ?? '', weaponOptions(specs.largeWeapon), 'Forward mount ' + (i + 1))).join('') +
       FACINGS.map(f => select('armor.' + f, armor[f], Object.entries(parts).map(([id, part]) => [id, part.name]), FACING_NAMES[f] + ' plating')).join('') +
       '<label><span>Cargo ballast · <b>' + (L.ballast || 0) + ' t</b></span><input type="range" min="0" max="200" step="10" value="' + (L.ballast || 0) + '" data-load="ballast"></label>' +

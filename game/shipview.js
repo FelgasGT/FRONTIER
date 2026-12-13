@@ -110,7 +110,9 @@ function shipDeck(grid,rows,weapons,fit,equipment) {
   }).join('');
   const engineArt=fittingModuleArt('engine',engine);
   const engineName=F.modules.shipParts.engine[assembly.engine].name;
-  const engineSocket=button(engineArt+'<span class="ship-mount-label">'+engineName+'</span>','ship-part-select','engine','',
+  // The Fleet Carrier's engine cluster is part of the hull, so it has no socket to pick from.
+  const fixedEngine=logistics.hulls[state.hull??0]?.fixedEngine;
+  const engineSocket=fixedEngine?'':button(engineArt+'<span class="ship-mount-label">'+engineName+'</span>','ship-part-select','engine','',
     'aria-pressed="'+(shipBay.part==='engine')+'" aria-label="Engine socket · '+engineName+'" title="'+engineName+'"');
   const surveyArt=scanner&&F.modules.specs.survey[scanner.tier].art;
   const antennae=surveyArt?'<img class="ship-prospector-radar" src="'+surveyArt+'" alt="" draggable="false">':
@@ -296,6 +298,7 @@ function shipBayAction(action,value) {
     return;
   }
   if(action==='ship-part-select'){
+    if(value==='engine'&&logistics.hulls[state.hull??0]?.fixedEngine)return;
     shipBay.panel='fitting';
     shipBay.part=value;
     moving=null;
