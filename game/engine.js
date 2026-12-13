@@ -1281,7 +1281,8 @@
     if(!teleport&&(targetAddress.galaxy!==state.galaxy||targetAddress.sector!==state.sector))return {error:'Use a regional jump link.'};
     const ly = navigationDistance(current, next);
     const fuel = debugJumps(state) || debugFuel(state) ? 0 : jumpFuel(state,ly);
-    const error = state.scoop ? 'Finish or cancel fuel collection before departure.' :
+    const error = !teleport&&(state.portDock||state.home?.docked) ? 'Take off before jumping.' :
+      state.scoop ? 'Finish or cancel fuel collection before departure.' :
       !debugJumps(state) && !surveys(state).includes(target) && !Object.hasOwn(state.deepScans??{},target) ? 'Spectral Survey required before jumping.' :
       !debugJumps(state) && ly > range(state) ? 'Target outside jump range.' :
       state.fuel < fuel ? 'Insufficient fuel for this jump.' : '';
@@ -1304,6 +1305,7 @@
     return {ly,fuel,error};
   }
   function route(state, direction) {
+    if(state.portDock||state.home?.docked)return {error:'Take off before jumping.'};
     if (direction !== -1 && direction !== 1) return { error: 'Choose a neighboring chart.' };
     if (direction === 1) return { error: 'Intergalactic links are unavailable.' };
     const index = state.galaxy * sectors.length + state.sector + direction;

@@ -242,7 +242,7 @@ const FrontierPatrols = (() => {
 
   const crafts = p => p.ships.filter(s => !s.dead);
 
-  function draw(ctx, p, run) {
+  function draw(ctx, p, run, hullScale = 1) {
     ctx.save();
     for (const e of p.blasts) {
       const k = e.t / (e.spark ? .35 : 1.1), r = e.r * (e.spark ? .6 + k : .4 + k * 1.4);
@@ -256,7 +256,7 @@ const FrontierPatrols = (() => {
       if (s.dead || !s.img.complete || !s.img.naturalWidth) continue;
       const w = widthOf(s);
       ctx.save();
-      ctx.translate(s.x, s.y); ctx.rotate(s.a + Math.PI / 2);
+      ctx.translate(s.x, s.y); ctx.scale(hullScale, hullScale); ctx.rotate(s.a + Math.PI / 2);
       const glow = ctx.createRadialGradient(0, s.L * .46, 0, 0, s.L * .46, s.L * .22);
       glow.addColorStop(0, s.def.glow + 'cc'); glow.addColorStop(1, s.def.glow + '00');
       ctx.fillStyle = glow; ctx.fillRect(-s.L * .3, s.L * .2, s.L * .6, s.L * .5);
@@ -265,7 +265,7 @@ const FrontierPatrols = (() => {
       ctx.restore();
       // Targeting brackets: red once the patrol is hostile.
       if (p.hostile) {
-        const r = s.L * .55;
+        const r = s.L * hullScale * .55;
         ctx.strokeStyle = '#ff5a4a'; ctx.lineWidth = 2;
         for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
           ctx.beginPath(); ctx.moveTo(s.x + i * r, s.y + j * r * .6); ctx.lineTo(s.x + i * r, s.y + j * r); ctx.lineTo(s.x + i * r * .6, s.y + j * r); ctx.stroke();

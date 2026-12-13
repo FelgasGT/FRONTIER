@@ -236,9 +236,10 @@
     F.logistics.init(next);
     F.logistics.advance(next,now);
     F.modules.sync(next);
-    if(standing(next,site)<=-25)return failure('This port refuses your transponder.');
+    if(command.type!=='port-undock'&&standing(next,site)<=-25)return failure('This port refuses your transponder.');
     let message;
     if(command.type==='port-dock'){
+      if(next.portDock&&next.portDock!==site.id)return failure('Depart your current port first.');
       if(wanted(next,site,now))return failure('Docking refused. The '+(F.factionNames[site.ownerFaction]??'port')+' patrol has you targeted.');
       next.portDock=site.id;
       delete next.portBerth;

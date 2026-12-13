@@ -10,8 +10,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="style.css?v=201">
 <link rel="stylesheet" href="docking.css?v=2">
-<link rel="stylesheet" href="cockpit-layouts.css?v=24">
-<script src="engine.js?v=84" defer></script>
+<link rel="stylesheet" href="cockpit-layouts.css?v=25">
+<script src="engine.js?v=85" defer></script>
 <script src="logistics.js?v=36" defer></script>
 <script src="modules.js?v=29" defer></script>
 <script src="contracts.js?v=10" defer></script>
@@ -31,16 +31,16 @@
 <script src="catalogue.js?v=16" defer></script>
 <script src="combat.js?v=50" defer></script>
 <script src="oddities.js?v=12" defer></script>
-<script src="ports.js?v=12" defer></script>
+<script src="ports.js?v=13" defer></script>
 <script src="social.js?v=4" defer></script>
 <script src="party.js?v=1" defer></script>
 <script src="career.js?v=5" defer></script>
 <script src="cockpit-layouts.js?v=2" defer></script>
-<script src="landing.js?v=17" defer></script>
-<script src="patrols.js?v=1" defer></script>
+<script src="landing.js?v=18" defer></script>
+<script src="patrols.js?v=2" defer></script>
 <script src="practice.js?v=2" defer></script>
 <script src="port-comms.js?v=3" defer></script>
-<script src="app.js?v=347" defer></script>
+<script src="app.js?v=348" defer></script>
 </head>
 <body>
 <header class="top" id="flight-header">
@@ -84,7 +84,7 @@
     </div>
     <div class="system-column">
       <aside class="panel inspect" id="inspect" aria-label="Selected system"></aside>
-      <div class="system-debug-controls"><button type="button" id="orbital-debug-mode" data-action="debug-mode" aria-pressed="false">Debug mode OFF</button><a href="event-simulator.html" class="sim-link-btn">Event Simulator</a><div id="orbital-debug-target"></div>
+      <div class="system-debug-controls"><button type="button" id="orbital-debug-mode" data-action="debug-mode" aria-pressed="false">Debug mode OFF</button><div id="orbital-debug-target"></div>
       <form id="debug-name-jump" class="debug-coordinate-jump" hidden>
         <label>System name <input name="systemName" type="text" required maxlength="100" style="width: 14rem"></label>
         <select id="debug-name-matches" aria-label="Destination chart" hidden></select>
@@ -156,7 +156,7 @@
       <div class="landing-readouts"><span>Height <output aria-live="off"></output></span><span>Speed <output aria-live="off"></output></span><output aria-live="off"></output></div>
       <div class="landing-result" hidden>
         <strong role="status"></strong>
-        <div><button type="button" data-landing-retry>Fly again</button><button type="button" data-landing-finish>Confirm docking</button></div>
+        <div><button type="button" data-landing-retry>Fly again</button><button type="button" data-landing-finish>Services</button></div>
       </div>
     </div>
     <p id="landing-keys" class="landing-keys"></p>

@@ -272,7 +272,8 @@ function displayPortContact(speak=false){
   approach.dataset.portCommand=docked?'port-undock':'port-dock';
   approach.textContent=docked?'Depart':site.category==='space_station'?'Request docking':'Request landing';
   const denied=state.battle||state.scoop||state.interstice||state.home?.docked?'Finish your current flight action first.':
-    FrontierPorts.standing(state,site)<=-25?'This port refuses your transponder.':
+    !docked&&state.portDock?'Depart your current port first.':
+    !docked&&FrontierPorts.standing(state,site)<=-25?'This port refuses your transponder.':
     !docked&&FrontierPorts.wanted?.(state,site)?'Docking refused. The patrol has you targeted.':'';
   approach.disabled=!!denied;
   approach.title=denied;
@@ -434,11 +435,21 @@ $('port-contact-dialog').addEventListener('click',async event=>{
       quantity:Number($('freight-quantity').value),buyLimit:Number($('freight-buy').value),sellLimit:Number($('freight-sell').value)
     });
     const send=async ()=>{
-      const canSend=serverReady&&!commandBusy&&!refreshing&&!portRequest;
+      const transfer=docking||command.type==='port-undock';
       portRequest=true;
       if(control.isConnected)control.disabled=true;
       try{
+        // A refresh or patrol report can still be completing when the ship reaches the pad.
+        const deadline=performance.now()+6000;
+        while(transfer&&(refreshing||commandBusy)&&performance.now()<deadline)
+          await new Promise(resolve=>setTimeout(resolve,50));
+        const canSend=serverReady&&!commandBusy&&!refreshing;
         const accepted=canSend&&await change(command);
+        if(transfer&&!accepted)throw new Error(canSend&&$('feedback').textContent||'Waiting for flight controls. Please retry.');
+        if(accepted&&command.type==='port-undock'){
+          $('port-contact-dialog').close();
+          return true;
+        }
         FrontierPortComms.result(command,accepted,canSend?$('feedback').textContent:'Flight controls are busy. Try again in a moment.');
         const restoreFocus=portContactId===command.site&&$('port-contact-dialog').contains(document.activeElement);
         if(accepted&&docking){portTab='service';$('feedback').textContent='';}
@@ -454,7 +465,7 @@ $('port-contact-dialog').addEventListener('click',async event=>{
     if(docking||command.type==='port-undock'){
       const system=portContactSystem();
       const site=FrontierPorts.sites(state.seed,system).find(item=>item.id===command.site);
-      if(!site||state.battle||state.scoop||state.interstice||state.home?.docked||FrontierPorts.standing(state,site)<=-25||docking&&FrontierPorts.wanted?.(state,site))return;
+      if(!site||state.battle||state.scoop||state.interstice||state.home?.docked||docking&&(state.portDock||FrontierPorts.standing(state,site)<=-25||FrontierPorts.wanted?.(state,site)))return;
       FrontierPortComms.say(command.site,!docking?'Departure approved. You have the controls.':'Clearance granted for a manual approach. I’ll be here when you’re on the pad.');
       FrontierPortComms.render(site);
       FrontierLanding.open(FrontierLanding.courseAt(site,system),state,{departing:!docking,land:berth=>{
@@ -790,7 +801,8 @@ async function change(command,retryConflict=true,stopJob=null) {
     commandBusy=false;
     const failedRevision=serverRevision;
     await refreshServer();
-    if(e.status===409&&retryConflict&&(['bookmark-name','economy-base-price'].includes(command.type)||startJob||stopJob!==null)&&serverRevision!==failedRevision)
+    if(command.type==='port-dock'&&state.portDock===command.site||command.type==='port-undock'&&!state.portDock)return true;
+    if(e.status===409&&retryConflict&&(['port-dock','port-undock','bookmark-name','economy-base-price'].includes(command.type)||startJob||stopJob!==null)&&serverRevision!==failedRevision)
       return change(command,false,stopJob);
     return false;
   }

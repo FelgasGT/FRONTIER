@@ -1479,3 +1479,5 @@ html[data-cockpit][data-cockpit-layout] .orbit-cockpit .cockpit-system-label.spl
   #inspect .split-plate .plate-target .cockpit-jump {font-size:10px;max-height:18px}
   .plate-current [data-current-dock] > span {font-size:10px}
 }
+
+#inspect .split-plate .plate-target .cockpit-jump {margin-top:5px!important}
