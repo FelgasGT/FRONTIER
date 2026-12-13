@@ -303,38 +303,84 @@ const FrontierLanding = (() => {
     ctx.restore();
     ctx.textAlign='center';label(ctx,name,x,y+size*.32+(size>40?(heading>0?-22:22):0),'#f1eadaaf',size);ctx.textAlign='start';
   }
+  const terrain=new Image(),armor=new Image();
+  function settlementRoads(course){
+    const road=points=>transitPath(points.map(([x,y])=>[course.pad.x<width/2?width-x:x,y]));
+    // Route the roads through the service gaps, mirroring them with the landing pad.
+    const circuits=[
+      road([[440,410],[337,410],[337,151],[543,151],[543,410],[440,410]]),
+      road([[650,410],[750,410],[750,554],[337,554],[337,410],[650,410]])
+    ];
+    const links=[
+      [[170,505],[170,410],[390,410]],[[700,410],[966,410],[966,220]],
+      [[445,410],[445,345]],[[543,224],[543,151],[640,151],[640,90]],
+      [[790,410],[790,328]],[[750,509],[750,735]]
+    ];
+    if(course.feature==='city')links.push([[337,205],[209,205]]);
+    if(course.props?.some(p=>p.kind==='dome'))links.push([[337,502],[337,569],[110,569],[110,610]],[[220,569],[220,609]],[[330,569],[330,610]]);
+    return {circuits,segments:[...circuits,...links.map(road)]};
+  }
+  function drawRoads(ctx,{segments}){
+    ctx.save();ctx.lineJoin='round';ctx.lineCap='round';
+    const route=new Path2D();
+    for(const line of segments){
+      route.moveTo(line[0].x,line[0].y);
+      for(const p of line)route.lineTo(p.x,p.y);
+    }
+    for(const [w,color] of [[37,'#221d182e'],[31,'#15161677'],[27,'#817868'],[24,'#33373a'],[19,'#444648']]){
+      ctx.lineWidth=w;ctx.strokeStyle=color;ctx.stroke(route);
+    }
+    ctx.lineWidth=1;ctx.setLineDash([6,8]);ctx.strokeStyle='#e7c68cbb';ctx.stroke(route);
+    ctx.setLineDash([]);
+    for(const line of segments){
+      for(let d=40;d<line.at(-1).s-15;d+=82){
+        const p=along(line,d),q=along(line,d+1);
+        const a=Math.atan2(q.y-p.y,q.x-p.x);
+        const x=p.x-15*Math.sin(a),y=p.y+15*Math.cos(a);
+        const glow=ctx.createRadialGradient(x,y,0,x,y,27);
+        glow.addColorStop(0,'#ffd092a8');glow.addColorStop(1,'#ffb35a00');
+        ctx.fillStyle=glow;ctx.fillRect(x-27,y-27,54,54);
+        box(ctx,x+1,y+1,5,5,'#16191d');box(ctx,x,y,3,3,'#ffefbb');
+      }
+    }
+    ctx.restore();
+  }
+  function surfaceTraffic(ctx,run){
+    const circuits=run.raster.roads.circuits;
+    for(let i=0;i<5;i++){
+      const path=circuits[i%2],length=path.at(-1).s;
+      const direction=i<2?1:-1;
+      const s=(length*((i*.26+.13)%1)+direction*run.time*(i%2?34:27)%length+length)%length;
+      const p=along(path,s),q=along(path,(s+direction*3+length)%length);
+      ctx.save();ctx.translate(p.x,p.y);ctx.rotate(Math.atan2(q.y-p.y,q.x-p.x));ctx.translate(0,5);
+      const beam=ctx.createLinearGradient(6,0,34,0);
+      beam.addColorStop(0,'#fff6ca80');beam.addColorStop(1,'#fff6ca00');
+      ctx.fillStyle=beam;ctx.beginPath();ctx.moveTo(6,-2);ctx.lineTo(34,-9);ctx.lineTo(34,9);ctx.lineTo(6,2);ctx.fill();
+      box(ctx,1,1,16,9,'#03050798');
+      for(const x of [-5,0,5])box(ctx,x,0,3,9,'#141416');
+      box(ctx,0,0,14,6,'#9b9484');box(ctx,-2,0,9,6,['#d58236','#8fb5bd','#b3bab2'][i%3]);
+      box(ctx,4,0,2,6,'#1c313d');
+      for(const y of [-2,2]){box(ctx,7,y,2,1.6,'#ffffd8');box(ctx,-7,y,1,2,'#ff5034');}
+      ctx.restore();
+    }
+  }
   function paintField(course){
     const raster=canvasOf(width,height),ctx=raster.getContext('2d');
-    const shade=ctx.createLinearGradient(0,0,width,height);
-    shade.addColorStop(0,course.soil||'#6d4c38');shade.addColorStop(1,'#161c23');
-    ctx.fillStyle=shade;ctx.fillRect(0,0,width,height);
-    const dust=ctx.createRadialGradient(400,470,20,400,470,600);
-    dust.addColorStop(0,'#e3a06d32');dust.addColorStop(1,'#e3a06d00');
-    ctx.fillStyle=dust;ctx.fillRect(0,0,width,height);
-    ctx.strokeStyle='#35292084';ctx.lineWidth=52;ctx.lineCap='round';
-    ctx.beginPath();ctx.moveTo(course.start[0],height+30);ctx.bezierCurveTo(course.start[0],552,course.pad.x,551,course.pad.x,300);ctx.stroke();
-    ctx.strokeStyle='#b6926e62';ctx.lineWidth=2;ctx.setLineDash([12,18]);ctx.stroke();ctx.setLineDash([]);
+    ctx.fillStyle=course.soil||'#694730';ctx.fillRect(0,0,width,height);
+    if(terrain.naturalWidth){
+      const cell=course.lunar?0:course.feature==='ice'?3:['green','lab'].includes(course.feature)?2:1;
+      const w=terrain.naturalWidth/2,h=terrain.naturalHeight/2;
+      ctx.drawImage(terrain,cell%2*w+2,Math.floor(cell/2)*h+2,w-4,h-4,0,0,width,height);
+      ctx.fillStyle=course.lunar?'#1421334f':course.feature==='ice'?'#10263d66':'#241d1640';
+      ctx.fillRect(0,0,width,height);
+    }
+    const roads=settlementRoads(course);
+    drawRoads(ctx,roads);
     if(course.feature==='green'){
       const x=course.pad.x<width/2?width-220:60;
       for(let i=0;i<8;i++){
         box(ctx,x+i*21,88,18,112,'#122e26','#749060');
         for(let j=0;j<20;j++)box(ctx,x+i*21,37+j*5,14,2,'#83ad64');
-      }
-    }
-    const random=seeded(3819);
-    for(let i=0;i<3200;i++){
-      const x=random()*width,y=random()*height,s=1+random()*3;
-      ctx.globalAlpha=.08+.31*random();
-      box(ctx,x,y,s*1.75,s,random()>.56?'#c99f77':'#13161b');
-    }
-    ctx.globalAlpha=1;
-    if(course.lunar){ctx.fillStyle='#849ab7';ctx.globalCompositeOperation='color';ctx.fillRect(0,0,width,height);ctx.globalCompositeOperation='source-over';}
-    if(course.lunar){
-      for(let i=0;i<54;i++){
-        const x=random()*width,y=random()*height,r=6+random()**3*60;
-        const pit=ctx.createRadialGradient(x,y,0,x,y,r);
-        pit.addColorStop(0,'#10121e44');pit.addColorStop(.72,'#070d1744');pit.addColorStop(.85,'#d7e1ff22');pit.addColorStop(1,'#abbfff00');
-        ctx.fillStyle=pit;ctx.fillRect(x-r,y-r,r*2,r*2);
       }
     }
     course.structures.forEach(item=>{
@@ -345,7 +391,7 @@ const FrontierLanding = (() => {
     });
     paintPad(ctx,course.pad,course.lunar?'L 04':course.industry===false?'P 04':'M 04');
     for(const p of course.props||[])groundProp(ctx,p);
-    return {tiles:[{c:raster,x:0,y:0,w:width,h:height}]};
+    return {roads,tiles:[{c:raster,x:0,y:0,w:width,h:height}]};
   }
   // The sun is up and to the left, as for the ship: a prop of height m throws its shadow m·(0.7, 0.45) along the ground.
   const SUN=[.7,.45];
@@ -623,6 +669,15 @@ const FrontierLanding = (() => {
     const type=st.subtype;
     const rect=(x,y,w,h,color)=>{ctx.fillStyle=color;ctx.fillRect(x,y,w,h);};
     if(type==='fuel_depot')return;
+    if(type==='reaver_bastion'){
+      if(!armor.naturalWidth)return;
+      const tile=740;
+      for(let j=Math.floor(R.y0/tile);j*tile<R.y1;j++)for(let i=Math.floor(R.x0/tile);i*tile<R.x1;i++){
+        ctx.save();ctx.translate((i+.5)*tile,(j+.5)*tile);ctx.scale(i%2?-1:1,j%2?-1:1);
+        ctx.drawImage(armor,-tile/2,-tile/2,tile+.5,tile+.5);ctx.restore();
+      }
+      return;
+    }
     if(type==='trade_concourse'){
       rect(R.x0,R.y0,R.x1-R.x0,R.y1-R.y0,'#e6d9c486');
       ctx.save();ctx.translate(st.CX,st.cyRing);
@@ -661,10 +716,6 @@ const FrontierLanding = (() => {
         rect(x+3,y+3,90,90,col+'34');rect(x+7,y+6,80,18,'#181728');
         for(let j=0;j<7;j++)rect(x+10+j*11,y+9,7,10,col);
         rect(x+12,y+82,72,3,col);
-      }else if(type==='reaver_bastion'){
-        ctx.fillStyle=f>.6?'#9c2a22aa':'#17171999';ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+140,y);ctx.lineTo(x+140,y+96);ctx.lineTo(x+70,y+142);ctx.lineTo(x,y+96);ctx.fill();
-        ctx.strokeStyle='#191212';ctx.lineWidth=5;ctx.stroke();
-        rect(x+21,y+12,100,16,'#080810');for(let j=0;j<8;j++)rect(x+26+j*12,y+16,7,7,'#ff4329');
       }
     }
   }
@@ -1064,11 +1115,13 @@ const FrontierLanding = (() => {
   }
   // Match parked hulls to the fitting art and keep a berth's neighbours on departure.
   const fleet=['pathfinder-relief','vanguard-standard','bulk-hauler-standard','bastion-standard','pathfinder-heavy'];
+  const hullLengths={pathfinder:114,vanguard:137,'bulk-hauler':156,bastion:158};
+  const deckZoom=1.43;
   const sprites=new Map();
   function parkedCraft(bay,index){
     const {x,y,heading}=bay.pad,model=fleet[index];
     if(!sprites.has(model))sprites.set(model,Object.assign(new Image(),{src:'fitting-'+model+'.webp'}));
-    const h=[114,137,156,158,115][index],w=[66,82,94,100,66][index];
+    const h=hullLengths[model.slice(0,model.lastIndexOf('-'))],w=[66,82,94,100,66][index];
     return {bay,x,y,heading,image:sprites.get(model),h,w,hull:{x0:x-w/2,y0:y-h/2,x1:x+w/2,y1:y+h/2}};
   }
   function parkedShip(ctx,p){
@@ -1113,7 +1166,7 @@ const FrontierLanding = (() => {
     const {ctx,ship,raster,course,altitude,flight,cam}=run,st=course.station;
     // The camera descends with the pilot. Only the scenery changes scale.
     const intro=run.intro**2,base=course.scale||1;
-    const S=base*(1+.43*(1-altitude/course.ceiling))*(1-(st?.52:.23)*intro);
+    const S=base*(1+(deckZoom-1)*(1-altitude/course.ceiling))*(1-(st?.52:.23)*intro);
     const VW=width/S,VH=height/S;
     cam.scale=S;
     // The camera follows the ship, a little ahead of where it is going.
@@ -1139,7 +1192,7 @@ const FrontierLanding = (() => {
     const overBay=st&&bayAt(st,ship),target=st?overBay?.pad:course.pad;
     const pad=target&&canTouchDown(run,target);
     const cleared=Boolean(pad&&pad.inside&&pad.aligned&&pad.slow&&(!st||overBay?.id===run.assigned));
-    if(st)stationLights(ctx,run);else surfaceGuidance(ctx,run);
+    if(st)stationLights(ctx,run);else{surfaceTraffic(ctx,run);surfaceGuidance(ctx,run);}
     if(target){
       const {x,y,w,h}=target,light=cleared?'#93ffbf':'#f3c470';
       ctx.shadowColor=light;ctx.shadowBlur=10;
@@ -1190,7 +1243,7 @@ const FrontierLanding = (() => {
     // Cancel the camera zoom about the hull centre, including the first wreck frame.
     ctx.save();
     const px=wr?wr.x0:ship.x,py=wr?wr.y0:ship.y;
-    ctx.translate(px,py);ctx.scale(base/S,base/S);ctx.translate(-px,-py);
+    ctx.translate(px,py);const fixed=base*(st?deckZoom:1)/S;ctx.scale(fixed,fixed);ctx.translate(-px,-py);
     if(wr){
       flight.drawWreck(ctx,wr);
     }else{
@@ -1370,11 +1423,13 @@ const FrontierLanding = (() => {
     finish.textContent=departing?'Confirm departure':'Confirm docking';
     const saved=departing&&state.portDock===course.site?state.portBerth:null;
     // Reuse the same deck tiles across retries.
+    if(!st&&!terrain.src)terrain.src='settlement-terrain.webp?v=1';
+    if(st?.subtype==='reaver_bastion'&&!armor.src)armor.src='bastion-armor.webp?v=1';
     if(!st&&!architecture.src)architecture.src='settlement-buildings.webp?v=1';
     const renderDeck=()=>st?paintStation(course):paintField(course);
     const raster=renderDeck(),ctx=canvas.getContext('2d');
-    for(const sheet of st?[atlas]:[atlas,architecture]){
-      if(!sheet.complete)sheet.addEventListener('load',()=>{raster.tiles=renderDeck().tiles;},{once:true,signal});
+    for(const sheet of st?(st.subtype==='reaver_bastion'?[atlas,armor]:[atlas]):[atlas,architecture,terrain]){
+      if(!sheet.complete)sheet.addEventListener('load',()=>{Object.assign(raster,renderDeck());},{once:true,signal});
     }
     const sky=st?paintSky(state,course):null;
     const portrait=st?Object.assign(new Image(),{src:'port-representatives.webp?v=2'}):null;
@@ -1386,6 +1441,7 @@ const FrontierLanding = (() => {
       cancelAnimationFrame(raf);
       clear();
       const ship=flight.craft(state);
+      if(st)ship.L=hullLengths[ship.art.id]??hullLengths.pathfinder;
       [ship.x,ship.y]=course.start;
       // Traffic picks a free bay; a few others already have ships in them.
       let assigned=null;const parked=[];
@@ -1432,7 +1488,7 @@ const FrontierLanding = (() => {
         // Traffic still calls in while the ship holds.
         const engaged=run.engaged||keys.size||vertical.size;
         if(engaged){run.engaged=true;run.outcome=update(run,dt);}
-        else if(st){run.time+=dt;traffic(run,dt);}
+        else{run.time+=dt;if(st)traffic(run,dt);}
         // Hitting something, or slamming down, blows the ship apart.
         if(run.outcome&&CRASH.test(run.outcome)&&flight.wreck){
           run.wreck=Object.assign(flight.wreck(run.ship,1),{x0:run.ship.x,y0:run.ship.y});
