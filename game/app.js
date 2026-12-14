@@ -841,7 +841,8 @@ async function change(command,retryConflict=true,stopJob=null) {
     return false;
   }
   commandBusy=false;
-  $('feedback').textContent = result.error || displayFlightMessage(result.message?.replace(/^Deep Scan classified/,"Spectral Survey classified"));
+  // A finished survey shows on the system itself, so its result stays out of the status line (the log keeps it).
+  $('feedback').textContent = result.error || (/^Survey complete at /.test(result.message||'') ? '' : displayFlightMessage(result.message?.replace(/^Deep Scan classified/,"Spectral Survey classified")));
   if (result.error) {
     finishJumpCamera();
     $('save-status').textContent = '';
@@ -6597,9 +6598,6 @@ function renderChart() {
   renderItinerary(star);
   const planets = surveyed ? star.planets.map(planet => ({ planet, ...planetLogistics(star, planet, atTarget) })) : [];
   const planetActions = planets.filter(entry=>entry.action);
-  const surveyPending=
-    '<h3>Survey pending</h3><p class="detail-note">' + (atTarget ? 'Tune the spectrum to reveal planets, companions, and contacts.' :
-      'A local survey reveals planets, companions, and contacts.') + '</p>';
 
 
   renderMobileSystemBar(star,quote,surveyed,identified);
@@ -6719,7 +6717,7 @@ function renderChart() {
     homeSystemNameButton(star.id) +
     (dropping && atTarget && !state.battle ? '<div class="actions">' + button('Drop off survivors · full bounty', 'passenger-drop', 'full') + '</div>' : '') +
     (quickArrivals.length && atTarget && !state.battle ? '<div class="actions">' + button('Drop off survivors · quick bounty', 'passenger-drop', 'quick') + '</div>' : '') +
-    (surveyed||surveyConsole ? '' : surveyPending) + (state.battle ? (atTarget ? '' : '<p class="detail-note">Engagement in progress at ' + here.name +
+    (state.battle ? (atTarget ? '' : '<p class="detail-note">Engagement in progress at ' + here.name +
       '.</p><div class="actions">' + button('Return to engagement', 'select', here.id) + '</div>') :
       (action ? '<div class="actions">' + action + '</div>' : '')+(note?'<p class="detail-note">'+note+'</p>':'')) +
     (atTarget && state.scoop ? scoopPanel() : '') +
