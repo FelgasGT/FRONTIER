@@ -672,7 +672,8 @@
     const legacyEncounter = sector && i && (i === 2 || roll('hostile') < .32)
       ? (sector === 1 || (sector === 3 && i % 2 === 0) ? 'Pirate' : 'Alien') : null;
     const encounter = activityEncounter(seed,record) ?? legacyEncounter;
-    return { ...withStellarDiameters(record), disk, ...(youngDisk?{diskRadiusAu:2150}:jetProtostar?{jetProtostar:true,diskRadiusAu:Math.round(95+roll('jet-disk-radius')*480)}:{}), planets:withPlanetaryBodies(seed,id,planets), debris: sources.at(-1).deposit, yield: salvage, encounter,
+    const host=withStellarDiameters(record);
+    return { ...host, disk, ...(youngDisk?{diskRadiusAu:2150}:jetProtostar?{jetProtostar:true,diskRadiusAu:Math.round(95+roll('jet-disk-radius')*480)}:{}), planets:withPlanetaryBodies(seed,id,planets,host), debris: sources.at(-1).deposit, yield: salvage, encounter,
       signals:filterHumanSignals(seed,record,signals) };
   }
   const nominalSolarDiameters={
@@ -706,8 +707,51 @@
     'Anomalous / Ruin':[3600,14600,.81], 'Ice giant':[36000,58000,.26], 'Iron world':[3300,12900,1.42], 'Ammonia ocean world':[7200,17200,.76], 'Ammonia terrestrial world':[2600,12300,.69], 'Earthlike world':[8700,15600,.96],
   };
   const bodyMass = (diameterKm,density) => (diameterKm/12742)**3*density;
-  function withPlanetaryBodies(seed,id,planets) {
-    return planets.map((planet,index)=>{
+  // One size budget per system. Compact remnants use a separate orbital scale.
+  function dwarfPlanets(seed,host,bodies) {
+    const D=host?.diameterKm;
+    if(!D||!['White dwarf','Brown dwarf','Red dwarf'].includes(host.type)||D*.4>155000)return bodies;
+    const eligible=bodies.filter(p=>bodyDimensions[p.type]);
+    if(!eligible.length||eligible.every(p=>p.dwarfSizing===1))return bodies;
+    const key=seed+'/'+host.id;
+    const tier=random(key+'/planet-ratios');
+    const largest=eligible.reduce((a,b)=>a.diameterKm>=b.diameterKm?a:b);
+    const smallMax=Math.ceil(D*.4)-1;
+    return bodies.map((p,i)=>{
+      if(!bodyDimensions[p.type])return p;
+      const exceptional=p===largest&&tier>=.75;
+      const oversize=exceptional&&tier>=.95;
+      const limit=oversize?Infinity:exceptional?D:smallMax;
+      const roll=random(key+'/dwarf-size/'+i);
+      let type=p.type;
+      // Keep giants in a giant's size range, replacing incompatible ones with smaller worlds.
+      if(giantBody(type)&&bodyDimensions[type][0]>limit){
+        type=limit>=36000?'Ice giant':type==='Ice giant'?'Ice world':'Rocky';
+      }
+      const [min,max,density]=bodyDimensions[type];
+      let diameterKm=p.diameterKm;
+      if(host.type==='White dwarf'&&exceptional&&!giantBody(type)){
+        const lo=oversize?D+1:smallMax+1;
+        const hi=oversize?Math.max(max,Math.round(D*1.25)):D;
+        if(diameterKm<lo||diameterKm>hi)diameterKm=Math.round(lo+roll*(hi-lo));
+      }else if(diameterKm>limit){
+        const hi=Math.min(limit,max);
+        const lo=giantBody(type)?min:Math.min(min,Math.floor(hi*.42));
+        diameterKm=Math.round(lo+(hi-lo)*roll);
+      }
+      if(diameterKm===p.diameterKm&&type===p.type)return {...p,dwarfSizing:1};
+      const scale=diameterKm/p.diameterKm;
+      const massEarth=p.massEarth*scale**3*density/bodyDimensions[p.type][2];
+      const moons=p.moons.map(m=>{
+        const size=Math.max(8,Math.round(m.diameterKm*Math.min(1,scale)));
+        return {...m,diameterKm:size,massEarth:m.massEarth*(size/m.diameterKm)**3,
+          orbitKm:Math.round(m.orbitKm*scale)};
+      });
+      return {...p,type,diameterKm,massEarth,moons,dwarfSizing:1};
+    });
+  }
+  function withPlanetaryBodies(seed,id,planets,host) {
+    const bodies=planets.map((planet,index)=>{
       const dimensions=bodyDimensions[planet.type];
       if(!dimensions||planet.diameterKm&&Array.isArray(planet.moons))return planet;
       const key=seed+'/'+id+'/body-dimensions/'+index;
@@ -735,6 +779,7 @@
       });
       return {...planet,diameterKm,massEarth,moons};
     });
+    return dwarfPlanets(seed,host,bodies);
   }
   const chart = (seed, galaxy, sector) => catalog(seed, galaxy, sector).map(record => generateSystem(seed, record));
   function create(seed = "frontier-morrow-v1") {

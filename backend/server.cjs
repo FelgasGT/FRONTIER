@@ -33,7 +33,8 @@ async function system(c,p,id,arrival=false){
  const old=await c.query('SELECT data FROM systems WHERE world_id=$1 AND system_id=$2',[WORLD,id]);
  if(old.rowCount){
   if(arrival)await c.query('UPDATE systems SET first_discovered_by=$3 WHERE world_id=$1 AND system_id=$2 AND first_discovered_by IS NULL',[WORLD,id,p.id]);
-  return old.rows[0].data;
+  const data=old.rows[0].data;
+  return {...data,planets:F.withPlanetaryBodies(SEED,data.id,data.planets,F.withStellarDiameters(data))};
  }
  const record=F.recordAt(SEED,id);
  if(!record)throw error(400,'Unknown system');
@@ -829,7 +830,7 @@ async function payload(c,p,s,user){
  const names=await c.query('SELECT system_id AS id,custom_name AS name,COALESCE(named_by_base=$2,false) AS "namedByYou" FROM systems WHERE world_id=$1 AND custom_name IS NOT NULL ORDER BY system_id',[WORLD,p.active_base_id]);
  const firstDiscoveries=first.rows.map(row=>row.system_id);
  const systems=records.rows.map(({data})=>({...F.withStellarDiameters(data),
-  planets:F.withPlanetaryBodies(SEED,data.id,data.planets),
+  planets:F.withPlanetaryBodies(SEED,data.id,data.planets,F.withStellarDiameters(data)),
   encounter:F.activityEncounter(SEED,data)??data.encounter,
   signals:F.filterHumanSignals(SEED,data,data.signals)
  }));
