@@ -634,7 +634,12 @@ const ShipCombat = (() => {
   // metre), and a weapon is the same size whatever hull carries it. Turrets grow with their grade; forward
   // (large) mounts are bigger than any turret. Fauna follow their own scale chart.
   const TURRET_SIZE = [20, 23, 26], LAUNCHER_SIZE = 22, LARGE_WEAPON_SIZE = 28;
-  const turretSize = (c, weapon) => weapon.mining || weapon.type === 'Missile' ? LAUNCHER_SIZE : TURRET_SIZE[weapon.tier] ?? TURRET_SIZE[0];
+  // Hull-art ships carry their guns at the ship bay's exterior proportions: a turret is 11% of the hull's width
+  // (15% on the Pathfinder) and a forward mount 17%, so a carrier's guns are big and a corsair's small.
+  // Sprite ships and living organs keep fixed sizes.
+  const turretSize = (c, weapon) => c.img && !weapon.organic ? widthOf(c) * (/^fitting-pathfinder/.test(c.art?.src || '') ? .15 : .11)
+    : weapon.mining || weapon.type === 'Missile' ? LAUNCHER_SIZE : TURRET_SIZE[weapon.tier] ?? TURRET_SIZE[0];
+  const largeSize = c => c.img ? widthOf(c) * .17 : LARGE_WEAPON_SIZE;
   // Shield colours by type: a full 360° bubble is violet, a directional arc is red.
   const shieldRGB = s => s.arc >= 360 ? '178,132,255' : '255,86,86';
   const shieldHex = s => s.arc >= 360 ? '#b484ff' : '#ff5a5a';
@@ -4044,10 +4049,10 @@ const ShipCombat = (() => {
       if ((c.input.thrust > 0 || c.input.strafe) && c.art?.nozzles?.length) flames(ctx, c, w);
       for(const weapon of c.weapons??[]){
         if(!weapon.fixed||weapon.organic)continue;
-        if(weapon.gun.seismic){const art=image('fitting-seismic-charge.webp'),size=LARGE_WEAPON_SIZE;if(ready(art))ctx.drawImage(art,(weapon.mount[0]-.5)*w-size/2,(weapon.mount[1]-.5)*c.L-size*.66,size,size);continue;}
+        if(weapon.gun.seismic){const art=image('fitting-seismic-charge.webp'),size=largeSize(c);if(ready(art))ctx.drawImage(art,(weapon.mount[0]-.5)*w-size/2,(weapon.mount[1]-.5)*c.L-size*.66,size,size);continue;}
         const atlas=image(weapon.mining?'fitting-mining.webp':'fitting-large-weapons.webp');
         if(!ready(atlas))continue;
-        const cw=atlas.naturalWidth/2,ch=atlas.naturalHeight/(weapon.mining?1:2),size=LARGE_WEAPON_SIZE;
+        const cw=atlas.naturalWidth/2,ch=atlas.naturalHeight/(weapon.mining?1:2),size=largeSize(c);
         const x=(weapon.mount[0]-.5)*w,y=(weapon.mount[1]-.5)*c.L;
         const col=weapon.mining?1:weapon.tier%2,row=weapon.mining?0:Math.floor(weapon.tier/2);
         ctx.drawImage(atlas,col*cw,row*ch,cw,ch,x-size/2,y-size*.66,size,size);
