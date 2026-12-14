@@ -417,7 +417,7 @@ const FrontierLanding = (() => {
     paintPad(ctx,course.pad,course.lunar?'L 04':course.industry===false?'P 04':'M 04');
     for(const p of course.props||[])groundProp(ctx,p);
     tiles.push({c:raster,x:0,y:0,w:width,h:height});
-    return {roads,tiles};
+    return {roads,tiles,district};
   }
   // The sun is up and to the left, as for the ship: a prop of height m throws its shadow m·(0.7, 0.45) along the ground.
   const SUN=[.7,.45];
@@ -962,8 +962,8 @@ const FrontierLanding = (() => {
     if(run.altitude>=ceiling&&run.verticalSpeed>0)run.verticalSpeed=0;
     wash(run,dt);
     const shipWidth=flight.width(ship);
-    if(!st&&run.departing&&run.altitude>0&&clearanceRemaining(ship,course.pad)<=0)return 'departed';
-    const outbound=st&&run.departing&&ship.y>st.spineBottom+135;
+    const outbound=run.departing&&(st?ship.y>st.spineBottom+135:
+      run.altitude>=55||(run.altitude>0&&clearanceRemaining(ship,course.pad)<=0));
     if(!outbound&&(ship.x<(st?0:-width)+35||ship.x>course.w-35||ship.y<(st?0:-height)+25||ship.y>course.h-28))return 'Left the approach zone';
     if(st){
       const contact=stationContact(run,shipWidth);
@@ -975,9 +975,8 @@ const FrontierLanding = (() => {
       if(prop)return prop.hit;
     }
     if(run.departing){
-      if(!st&&run.altitude>=55)return 'departed';
       if(outbound){
-        if(!run.gateClear)say(run,'Gate clear. Press J to charge your jump.');
+        if(!run.gateClear)say(run,st?'Gate clear. Press J to charge your jump.':'Settlement clear. Press J to charge your jump.');
         run.gateClear=true;
         if(run.jumpAt!=null){
           run.jumpProgress=clamp((performance.now()-run.jumpAt)/2000,0,1);
@@ -992,7 +991,7 @@ const FrontierLanding = (() => {
         run.gateClear=false;
         run.jumpAt=null;
         run.jumpProgress=0;
-        say(run,'Clear the gate again before jumping.');
+        say(run,st?'Clear the gate again before jumping.':'Climb or fly clear before jumping.');
       }
       if(run.altitude===0&&(inside||!st))return 'Set down before clearing the departure zone';
       return '';
@@ -1267,6 +1266,19 @@ const FrontierLanding = (() => {
     ctx.save();
     if(run.shake>0)ctx.translate((Math.random()-.5)*run.shake*16,(Math.random()-.5)*run.shake*16);
     ctx.scale(S,S);ctx.translate(-cam.x,-cam.y);
+    // Continue the surrounding terrain while the pilot flies beyond the approach map.
+    if(!st&&run.departing){
+      for(let j=Math.floor(cam.y/height);j*height<cam.y+VH;j++){
+        for(let i=Math.floor(cam.x/width);i*width<cam.x+VW;i++){
+          if(i>=-1&&i<=1&&j>=-1&&j<=2)continue;
+          ctx.save();
+          ctx.translate((i+Math.abs(i%2))*width,(j+Math.abs(j%2))*height);
+          ctx.scale(i%2?-1:1,j%2?-1:1);
+          ctx.drawImage(raster.district,0,0);
+          ctx.restore();
+        }
+      }
+    }
     for(const t of raster.tiles)if(t.x<cam.x+VW&&t.x+t.w>cam.x&&t.y<cam.y+VH&&t.y+t.h>cam.y)ctx.drawImage(t.c,t.x,t.y,t.w,t.h);
     const overBay=st&&bayAt(st,ship),target=st?overBay?.pad:course.pad;
     const pad=target&&canTouchDown(run,target);
@@ -1413,11 +1425,11 @@ const FrontierLanding = (() => {
     let status;
     if(run.gateClear){
       const progress=run.jumpProgress||0;
-      status=run.jumpAt==null?'Gate clear · Press J to jump':'Jump charging · '+Math.round(progress*100)+'%';
+      status=run.jumpAt==null?(st?'Gate clear · Press J to jump':'Settlement clear · Press J to jump'):'Jump charging · '+Math.round(progress*100)+'%';
       ctx.save();
       ctx.translate(width/2,height*.24);
       ctx.textAlign='center';
-      box(ctx,0,0,320,46,'#081622ed');
+      box(ctx,0,0,364,46,'#081622ed');
       label(ctx,status,0,3,'#9bffe5',16);
       box(ctx,0,18,300,3,'#364656');
       box(ctx,150*(progress-1),18,300*progress,3,'#70ffdc');

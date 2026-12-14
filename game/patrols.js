@@ -46,13 +46,15 @@ const FrontierPatrols = (() => {
     const st = course.station;
     return st ? { x0: 0, y0: 0, x1: st.W, y1: st.H } : { x0: -W, y0: -H, x1: course.w, y1: course.h };
   }
-  // The beat they fly when nobody is making trouble: a loop through the open space south of a station's gate, or a
-  // wide circle over a settlement.
-  function beat(course) {
+  // Patrol each flank separately, leaving the full gate width and a hull margin clear.
+  function beat(course, side) {
     const st = course.station;
     if (st) {
       const band = st.H - st.spineBottom;
-      return { cx: st.CX, cy: st.spineBottom + band * .5, rx: Math.min(1500, st.CX - 320), ry: Math.max(90, band * .5 - 150) };
+      const lane = st.entry.x1 - st.CX + 200;
+      const rx = (st.CX - 240 - lane - 120) / 2;
+      return { cx: st.CX + side * (lane + 120 + rx), cy: st.spineBottom + band * .5,
+        rx, ry: Math.max(90, band * .5 - 150), lane };
     }
     const b = bounds(course), pad = course.pad;
     return { cx: clamp(pad.x, b.x0 + 900, b.x1 - 900), cy: clamp(pad.y + 320, b.y0 + 700, b.y1 - 700), rx: 820, ry: 560 };
@@ -62,16 +64,17 @@ const FrontierPatrols = (() => {
     const course = run.course, faction = FACTIONS[course.owner];
     let ids = faction ? faction.ships : [];
     if (faction?.hired && seeded((course.site || '') + '/patrol-hired-v1') >= faction.hired) ids = [];
-    const loop = beat(course), area = bounds(course);
+    const area = bounds(course);
     const ships = ids.map((id, i) => {
       const def = SHIPS[id], phase = TAU * i / ids.length + seeded((course.site || '') + '/patrol/' + i) * .8;
-      return { id, def, img: image(def.src), L: def.L * K, hp: def.hp, phase, side: i % 2 ? 1 : -1,
+      const side = i % 2 ? 1 : -1, loop = beat(course, side);
+      return { id, def, img: image(def.src), L: def.L * K, hp: def.hp, phase, side, loop,
         x: loop.cx + Math.cos(phase) * loop.rx, y: loop.cy + Math.sin(phase) * loop.ry, vx: 0, vy: 0, a: phase + Math.PI / 2,
         cd: 1 + i * .4, flash: 0, orbit: phase };
     });
     const ship = run.ship, max = ship.hullMax || ship.hull || 40;
     const hull = Math.max(1, Math.min(max, state?.hullHP ?? max) - record.damage);
-    return { course, faction, call: faction?.call || '', ink: faction?.ink || '#c9d4dc', ships, loop, area, record, callsign,
+    return { course, faction, call: faction?.call || '', ink: faction?.ink || '#c9d4dc', ships, area, record, callsign,
       guns: run.flight.guns?.(ship) || [], bolts: [], blasts: [], t: 0, hull, hullMax: max,
       hostile: record.hostile && ships.length > 0, warned: record.warned ? -99 : null, spotted: false, radio: null,
       trigger: false, sx: W / 2, sy: H / 2 };
@@ -140,10 +143,11 @@ const FrontierPatrols = (() => {
       // Waiting outside the gate for the ship to come back out.
       tx = st.CX + s.side * (180 + s.L); ty = st.spineBottom + 200 + s.L * .5; speed = def.chase;
     } else {
-      s.phase += def.speed / (Math.PI * (p.loop.rx + p.loop.ry)) * dt;
+      s.phase += def.speed / (Math.PI * (s.loop.rx + s.loop.ry)) * dt;
       const ahead = s.phase + .35;
-      tx = p.loop.cx + Math.cos(ahead) * p.loop.rx; ty = p.loop.cy + Math.sin(ahead) * p.loop.ry;
+      tx = s.loop.cx + Math.cos(ahead) * s.loop.rx; ty = s.loop.cy + Math.sin(ahead) * s.loop.ry;
     }
+    if (st) tx = st.CX + s.side * Math.max(s.loop.lane + 80, (tx - st.CX) * s.side);
     const dx = tx - s.x, dy = ty - s.y, d = Math.hypot(dx, dy) || 1;
     const want = Math.min(speed, d * 1.6), gx = dx / d * want - s.vx, gy = dy / d * want - s.vy, g = Math.hypot(gx, gy) || 1;
     const step = Math.min(g, def.accel * dt);
@@ -151,6 +155,10 @@ const FrontierPatrols = (() => {
     s.x += s.vx * dt; s.y += s.vy * dt;
     // Patrols stay in open space: clear of the station south of its gate, and inside the approach zone.
     const a = p.area, m = s.L * .6, floor = st ? st.spineBottom + m + 30 : a.y0 + m;
+    if (st && (s.x - st.CX) * s.side < s.loop.lane) {
+      s.x = st.CX + s.side * s.loop.lane;
+      s.vx = 0;
+    }
     if (s.x < a.x0 + m || s.x > a.x1 - m) { s.x = clamp(s.x, a.x0 + m, a.x1 - m); s.vx = 0; }
     if (s.y < floor || s.y > a.y1 - m) { s.y = clamp(s.y, floor, a.y1 - m); s.vy = 0; }
     const v = Math.hypot(s.vx, s.vy);
