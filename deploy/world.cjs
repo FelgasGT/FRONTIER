@@ -35,11 +35,28 @@ async function run(){
         throw Error('A catalogue version change requires a reviewed world migration');
       configure(old,world);configure(next,world);
       const {rows}=await c.query('SELECT system_id FROM systems WHERE world_id=$1',[world.id]);
+      // One-time size migration. Apply only the reviewed dwarf sizing transform
+      // to the previous catalogue, retaining the original database records.
+      const resizeDwarfs=!old.dwarfPlanets&&typeof next.dwarfPlanets==='function';
+      let resized=0;
       for(const {system_id:id} of rows){
         const before=old.recordAt(world.seed,id),after=next.recordAt(world.seed,id);
-        if(Boolean(before)!==Boolean(after)||(before&&stable(old.generateSystem(world.seed,before))!==stable(next.generateSystem(world.seed,after))))
+        const expected=before&&old.generateSystem(world.seed,before);
+        if(resizeDwarfs&&expected){
+          const planets=next.dwarfPlanets(world.seed,expected,expected.planets);
+          if(planets!==expected.planets){
+            if(planets.length!==expected.planets.length||
+              planets.some((p,i)=>p.name!==expected.planets[i].name||p.phase!==expected.planets[i].phase)||
+              planets.filter(p=>p.diameterKm>=expected.diameterKm*.4).length>1)
+              throw Error('Invalid dwarf planet migration at '+id);
+            expected.planets=planets;
+            resized++;
+          }
+        }
+        if(Boolean(before)!==Boolean(after)||(before&&stable(expected)!==stable(next.generateSystem(world.seed,after))))
           throw Error('Generated data changed at '+id+'; a reviewed world migration is required');
       }
+      if(resizeDwarfs)console.log('Verified dwarf sizing in '+resized+' systems');
       console.log('Verified '+rows.length+' generated system records');
     }
     await c.query(`CREATE TABLE IF NOT EXISTS world_engine_migrations(
