@@ -419,6 +419,11 @@
       delete ship.cargo;
       return {message:'Boarded '+ship.name+'.'};
     }
+    function saveHomeBerth(home,berth) {
+      delete home.berth;
+      if(berth&&[berth.x,berth.y,berth.a].every(Number.isFinite))
+        home.berth={bay:null,x:berth.x,y:berth.y,a:berth.a};
+    }
     function handle(state,command,now) {
       const { type, target, tier } = command;
       const home = state.home;
@@ -443,6 +448,8 @@
         if(state.scoop)return fail('Finish fuel collection before refitting.');
         return refit(state,command,false);
       }
+      if ((type==='base-found'||type==='base-dock')&&(state.portDock||state.clanDocked))
+        return fail('Depart your current port or clan base first.');
       if (type === 'base-found') {
         if (home) return fail('A homebase is already founded.');
         const planet = planetAt(state,target);
@@ -452,6 +459,7 @@
           buildings: { dock: 1 }, stock: {}, jobs: {}, serial: 1, routes: [], research: [],
           owner: 'local', groupId: null,
           ships: state.debugHangar??[newShip(state.activeShip,state.hull,state.shipName||hulls[state.hull].name)] };
+        saveHomeBerth(state.home,command.berth);
         delete state.debugHangar;
         saveLayout(state);
         state.resources = state.resources.map((amount,i) => amount + colonyKit[i]);
@@ -493,8 +501,16 @@
       }
       if (type === 'base-dock') {
         if (state.location !== home.system || state.scoop) return fail('Return to the home system and finish any fuel collection.');
+        if(docked(state))return fail('Already landed at homebase.');
         home.docked = true;
+        saveHomeBerth(home,command.berth);
         return done('Landed at ' + home.planet + '.');
+      }
+      if (type === 'base-launch') {
+        if(!docked(state))return fail('You are not landed at homebase.');
+        home.docked=false;
+        delete home.berth;
+        return done('Departed homebase on '+home.planet+'.');
       }
       if (type === 'base-deploy') {
         const planet = planetAt(state,target);

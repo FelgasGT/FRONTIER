@@ -255,6 +255,38 @@ $('economy').addEventListener('submit',async event=>{
 });
 
 let portContactId=null,portTab='missions',portMarketQuery='',portMarketQuantity='1',portRequest=false;
+function homeFlightBlock(){
+  if(state.portDock||state.clanDocked)return 'Depart your current port or clan base first.';
+  if(state.scoop||state.battle||state.interstice||flight)return 'Finish your current flight action first.';
+  return '';
+}
+function homeFlight(command){
+  const departing=command.type==='base-launch',founding=command.type==='base-found';
+  const planet=founding?command.target:state.home?.planet;
+  const system=portContactSystem();
+  const body=system?.planets.find(p=>p.name===planet);
+  const reason=homeFlightBlock();
+  if(reason||!system||(!founding&&state.home?.system!==state.location)||(!body&&founding)){
+    $('feedback').textContent=reason||'Return to the home system first.';
+    return;
+  }
+  const course=FrontierLanding.homeCourse(system,planet,body?.type??state.home.world);
+  FrontierLanding.open(course,state,{departing,land:async berth=>{
+    const deadline=performance.now()+6000;
+    while((refreshing||commandBusy)&&performance.now()<deadline)
+      await new Promise(resolve=>setTimeout(resolve,50));
+    if(!serverReady||refreshing||commandBusy)throw new Error('Waiting for flight controls. Please retry.');
+    if(state.location!==system.id)throw new Error('Your ship has changed systems.');
+    const accepted=await change(departing?command:{...command,berth});
+    if(!accepted)throw new Error($('feedback').textContent||'Could not save your flight.');
+    selected=state.location;
+    orbitalFocus=orbitalSignal=orbitalMenu=orbitalPhoto=puzzle=null;
+    if(departing){view='chart';setMobilePane('orbit');}
+    else{view='homebase';baseView='factory';}
+    render();
+    return true;
+  }});
+}
 function portContactSystem(){
   const record=F.originFor(state);
   return worldStore.surveyed(state.seed,record);
@@ -802,7 +834,9 @@ async function change(command,retryConflict=true,stopJob=null) {
     const failedRevision=serverRevision;
     await refreshServer();
     if(command.type==='port-dock'&&state.portDock===command.site||command.type==='port-undock'&&!state.portDock)return true;
-    if(e.status===409&&retryConflict&&(['port-dock','port-undock','bookmark-name','economy-base-price'].includes(command.type)||startJob||stopJob!==null)&&serverRevision!==failedRevision)
+    if((command.type==='base-dock'||command.type==='base-found')&&logistics.docked(state)&&state.home.planet===(command.target||state.home.planet))return true;
+    if(command.type==='base-launch'&&state.home&&!state.home.docked)return true;
+    if(e.status===409&&retryConflict&&(['base-dock','base-found','base-launch','port-dock','port-undock','bookmark-name','economy-base-price'].includes(command.type)||startJob||stopJob!==null)&&serverRevision!==failedRevision)
       return change(command,false,stopJob);
     return false;
   }
@@ -1657,7 +1691,9 @@ const claudeProxies={
     });
   }},
   scoop:{label:'Scoop',find:()=>document.querySelector('#chart [data-action="scoop-start"]:not(:disabled)')},
-  land:{label:'Land',find:()=>document.querySelector('#chart :is([data-action="base-dock"],[data-action="clan-base-land"]):not(:disabled)')},
+  land:{get label(){return logistics.docked(state)?'Take off':'Land';},
+    find:()=>logistics.docked(state)?!homeFlightBlock():document.querySelector('#chart :is([data-action="base-dock"],[data-action="clan-base-land"]):not(:disabled)'),
+    go:control=>logistics.docked(state)?homeFlight({type:'base-launch'}):control.click()},
   home:{label:'Home',find:()=>document.querySelector('#chart [data-action="plan-mode"][data-value="home"]:not(:disabled)')},
 };
 function claudeButtonsMarkup(menus){
@@ -2001,6 +2037,7 @@ function displayFlightMessage(message){
 const {withRareStellarDisk}=FrontierRings;
 
 function dockLocation(){
+  if(logistics.docked(state))return {home:true,site:{name:'Homebase · '+state.home.planet}};
   if(!state.portDock)return null;
   const star=portContactSystem(),sites=FrontierPorts.sites(state.seed,star);
   const index=sites.findIndex(site=>site.id===state.portDock);
@@ -2351,7 +2388,7 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
         (local?'':' disabled title="Contact available in this system"')+'><i aria-hidden="true"></i><span>⌂ '+portEscape(site.name)+'</span>'+
         (site.largeSettlement?'<small>Large settlement · '+(site.population/1e9).toFixed(2)+'B</small>':'')+'</button>';
     }).join('');
-    const homeMarker=ownHomePlanet(star,object)?'<button type="button" class="orbital-home-marker" data-view="homebase" title="Open homebase"><span aria-hidden="true">⌂</span> Homebase</button>':'';
+    const homeMarker=ownHomePlanet(star,object)?'<button type="button" class="orbital-home-marker" '+(star.id===state.location&&!homeFlightBlock()&&!logistics.docked(state)?'data-action="base-dock" title="Land at homebase"':'data-view="homebase" title="Open homebase"')+'><span aria-hidden="true">⌂</span> Homebase</button>':'';
     const moons=(object.moons??[]).map((moon,index)=>
       '<button type="button" class="orbital-designation moon-designation" data-orbital="'+
       object.key.replace('body-','moon-')+'-'+index+'" title="'+portEscape(moon.name)+'" aria-label="'+portEscape(moon.name)+
@@ -6091,7 +6128,7 @@ function planetLogistics(star, planet, atTarget) {
   if (home?.system === star.id && home.planet === planet.name) {
     availability.status = 'Homebase';
     if (atTarget && !logistics.docked(state)) {
-      availability.action = button('Land at homebase', 'base-dock', '', state.scoop ? 'Finish fuel collection.' : '');
+      availability.action = button('Land at homebase', 'base-dock', '', homeFlightBlock());
     }
   } else if (state.clan?.base?.system === star.id && state.clan.base.planet === planet.name) {
     availability.status = 'Clan base · ' + state.clan.name;
@@ -6103,7 +6140,7 @@ function planetLogistics(star, planet, atTarget) {
     }
     if (!home) {
       availability.founding = true;
-      availability.action = button('Found homebase', 'base-found', planet.name, state.scoop ? 'Finish fuel collection.' : '', 'data-world="' + planet.type + '"');
+      availability.action = button('Found homebase', 'base-found', planet.name, homeFlightBlock(), 'data-world="' + planet.type + '"');
     } else if (home.routes.some(route => route.system === star.id && route.planet === planet.name)) {
       availability.status = 'Trade depot deployed';
     } else if (state.cargo.items.tradeDepot) {
@@ -7862,7 +7899,8 @@ document.addEventListener('click', async event => {
     orbitalMenu=orbitalSignal=orbitalPhoto=puzzle=null;
     orbitalFocus=dock?.key?{id:selected,key:dock.key}:null;
     view='chart';setMobilePane('orbit');render();
-    if(dock)contactPort(dock.index,'service');
+    if(dock?.home){view='homebase';baseView='factory';render();}
+    else if(dock)contactPort(dock.index,'service');
     else document.querySelector('#inspect [data-current-dock]')?.focus({preventScroll:true});
     return;
   }
@@ -8060,6 +8098,8 @@ document.addEventListener('click', async event => {
     if(action==='fit-cancel')moving=null;
     renderShip();
     document.querySelector('[data-action='+action+'][data-value="'+value+'"]')?.focus({preventScroll:true});
+  } else if (action==='base-dock'||action==='base-launch') {
+    homeFlight({type:action});
   } else if (action === 'base-tab') {
     baseView=value; renderHomebase();
     document.querySelector('[data-action=base-tab][data-value='+value+']')?.focus();

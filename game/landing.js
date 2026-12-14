@@ -158,6 +158,14 @@ const FrontierLanding = (() => {
       marks:[[INNER_CEIL,'DECK'],[ARRAY_HEIGHT,'ARRAY']],
     }
   };
+  function homeCourse(system,planet,world){
+    const subtype=/ice|cryo/i.test(world)?'cryo_refinery':/barren|iron|magma|volcanic/i.test(world)?'strip_mine':
+      /ocean|ammonia|toxic/i.test(world)?'research_dome':'frontier_colony';
+    const course=courseAt({id:'home/'+system.id+'/'+planet,name:'Homebase · '+planet,subtype,orbit:planet},system);
+    course.homebase=true;
+    course.structures.forEach((s,i)=>s.label=['HAB 01','HANGAR','POWER','STORAGE'][i]||s.label);
+    return course;
+  }
   function courseAt(site,system){
     const base={name:site.name,site:site.id,system,host:system.planets.find(p=>p.name===site.orbit),owner:site.ownerFaction,
       representative:FrontierPortComms.representative(site)};
@@ -414,7 +422,7 @@ const FrontierLanding = (() => {
       });
       platform(ctx,item);
     });
-    paintPad(ctx,course.pad,course.lunar?'L 04':course.industry===false?'P 04':'M 04');
+    paintPad(ctx,course.pad,course.homebase?'HOME':course.lunar?'L 04':course.industry===false?'P 04':'M 04');
     for(const p of course.props||[])groundProp(ctx,p);
     tiles.push({c:raster,x:0,y:0,w:width,h:height});
     return {roads,tiles,district};
@@ -1596,7 +1604,7 @@ const FrontierLanding = (() => {
     dialog.querySelector('.landing-keys').textContent=key('thrust')+'/'+key('reverse')+' thrust · '+key('left')+'/'+key('right')+' turn · '+key('strafeLeft')+'/'+key('strafeRight')+' strafe · Space rise · Shift descend · X brake · Mouse fire';
     const canvas=dialog.querySelector('canvas'),result=dialog.querySelector('.landing-result');
     const verdict=result.querySelector('strong'),finish=result.querySelector('[data-landing-finish]');
-    const saved=departing&&state.portDock===course.site?state.portBerth:null;
+    const saved=departing?(course.homebase?state.home?.berth:state.portDock===course.site?state.portBerth:null):null;
     // Reuse the same deck tiles across retries.
     if(course.metro&&!city.src)city.src='metro-district.webp?v=1';
     if(!st&&!terrain.src)terrain.src='settlement-terrain.webp?v=1';
@@ -1765,5 +1773,5 @@ const FrontierLanding = (() => {
     dialog.showModal();
     start();
   }
-  return {courseAt,open,courses};
+  return {courseAt,homeCourse,open,courses};
 })();

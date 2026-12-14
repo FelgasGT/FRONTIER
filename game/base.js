@@ -1556,7 +1556,8 @@ function bindSitePickerOnce() {
       await change({ type: 'base-site', site: sitePayload });
       if (yard.canvas?.isConnected) withYardState(() => drawYard(performance.now()));
     } else {
-      await change({ type: mode, target, site: sitePayload });
+      if(mode==='base-found')homeFlight({type:mode,target,site:sitePayload});
+      else await change({ type: mode, target, site: sitePayload });
     }
   });
 }
@@ -1564,7 +1565,8 @@ function bindSitePickerOnce() {
 function openLandingSitePicker({ mode = 'base-found', planetName, worldType, currentSite = null }) {
   const dialog = $('landing-site-dialog');
   if (!dialog) {
-    change({ type: mode, target: planetName });
+    if(mode==='base-found')homeFlight({type:mode,target:planetName});
+    else change({ type: mode, target: planetName });
     return;
   }
   bindSitePickerOnce();
@@ -1842,8 +1844,8 @@ function yardHead() {
     '<div class="yard-stats">' + F.resources.map((name, i) => '<div class="cargo-card"><span>' + name + '</span><strong data-base-stock="' + i + '">' + state.resources[i] + '</strong></div>').join('') +
     '<div class="cargo-card yard-power"><span>Grid</span><strong>' + grid.draw + ' / ' + grid.supply + '</strong><meter min="0" max="' + grid.supply + '" value="' + grid.draw + '"></meter></div></div>' +
     '<div class="actions">' + homeSystemNameButton(home.system) +
-    (local && !docked ? button('Land at homebase', 'base-dock', '', state.scoop ? 'Finish fuel collection first.' : '', 'class="primary"') : '') +
-    (docked ? button('Unload ship', 'base-unload', '', logistics.hasCargo(state) ? '' : 'Cargo hold is empty.', 'class="primary"') +
+    (local && !docked ? button('Land at homebase', 'base-dock', '', homeFlightBlock(), 'class="primary"') : '') +
+    (docked ? button('Take off','base-launch','',homeFlightBlock(),'class="primary"') + button('Unload ship', 'base-unload', '', logistics.hasCargo(state) ? '' : 'Cargo hold is empty.', 'class="primary"') +
       (repair > 0 ? button('Repair hull · ' + repair + ' alloy', 'base-repair', '', state.resources[0] < repair ? 'Not enough alloy.' : '') : '') +
       (logistics.rearmCost(state) > 0 ? button('Restock ammo · ' + logistics.rearmCost(state) + ' alloy', 'base-rearm', '', state.resources[0] < logistics.rearmCost(state) ? 'Not enough alloy.' : '') : '') +
       button('Refuel', 'refuel', '', state.fuel === F.capacity(state) ? 'Tank full.' : '') +
