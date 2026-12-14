@@ -1,6 +1,11 @@
 'use strict';
 
 // One shared context. Stars are composited between the rear and front orbital layers.
+// Each survey class has two stable cloud decks, ordered L, T, Y.
+function brownDwarfStyle(id){
+  const spectral=Frontier.stellarClass({id,type:'Brown dwarf'})[0];
+  return 'LTY'.indexOf(spectral)*2+Number(Frontier.random(id+'/cloud-deck')>=.5);
+}
 const StellarPlasma=(()=>{
   // GLSL kind values follow this order. The first eleven are ordinary stellar surfaces.
   const types=['Yellow dwarf','Blue supergiant','Red supergiant','Red dwarf','Orange giant',
@@ -23,7 +28,7 @@ precision highp sampler3D;
 uniform sampler3D field;
 uniform float time, seed, side;
 uniform vec2 cameraOffset;
-uniform int kind;
+uniform int kind, dwarfStyle;
 uniform bool shedding;
 uniform vec3 tintRGB;
 uniform float orientation;
@@ -65,9 +70,23 @@ vec3 cloudDeck(vec3 n,float t){
   float eddy=fb(vec3(rot(storm*3.+t*.026)*spot,seed));
   float f=.46+.22*sin(bands)+.12*sin(bands*2.7)+.21*curls+.11*fb(p*3.);
   f=mix(f,.35+.23*sin(12.*d+2.7*eddy)+.16*eddy,storm);
-  vec3 deck=mix(vec3(.16,.047,.044),vec3(.69,.285,.136),smoothstep(.13,.74,f));
-  deck=mix(deck,vec3(1.,.69,.40),smoothstep(.6,1.08,f));
-  return deck*(.34+.70*pow(limb,.55))+.064*vec3(1.,.6,.47)*(1.-limb);
+  bool hot=dwarfStyle<2, cool=dwarfStyle>=4;
+  float grain=fb(n*8.+seed+vec3(t*.02,0.,0.))+.38*fb(n*29.+seed);
+  vec3 low=hot?vec3(.20,.013,.012):cool?vec3(.066,.054,.14):vec3(.144,.018,.116);
+  vec3 mid=hot?vec3(.70,.088,.048):cool?vec3(.33,.30,.48):vec3(.51,.092,.29);
+  vec3 high=hot?vec3(1.,.51,.255):cool?vec3(.86,.85,.97):vec3(1.,.38,.50);
+  if(hot)f=.55+.27*grain+.29*(f-.5)+.11*curls;
+  else if(cool)f=.46+.20*sin(bands*.72)+.07*sin(2.4*bands)+.10*curls+.052*grain+.22*storm;
+  else f=.46+.68*(f-.46)+.115*grain;
+  if(dwarfStyle%2==0){
+    f=mix(f,.47+.17*curls+.135*grain,storm);
+    f+=cool?.10:-.105;
+    low*=.66;
+    mid*=cool?vec3(1.19,1.18,1.03):vec3(.79,.77,.94);
+  } else f+=(seed/26.-.5)*.24;
+  vec3 deck=mix(low,mid,smoothstep(.04,.64,f));
+  deck=mix(deck,high,smoothstep(.57,1.02,f));
+  return deck*(.36+.70*pow(limb,.55))+.105*tintRGB*pow(1.-limb,3.);
 }
 vec4 voidStar(vec2 p,float t){
   float r=length(p);
@@ -415,7 +434,7 @@ void main(){
     aura=tint*(haze+corona);
     if(kind==6)aura=tint*(haze+.5*corona);
     if(kind==7)aura*=1.33;
-    if(kind==9)aura=vec3(.25,.09,.04)*exp(-d*19.);
+    if(kind==9)aura=tintRGB*(dwarfStyle<2?.34:.145)*exp(-d*15.);
     aura+=vec3(1.,.82,.57)*.22*exp(-abs(edge)*104.);
   }
   float profile=1.-smoothstep(-3.54/side,3.54/side,edge);
@@ -488,7 +507,7 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
     if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
     gl.useProgram(program);
     const uniform=name=>gl.getUniformLocation(program,name);
-    const kind=uniform('kind'), side=uniform('side'), clock=uniform('time');
+    const dwarfStyle=uniform('dwarfStyle'), kind=uniform('kind'), side=uniform('side'), clock=uniform('time');
     const seed=uniform('seed'), shedding=uniform('shedding'),axis=uniform('binaryAxis');
     const tint=uniform('tintRGB'),orientation=uniform('orientation');
     // Shared tileable 3D noise. Surface coordinates rotate with the star.
@@ -520,6 +539,7 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.viewport(0,0,size,height);
       gl.uniform1i(kind,sprite.kind);
+      if(sprite.kind===9)gl.uniform1i(dwarfStyle,sprite.style);
       const view=sprite.view;
       gl.uniform1f(side,view?.side??size);
       gl.uniform2f(offset,view?.left??0,view?.bottom??0);
@@ -545,7 +565,12 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
     };
   }
   function prepare(radius,type,id,shedding=false,hex='#ffffff',orientation=0,scale=1,world=null,flight=false){
-    if(type==='Brown dwarf')orientation=brownDwarfBandAngle(id);
+    let style;
+    if(type==='Brown dwarf'){
+      orientation=typeof brownDwarfBandAngle==='function'?brownDwarfBandAngle(id):0;
+      style=brownDwarfStyle(id);
+      hex=['#ff2832','#ff5332','#d9298d','#d9428d','#972aff','#978fff'][style];
+    }
     const kind=world?26:types.indexOf(type);
     if(kind<0||!enabled||failed||radius*scale<1)return null;
     if(!device){
@@ -564,7 +589,7 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       ctx.globalCompositeOperation='copy';
       const minimum=image.height!==size?1/32:size<=128?.12:.05;
       const rgb=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255);
-      sprite={image,ctx,base:world?.paint(size),coverage:world?.coverage,kind,shedding,rgb,orientation,seed:Frontier.random(id+'/texture')*26,last:-Infinity,minimum,interval:kind===16?0:minimum};
+      sprite={image,ctx,style,base:world?.paint(size),coverage:world?.coverage,kind,shedding,rgb,orientation,seed:Frontier.random(id+'/texture')*26,last:-Infinity,minimum,interval:kind===16?0:minimum};
     }
     if(sprite.orientation!==orientation){
       sprite.orientation=orientation;

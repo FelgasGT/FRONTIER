@@ -1152,7 +1152,11 @@ function atmospherePalette(type,key) {
   const vivid=unusual&&roll('vivid-palette')<.05;
   const palettes=vivid?vividPalettes:unusual?rarePalettes:gasPalettes;
   const gas=showcase>=0?[...gasPalettes,...rarePalettes,...vividPalettes][showcase]:palettes[Math.floor(roll('palette')*palettes.length)];
-  return brown?['#ffd19d','#b56549','#582f42','#ecb17b']
+  return brown?[
+    ['#ef7947','#871915','#350809','#d54524'],['#ffac69','#b83312','#560b09','#ee6227'],
+    ['#c4548e','#741843','#300e2c','#a03263'],['#ff82ac','#a52a5f','#3f1236','#df4578'],
+    ['#e1ddfa','#837faa','#332b52','#adaad3'],['#bebade','#645e90','#25203e','#9893bd']
+  ][brownDwarfStyle(key)]
     :ice?icePalettes[iceShowcase>=0?iceShowcase%3:Math.floor(roll('palette')*icePalettes.length)]:gas;
 }
 
