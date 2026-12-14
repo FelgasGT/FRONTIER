@@ -29,16 +29,16 @@
 <script src="audio.js?v=31" defer></script>
 <script src="comets.js?v=1" defer></script>
 <script src="catalogue.js?v=16" defer></script>
-<script src="combat.js?v=52" defer></script>
+<script src="combat.js?v=53" defer></script>
 <script src="oddities.js?v=12" defer></script>
 <script src="ports.js?v=13" defer></script>
 <script src="social.js?v=4" defer></script>
 <script src="party.js?v=1" defer></script>
 <script src="career.js?v=5" defer></script>
 <script src="cockpit-layouts.js?v=2" defer></script>
-<script src="landing.js?v=21" defer></script>
-<script src="patrols.js?v=3" defer></script>
-<script src="practice.js?v=3" defer></script>
+<script src="landing.js?v=22" defer></script>
+<script src="patrols.js?v=4" defer></script>
+<script src="practice.js?v=4" defer></script>
 <script src="port-comms.js?v=3" defer></script>
 <script src="app.js?v=351" defer></script>
 </head>
@@ -142,6 +142,7 @@
       <section id="landing-practice" hidden>
         <h3>Landing / Takeoff</h3>
         <label>Practice location <select id="sim-course"></select></label>
+        <label>Patrol <select id="sim-patrol"><option value="">None</option><option value="vane_krupp">Vane-Krupp patrol</option><option value="freehold">Freehold patrol</option><option value="iron_reavers">Reaver picket</option><option value="pirates">Pirate picket</option><option value="fold">Fold construct</option><option value="independent">Port militia</option></select></label>
         <div class="actions"><button id="sim-land" class="primary">Land</button><button id="sim-depart">Take off</button></div>
         <p class="subtle">Space to lift · Shift to descend · X to brake</p>
       </section>

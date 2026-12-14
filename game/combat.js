@@ -126,10 +126,6 @@ const ShipCombat = (() => {
         armor: { front: 'standard', right: 'standard', left: 'standard', rear: 'light' }, regrow: 1.6, cap: [40, 8], range: 420, odds: [5, 4, 2, 1],
         turrets: [['bile', [.31, .66]], ['bile', [.69, .66]], ['swarm', [.5, .45]]], fixed: [], nozzles: [[.31, .93], [.69, .93]], flame: '#ff5a5a',
         intro: 'Predator bioship. It hunts close and spits acid that eats plating.' },
-      { id: 'thresher', name: 'Thresher bioship', L: 134, W: 84, mass: 70, thrust: 19, hp: 3.4,
-        armor: { front: 'heavy', right: 'standard', left: 'standard', rear: 'light' }, regrow: 2.2, cap: [40, 8], range: 380, odds: [3, 4, 4, 2],
-        turrets: [['bile', [.3, .3]], ['bile', [.7, .3]], ['spore', [.5, .55]]], fixed: [], flame: '#b6ff7a',
-        intro: 'Thresher bioship. Its spore mortar collapses shields.' },
       { id: 'leviathan', name: 'Leviathan bioship', src: 'enemy-alien-bioship-leviathan.webp', L: 175, mass: 190, thrust: 34, hp: 9,
         armor: { front: 'heavy', right: 'heavy', left: 'heavy', rear: 'standard' }, regrow: 3.4, cap: [80, 14], range: 360, odds: [0, 1, 2, 4],
         turrets: [['bile', [.12, .49]], ['bile', [.88, .49]], ['spore', [.25, .63]], ['spore', [.75, .63]], ['swarm', [.5, .62]]],
@@ -713,7 +709,7 @@ const ShipCombat = (() => {
   // ---------- Player settings: key bindings, weapon fire modes and the simulator loadout ----------
   const SETTINGS_KEY = 'frontier-combat-settings';
   const ACTIONS = [['thrust', 'Thrust', 'w'], ['reverse', 'Reverse', 's'], ['left', 'Turn left', 'a'], ['right', 'Turn right', 'd'],
-    ['strafeLeft', 'Strafe left', 'q'], ['strafeRight', 'Strafe right', 'e'], ['shield', 'Raise or lower shields', 'f'],
+    ['strafeLeft', 'Strafe left', 'q'], ['strafeRight', 'Strafe right', 'e'], ['shield', 'Raise or lower shields', 'f'], ['charge', 'Charge shields from the capacitor', 'c'],
     ['boost', 'Boost (drains capacitor)', 'shift'], ['autofire', 'Autofire all weapons', 'v'], ['missile', 'Launch missile', ' '], ['jump', 'Spool jump drive', 'j'], ['scan', 'Scan a rock (mining)', 'r']];
   const DEFAULT_KEYS = Object.fromEntries(ACTIONS.map(([id, , key]) => [id, key]));
   function settings() {
@@ -983,12 +979,12 @@ const ShipCombat = (() => {
     if (g.player.L > 400) { g.player.y += g.player.L / 2 - 52; g.zoom = .55; }
     if (mining) setupMining(mining);
     if (g.ambush) setupAmbush();
-    if (arena) Object.assign(g.player, { nid: 1, score: { kills: 0, deaths: 0 } });
+    if (arena || options.net?.host) Object.assign(g.player, { nid: 1, score: { kills: 0, deaths: 0 } });
     if (party && !party.guest) { g.player.nid = 1; for (const h of g.hostiles) h.nid = ++g.nidSeq; }
     if (options.net) netStart(options.net);
     mount();
     Sound.init();
-    say(party ? partyIntro(kind) : mining ? mining.intro : g.net ? (g.net.host ? 'Room ' + g.net.code + ' is open. Give the code to the pilots you want to fly with.' : 'Joined room ' + g.net.code + '.')
+    say(party ? partyIntro(kind) : mining ? (g.net ? (g.net.host ? 'Mining room ' + g.net.code + ' is open: give the code to the pilots you want to mine with. ' : 'Joined mining room ' + g.net.code + '. ') : '') + mining.intro : g.net ? (g.net.host ? 'Room ' + g.net.code + ' is open. Give the code to the pilots you want to fly with.' : 'Joined room ' + g.net.code + '.')
       : arena ? 'Arena open. Call in enemies from the bar, or start endless waves.' : g.ambush ? g.ambush.intro : kind === 'Dummy' ? 'Target dummy deployed. Each side carries different plating.' : g.enemy.intro);
     g.frame = requestAnimationFrame(loop);
   }
@@ -1002,10 +998,12 @@ const ShipCombat = (() => {
     root.innerHTML = '<canvas class="sc-view" tabindex="0" aria-label="Top-down combat view. Default keys: W and S thrust, A and D turn, Q and E strafe. Aim with the pointer and hold to fire."></canvas>' +
       '<div class="sc-controls"><button type="button" data-sc="boost" aria-pressed="false" title="Hold to boost. Drains the capacitor fast.">Boost <kbd>' + keyLabel(g.binds.boost) + '</kbd></button>' +
       '<button type="button" data-sc="autofire" aria-pressed="false">Autofire <kbd>V</kbd></button>' +
+      (g.player.shield ? '<button type="button" data-sc="charge" title="Pour the capacitor into the shield. Shields are down while it charges.">Charge shields <kbd>' + keyLabel(g.binds.charge) + '</kbd></button>' : '') +
       '<button type="button" data-sc="disengage" aria-pressed="false">Jump out <kbd>' + keyLabel(g.binds.jump) + '</kbd></button>' +
       '<button type="button" data-sc="pause">' + (g.practice ? 'Menu' : 'Pause') + ' <kbd>Esc</kbd></button></div>' +
       '<p class="sc-status" role="status" aria-live="polite"></p><div class="sc-panel" hidden></div>' + (g.arena ? arenaBar() : '');
     document.body.append(root);
+    g.overflow = document.documentElement.style.overflow; document.documentElement.style.overflow = 'hidden';
     const canvas = root.querySelector('canvas');
     g.dom = { root, canvas, ctx: canvas.getContext('2d', { alpha: false }), status: root.querySelector('.sc-status'), panel: root.querySelector('.sc-panel'), tally: root.querySelector('.sc-tally') };
     arenaTally();
@@ -1041,6 +1039,7 @@ const ShipCombat = (() => {
       Sound.init();
       const action = button.dataset.sc;
       if (action === 'autofire') toggleAutofire();
+      if (action === 'charge') { if (guest()) guestSend({ t: 'act', a: 'charge' }); else chargeShield(); }
       if (action === 'disengage') toggleSpool();
       if (action === 'pause') togglePause();
       if (action === 'resume') togglePause(false);
@@ -1077,6 +1076,7 @@ const ShipCombat = (() => {
       if (event.repeat) return;
       if (g.player.hull <= 0 && action !== 'jump') return;
       if (action === 'shield') { if (guest()) guestSend({ t: 'act', a: 'shield' }); else toggleShield(); }
+      else if (action === 'charge') { if (guest()) guestSend({ t: 'act', a: 'charge' }); else chargeShield(); }
       else if (action === 'autofire') toggleAutofire();
       else if (action === 'missile') { if (guest()) guestSend({ t: 'act', a: 'missile' }); else { fireMissile(g.player, playerTarget()); g.throwCharge = true; } }
       else if (action === 'jump') toggleSpool();
@@ -1224,8 +1224,23 @@ const ShipCombat = (() => {
     const s = c.shield;
     if (!s) { say('No shield generator fitted.', c); return; }
     if (s.overload > 0) { say('Shield emitters overloaded.', c); return; }
+    if (s.charging) { s.charging = false; s.up = true; say('Charge stopped. Shields up.', c); sfx('shieldUp', c.x, c.y, 1, c); return; }
     s.up = !s.up;
     sfx(s.up ? 'shieldUp' : 'shieldDown', c.x, c.y, 1, c);
+  }
+  // Charging pours the capacitor into the shield, one point for one point, far faster than the generator recharges.
+  // The shield is down while it charges and comes back up when it is full or the capacitor runs dry.
+  const CHARGE_TIME = 2.5;
+  function chargeShield(c = g.player) {
+    const s = c.shield;
+    if (!s) { say('No shield generator fitted.', c); return; }
+    if (s.overload > 0) { say('Shield emitters overloaded.', c); return; }
+    if (s.charging) { toggleShield(c); return; }
+    if (s.hp >= s.max - .5) { say('Shields are already full.', c); return; }
+    if (c.cap.hp < 2) { say('Capacitor too low to charge shields.', c); return; }
+    s.charging = true; s.up = false;
+    say('Charging shields from the capacitor. Shields are down.', c);
+    sfx('shieldDown', c.x, c.y, 1, c);
   }
   function toggleAutofire() {
     g.autofire = !g.autofire;
@@ -1285,7 +1300,7 @@ const ShipCombat = (() => {
   function controlsRows(binds, opts = {}) {
     const k = id => keyLabel(binds[id]);
     return [[k('thrust') + ' / ' + k('reverse'), 'Thrust / reverse'], [k('left') + ' / ' + k('right'), 'Turn'], [k('strafeLeft') + ' / ' + k('strafeRight'), 'Strafe'],
-      ['Mouse', 'Aim turrets'], ['Left click', 'Hold to fire group 1'], ['Right click', 'Hold to fire group 2'], [k('shield'), 'Raise or lower shields'], [k('boost'), 'Hold to boost (drains the capacitor fast)'],
+      ['Mouse', 'Aim turrets'], ['Left click', 'Hold to fire group 1'], ['Right click', 'Hold to fire group 2'], [k('shield'), 'Raise or lower shields'], [k('charge'), 'Charge shields from the capacitor (shields down meanwhile)'], [k('boost'), 'Hold to boost (drains the capacitor fast)'],
       ...(opts.fixed ? [['Fixed weapons', 'Aim with the bow']] : []), ...(opts.missile !== false ? [[k('missile'), opts.charge ? 'Throw a Seismic Charge' : 'Launch missile']] : []),
       ['1–9', 'Set a weapon to group 1, group 2 or auto'], [k('autofire'), 'Autofire all weapons'], ['Wheel', 'Zoom'],
       ...(opts.scan ? [[k('scan'), 'Hold on a rock to scan it']] : []), ...(opts.jump !== false ? [[k('jump'), 'Charge the jump drive and jump out']] : [])];
@@ -1360,7 +1375,7 @@ const ShipCombat = (() => {
     if (g.crew) for (const c of g.crew) { if (c.hull > 0 && !g.ended) fireWeapons(c, targetFor(c), dt); if (c.net) c.net.throwCharge = false; }
     for (const h of g.hostiles) if (h.hull > 0 && !g.ended && h.prey?.hull > 0) fireWeapons(h, h.prey, dt);
     for (const c of all) shields(c, dt);
-    for (const c of all) if (!c.boosting) c.cap.hp = Math.min(c.cap.max, c.cap.hp + c.cap.regen * dt);
+    for (const c of all) if (!c.boosting && !c.shield?.charging) c.cap.hp = Math.min(c.cap.max, c.cap.hp + c.cap.regen * dt);
     for (const h of g.hostiles) if (h.regrow && h.hull > 0) for (const f of FACINGS) h.armor[f].hp = Math.min(h.armor[f].max, h.armor[f].hp + h.regrow * dt);
     moveShots(dt);
     moveMissiles(dt);
@@ -1390,6 +1405,11 @@ const ShipCombat = (() => {
       if (g.arena) { for (const c of pilots()) if (c.hull <= 0 && !c.downed) arenaDown(c); arenaPanel(); }
       else if (g.party) partyStep();
       else if (p.hull <= 0) endGame('defeat');
+      else if (g.mining && g.crew?.length) for (const c of g.crew) {
+        if (c.hull > 0) continue;
+        if (!c.downed) { c.downed = true; c.downAt = g.t; boom(c.x, c.y, 1.2); wreck(c, 1.3); say(c.name + "'s ship is down. A new one is on its way."); }
+        else if (g.t - c.downAt > 4) rebuildPilot(c, p.x + rand(-300, 300), p.y + 320);
+      }
       else if (e?.kind === 'Dummy') { if (e.hull <= 0 && !(g.respawn > 0)) dummyDown(); }
       else if (!g.mining && !g.arena && g.hostiles.length && g.hostiles.every(h => h.hull <= 0)) endGame('victory');
     }
@@ -1652,8 +1672,19 @@ const ShipCombat = (() => {
     if (!s) return;
     s.flash = Math.max(0, s.flash - dt * 3);
     if (s.overload > 0) { s.overload -= dt; if (s.overload <= 0) { s.hp = s.max * .25; if (c.side === 'player' && !g.ended) say('Shield emitters back online.', c); } return; }
-    const idle = g.t - s.lastHit > 2;
-    s.hp = Math.min(s.max, s.hp + s.regen * dt * (!s.up ? 1.6 : idle ? .7 : .15));
+    if (s.charging) {
+      const rate = Math.max(8, s.max / CHARGE_TIME), take = Math.min(c.cap.hp, rate * dt, s.max - s.hp);
+      s.hp += take; c.cap.hp -= take; s.up = false;
+      if (s.hp >= s.max - .01 || c.cap.hp < .5) {
+        s.charging = false; s.up = true;
+        if (c.side === 'player' && !g.ended) say(s.hp >= s.max - .01 ? 'Shields charged and up.' : 'Capacitor drained. Shields up at ' + Math.round(s.hp / s.max * 100) + '%.', c);
+        sfx('shieldUp', c.x, c.y, 1, c);
+      }
+    } else {
+      // The generator recharges slowly with the shield up and a little faster with it lowered.
+      const idle = g.t - s.lastHit > 2;
+      s.hp = Math.min(s.max, s.hp + s.regen * dt * (!s.up ? .55 : idle ? .35 : .1));
+    }
     if (c.side === 'player') { const aim = ctl(c).aim; s.dir = toward(s.dir, Math.atan2(aim.y - c.y, aim.x - c.x), 6 * dt); }
     else { const t = c.prey || g.player; s.dir = Math.atan2(t.y - c.y, t.x - c.x); }
   }
@@ -1697,6 +1728,8 @@ const ShipCombat = (() => {
       // The Seismic Charge is thrown one at a time from its own key, never by holding the mouse or on auto.
       const trigger = gun.seismic ? player && k.throwCharge : auto ? inRange : (g.gunner != null && c === g.player ? k.down || k.down2 : held(w, k)) && (!gun.ram || inRange);
       if (gun.missile && guest()) continue;
+      // Missiles are for ships: an auto rack holds fire on rock, and one fired by hand at rock flies straight.
+      if (gun.missile && auto && target?.rock) continue;
       if (gun.beam) { beamWeapon(c, w, target, auto, dt); continue; }
       const requiresAlignment = (!w.fixed || auto || gun.ram) && !gun.seismic;
       if (!trigger || w.cooldown > 0 || requiresAlignment && Math.abs(wrap(want - w.angle)) > (gun.ram ? .26 : .14)) continue;
@@ -1764,6 +1797,7 @@ const ShipCombat = (() => {
       w.beamTick = .12;
       if (hit && w.beamAcc > 0) {
         if (hit.cover) spark(hit.x, hit.y, '#ffd9a0', 3, -dx, -dy);
+        else if (hit.rock && guest()) rockReport(hit.rock, p.weapons.indexOf(w), hit.x, hit.y, dx * 40, dy * 40, w.beamAcc / Math.max(.001, gun.damage(w.power)));
         else if (hit.rock) biteRock(hit.rock, hit.x, hit.y, w.beamAcc, { mining: w.mining, yieldBonus: w.miningYield, vx: dx * 40, vy: dy * 40 });
         else if (guest()) {
           // A guest's beam: the host applies the burn, counted in seconds of full power.
@@ -1807,7 +1841,7 @@ const ShipCombat = (() => {
   function launch(from, target, base, dir, damage, gun = {}) {
     const barb = Boolean(gun.volley);
     g.missiles.push({ owner: from.side, from, x: base.x, y: base.y, vx: from.vx + Math.cos(dir) * (barb ? 200 : 120), vy: from.vy + Math.sin(dir) * (barb ? 200 : 120), a: dir,
-      target: target && target.hull > 0 ? target : null, life: barb ? 3.4 : 7, damage, speed: barb ? 200 : 120,
+      target: target && target.hull > 0 && !target.rock ? target : null, life: barb ? 3.4 : 7, damage, speed: barb ? 200 : 120,
       type: barb ? gun.type : 'Missile', turn: barb ? 4.2 : 2.6, top: barb ? gun.speed + 220 : 540, barb, color: gun.color });
     sfx(barb ? 'barbs' : 'missile', base.x, base.y, 1, from);
   }
@@ -1858,7 +1892,6 @@ const ShipCombat = (() => {
           if (!s.burst && !s.seismic) biteRock(rock, s.x, s.y, s.damage, s);
         }
       }
-      if (s.seismic && !onScreen(s.x, s.y, 30)) { chargeLost(); continue; }
       if (s.seismic && (hit || s.life <= 0)) { if (rock) plant(s, rock); else detonate(s.x, s.y, null); continue; }
       if (s.burst && (hit || s.life <= 0)) { burst(s, struck || targets[0] || null); continue; }
       if (!hit && s.life > 0) out.push(s);
@@ -1911,7 +1944,7 @@ const ShipCombat = (() => {
       }
       raw *= 1 - s.hp / cost;
       if (mine) g.absorbed += amount - raw;
-      s.hp = 0; s.overload = 3.5; s.up = c.side !== 'player';
+      s.hp = 0; s.overload = 3.5; s.up = c.side !== 'player'; s.charging = false;
       if (player) say('Shields overloaded!', c); else say(c.name + ' shield overloaded.');
       sfx('overload', x, y, 1, c);
       if (!insideHull(c, x, y)) return true;
@@ -2119,13 +2152,13 @@ const ShipCombat = (() => {
     if (!chunks.length) chunks.push(makeChunk(0, 0, Math.max(6, size), material));
     let minerals = [], richness = 0;
     if (inherit) ({ minerals, richness } = inherit);
-    else if (bands.length && Math.random() > .24) {
+    else if (bands.length && Math.random() > .1) {
       const total = bands.reduce((sum, band) => sum + band.concentration, 0);
       let roll = Math.random() * total;
       const main = bands.find(band => (roll -= band.concentration) < 0) || bands[0], others = bands.filter(band => band !== main);
-      richness = clamp(main.concentration * rand(.55, 1.3), .06, 1);
+      richness = clamp(main.concentration * rand(.7, 1.5), .1, 1);
       minerals = [{ mineral: main.mineral, share: 1 }];
-      if (others.length && Math.random() < .45) { minerals[0].share = .75; minerals.push({ mineral: others[Math.floor(Math.random() * others.length)].mineral, share: .25 }); }
+      if (others.length && Math.random() < .6) { minerals[0].share = .75; minerals.push({ mineral: others[Math.floor(Math.random() * others.length)].mineral, share: .25 }); }
     }
     const main = minerals[0]?.mineral;
     const rock = { rock: true, x, y, vx: rand(-5, 5), vy: rand(-5, 5), a: rand(0, TAU), va: rand(-.07, .07), chunks, material, minerals, richness,
@@ -2155,15 +2188,63 @@ const ShipCombat = (() => {
     // Pirates come for miners who make themselves seen. The console passes how pirate-ridden this system is;
     // 'always' is the simulator's sure thing and ignores visibility.
     m.vis = 0; m.raiders = 0;
-    if (m.pirates === 'always') scheduleRaid(rand(20, 34));
-    fillAround(0, 260);
-    if (m.nest && m.material === 'Metallic' && g.rocks.length) {
+    // A guest in an online mining room gets its rock from the host; the showcase lays out its own.
+    const remote = Boolean(g.options.net && !g.options.net.host);
+    if (m.pirates === 'always' && !remote && !m.showcase) scheduleRaid(rand(20, 34));
+    if (m.showcase) setupShowcase(m);
+    else if (!remote) fillAround(0, 260);
+    if (m.nest && m.material === 'Metallic' && g.rocks.length && !remote && !m.showcase) {
       const nest = g.rocks.reduce((a, b) => b.area > a.area ? b : a);
       nest.nest = 10 + Math.floor(Math.random() * 9); nest.kind = 'Gnawer-riddled rock';
     }
     const scanKey = keyLabel(g.binds.scan);
     m.intro = 'Inside a ' + kind.name.toLowerCase() + ' of ' + m.material.toLowerCase() + ' rock. ' +
       (g.player.prospector ? 'Your Prospector scans the rocks around you.' : 'Hold ' + scanKey + ' on a rock to scan it.') + ' Then bite it down. ' + keyLabel(g.binds.jump) + ' charges the jump drive when you are done.';
+  }
+  // ---------- Rock showcase ----------
+  // Every rock a ring can hold, laid out in rows by ring material: barren rock first, then one for each mineral, each in
+  // a small and a large size, plus a gnawer nest. Nothing drifts, and a rock comes back a few seconds after it is gone.
+  function setupShowcase(m) {
+    m.slots = []; m.labels = [];
+    const GAP = 300, ROW = 420;
+    Object.keys(ROCK).forEach((material, row) => {
+      const def = ROCK[material], kinds = [null, ...Object.keys(def.minerals)], y = -460 - row * ROW;
+      const cols = kinds.length * 2 + (material === 'Metallic' ? 1 : 0), x0 = -(cols - 1) / 2 * GAP;
+      m.labels.push({ x: 0, y: y - 175, text: material + ' ring · barren, then each mineral, small and large' + (material === 'Metallic' ? ' · gnawer nest last' : ''), row: true });
+      kinds.forEach((mineral, i) => [42, 92].forEach((size, j) => m.slots.push({ x: x0 + (i * 2 + j) * GAP, y, size, material, mineral })));
+      if (material === 'Metallic') m.slots.push({ x: x0 + (cols - 1) * GAP, y, size: 92, material, mineral: null, nest: true });
+    });
+    for (const s of m.slots) spawnSlot(s);
+  }
+  function spawnSlot(s) {
+    const def = ROCK[s.material], main = s.mineral;
+    const rock = makeRock(s.x, s.y, s.size, s.material, [], { minerals: main ? [{ mineral: main, share: 1 }] : [], richness: main ? .7 : 0, hardness: main ? def.minerals[main] : def.barren, scanned: true });
+    rock.vx = rock.vy = rock.va = 0; rock.slot = s; s.rock = rock; s.down = null;
+    if (s.nest) { rock.nest = 12; rock.kind = 'Gnawer-riddled rock'; }
+    paintRock(rock);
+    g.rocks.push(rock);
+  }
+  function showcaseStep() {
+    const m = g.mining, here = new Set(g.rocks);
+    for (const s of m.slots) {
+      if (s.rock && here.has(s.rock) && !s.rock.gone) continue;
+      s.down ??= g.t;
+      if (g.t - s.down < 2.5) continue;
+      // Clear the pieces left where it stood, then put it back.
+      g.rocks = g.rocks.filter(r => r.slot || Math.hypot(r.x - s.x, r.y - s.y) > s.size * 2.4);
+      g.ore = g.ore.filter(o => Math.hypot(o.x - s.x, o.y - s.y) > s.size * 2.4);
+      spawnSlot(s);
+    }
+  }
+  function showcaseLabels(ctx, cam) {
+    const px = 1 / cam.scale;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const l of g.mining.labels) {
+      ctx.font = (l.row ? '700 ' + 18 : '600 ' + 13) * px + 'px system-ui,sans-serif';
+      ctx.fillStyle = l.row ? '#ffd59a' : '#c9d4e4'; ctx.globalAlpha = .9;
+      ctx.fillText(l.text, l.x, l.y);
+    }
+    ctx.globalAlpha = 1;
   }
   // ---------- The ring field ----------
   // A ring is a long band of rock with no end in sight. It runs east–west through the ship's start, a few kilometres
@@ -2199,7 +2280,8 @@ const ShipCombat = (() => {
     let k = clamp((1 - Math.abs(dy)) * 2.4, 0, 1);
     for (const gap of f.gaps) k *= clamp((Math.abs(dy - gap.at) * f.half - gap.w * .5) / 120, 0, 1);
     const n = fieldNoise(m.ringId + '/' + (m.band ?? 0), x, y), cluster = clamp((n - .18) / .45, 0, 1.7) ** 1.3;
-    return Math.max(k * cluster * 1.4 * f.density, Math.abs(dy) < 1.8 ? .03 : 0);
+    // Past the band the rock thins to a sparse scatter that goes on forever, so there is always something out there.
+    return Math.max(k * cluster * 1.4 * f.density, Math.abs(dy) < 1.8 ? .1 : .07 + .12 * cluster);
   }
   function fillCell(cx, cy) {
     const m = g.mining, key = cx + ',' + cy;
@@ -2207,7 +2289,7 @@ const ShipCombat = (() => {
     const rnd = seeded(hash01(m.ringId + '/' + (m.band ?? 0) + '/cell/' + key)), made = [], kind = m.kindDef, def = m.def;
     m.cells.set(key, made);
     // The old fixed disc held kind.rocks in about 10 km²; each cell holds its share of that at full density.
-    const perCell = kind.rocks / 1.02e7 * FIELD_CELL * FIELD_CELL;
+    const perCell = kind.rocks / 1.02e7 * FIELD_CELL * FIELD_CELL * 1.3;
     for (let i = 0; i < 30; i++) {
       const x = (cx + rnd()) * FIELD_CELL, y = (cy + rnd()) * FIELD_CELL, dense = fieldDensity(x, y);
       if (rnd() > dense * perCell * 1.5 / 30) continue;
@@ -2221,14 +2303,15 @@ const ShipCombat = (() => {
     }
   }
   // Lay out every cell within reach of the ship, and drop far cells nobody has touched (they come back the same).
-  function fillAround(x, y) {
-    const m = g.mining, cx = Math.floor(x / FIELD_CELL), cy = Math.floor(y / FIELD_CELL), here = cx + ',' + cy;
+  function fillAround(...points) {
+    if (typeof points[0] === 'number') points = [{ x: points[0], y: points[1] }];
+    const m = g.mining, at = points.map(q => [Math.floor(q.x / FIELD_CELL), Math.floor(q.y / FIELD_CELL)]), here = at.join(';');
     if (m.cellAt === here) return;
     m.cellAt = here;
-    for (let j = -FIELD_REACH; j <= FIELD_REACH; j++) for (let i = -FIELD_REACH; i <= FIELD_REACH; i++) fillCell(cx + i, cy + j);
+    for (const [cx, cy] of at) for (let j = -FIELD_REACH; j <= FIELD_REACH; j++) for (let i = -FIELD_REACH; i <= FIELD_REACH; i++) fillCell(cx + i, cy + j);
     for (const [key, rocks] of m.cells) {
       const [kx, ky] = key.split(',').map(Number);
-      if (Math.max(Math.abs(kx - cx), Math.abs(ky - cy)) <= FIELD_REACH + 3) continue;
+      if (at.some(([cx, cy]) => Math.max(Math.abs(kx - cx), Math.abs(ky - cy)) <= FIELD_REACH + 3)) continue;
       if (rocks.some(rock => rock.touched || rock.nest)) continue;
       const drop = new Set(rocks);
       g.rocks = g.rocks.filter(rock => !drop.has(rock));
@@ -2393,8 +2476,19 @@ const ShipCombat = (() => {
     Sound.tone(1200, 1200, .05, 'square', .035);
     say('Charge planted. ' + CHARGE_FUSE + ' seconds: back off.');
   }
+  // A blast throws up a cloud of the ring's dust that spreads and thins out over several seconds.
+  function dustCloud(x, y, size = 1) {
+    const [light, mid] = ROCK[g.mining?.material || 'Rocky'].colors;
+    for (let i = 0; i < 22 * size; i++) {
+      const a = rand(0, TAU), v = rand(15, 110) * size, r = rand(25, 60) * size;
+      (g.clouds ||= []).push({ x: x + Math.cos(a) * rand(0, 40), y: y + Math.sin(a) * rand(0, 40), vx: Math.cos(a) * v, vy: Math.sin(a) * v,
+        r, grow: rand(14, 30) * size, life: rand(5, 9), max: 9, color: Math.random() < .5 ? light : mid });
+    }
+  }
   function detonate(x, y, planted) {
     noise(VIS.blast);
+    dustCloud(x, y, 1);
+    if (g.net?.host) g.net.ev.push(['d', r1(x), r1(y)]);
     boom(x, y, 2.2); boom(x, y, 1.2);
     (g.waves ||= []).push({ x, y, t: 0 });
     g.shake = Math.max(g.shake, 1);
@@ -2456,7 +2550,8 @@ const ShipCombat = (() => {
     }
     if (depth <= 0) return;
     const cs = Math.cos(rock.a), sn = Math.sin(rock.a), nx = lx * cs - ly * sn, ny = lx * sn + ly * cs;
-    const mc = 1 / c.mass, mr = 1 / rock.mass, share = mc + mr;
+    // Showcase rock is bolted in place: the ship bounces off and the rock stays put.
+    const mc = 1 / c.mass, mr = g.mining?.showcase ? 0 : 1 / rock.mass, share = mc + mr;
     c.x += nx * depth * mc / share; c.y += ny * depth * mc / share;
     rock.x -= nx * depth * mr / share; rock.y -= ny * depth * mr / share;
     const closing = (rock.vx - c.vx) * nx + (rock.vy - c.vy) * ny;
@@ -2473,18 +2568,19 @@ const ShipCombat = (() => {
     }
   }
   function mineStep(dt) {
-    const p = g.player, b = g.binds;
-    fillAround(p.x, p.y);
+    const p = g.player, flying = pilots().filter(c => c.hull > 0 || c === p), still = g.mining.showcase;
+    if (still) showcaseStep(); else fillAround(...flying);
     for (const rock of g.rocks) {
-      // Rock far from the ship sleeps until it comes back into range.
-      if (Math.abs(rock.x - p.x) > 3600 || Math.abs(rock.y - p.y) > 3600) continue;
-      rock.x += rock.vx * dt; rock.y += rock.vy * dt; rock.a += rock.va * dt;
+      // Rock far from every ship sleeps until one comes back into range.
+      if (!flying.some(c => Math.abs(rock.x - c.x) < 3600 && Math.abs(rock.y - c.y) < 3600)) continue;
+      if (!still) { rock.x += rock.vx * dt; rock.y += rock.vy * dt; rock.a += rock.va * dt; }
       rock.flash = Math.max(0, rock.flash - dt * 4);
       for (const ch of rock.chunks) if (ch.flash > 0) ch.flash = Math.max(0, ch.flash - dt * 5);
       // Ring rock is nearly still: anything knocked loose settles back to a slow drift.
       if (Math.hypot(rock.vx, rock.vy) > 8) { rock.vx *= 1 - dt * .25; rock.vy *= 1 - dt * .25; }
       if (Math.abs(rock.va) > .1) rock.va *= 1 - dt * .3;
       if (p.hull > 0) bump(p, rock);
+      if (g.crew) for (const c of g.crew) if (c.hull > 0 && Math.abs(c.x - rock.x) < rock.r + 300) bump(c, rock);
       for (const h of g.hostiles) if (h.hull > 0 && !h.fauna && Math.abs(h.x - rock.x) < rock.r + 300) bump(h, rock);
     }
     for (const c of g.charges) {
@@ -2503,29 +2599,58 @@ const ShipCombat = (() => {
     const due = g.charges.filter(c => c.fuse <= 0);
     g.charges = g.charges.filter(c => c.fuse > 0);
     for (const c of due) detonate(c.x, c.y, c.rock && !c.rock.gone ? c.rock : null);
+    mineFx(dt);
+    oreStep(dt);
+    scanStep(dt);
+    for (const rock of g.rocks) if (rock.nest && !rock.woke) {
+      const close = flying.some(c => c.hull > 0 && Math.hypot(c.x - rock.x, c.y - rock.y) < rock.r + 240) || g.lastBite && Math.hypot(g.lastBite.x - rock.x, g.lastBite.y - rock.y) < rock.r + 420;
+      if (close) wake(rock);
+    }
+    g.lastBite = null;
+    visibilityStep(dt);
+    raidStep();
+  }
+  // What every pilot's screen runs on rock: blast waves, dust, broken-off chunks.
+  function mineFx(dt) {
     if (g.waves) g.waves = g.waves.filter(w => (w.t += dt) < WAVE_TIME);
+    if (g.clouds) { for (const c of g.clouds) { c.x += c.vx * dt; c.y += c.vy * dt; c.vx *= 1 - dt * .9; c.vy *= 1 - dt * .9; c.r += c.grow * dt; c.grow *= 1 - dt * .25; c.life -= dt; } g.clouds = g.clouds.filter(c => c.life > 0); }
     for (const f of g.frags) { f.x += f.vx * dt; f.y += f.vy * dt; f.a += f.va * dt; f.vx *= 1 - dt * .8; f.vy *= 1 - dt * .8; f.life -= dt; }
     g.frags = g.frags.filter(f => f.life > 0);
-    // Loose ore drifts until the ship's tractor field pulls it into the hold.
-    const reach = p.L * .9 + 160, mouth = Math.min(p.L, hitWidth(p)) * .5 + 8;
+  }
+  // Loose ore drifts until a ship's tractor field pulls it into the hold: the nearest ship with room takes it. In an
+  // online room a wingman's pickups are passed on to their own screen.
+  function oreStep(dt) {
+    const p = g.player, takers = pilots().filter(c => c.hull > 0);
     g.ore = g.ore.filter(o => {
       o.t += dt;
-      const dx = p.x - o.x, dy = p.y - o.y, d = Math.hypot(dx, dy) || 1;
-      if (p.hull > 0 && d < reach && o.t > .35 && holdTakes(o.mineral)) {
-        const pull = 900 * (1 - d / reach) + 220;
-        o.vx += dx / d * pull * dt; o.vy += dy / d * pull * dt; o.vx *= 1 - dt * 2; o.vy *= 1 - dt * 2;
+      let c = null, d = Infinity;
+      for (const q of takers) { const e = Math.hypot(q.x - o.x, q.y - o.y); if (e < d) { d = e; c = q; } }
+      const reach = c ? c.L * .9 + 160 : 0, mouth = c ? Math.min(c.L, hitWidth(c)) * .5 + 8 : 0, takes = c && (c !== p || holdTakes(o.mineral));
+      if (takes && d < reach && o.t > .35) {
+        const dx = c.x - o.x, dy = c.y - o.y, k = d || 1, pull = 900 * (1 - d / reach) + 220;
+        o.vx += dx / k * pull * dt; o.vy += dy / k * pull * dt; o.vx *= 1 - dt * 2; o.vy *= 1 - dt * 2;
       } else { o.vx *= 1 - dt * .6; o.vy *= 1 - dt * .6; }
       o.x += o.vx * dt; o.y += o.vy * dt;
-      if (p.hull > 0 && d < mouth && o.t > .35 && holdTakes(o.mineral)) {
-        g.haul[o.mineral] = (g.haul[o.mineral] || 0) + 1;
-        g.mining.hold.used += mineralVolume(o.mineral); g.mining.hold.units++;
-        if (!holdTakes(o.mineral) && !g.mining.hold.told) { g.mining.hold.told = true; say('Freight hold full. Jump out to unload.'); }
-        float(p.x, p.y - p.L * .45, 1, o.color);
-        if (g.t - (g.oreTick || 0) > .06) { g.oreTick = g.t; Sound.tone(1500, 1900, .05, 'sine', .025); }
+      if (takes && d < mouth && o.t > .35) {
+        if (c === p) creditOre(o.mineral, o.color);
+        else { g.net?.ev.push(['o', c.nid, o.mineral]); float(c.x, c.y - c.L * .45, 1, o.color); }
         return false;
       }
       return true;
     });
+  }
+  function creditOre(mineral, color) {
+    const p = g.player;
+    if (!holdTakes(mineral)) return;
+    g.haul[mineral] = (g.haul[mineral] || 0) + 1;
+    g.mining.hold.used += mineralVolume(mineral); g.mining.hold.units++;
+    if (!holdTakes(mineral) && !g.mining.hold.told) { g.mining.hold.told = true; say('Freight hold full. Jump out to unload.'); }
+    float(p.x, p.y - p.L * .45, 1, color || MINERAL_TINT[mineral] || '#ffd27a');
+    if (g.t - (g.oreTick || 0) > .06) { g.oreTick = g.t; Sound.tone(1500, 1900, .05, 'sine', .025); }
+  }
+  // The reticle's rock, the scanner and the Prospector: each pilot's own.
+  function scanStep(dt) {
+    const p = g.player, b = g.binds;
     // The rock nearest the reticle is the one auto weapons work and the scanner reads.
     let lock = null, near = 70 / (g.cam?.scale || 1);
     for (const rock of g.rocks) {
@@ -2556,13 +2681,20 @@ const ShipCombat = (() => {
       if (q.r >= PROSPECTOR_RANGE && !q.told && q.ore) { q.told = true; say('Prospector: ' + q.found + (q.found === 1 ? ' rock' : ' rocks') + ' read, ' + q.ore + ' carrying ore.'); }
     }
     g.pulses = g.pulses.filter(q => q.r < PROSPECTOR_RANGE + 200);
-    for (const rock of g.rocks) if (rock.nest && !rock.woke && p.hull > 0) {
-      const close = Math.hypot(p.x - rock.x, p.y - rock.y) < rock.r + 240 || g.lastBite && Math.hypot(g.lastBite.x - rock.x, g.lastBite.y - rock.y) < rock.r + 420;
-      if (close) wake(rock);
+  }
+  // A guest's rock: the host's copy moves it and wears it down; here it drifts on between updates and bumps our ship.
+  function guestMine(dt) {
+    const p = g.player;
+    for (const rock of g.rocks) {
+      rock.x += rock.vx * dt; rock.y += rock.vy * dt; rock.a += rock.va * dt;
+      rock.flash = Math.max(0, rock.flash - dt * 4);
+      for (const ch of rock.chunks) if (ch.flash > 0) ch.flash = Math.max(0, ch.flash - dt * 5);
+      if (p.hull > 0 && Math.abs(p.x - rock.x) < rock.r + 300 && Math.abs(p.y - rock.y) < rock.r + 300) bump(p, rock);
     }
-    g.lastBite = null;
-    visibilityStep(dt);
-    raidStep();
+    for (const c of g.charges) c.fuse -= dt;
+    mineFx(dt);
+    for (const o of g.ore) { o.x += o.vx * dt; o.y += o.vy * dt; }
+    scanStep(dt);
   }
   const RAID_WARNING = 15, RAID_POWER = .65;
   // ---------- Visibility ----------
@@ -3127,8 +3259,11 @@ const ShipCombat = (() => {
   // again the moment it appears.
   function arenaAgain(c) {
     if (!g?.arena || !c?.downed) return;
-    const fresh = c.net ? netShip(c.net) : playerCraft(g.options.state, g.practice, false);
-    Object.assign(fresh, { x: c.x, y: c.y, a: c.a, nid: c.nid, score: c.score, name: c.name, lo: c.lo });
+    rebuildPilot(c, c.x, c.y);
+  }
+  function rebuildPilot(c, x, y) {
+    const fresh = c.net ? netShip(c.net) : playerCraft(g.options.state, g.practice, Boolean(g.mining));
+    Object.assign(fresh, { x, y, a: c.a, nid: c.nid, score: c.score, name: c.name, lo: c.lo });
     if (c === g.player) g.player = fresh; else g.crew[g.crew.indexOf(c)] = fresh;
     for (const h of g.hostiles) {
       const dx = h.x - fresh.x, dy = h.y - fresh.y, d = Math.hypot(dx, dy) || 1;
@@ -3137,7 +3272,7 @@ const ShipCombat = (() => {
     g.shots = g.shots.filter(s => s.owner === 'player' || Math.hypot(s.x - fresh.x, s.y - fresh.y) > 700);
     g.missiles = g.missiles.filter(m => m.owner === 'player' || Math.hypot(m.x - fresh.x, m.y - fresh.y) > 700);
     if (fresh === g.player) panelDown();
-    say('Ship rebuilt. Back in the arena.', fresh);
+    say(g.arena ? 'Ship rebuilt. Back in the arena.' : 'Ship rebuilt.', fresh);
     arenaTally();
   }
   // Other pilots' names and hull over their ships.
@@ -3241,7 +3376,7 @@ const ShipCombat = (() => {
   // messages between the pilots in a room (backend/arena.cjs).
   const SNAP_RATE = 1 / 20, INPUT_RATE = 1 / 30;
   const arenaURL = query => (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/arena/ws?' + query;
-  function netConnect(state, scene, code, status) {
+  function netConnect(state, scene, code, status, mining = null) {
     if (g) return;
     const subject = simSubject(state, settings().loadout), lo = loadoutFrom(subject);
     const say = text => { if (status) status.textContent = text; };
@@ -3258,7 +3393,7 @@ const ShipCombat = (() => {
       if (m.t === 'room') room = m;
       if (m.t === 'room' && m.host) {
         started = true;
-        open({ state: subject, scene, practice: 'arena', net: { host: true, ws, code: m.code, you: m.you, lo } });
+        open({ state: subject, scene, practice: mining ? 'mining' : 'arena', ...(mining ? { mining } : {}), net: { host: true, ws, code: m.code, you: m.you, lo } });
         say('');
         return;
       }
@@ -3270,13 +3405,16 @@ const ShipCombat = (() => {
         return;
       }
       started = true;
-      open({ state: subject, scene, practice: 'arena', net: { host: false, ws, code: room.code, you: room.you, nid: m.you, pvp: m.pvp, lo } });
+      // A mining room sends its ring: the guest flies the same field, with the rock coming from the host.
+      const mi = m.mi && ROCK[m.mi.material] ? { material: m.mi.material, kind: RING_KINDS[m.mi.kind] ? m.mi.kind : 'narrow', ringId: String(m.mi.ringId || ''), band: Number(m.mi.band) || 0, nest: false, pirates: 0,
+        planetType: m.mi.material === 'Icy' ? 'Ice giant' : 'Gas giant' } : null;
+      open({ state: subject, scene, practice: mi ? 'mining' : 'arena', ...(mi ? { mining: mi } : {}), net: { host: false, ws, code: room.code, you: room.you, nid: m.you, pvp: m.pvp, lo } });
       say('');
     };
     ws.onclose = () => { if (!started) say(refused || (room ? 'The host closed the arena before you got in.' : 'Could not reach the arena server. Check that you are signed in.')); };
   }
   function netStart(info) {
-    const net = g.net = { ...info, ev: [], shots: [], hits: [], snapT: 0, sendT: 0, pingT: 0, lag: .08, crafts: new Map(), names: {} };
+    const net = g.net = { ...info, ev: [], shots: [], hits: [], rockHits: [], rockMap: new Map(), snapT: 0, sendT: 0, pingT: 0, lag: .08, crafts: new Map(), names: {} };
     g.pvp = Boolean(info.pvp);
     g.player.name = info.you.name;
     if (net.host) {
@@ -3351,6 +3489,7 @@ const ShipCombat = (() => {
         back = true; net.down = false;
         g.player.nid = m.you; net.crafts = new Map([[m.you, g.player]]); if (m.gun != null) g.gunner = m.gun;
         g.crew = []; g.hostiles = []; g.shots = []; g.missiles = [];
+        if (g.mining) { g.rocks = []; net.rockMap = new Map(); }
         netBind(ws);
         say('Back in room ' + net.code + '.');
         arenaTally();
@@ -3375,15 +3514,62 @@ const ShipCombat = (() => {
     });
     const missiles = g.missiles.map(m => [r1(m.x), r1(m.y), r3(m.a), r1(m.vx), r1(m.vy), m.barb ? 1 : 0, m.color || 0, m.owner === 'player' ? 1 : 0]);
     const a = g.arena;
-    hostSend(null, { t: 'snap', c: [...pilots(), ...g.hostiles.filter(h => !h.gone || h.hull > 0)].map(craftRecord), s: shots, st: styles, m: missiles, ev: net.ev,
-      k: g.kills || 0, wave: a?.wave || 0, best: a?.best || 0, auto: a?.auto ? 1 : 0, pvp: g.pvp ? 1 : 0 });
+    const snap = { t: 'snap', c: [...pilots(), ...g.hostiles.filter(h => !h.gone || h.hull > 0)].map(craftRecord), s: shots, st: styles, m: missiles, ev: net.ev,
+      k: g.kills || 0, wave: a?.wave || 0, best: a?.best || 0, auto: a?.auto ? 1 : 0, pvp: g.pvp ? 1 : 0 };
+    if (g.mining) mineSnap(net, snap);
+    hostSend(null, snap);
     net.ev = [];
+  }
+  // Rock for the guests. A rock is sent whole when a pilot first comes near it and again whenever it loses a chunk;
+  // between those only its wear and, a few times a second, where it is and how it drifts. Gone rock is named.
+  const ROCK_RATE = .2, ROCK_NEAR = 2600;
+  function rockRecord(r) {
+    return [r.nid, r1(r.x), r1(r.y), r3(r.a), r1(r.vx), r1(r.vy), r3(r.va), r.material, r.kind, r.minerals, r3(r.richness), r3(r.hardness), r3(r.seed), r.nest ? (r.woke ? -1 : r.nest) : 0,
+      r.chunks.map(ch => [r1(ch.x), r1(ch.y), r1(ch.r), r1(ch.hp), r1(ch.hp0), r3(ch.spin), r3(ch.tone || 0), ch.glint ? 1 : 0, ch.verts.map(r3)])];
+  }
+  function mineSnap(net, snap) {
+    snap.or = g.ore.map(o => [r1(o.x), r1(o.y), o.mineral]);
+    snap.cg = g.charges.map(c => [r1(c.x), r1(c.y), r1(c.fuse)]);
+    if ((net.rockT = (net.rockT ?? 0) - SNAP_RATE) > 0) return;
+    net.rockT = ROCK_RATE;
+    net.rocks ||= new Map();
+    const ships = pilots(), here = new Set(g.rocks), full = [], wear = [], at = [], gone = [];
+    // Whole rocks go nearest first and only so many chunks at a time, so one update stays well under the relay's limit.
+    const near = [];
+    for (const r of g.rocks) {
+      let d = Infinity;
+      for (const c of ships) if (Math.abs(r.x - c.x) < ROCK_NEAR && Math.abs(r.y - c.y) < ROCK_NEAR) d = Math.min(d, Math.hypot(r.x - c.x, r.y - c.y));
+      if (d < Infinity) near.push([d, r]);
+    }
+    near.sort((a, b) => a[0] - b[0]);
+    let budget = 700;
+    for (const [, r] of near) {
+      r.nid ||= ++g.nidSeq;
+      const sent = net.rocks.get(r.nid);
+      let hp = 0; for (const ch of r.chunks) hp += ch.hp;
+      if (!sent || sent.n !== r.chunks.length || sent.woke !== Boolean(r.woke)) {
+        if (budget <= 0) continue;
+        budget -= r.chunks.length;
+        full.push(rockRecord(r)); net.rocks.set(r.nid, { rock: r, n: r.chunks.length, hp, woke: Boolean(r.woke) }); continue;
+      }
+      if (Math.abs(hp - sent.hp) > .3) { wear.push([r.nid, r.chunks.map(ch => r1(ch.hp))]); sent.hp = hp; }
+      at.push([r.nid, r1(r.x), r1(r.y), r3(r.a), r1(r.vx), r1(r.vy), r3(r.va)]);
+    }
+    for (const [id, sent] of net.rocks) if (!here.has(sent.rock) || sent.rock.gone) { gone.push(id); net.rocks.delete(id); }
+    Object.assign(snap, { rk: full, rh: wear, rp: at, rx: gone });
+  }
+  // A guest's hit on rock, in the rock's own frame, worked out with the guest's own gun.
+  function netRockHit(c, hit) {
+    const rock = g.rocks.find(r => r.nid === Number(hit[0])), w = c.weapons[hit[1] | 0], gun = w?.gun, [f, side, vx, vy, k] = hit.slice(2, 7).map(Number);
+    if (!rock || rock.gone || !gun || gun.missile || gun.seismic || ![f, side, vx, vy, k].every(Number.isFinite)) return;
+    const amount = gun.damage(w.power) * clamp(k, 0, gun.beam ? .5 : 1), spot = world(rock, f, side);
+    if (amount > 0) biteRock(rock, spot.x, spot.y, amount, { mining: w.mining, yieldBonus: w.miningYield, vx, vy });
   }
   function craftRecord(c) {
     const rec = { n: c.nid, x: r1(c.x), y: r1(c.y), a: r3(c.a), vx: r1(c.vx), vy: r1(c.vy), va: r3(c.va), h: r1(c.hull),
       ar: FACINGS.map(f => r1(c.armor[f].hp)), i: [c.input.thrust, c.input.strafe, c.boosting ? 1 : 0],
       w: c.weapons.map(w => [r3(w.angle), r1(w.flash), w.beam ? [r1(w.beam.x0), r1(w.beam.y0), r1(w.beam.x1), r1(w.beam.y1), w.beam.hit ? 1 : 0] : 0, r1(Math.max(0, w.cooldown)), w.starved ? 1 : 0, w.dry ? 1 : 0]) };
-    if (c.shield) rec.sh = [r1(c.shield.hp), c.shield.up ? 1 : 0, r3(c.shield.dir), r1(c.shield.flash), r1(c.shield.overload)];
+    if (c.shield) rec.sh = [r1(c.shield.hp), c.shield.up ? 1 : 0, r3(c.shield.dir), r1(c.shield.flash), r1(c.shield.overload), c.shield.charging ? 1 : 0];
     if (c.side === 'player') Object.assign(rec, { p: 1, name: c.name, lo: c.lo, cap: r1(c.cap.hp), am: c.ammo, sc: [c.score?.kills || 0, c.score?.deaths || 0] });
     else Object.assign(rec, { k: c.kind, c: c.cls || c.fauna, lat: c.latched ? 1 : 0, su: c.sucking ? 1 : 0 });
     return rec;
@@ -3439,7 +3625,8 @@ const ShipCombat = (() => {
       const p = g.player;
       Object.assign(c, { x: p.x + rand(-260, 260), y: p.y + 280, a: p.a });
       g.crew.push(c);
-      hostSend(id, { t: 'welcome', you: c.nid, pvp: g.pvp ? 1 : 0, pa: g.props.map(p => r3(p.a)) });
+      if (g.mining) net.rocks = new Map();
+      hostSend(id, { t: 'welcome', you: c.nid, pvp: g.pvp ? 1 : 0, pa: g.props.map(p => r3(p.a)), ...(g.mining ? { mi: { material: g.mining.material, kind: g.mining.kind, ringId: g.mining.ringId, band: g.mining.band ?? 0 } } : {}) });
       say(c.name + (g.party ? ' joined the fight.' : ' joined the arena.')); arenaTally();
       return;
     }
@@ -3458,10 +3645,12 @@ const ShipCombat = (() => {
       if (c.hull > 0) {
         if (Array.isArray(msg.s)) for (const shot of msg.s.slice(0, 40)) if (Array.isArray(shot)) ghostShot(c, shot);
         if (Array.isArray(msg.h)) for (const hit of msg.h.slice(0, 40)) if (Array.isArray(hit)) netHit(c, hit);
+        if (g.mining && Array.isArray(msg.rh)) for (const hit of msg.rh.slice(0, 40)) if (Array.isArray(hit)) netRockHit(c, hit);
       }
     } else if (msg.t === 'ping') hostSend(id, { t: 'pong', ts: msg.ts });
     else if (msg.t === 'act') {
       if (msg.a === 'shield' && c.hull > 0) toggleShield(c);
+      else if (msg.a === 'charge' && c.hull > 0) chargeShield(c);
       else if (msg.a === 'missile' && c.hull > 0) { fireMissile(c, targetFor(c)); n.throwCharge = true; }
       else if (msg.a === 'mode') { const w = c.weapons[Number(msg.i) | 0]; if (w && FIRE_MODES.some(([mode]) => mode === msg.mode)) Object.assign(w, fireMode(msg.mode)); }
       else if (msg.a === 'spawn') arenaSpawn(String(msg.kind), String(msg.cls || ''), false, c);
@@ -3533,6 +3722,13 @@ const ShipCombat = (() => {
     const l = local(t, x, y);
     g.net.hits.push([t.nid, wi, r1(l.f), r1(l.s), r1(vx), r1(vy), r3(k)]);
   }
+  function rockReport(rock, wi, x, y, vx, vy, k) {
+    if (!rock?.nid || !g.net) return;
+    const l = local(rock, x, y);
+    g.net.rockHits.push([rock.nid, wi, r1(l.f), r1(l.s), r1(vx), r1(vy), r3(k)]);
+    const ch = chunkAt(rock, x, y); if (ch) ch.flash = 1;
+    rock.flash = 1;
+  }
   // What our own hit looks and sounds like straight away; the host's damage numbers follow.
   function hitFx(t, x, y, vx, vy) {
     if (shieldCovers(t, x, y)) { t.shield.flash = 1; spark(x, y, shieldHex(t.shield), 4, vx, vy); sfx('shield', x, y, 1, t); return; }
@@ -3547,13 +3743,15 @@ const ShipCombat = (() => {
     for (const s of g.shots) {
       if (s.from !== p) { s.x += s.vx * dt; s.y += s.vy * dt; out.push(s); continue; }
       s.life -= dt;
-      const targets = foes('player', p);
-      let hit = null, cover = false;
-      for (let i = 0; i < 2 && !hit && !cover; i++) {
-        s.x += s.vx * dt / 2; s.y += s.vy * dt / 2;
+      const targets = foes('player', p), steps = g.rocks.length ? clamp(Math.ceil(Math.hypot(s.vx, s.vy) * dt / 5), 2, 12) : 2;
+      let hit = null, cover = false, rock = null;
+      for (let i = 0; i < steps && !hit && !cover && !rock; i++) {
+        s.x += s.vx * dt / steps; s.y += s.vy * dt / steps;
         hit = targets.find(t => shieldCovers(t, s.x, s.y) || insideHull(t, s.x, s.y)) || null;
         if (!hit && g.props.length && propAt(s.x, s.y)) cover = true;
+        if (!hit && !cover && g.rocks.length) rock = rockAt(s.x, s.y);
       }
+      if (rock && !s.burst) { rockReport(rock, s.wi, s.x, s.y, s.vx, s.vy, 1); spark(s.x, s.y, '#ffd9a0', 3, -s.vx, -s.vy); continue; }
       if (s.burst && (hit || cover || s.life <= 0)) {
         burst(s, null);
         const t = hit || targets[0], d = t ? Math.hypot(t.x - s.x, t.y - s.y) || 1 : 0, at = t ? rayHit(s.x, s.y, (t.x - s.x) / d, (t.y - s.y) / d, d, t) : null;
@@ -3578,7 +3776,8 @@ const ShipCombat = (() => {
     g.enemy = focus();
     if (p.hull > 0 && !g.ended && !net.gone) fireWeapons(p, playerTarget(), dt);
     else for (const w of p.weapons) { w.beam = null; w.flash = Math.max(0, w.flash - dt * 6); }
-    if (p.hull > 0 && !p.boosting && !gunner) p.cap.hp = Math.min(p.cap.max, p.cap.hp + p.cap.regen * dt);
+    if (p.shield?.charging && !gunner) p.cap.hp = Math.max(0, p.cap.hp - Math.max(8, p.shield.max / CHARGE_TIME) * dt);
+    else if (p.hull > 0 && !p.boosting && !gunner) p.cap.hp = Math.min(p.cap.max, p.cap.hp + p.cap.regen * dt);
     for (const s of g.shots) if (s.from === p && !s.sent) { s.sent = true; net.shots.push([s.wi, r1(s.x - p.x), r1(s.y - p.y), r1(s.vx), r1(s.vy)]); }
     for (const c of [...g.crew, ...g.hostiles]) {
       if (c.hull <= 0) continue;
@@ -3588,6 +3787,7 @@ const ShipCombat = (() => {
     }
     for (const c of [...g.crew, ...g.hostiles]) for (const w of c.weapons || []) w.flash = Math.max(0, w.flash - dt * 6);
     guestShots(dt);
+    if (g.mining) guestMine(dt);
     for (const m of g.missiles) {
       m.x += m.vx * dt; m.y += m.vy * dt;
       if (m.barb) { if (Math.random() < .5) g.particles.push({ x: m.x, y: m.y, vx: rand(-6, 6), vy: rand(-6, 6), life: .3, max: .3, r: 1.2, color: m.color, glow: true }); }
@@ -3604,8 +3804,8 @@ const ShipCombat = (() => {
         const k = !g.paused && p.hull > 0;
         guestSend({ t: 'in', i: [p.input.thrust, p.input.strafe, p.input.turn, p.input.boost ? 1 : 0], a: [r1(g.aim.x), r1(g.aim.y)], d: k && g.pointer.down ? 1 : 0, d2: k && g.pointer.down2 ? 1 : 0, af: g.autofire ? 1 : 0,
           w: p.weapons.map(w => [r3(w.angle), w.beam ? r1(Math.hypot(w.beam.x1 - w.beam.x0, w.beam.y1 - w.beam.y0)) : 0, w.beam?.hit ? 1 : 0, w.starved ? 1 : 0]),
-          c: r1(p.cap.hp), s: net.shots, h: net.hits });
-        net.shots = []; net.hits = [];
+          c: r1(p.cap.hp), s: net.shots, h: net.hits, ...(net.rockHits.length ? { rh: net.rockHits } : {}) });
+        net.shots = []; net.hits = []; net.rockHits = [];
       }
       if ((net.pingT -= dt) <= 0) { net.pingT = 2; guestSend({ t: 'ping', ts: performance.now() }); }
       if (!g.ended) arenaPanel();
@@ -3637,7 +3837,10 @@ const ShipCombat = (() => {
       else if (e[0] === 'f') float(e[1], e[2], e[3], e[4]);
       else if (e[0] === 'w') { const c = net.crafts.get(e[1]); if (c) wreck(c, e[2]); }
       else if (e[0] === 'j' && e[2] === g.player.nid) g.shake = Math.min(1.6, g.shake + e[1]);
+      else if (e[0] === 'd' && g.mining) { dustCloud(e[1], e[2], 1); (g.waves ||= []).push({ x: e[1], y: e[2], t: 0 }); g.shake = Math.max(g.shake, .6); }
+      else if (e[0] === 'o' && e[1] === g.player.nid && g.mining) creditOre(e[2]);
     }
+    if (g.mining) mineApply(m);
     for (const [n, c] of net.crafts) if (!seen.has(n) && c !== g.player) net.crafts.delete(n);
     const all = [...net.crafts.values()];
     g.hostiles = all.filter(c => c.side !== 'player');
@@ -3652,6 +3855,35 @@ const ShipCombat = (() => {
     if (g.arena && g.arena.auto !== Boolean(m.auto)) { g.arena.auto = Boolean(m.auto); g.dom.root.querySelector('[data-sc="waves"]')?.setAttribute('aria-pressed', String(g.arena.auto)); }
     g.pvp = Boolean(m.pvp);
     arenaTally();
+  }
+  function mineApply(m) {
+    const net = g.net, map = net.rockMap;
+    for (const [id, x, y, a, vx, vy, va, material, kind, minerals, richness, hardness, seed, nest, chunks] of m.rk || []) {
+      if (!ROCK[material] || !Array.isArray(chunks)) continue;
+      const parts = chunks.map(([cx, cy, r, hp, hp0, spin, tone, glint, verts]) => ({ x: cx, y: cy, r, hp, hp0, area: hp0, flash: 0, spin, tone, glint: Boolean(glint), verts }));
+      let rock = map.get(id);
+      const state = { rock: true, nid: id, x, y, a, vx, vy, va, material, kind, minerals: minerals || [], richness, hardness, seed, density: ROCK[material].density,
+        nest: nest > 0 ? nest : 0, woke: nest < 0, chunks: parts };
+      if (rock) {
+        // A chunk broke off: what was there shows as grit here.
+        if (parts.length < rock.chunks.length) spark(x, y, ROCK[material].colors[0], 6);
+        Object.assign(rock, state); rock.sprite = null; rock.extN = -1;
+      } else {
+        rock = Object.assign(state, { flash: 0, hull: 1, oreAcc: 0, scanned: false });
+        map.set(id, rock); g.rocks.push(rock);
+      }
+      measure(rock); rock.area0 ??= rock.area; paintRock(rock);
+    }
+    for (const [id, hps] of m.rh || []) {
+      const rock = map.get(id);
+      if (!rock || !Array.isArray(hps)) continue;
+      rock.chunks.forEach((ch, i) => { const hp = Number(hps[i]); if (!Number.isFinite(hp)) return; if (hp < ch.hp - .01) ch.flash = 1; ch.hp = hp; });
+      measure(rock);
+    }
+    for (const [id, x, y, a, vx, vy, va] of m.rp || []) { const rock = map.get(id); if (rock) Object.assign(rock, { x, y, a, vx, vy, va }); }
+    if (m.rx?.length) { for (const id of m.rx) { const rock = map.get(id); if (rock) { rock.gone = true; map.delete(id); } } g.rocks = g.rocks.filter(r => !r.gone); }
+    if (m.or) g.ore = m.or.map(([x, y, mineral]) => ({ x, y, vx: 0, vy: 0, mineral, color: MINERAL_TINT[mineral] || '#ffd27a', t: 1 }));
+    if (m.cg) g.charges = m.cg.map(([x, y, fuse]) => ({ x, y, fuse, beep: fuse, rock: null }));
   }
   function netBuild(rec) {
     try {
@@ -3680,7 +3912,7 @@ const ShipCombat = (() => {
     if (own && rec.h > 0 && c.downed) { c.downed = false; panelDown(); }
     c.hull = rec.h;
     FACINGS.forEach((f, i) => { if (c.armor[f]) c.armor[f].hp = rec.ar[i]; });
-    if (rec.sh && c.shield) { const [hp, up, dir, flash, overload] = rec.sh; Object.assign(c.shield, { hp, up: Boolean(up), dir, flash, overload }); }
+    if (rec.sh && c.shield) { const [hp, up, dir, flash, overload, charging] = rec.sh; Object.assign(c.shield, { hp, up: Boolean(up), dir, flash, overload, charging: Boolean(charging) }); }
     (rec.w || []).forEach((wr, i) => {
       const w = c.weapons?.[i];
       if (!w) return;
@@ -3754,6 +3986,7 @@ const ShipCombat = (() => {
     removeEventListener('blur', g.onBlur);
     document.removeEventListener('visibilitychange', g.onVisibility);
     g.dom.root.remove();
+    document.documentElement.style.overflow = g.overflow || '';
     Sound.stop();
     g = null;
   }
@@ -3797,7 +4030,16 @@ const ShipCombat = (() => {
     ctx.globalAlpha = 1;
     const p = g.player;
     if (g.mining) {
+      if (!g.mining.showcase) ringHaze(ctx, cam);
+      else showcaseLabels(ctx, cam);
       g.rockBudget = 6; drawFrags(ctx); for (const rock of g.rocks) drawRock(ctx, rock, cam);
+      // Blast dust hangs over the rock and slowly thins out.
+      for (const c of g.clouds || []) {
+        const k = Math.min(1, (c.max - c.life) / .35) * Math.min(1, c.life / 3), gr = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, c.r);
+        gr.addColorStop(0, c.color + 'aa'); gr.addColorStop(.55, c.color + '55'); gr.addColorStop(1, c.color + '00');
+        ctx.globalAlpha = .55 * k; ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(c.x, c.y, c.r, 0, TAU); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
       // Pictures of rock that has been out of sight a while are let go.
       if (g.t - (g.spriteSweep || 0) > 2) { g.spriteSweep = g.t; for (const r of g.rocks) if (r.sprite && g.t - (r.sprite.used ?? g.t) > 4) r.sprite = null; }
     }
@@ -3844,6 +4086,10 @@ const ShipCombat = (() => {
   }
   // Rocks are lit from one side in world space, so the light stays put as they turn. Each chunk is drawn on its own,
   // so the seams show, worn chunks darken and crack, and a fresh hit flashes the chunk it struck.
+  function solidPath(ctx, rock, k) {
+    for (const ch of rock.chunks) chunkPath(ctx, ch, k);
+    for (const ch of rock.chunks) { const r = chunkR(ch) * 1.15; ctx.moveTo(ch.x * .78 + r, ch.y * .78); ctx.arc(ch.x * .78, ch.y * .78, r, 0, TAU); }
+  }
   function chunkPath(ctx, ch, k) {
     const n = ch.verts.length, r = chunkR(ch) * k;
     for (let i = 0; i < n; i++) {
@@ -3866,7 +4112,7 @@ const ShipCombat = (() => {
   function rockSprite(rock, k) {
     if (rock.extN !== rock.chunks.length) {
       let ext = 4;
-      for (const ch of rock.chunks) ext = Math.max(ext, Math.hypot(ch.x, ch.y) + chunkR(ch) * (rock.material === 'Dusty' ? 1.35 : 1.1));
+      for (const ch of rock.chunks) ext = Math.max(ext, Math.hypot(ch.x, ch.y) + chunkR(ch) * (rock.material === 'Dusty' ? 1.35 : 1.25));
       rock.ext = ext + 3; rock.extN = rock.chunks.length;
     }
     const size = Math.ceil(rock.ext * 2 * k);
@@ -3886,6 +4132,25 @@ const ShipCombat = (() => {
     paintRockBody(x, rock, (g.dpr || 1) / k, -2.2 - rock.a);
     Object.assign(sp, { sig, k, a: rock.a, ext: size / 2 / k });
     return sp;
+  }
+  // Ring dust: soft drifting haze, thick where the rock is thick, so the band reads as a cloud of grit and not bare space.
+  function ringHaze(ctx, cam) {
+    const m = g.mining, S = 520, half = Math.max(g.w, g.h) / cam.scale / 2 + S;
+    const [light, mid] = ROCK[m.material].colors;
+    const x0 = Math.floor((cam.x - half) / S), x1 = Math.floor((cam.x + half) / S), y0 = Math.floor((cam.y - half) / S), y1 = Math.floor((cam.y + half) / S);
+    let drawn = 0;
+    for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) {
+      if (drawn > 60) return;
+      const r1 = hash01(m.ringId + '/haze/' + i + ',' + j), x = (i + r1) * S, y = (j + hash01(m.ringId + '/hazey/' + i + ',' + j)) * S;
+      const d = Math.min(1.4, fieldDensity(x, y));
+      if (d < .12) continue;
+      drawn++;
+      const drift = g.t * (6 + r1 * 8), px = x + Math.sin(drift * .05 + r1 * 9) * 40, py = y + Math.cos(drift * .04 + r1 * 7) * 30, r = S * (.7 + r1 * .7);
+      const gr = ctx.createRadialGradient(px, py, 0, px, py, r);
+      gr.addColorStop(0, (r1 < .5 ? light : mid) + '48'); gr.addColorStop(.6, (r1 < .5 ? light : mid) + '1c'); gr.addColorStop(1, (r1 < .5 ? light : mid) + '00');
+      ctx.globalAlpha = Math.min(1, .25 + d * .6); ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(px, py, r, 0, TAU); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   }
   function drawRock(ctx, rock, cam) {
     const sx = (rock.x - cam.x) * cam.scale, sy = (rock.y - cam.y) * cam.scale, R = rock.r, pad = R * cam.scale + 20;
@@ -3936,30 +4201,32 @@ const ShipCombat = (() => {
     const fill = ctx.createLinearGradient(lx, ly, -lx, -ly);
     fill.addColorStop(0, light); fill.addColorStop(.5, mid); fill.addColorStop(1, dark);
     ctx.fillStyle = dark; ctx.beginPath();
-    for (const ch of rock.chunks) chunkPath(ctx, ch, 1.08);
+    solidPath(ctx, rock, 1.2);
     ctx.fill();
     ctx.fillStyle = fill; ctx.beginPath();
-    for (const ch of rock.chunks) chunkPath(ctx, ch, 1);
+    solidPath(ctx, rock, 1.13);
     ctx.fill();
     ctx.lineWidth = .9 * px; ctx.strokeStyle = dark;
     const hx = Math.cos(la), hy = Math.sin(la), icy = rock.material === 'Icy', metal = rock.material === 'Metallic';
     // The material's texture over the whole rock.
     ctx.fillStyle = rockPattern(ctx, rock); ctx.beginPath();
-    for (const ch of rock.chunks) chunkPath(ctx, ch, .99);
+    solidPath(ctx, rock, 1.12);
     ctx.fill();
     const tint = rock.minerals[0] && MINERAL_TINT[rock.minerals[0].mineral];
+    // The whole rock bulges as one body: bright toward the light, falling into shadow on the far side.
+    const body = ctx.createRadialGradient(hx * R * .38, hy * R * .38, R * .05, 0, 0, R * 1.1);
+    body.addColorStop(0, icy ? 'rgba(255,255,255,.5)' : metal ? 'rgba(235,242,255,.22)' : 'rgba(255,248,236,.28)');
+    body.addColorStop(.45, 'rgba(255,255,255,0)'); body.addColorStop(.8, metal ? 'rgba(0,0,10,.3)' : 'rgba(0,0,0,.18)'); body.addColorStop(1, metal ? 'rgba(0,0,10,.62)' : 'rgba(0,0,0,.46)');
+    ctx.fillStyle = body; ctx.beginPath();
+    solidPath(ctx, rock, 1.13);
+    ctx.fill();
+    // Ice and metal are glossy: one sharp highlight on the lit shoulder.
+    if (icy || metal) {
+      ctx.globalAlpha = icy ? .5 : .28; ctx.fillStyle = icy ? '#ffffff' : '#eef3ff';
+      ctx.beginPath(); ctx.ellipse(hx * R * .45, hy * R * .45, R * .24, R * .08, Math.atan2(hy, hx) + Math.PI / 2, 0, TAU); ctx.fill();
+      ctx.globalAlpha = 1;
+    }
     for (const ch of rock.chunks) {
-      // Each chunk bulges: bright toward the light, falling into shadow on the far side.
-      const r = chunkR(ch), bulge = ctx.createRadialGradient(ch.x + hx * r * .38, ch.y + hy * r * .38, r * .05, ch.x, ch.y, r * 1.15);
-      bulge.addColorStop(0, icy ? 'rgba(255,255,255,.55)' : metal ? 'rgba(235,242,255,.2)' : 'rgba(255,248,236,.3)');
-      bulge.addColorStop(.42, 'rgba(255,255,255,0)'); bulge.addColorStop(.8, metal ? 'rgba(0,0,10,.28)' : 'rgba(0,0,0,.14)'); bulge.addColorStop(1, metal ? 'rgba(0,0,10,.6)' : 'rgba(0,0,0,.42)');
-      ctx.fillStyle = bulge; ctx.beginPath(); chunkPath(ctx, ch, 1); ctx.fill();
-      // Ice is glossy: a sharp highlight on the lit shoulder.
-      if (icy || metal) {
-        ctx.globalAlpha = icy ? .55 : .3; ctx.fillStyle = icy ? '#ffffff' : '#eef3ff';
-        ctx.beginPath(); ctx.ellipse(ch.x + hx * r * .45, ch.y + hy * r * .45, r * .22, r * .09, Math.atan2(hy, hx) + Math.PI / 2, 0, TAU); ctx.fill();
-        ctx.globalAlpha = 1;
-      }
       // Ore shows as flecks in the mineral's colour: faint until a scan, bright after.
       if (tint) {
         ctx.globalAlpha = rock.scanned ? .95 : .45; ctx.fillStyle = tint;
@@ -3967,7 +4234,6 @@ const ShipCombat = (() => {
         ctx.globalAlpha = 1;
       }
       ctx.beginPath(); chunkPath(ctx, ch, .97);
-      if (ch.tone) { ctx.globalAlpha = Math.abs(ch.tone); ctx.fillStyle = ch.tone > 0 ? light : dark; ctx.fill(); }
       const worn = 1 - ch.hp / ch.hp0;
       if (worn > .04) {
         ctx.globalAlpha = worn * .55; ctx.fillStyle = dark; ctx.fill();
@@ -3981,9 +4247,10 @@ const ShipCombat = (() => {
           ctx.lineTo(ch.x + Math.cos(a + .2) * r * .85, ch.y + Math.sin(a + .2) * r * .85);
         }
         ctx.stroke();
+        // A worn chunk shows its seam, so the damage reads; whole rock shows none.
         ctx.beginPath(); chunkPath(ctx, ch, .97);
+        ctx.globalAlpha = .3; ctx.stroke();
       }
-      ctx.globalAlpha = .3; ctx.stroke();
       ctx.globalAlpha = 1;
     }
   }
@@ -4145,22 +4412,6 @@ const ShipCombat = (() => {
       ctx.restore();
       return;
     }
-    // Plating flashes where a side takes a hit and a stripped side glows hot. The glow is the hull's own silhouette,
-    // clipped to that side, so it follows the art instead of showing as a box.
-    const art = ready(c.img) ? c.img : c.sprite;
-    for (const f of FACINGS) {
-      const plate = c.armor[f], stripped = plate.hp <= 0;
-      if ((!plate.flash && !stripped) || !art) continue;
-      const glow = silhouette(art, stripped ? '#ff5a2a' : '#ffd08a');
-      const r = { front: [-w, -c.L * .5, w * 2, c.L * .3], rear: [-w, c.L * .28, w * 2, c.L * .3],
-        left: [-w, -c.L * .22, w * .82, c.L * .52], right: [w * .18, -c.L * .22, w * .82, c.L * .52] }[f];
-      ctx.save();
-      ctx.beginPath(); ctx.rect(...r); ctx.clip();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = stripped ? .22 + .12 * Math.sin(g.t * 6) : plate.flash * .5;
-      ctx.drawImage(glow, -w / 2, -c.L / 2, w, c.L);
-      ctx.restore();
-    }
     ctx.restore();
     if (!g.ended) for (const weapon of c.weapons) {
       if (weapon.beam) drawBeam(ctx, c, weapon);
@@ -4277,21 +4528,6 @@ const ShipCombat = (() => {
     if (weapon.starved || weapon.dry) { ctx.globalAlpha = .5 + .3 * Math.sin(g.t * 12); disc(ctx, 0, 0, size * .2, '#ff5a2a'); ctx.globalAlpha = 1; }
     ctx.restore();
   }
-  // A flat-colour copy of a hull's art, for hit glows. Made once per art and colour, at a modest resolution.
-  const silhouettes = new WeakMap();
-  function silhouette(art, color) {
-    if (!silhouettes.has(art)) silhouettes.set(art, {});
-    const cache = silhouettes.get(art);
-    let out = cache[color];
-    if (out) return out;
-    const aw = art.naturalWidth || art.width, ah = art.naturalHeight || art.height, k = Math.min(1, 320 / Math.max(aw, ah));
-    out = document.createElement('canvas'); out.width = Math.round(aw * k); out.height = Math.round(ah * k);
-    const x = out.getContext('2d');
-    x.drawImage(art, 0, 0, out.width, out.height);
-    x.globalCompositeOperation = 'source-in'; x.fillStyle = color; x.fillRect(0, 0, out.width, out.height);
-    cache[color] = out;
-    return out;
-  }
   // Alien weapons are living organs: a pulsing node that swells as it readies and flares when it fires.
   function organ(ctx, c, weapon) {
     const p = artPoint(c, weapon.mount[0], weapon.mount[1]), x = p.x - c.x, y = p.y - c.y, color = weapon.gun.color;
@@ -4369,6 +4605,12 @@ const ShipCombat = (() => {
   }
   function hud(ctx, w, h) {
     const p = g.player, e = g.enemy, small = w < 640;
+    // An online mining room keeps its code and pilots in sight at the top.
+    if (g.mining && g.net) {
+      ctx.font = '600 13px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = '#0a1019cc'; ctx.fillRect(w / 2 - 190, 8, 380, 24);
+      ctx.fillStyle = '#ffd59a'; ctx.fillText('Mining room ' + g.net.code + (g.net.down ? ' (reconnecting…)' : '') + ' · ' + pilots().map(c => c.name).join(' · '), w / 2, 25, 370);
+    }
     ctx.font = '600 12px system-ui,sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
     // Player panel
     const pw = small ? 230 : 280, px = 14, py = h - 104 - 18 * Math.max(1, p.weapons.length);
@@ -4381,8 +4623,8 @@ const ShipCombat = (() => {
     if (p.shield) {
       const s = p.shield;
       ctx.fillStyle = s.overload > 0 ? '#ff8a6a' : '#c9d4e4';
-      ctx.fillText(s.overload > 0 ? 'Shield overloaded' : 'Shield ' + (s.up ? 'up' : 'down') + (s.arc < 360 ? ' · ' + s.arc + '° arc' : ''), bx, py + 32);
-      bar(ctx, bx, py + 36, bw, 6, s.hp / s.max, s.up ? shieldHex(s) : '#4a4a62');
+      ctx.fillText(s.overload > 0 ? 'Shield overloaded' : s.charging ? 'Shield charging · down' : 'Shield ' + (s.up ? 'up' : 'down') + (s.arc < 360 ? ' · ' + s.arc + '° arc' : ''), bx, py + 32);
+      bar(ctx, bx, py + 36, bw, 6, s.hp / s.max, s.charging ? '#e8d36a' : s.up ? shieldHex(s) : '#4a4a62');
     } else { ctx.fillStyle = '#7c8799'; ctx.fillText('No shield', bx, py + 32); }
     const cap = p.cap;
     ctx.fillStyle = cap.hp < cap.max * .15 ? '#ff8a6a' : '#c9d4e4';
@@ -4582,7 +4824,10 @@ const ShipCombat = (() => {
       '<option value=""' + (!pick.nest ? ' selected' : '') + '>No nest</option><option value="1"' + (pick.nest ? ' selected' : '') + '>Nest</option></select></label>' +
       choose('pirates', pick.pirates || 'chance', [['none', 'No pirates'], ['chance', 'By visibility'], ['always', 'Pirates come']], 'Pirates') +
       '</div><p class="subtle">' + material + ' rock carries ' + Object.keys(ROCK[material].minerals).join(', ') + '.' + (material !== 'Metallic' ? ' Gnawer nests live in Metallic rings.' : '') + '</p>' +
-      '<div class="actions"><button type="button" class="primary" data-mine-go>Start mining run</button></div>' +
+      '<div class="actions"><button type="button" class="primary" data-mine-go>Start mining run</button><button type="button" data-mine-showcase title="Every rock from every ring material, side by side. Nothing drifts; a rock comes back a few seconds after it is destroyed.">Rock showcase</button></div>' +
+      '<div class="sim-online"><span>Online mining · up to 4 pilots on the same field</span><button type="button" data-mine-net="host">Host a mining room</button>' +
+      '<input type="text" maxlength="4" placeholder="Code" aria-label="Mining room code" data-mine-code autocomplete="off" spellcheck="false"><button type="button" data-mine-net="join">Join</button>' +
+      '<small class="subtle" data-mine-status role="status"></small></div>' +
       '<p class="subtle">Mining kit in the practice loadout: ' + (tools.join(', ') || 'none, so only your guns will chip the rock') + '. ' +
       'Scan rocks to see what they carry, then bite them down. Ice and dust are soft, Rocky rocks vary with their mineral (olivine is hardest), metal is slowest. ' +
       'Mining tools cut fastest and keep the ore; guns waste most of it. Fit the Seismic Charge on a forward mount to shatter rock, and a Prospector in the survey bay to scan everything near you.' +
@@ -4665,6 +4910,18 @@ const ShipCombat = (() => {
       open({ state: simSubject(state, settings().loadout), scene, practice: 'mining',
         mining: { material, kind: pick.kind, nest: pick.nest && material === 'Metallic', planetType: material === 'Icy' ? 'Ice giant' : 'Gas giant',
           pirates: pick.pirates === 'always' ? 'always' : pick.pirates === 'none' ? 0 : .35 } });
+    });
+    const miningPick = () => { const pick = settings().mining, material = pick.kind === 'debris' ? 'Dusty' : pick.material;
+      return { material, kind: pick.kind, nest: pick.nest && material === 'Metallic', planetType: material === 'Icy' ? 'Ice giant' : 'Gas giant',
+        pirates: pick.pirates === 'always' ? 'always' : pick.pirates === 'none' ? 0 : .35 }; };
+    root.querySelector('[data-mine-showcase]')?.addEventListener('click', () => {
+      open({ state: simSubject(state, settings().loadout), scene, practice: 'mining', mining: { material: 'Rocky', kind: 'narrow', nest: false, pirates: 0, showcase: true, planetType: 'Gas giant' } });
+    });
+    root.querySelectorAll('[data-mine-net]').forEach(button => button.onclick = () => {
+      const status = root.querySelector('[data-mine-status]'), code = root.querySelector('[data-mine-code]').value.trim().toUpperCase();
+      if (button.dataset.mineNet === 'host') netConnect(state, scene, null, status, miningPick());
+      else if (/^[A-Z]{4}$/.test(code)) netConnect(state, scene, code, status);
+      else status.textContent = 'Enter the four-letter room code.';
     });
     root.querySelectorAll('[data-sim]').forEach(button => button.onclick = () => {
       const kind = button.dataset.sim;
@@ -4780,7 +5037,10 @@ const ShipCombat = (() => {
     // A combat sound out in the approach, placed relative to the pilot's ship.
     sfx:(name,x,y,k=1)=>{try{Sound.play(name,{x,y,k});}catch{}},
     // The pilot's fitted guns, as the fight would fire them. Mining tools stay off.
-    guns:ship=>(ship.weapons||[]).filter(w=>!w.mining&&!w.gun?.seismic).map(w=>({...w,sound:fireSound(w),cooldown:0})),
+    // They are the ship's own weapons, so the turrets drawn on the hull swing with the aim and flash when they fire.
+    guns:ship=>(ship.weapons||[]).filter(w=>!w.mining&&!w.gun?.seismic).map(w=>Object.assign(w,{sound:fireSound(w),cooldown:0,angle:0,flash:0,beam:null})),
+    // Where a weapon sits on the hull, in the landing world; back moves the point toward the stern (a beam's emitter tip).
+    mount:(ship,w,back=0)=>artPoint(ship,w.mount[0],w.mount[1]-back),
     quiet:()=>{try{Sound.sweep();}catch{}},
   };
   // ---------- Sound lab ----------

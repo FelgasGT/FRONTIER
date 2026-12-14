@@ -115,12 +115,12 @@ const FrontierLanding = (() => {
       for(const t of tunnels.filter(t=>t.side===s).sort((a,b)=>a.y0-b.y0)){pipes.push({x0:CX+s*(SPINE-26),y0:y,x1:CX+s*(SPINE-26),y1:t.y0-14});y=t.y1+14;}
       pipes.push({x0:CX+s*(SPINE-26),y0:y,x1:CX+s*(SPINE-26),y1:wingBottom+60});
     }
-    const W=CX*2,H=spineBottom+620;
+    const W=CX*2,H=spineBottom+1100;
     // The drydock's handling lane is open vacuum between two service arms.
     const decks=dock?rooms.filter(r=>r!==chamber&&r!==entry).map(r=>r.side?
       {...r,x0:r.side>0?CX+370:r.x0,x1:r.side<0?CX-370:r.x1}:r):rooms;
     return {W,H,CX,Y0,decks,features,cyRing,accent,paint,title,name,subtype,spineTop,spineBottom,wingBottom,chamber,entry,footprint,rooms,bays,tanks,arrays,struts,pipes,tunnels,
-      solids:[...footprint,...tanks,...struts],start:[CX,spineBottom+430]};
+      solids:[...footprint,...tanks,...struts],start:[CX,spineBottom+900]};
   }
   const station=buildStation();
 
@@ -154,7 +154,7 @@ const FrontierLanding = (() => {
     },
     hangar:{
       name:'Haven Fuel Depot & Waystation',site:'0:0:0/fuel_depot',start:station.start,station,
-      altitude:52, w:station.W, h:station.H, ceiling:65, scale:SCALE,
+      altitude:38, w:station.W, h:station.H, ceiling:65, scale:SCALE,
       marks:[[INNER_CEIL,'DECK'],[ARRAY_HEIGHT,'ARRAY']],
     }
   };
@@ -1103,11 +1103,16 @@ const FrontierLanding = (() => {
     }
     for(const craft of [...run.ships])moveTransit(run,craft,dt,lane);
     const blocking=run.ships.find(p=>p.inbound?p.travel<p.junction+260:p.travel>=p.junction&&p.travel<p.edge+115);
-    const hold=!!blocking&&!run.inside&&!run.departing&&!run.welcomed;
+    // A ship its patrol has targeted finds the gate shut until it leaves.
+    const sealed=!!run.patrol?.hostile&&!run.inside&&!run.departing;
+    const hold=sealed||!!blocking&&!run.inside&&!run.departing&&!run.welcomed;
     run.inbound=blocking?.inbound;
-    if(hold!==run.hold){
-      run.hold=hold;
-      if(hold){
+    if(hold!==run.hold||sealed!==!!run.sealed){
+      run.hold=hold;run.sealed=sealed;
+      if(sealed){
+        run.cleared=false;
+        say(run,'Gate sealed. '+run.callsign+', you are refused docking. Clear the approach.');
+      }else if(hold){
         run.cleared=false;
         say(run,run.callsign+', hold position. '+(run.inbound?'Inbound':'Outbound')+' traffic at the south gate. Wait for clearance.');
       }else{
@@ -1443,6 +1448,7 @@ const FrontierLanding = (() => {
       box(ctx,150*(progress-1),18,300*progress,3,'#70ffdc');
       ctx.restore();
     }
+    else if(run.sealed)status='GATE SEALED · patrol has you targeted';
     else if(run.hold)status='HOLD · '+(run.inbound?'Inbound':'Outbound')+' gate traffic';
     else if(run.departing)status=!run.lifted?(run.chargingAt==null?'Space · start engines':'Powering up'):!st?'Climb to 55 m or fly clear · '+Math.max(0,Math.ceil(clearanceRemaining(ship,course.pad)))+' m':
       overBay?'Reverse out of bay '+run.assigned:!run.inside?'Fly clear of the gate':

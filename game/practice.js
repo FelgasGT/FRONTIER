@@ -33,7 +33,12 @@ const FlightPractice = (() => {
       const subtype = largeSettlement ? 'core_world' : course.value;
       const [name,category] = F.siteDefinitions[subtype];
       const site = {name:largeSettlement?'Metropolis':name,category,subtype,largeSettlement,id:'practice/'+course.value};
-      FrontierLanding.open(FrontierLanding.courseAt(site,{id:'practice',planets:[]}),pilot(),{departing});
+      // A patrol to practise against: the port takes that faction's colours and its ships fly outside.
+      const patrol = byId('sim-patrol')?.value;
+      if (patrol) site.ownerFaction = patrol;
+      const where = FrontierLanding.courseAt(site,{id:'practice',planets:[]});
+      where.practice = true;
+      FrontierLanding.open(where,pilot(),{departing});
     }
     byId('sim-land').onclick = () => launch(false);
     byId('sim-depart').onclick = () => launch(true);

@@ -63,7 +63,7 @@ const FrontierPatrols = (() => {
   function start(run, { record, callsign, state }) {
     const course = run.course, faction = FACTIONS[course.owner];
     let ids = faction ? faction.ships : [];
-    if (faction?.hired && seeded((course.site || '') + '/patrol-hired-v1') >= faction.hired) ids = [];
+    if (faction?.hired && !course.practice && seeded((course.site || '') + '/patrol-hired-v1') >= faction.hired) ids = [];
     const area = bounds(course);
     const ships = ids.map((id, i) => {
       const def = SHIPS[id], phase = TAU * i / ids.length + seeded((course.site || '') + '/patrol/' + i) * .8;
@@ -77,7 +77,7 @@ const FrontierPatrols = (() => {
     return { course, faction, call: faction?.call || '', ink: faction?.ink || '#c9d4dc', ships, area, record, callsign,
       guns: run.flight.guns?.(ship) || [], bolts: [], blasts: [], t: 0, hull, hullMax: max,
       hostile: record.hostile && ships.length > 0, warned: record.warned ? -99 : null, spotted: false, radio: null,
-      trigger: false, sx: W / 2, sy: H / 2 };
+      trigger: false, trigger2: false, sx: W / 2, sy: H / 2 };
   }
 
   function say(p, text) { p.radio = { text, t: p.t }; p.course && p.lastRun?.flight.cue?.('radio'); }
@@ -96,7 +96,7 @@ const FrontierPatrols = (() => {
     if (p.warned == null) {
       p.warned = p.t; p.record.warned = true;
       say(p, p.call + ': ' + p.callsign + ', cease fire. Weapons are not permitted in ' + p.course.name + ' space. Fire again and we engage.');
-    } else if (p.t - p.warned > 1.6) hostile(p, run, 'You fired after a warning.');
+    } else if (p.t - p.warned > 2) hostile(p, run, 'You fired after a warning.');
   }
 
   function pointer(p, event, canvas) {
@@ -105,30 +105,96 @@ const FrontierPatrols = (() => {
     p.sy = (event.clientY - r.top) * canvas.height / r.height;
     if (event.type === 'pointerdown') { try { canvas.setPointerCapture(event.pointerId); } catch {} canvas.focus({ preventScroll: true }); }
     p.trigger = event.type === 'pointercancel' ? false : Boolean(event.buttons & 1);
+    p.trigger2 = event.type === 'pointercancel' ? false : Boolean(event.buttons & 2);
   }
 
+  const toward = (a, b, max) => a + clamp(wrap(b - a), -max, max);
+  // The nearest live patrol ship, once the patrol is a fair target.
+  function nearestFoe(p, x, y, range) {
+    if (!p.hostile) return null;
+    let best = null, bd = range;
+    for (const s of p.ships) { if (s.dead) continue; const d = Math.hypot(s.x - x, s.y - y); if (d < bd) { bd = d; best = s; } }
+    return best;
+  }
+  // The pilot's guns, by the fight's own rules: group 1 on the left button, group 2 on the right, auto weapons at a
+  // hostile patrol ship in range. Turrets swing to the aim and must line up before they fire, every shot leaves its own
+  // mount, energy guns draw on the capacitor, missile racks launch homing missiles and beams burn while held.
   function fire(p, run, dt) {
-    const ship = run.ship, cam = run.cam, S = cam.scale || 1;
-    const ax = cam.x + p.sx / S, ay = cam.y + p.sy / S, aim = Math.atan2(ay - ship.y, ax - ship.x);
+    const ship = run.ship, cam = run.cam, S = cam.scale || 1, cap = ship.cap;
+    const cursor = { x: cam.x + p.sx / S, y: cam.y + p.sy / S };
     let shot = false;
     for (const w of p.guns) {
-      w.cooldown -= dt;
-      if (!p.trigger || w.cooldown > 0) continue;
-      const gun = w.gun || {};
-      w.cooldown = 1 / (gun.rate || 1);
-      const speed = (gun.speed || 900) * K, reach = (gun.range || 800) * K, dir = w.fixed ? ship.a : aim;
+      const gun = w.gun || {}, base = run.flight.mount?.(ship, w) || { x: ship.x, y: ship.y };
+      w.cooldown -= dt; w.flash = Math.max(0, (w.flash || 0) - dt * 6);
+      const reach = (gun.range || 800) * K, auto = Boolean(w.auto), target = nearestFoe(p, base.x, base.y, reach * 1.6);
+      const aim = auto && target ? target : cursor;
+      const want = wrap(Math.atan2(aim.y - base.y, aim.x - base.x) - ship.a);
+      if (!w.fixed) w.angle = toward(w.angle || 0, want, 5 * dt);
+      const inRange = Boolean(target) && Math.hypot(target.x - base.x, target.y - base.y) < reach;
+      const trigger = auto ? inRange : w.group === 2 ? p.trigger2 : p.trigger;
+      const dir = ship.a + (w.angle || 0);
+      if (gun.beam) { if (beam(p, run, w, trigger, dir, reach, dt)) shot = true; continue; }
+      if (!trigger || w.cooldown > 0) continue;
+      if ((!w.fixed || auto) && Math.abs(wrap(want - (w.angle || 0))) > .14) continue;
+      if (gun.charge && cap) { if (cap.hp < gun.charge) { w.starved = true; continue; } cap.hp -= gun.charge; w.starved = false; }
+      w.cooldown = 1 / (gun.rate || 1); w.flash = 1;
       const dmg = typeof gun.damage === 'function' ? gun.damage(w.power || 10) : 3;
-      const n = gun.pellets || 1;
-      for (let i = 0; i < n; i++) {
-        const a = dir + (Math.random() - .5) * 2 * (gun.spread || .02);
-        p.bolts.push({ x: ship.x + Math.cos(ship.a) * ship.L * .3, y: ship.y + Math.sin(ship.a) * ship.L * .3,
-          vx: Math.cos(a) * speed + ship.vx, vy: Math.sin(a) * speed + ship.vy, life: reach / speed, dmg: dmg / n,
-          color: gun.color || '#78f4ff', width: gun.width || 2.4, length: (gun.length || 14) * K + 6, mine: true });
+      if (gun.missile) {
+        const n = gun.volley || 1, barb = Boolean(gun.volley);
+        for (let i = 0; i < n; i++) {
+          const a = dir + (barb ? (i - (n - 1) / 2) * .28 : 0), v = (barb ? 200 : 120) * K;
+          p.bolts.push({ x: base.x, y: base.y, vx: ship.vx + Math.cos(a) * v, vy: ship.vy + Math.sin(a) * v, a, speed: v, top: (barb ? gun.speed + 220 : 540) * K,
+            turn: barb ? 4.2 : 2.6, target: target || nearestFoe(p, base.x, base.y, 9999), life: barb ? 3.4 : 7, dmg, missile: true, barb,
+            color: gun.color || '#ffd38a', width: barb ? 2.4 : 3.4, length: barb ? 7 : 12, mine: true });
+        }
+        run.flight.cue?.(barb ? 'barbs' : 'missile', .85);
+      } else {
+        const speed = (gun.speed || 900) * K, n = gun.pellets || 1, mx = base.x + Math.cos(dir) * 13 * K, my = base.y + Math.sin(dir) * 13 * K;
+        for (let i = 0; i < n; i++) {
+          const a = dir + (Math.random() - .5) * 2 * (gun.spread || 0);
+          p.bolts.push({ x: mx, y: my, vx: Math.cos(a) * speed + ship.vx, vy: Math.sin(a) * speed + ship.vy, life: reach / speed, dmg,
+            color: gun.color || '#78f4ff', width: gun.width || 2.4, length: (gun.length || 14) * K + 6, mine: true });
+        }
+        run.flight.cue?.(w.sound || 'laser', .85);
       }
-      run.flight.cue?.(w.sound || 'laser', .85);
       shot = true;
     }
     if (shot) shotFired(p, run);
+  }
+  // A beam burns the first thing along its line while the trigger is held and the capacitor lasts.
+  function beam(p, run, w, trigger, dir, reach, dt) {
+    const gun = w.gun, ship = run.ship, cap = ship.cap, tip = run.flight.mount?.(ship, w, .055) || { x: ship.x, y: ship.y };
+    if (!trigger || (cap && cap.hp < (gun.drain || 0) * dt)) { w.starved = trigger; w.beam = null; w.beamAcc = 0; return false; }
+    if (cap) cap.hp -= (gun.drain || 0) * dt;
+    if (!w.beam) run.flight.cue?.('beamOn', .8);
+    const dx = Math.cos(dir), dy = Math.sin(dir), st = p.course.station;
+    let end = reach, hit = null, craft = null, wall = false;
+    for (let d = 0; d < reach; d += 6) {
+      const x = tip.x + dx * d, y = tip.y + dy * d;
+      if (st && st.solids.some(r => x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1)) { end = d; wall = true; break; }
+      hit = p.ships.find(s => !s.dead && inside(x, y, s.x, s.y, s.a, s.L, widthOf(s)));
+      if (hit) { end = d; break; }
+      craft = (run.ships || []).find(c => inside(x, y, c.x, c.y, c.heading ?? -Math.PI / 2, c.h || 80, c.w || 50));
+      if (craft) { end = d; break; }
+    }
+    w.beam = { x0: tip.x, y0: tip.y, x1: tip.x + dx * end, y1: tip.y + dy * end, hit: Boolean(hit || craft || wall), color: gun.color || '#9ff3ff', width: gun.width || 3 };
+    if (hit) {
+      w.beamAcc = (w.beamAcc || 0) + (typeof gun.damage === 'function' ? gun.damage(w.power || 10) : 6) * dt;
+      if ((w.beamTick = (w.beamTick ?? 0) - dt) <= 0) { w.beamTick = .12; damageShip(p, run, hit, w.beamAcc, w.beam.x1, w.beam.y1); w.beamAcc = 0; }
+    } else if (craft) hostile(p, run, 'You fired on port traffic.');
+    return true;
+  }
+  function damageShip(p, run, hit, dmg, x, y) {
+    hit.hp -= dmg; hit.flash = 1;
+    p.blasts.push({ x, y, t: 0, r: 12, spark: true });
+    run.flight.sfx?.('armor', x, y, .7);
+    hostile(p, run, 'You fired on a patrol ship.');
+    if (hit.hp <= 0 && !hit.dead) {
+      hit.dead = true;
+      p.blasts.push({ x: hit.x, y: hit.y, t: 0, r: hit.L * .7 });
+      run.flight.sfx?.('boom', hit.x, hit.y, .9);
+      if (!p.ships.some(s => !s.dead)) say(p, 'The last ' + p.call.toLowerCase() + ' ship is down.');
+    }
   }
 
   function fly(p, run, s, dt) {
@@ -192,22 +258,21 @@ const FrontierPatrols = (() => {
   function bolts(p, run, dt) {
     const ship = run.ship, st = p.course.station, safe = sheltered(run), shipW = run.flight.width(ship);
     for (const b of p.bolts) {
+      if (b.missile) {
+        // A missile turns onto its target and speeds up, like the fight's.
+        if (b.target && !b.target.dead) b.a = toward(b.a, Math.atan2(b.target.y - b.y, b.target.x - b.x), b.turn * dt);
+        b.speed = Math.min(b.top, b.speed + 420 * K * dt);
+        b.vx = b.vx * (1 - dt * 3) + Math.cos(b.a) * b.speed * dt * 3; b.vy = b.vy * (1 - dt * 3) + Math.sin(b.a) * b.speed * dt * 3;
+      }
       b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
-      if (b.life <= 0) continue;
+      if (b.life <= 0) { if (b.missile && !b.barb) p.blasts.push({ x: b.x, y: b.y, t: 0, r: 16 }); continue; }
       if (st && st.solids.some(r => b.x >= r.x0 && b.x <= r.x1 && b.y >= r.y0 && b.y <= r.y1)) { b.life = 0; p.blasts.push({ x: b.x, y: b.y, t: 0, r: 10, spark: true }); continue; }
       if (b.mine) {
         const hit = p.ships.find(s => !s.dead && inside(b.x, b.y, s.x, s.y, s.a, s.L, widthOf(s)));
         if (hit) {
-          b.life = 0; hit.hp -= b.dmg; hit.flash = 1;
-          p.blasts.push({ x: b.x, y: b.y, t: 0, r: 12, spark: true });
-          run.flight.sfx?.('armor', b.x, b.y, .7);
-          hostile(p, run, 'You fired on a patrol ship.');
-          if (hit.hp <= 0) {
-            hit.dead = true;
-            p.blasts.push({ x: hit.x, y: hit.y, t: 0, r: hit.L * .7 });
-            run.flight.sfx?.('boom', hit.x, hit.y, .9);
-            if (!p.ships.some(s => !s.dead)) say(p, 'The last ' + p.call.toLowerCase() + ' ship is down.');
-          }
+          b.life = 0;
+          if (b.missile && !b.barb) { p.blasts.push({ x: b.x, y: b.y, t: 0, r: 22 }); run.flight.sfx?.('boom', b.x, b.y, .5); }
+          damageShip(p, run, hit, b.dmg, b.x, b.y);
           continue;
         }
         const craft = (run.ships || []).find(c => inside(b.x, b.y, c.x, c.y, c.heading ?? -Math.PI / 2, c.h || 80, c.w || 50));
@@ -236,7 +301,10 @@ const FrontierPatrols = (() => {
     if (!dt) return '';
     p.t += dt;
     const safe = sheltered(run);
+    const cap = run.ship.cap;
+    if (cap) cap.hp = Math.min(cap.max, cap.hp + (cap.regen || 0) * dt);
     if (!safe && !run.outcome && p.guns.length) fire(p, run, dt);
+    else for (const w of p.guns) { w.beam = null; w.flash = Math.max(0, (w.flash || 0) - dt * 6); }
     for (const s of p.ships) if (!s.dead) fly(p, run, s, dt);
     bolts(p, run, dt);
     if (p.hostile && !safe && !p.spotted && p.ships.some(s => !s.dead)) {
@@ -281,6 +349,16 @@ const FrontierPatrols = (() => {
       }
     }
     ctx.lineCap = 'round';
+    for (const w of p.guns) {
+      const bm = w.beam;
+      if (!bm) continue;
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = bm.color; ctx.shadowColor = bm.color; ctx.shadowBlur = 12;
+      ctx.globalAlpha = .35; ctx.lineWidth = bm.width * 3; ctx.beginPath(); ctx.moveTo(bm.x0, bm.y0); ctx.lineTo(bm.x1, bm.y1); ctx.stroke();
+      ctx.globalAlpha = 1; ctx.lineWidth = bm.width; ctx.strokeStyle = '#f4ffff'; ctx.beginPath(); ctx.moveTo(bm.x0, bm.y0); ctx.lineTo(bm.x1, bm.y1); ctx.stroke();
+      if (bm.hit) { ctx.fillStyle = bm.color; ctx.beginPath(); ctx.arc(bm.x1, bm.y1, bm.width * 2 + Math.random() * 3, 0, TAU); ctx.fill(); }
+      ctx.globalCompositeOperation = 'source-over'; ctx.shadowBlur = 0;
+    }
     for (const b of p.bolts) {
       const v = Math.hypot(b.vx, b.vy) || 1;
       ctx.strokeStyle = b.color; ctx.lineWidth = b.width; ctx.shadowColor = b.color; ctx.shadowBlur = 8;
@@ -309,7 +387,7 @@ const FrontierPatrols = (() => {
     ctx.strokeStyle = p.hostile ? '#ff5a4acc' : '#587180'; ctx.lineWidth = 1.5; ctx.strokeRect(x + .5, y + .5, w - 1, h - 1);
     ctx.font = '700 11px monospace';
     ctx.fillStyle = safe ? '#8da1ad' : p.guns.length ? '#9bffe5' : '#8da1ad';
-    ctx.fillText(!p.guns.length ? 'NO WEAPONS FITTED' : safe ? 'WEAPONS LOCKED' + (run.inside ? ' · INSIDE' : ' · ON PAD') : 'WEAPONS ARMED · MOUSE', x + 10, y + 18, w - 20);
+    ctx.fillText(!p.guns.length ? 'NO WEAPONS FITTED' : safe ? 'WEAPONS LOCKED' + (run.inside ? ' · INSIDE' : ' · ON PAD') : 'WEAPONS ARMED · L/R MOUSE', x + 10, y + 18, w - 20);
     ctx.fillStyle = p.hostile ? '#ff8a7a' : p.warned != null ? '#ffd38a' : p.ink;
     ctx.fillText(!p.ships.length ? 'NO PATROL' : !alive ? 'PATROL DOWN' : (p.call.toUpperCase() + ' ×' + alive + ' · ' +
       (p.hostile ? 'HOSTILE' : p.warned != null ? 'WARNED' : 'WATCHING')), x + 10, y + 36, w - 20);
@@ -317,6 +395,8 @@ const FrontierPatrols = (() => {
     ctx.fillStyle = '#1d2a33'; ctx.fillRect(x + 10, y + 46, w - 80, 8);
     ctx.fillStyle = k > .5 ? '#7fe0a0' : k > .25 ? '#ffd38a' : '#ff6a5a'; ctx.fillRect(x + 10, y + 46, (w - 80) * k, 8);
     ctx.fillStyle = '#c9d4dc'; ctx.fillText('HULL ' + Math.ceil(p.hull), x + w - 62, y + 54);
+    const cap = run.ship.cap;
+    if (cap) { ctx.fillStyle = '#1d2a33'; ctx.fillRect(x + 10, y + 57, w - 80, 4); ctx.fillStyle = '#e8d36a'; ctx.fillRect(x + 10, y + 57, (w - 80) * clamp(cap.hp / cap.max, 0, 1), 4); }
     const r = p.radio;
     if (r) {
       const age = p.t - r.t, fade = clamp((9 - age) / 1.2, 0, 1);
