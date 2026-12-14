@@ -1478,6 +1478,7 @@ dialog.orbital-photo::backdrop { background:#03060e; }
   position:absolute; z-index:4; top:.65rem; right:.7rem;
   width:1.9rem; height:1.7rem; color:#d5e7ee; background:#0b1524cc;
 }
+.system-art > .orbital-photo-open:disabled { opacity:.35; cursor:default; }
 .cockpit-system-label {
   display:flex; flex-direction:column; justify-content:center; align-items:center;
   gap:.07rem; padding-inline:.23rem 1.15rem;

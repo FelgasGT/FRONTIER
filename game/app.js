@@ -2305,7 +2305,8 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
   const settled=new Set(sites.filter(site=>site.body&&site.category!=='space_station').map(site=>site.body));
   const house='<span class="orbital-home-symbol" aria-hidden="true">⌂</span>';
   const canvas='<div class="system-art"><canvas id="system-art" role="img" aria-label="Orbital view"></canvas>'+
-    (surveyed?'<button type="button" class="orbital-photo-open" data-photo-open title="Orbital photo" aria-label="Orbital photo"></button>':'')+
+    // The camera keeps its slot before a survey (disabled) so the notification bar beside it does not shift.
+    '<button type="button" class="orbital-photo-open" data-photo-open'+(surveyed?' title="Orbital photo"':' disabled title="Survey the system to take an orbital photo"')+' aria-label="Orbital photo"></button>'+
     (orbitalMenus?orbitalMenusMarkup(star,sites,signals,hasFaint):'')+'</div>';
   if(!surveyed){
     if(collection)return collectionView(systemReadout());
@@ -6754,6 +6755,7 @@ function renderChart() {
       return;
     }
     if(event.target.closest('[data-photo-open]')){
+      if(event.target.closest('[data-photo-open]').disabled)return;
       orbitalPhoto={id:star.id,focus:orbitalFocus};
       renderChart();
       return;

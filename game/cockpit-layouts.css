@@ -353,7 +353,11 @@ html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art > .orbit
   border: 1.5px solid currentColor;
   box-shadow: 0 -7.5px 0 -2px currentColor;
 }
-html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art > .orbital-photo-open:hover,
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art > .orbital-photo-open:disabled {
+  opacity: .35;
+  cursor: default;
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art > .orbital-photo-open:not(:disabled):hover,
 html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .system-art > .orbital-photo-open:focus-visible {
   border-color: var(--pan-accent);
   background: var(--pan-key-ready-bg);
