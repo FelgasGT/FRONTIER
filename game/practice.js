@@ -72,6 +72,7 @@ const FlightPractice = (() => {
         byId(item.dataset.practice).hidden = item !== tab;
       }
       if (!events.hidden && !events.hasAttribute('src')) events.src = 'event-simulator.html?embedded';
+      if (tab.dataset.practice === 'sound-practice') ShipCombat.renderSoundLab(byId('sound-practice'));
     };
   }
   return {install,pilot};

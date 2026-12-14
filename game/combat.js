@@ -163,6 +163,37 @@ const ShipCombat = (() => {
   const Sound = (() => {
     let ctx = null, out = null, verb = null, shaper = null, voices = 0, tick = 0, listening = false;
     const buf = {}, gate = new Map(), held = new Map(), ear = { x: 0, y: 0, scale: 1, half: 640 };
+    // Sound lab tweaks. BAKED ships to every player; the lab's own edits live in this browser and win over it.
+    // A tweak: vol, pitch (semitones), stretch (length), tone and noise levels, bass and treble (dB), drive (0-1), wet
+    // (reverb), and per-layer {off, v, pitch} keyed by layer number.
+    const BAKED = {};
+    const TWEAK_KEY = 'frontier.sound.tweaks.1';
+    let local = {}, mod = null;
+    try { local = JSON.parse(localStorage.getItem(TWEAK_KEY) || '{}') || {}; } catch {}
+    const tweakOf = name => local[name] || BAKED[name] || null;
+    const semis = s => 2 ** ((s || 0) / 12);
+    // While a recipe builds, each tone or noise call is a layer: consecutive calls of the same kind are one layer.
+    function modFor(tw, t0, log) {
+      const base = semis(tw.pitch), s = tw.stretch || 1;
+      let n = -1, last = '';
+      return { layer(cls, a1, a2, f0, f1, t, d, peak) {
+        const sig = cls + '/' + a1 + '/' + a2;
+        if (sig !== last) { n++; last = sig; }
+        if (log) { const e = log[n]; if (e) e.count++; else log[n] = { cls, wave: a1, filter: a2, f0, f1, at: t - t0, d, peak, count: 1 }; }
+        const L = tw.layers?.[n];
+        if (L?.off) return null;
+        return { p: base * semis(L?.pitch), s, v: (cls === 'tone' ? tw.tone ?? 1 : tw.noise ?? 1) * (L?.v ?? 1), t: t0 + (t - t0) * s };
+      } };
+    }
+    // Bass, treble and drive over a whole sound.
+    function colour(dest, tw) {
+      let head = dest;
+      for (const [type, f, gain] of [['highshelf', 3200, tw.treble], ['lowshelf', 220, tw.bass]]) {
+        if (!gain) continue;
+        const q = ctx.createBiquadFilter(); q.type = type; q.frequency.value = f; q.gain.value = gain; q.connect(head); head = q;
+      }
+      return tw.drive > 0 ? grit(head, 1 + tw.drive * 9) : head;
+    }
     const allowed = () => { try { return localStorage.getItem('frontier.audio.enabled') !== 'false'; } catch { return true; } };
     const jitter = () => 1 + (Math.random() - .5) * .08;
     function init() {
@@ -221,6 +252,11 @@ const ShipCombat = (() => {
     function env(p, t, a, d, peak) { p.setValueAtTime(.0001, t); p.exponentialRampToValueAtTime(Math.max(.0002, peak), t + a); p.exponentialRampToValueAtTime(.0001, t + Math.max(d, a + .005)); }
     // A pitched partial gliding f0→f1, rising over `a` seconds and dying away by `d`.
     function osc(dest, type, f0, f1, t, d, peak, a = .003) {
+      if (mod) {
+        const m = mod.layer('tone', type, '', f0, f1, t, d, peak);
+        if (!m) return;
+        f0 = Math.min(18000, f0 * m.p); f1 = Math.min(18000, f1 * m.p); t = m.t; d *= m.s; a *= m.s; peak *= m.v;
+      }
       const o = ctx.createOscillator(), e = ctx.createGain();
       o.type = type; o.frequency.setValueAtTime(f0, t);
       if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(10, f1), t + d);
@@ -229,6 +265,11 @@ const ShipCombat = (() => {
     }
     // Filtered noise (white, pink or brown), the filter sweeping f0→f1.
     function hiss(dest, kind, type, f0, f1, q, t, d, peak, a = .002) {
+      if (mod) {
+        const m = mod.layer('noise', kind, type, f0, f1, t, d, peak);
+        if (!m) return;
+        f0 = Math.min(19000, f0 * m.p); f1 = Math.min(19000, f1 * m.p); t = m.t; d *= m.s; a *= m.s; peak *= m.v;
+      }
       const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), e = ctx.createGain();
       s.buffer = buf[kind]; s.loop = true;
       f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t);
@@ -461,7 +502,8 @@ const ShipCombat = (() => {
       const now = ctx.currentTime, key = name + (o.own ? '*' : '');
       if (now - (gate.get(key) ?? -9) < r.gap) return;
       gate.set(key, now);
-      const k = o.k ?? 1, dur = typeof r.dur === 'function' ? r.dur(k) : r.dur;
+      const tw = o.raw ? null : tweakOf(name);
+      const k = o.k ?? 1, dur = (typeof r.dur === 'function' ? r.dur(k) : r.dur) * (tw?.stretch || 1);
       const hit=o.own&&['shield','armor','hull','crunch'].includes(name);
       if(hit&&g?.player&&Number.isFinite(o.x)){
         const p=g.player,side=(o.y-p.y)*Math.cos(p.a)-(o.x-p.x)*Math.sin(p.a);
@@ -469,7 +511,8 @@ const ShipCombat = (() => {
       }
       if(r.channel)o.channel=r.channel;
       if(name==='boost'||name==='boostOut')o.channel='engine';
-      const v = voice({ ...o, v: (o.v ?? 1) * (r.gain || 1) * (r.level ? r.level(k, o.own) : 1) * (r.fire && !o.own ? .6 : 1) }, dur, r.wet);
+      const v = voice({ ...o, v: (o.v ?? 1) * (r.gain || 1) * (r.level ? r.level(k, o.own) : 1) * (r.fire && !o.own ? .6 : 1) * (tw?.vol ?? 1) }, dur,
+        tw ? (r.wet ?? .25) * (tw.wet ?? 1) : r.wet);
       if(!v)return;
       const t=now+.004;
       let dest=v;
@@ -489,8 +532,31 @@ const ShipCombat = (() => {
         hiss(v,'pink','bandpass',3300,740,2,t+.035,.24,heat*.13);
       }
       if(hit)osc(v,'sine',name==='shield'?126:93,39,t,.45,.25,.012);
-      r.make(dest,t,k,o);
+      if (!tw) { r.make(dest, t, k, o); return; }
+      mod = modFor(tw, t, null);
+      try { r.make(colour(dest, tw), t, k, o); } finally { mod = null; }
     }
+    // The layers a recipe builds, for the sound lab: a dry run into a throwaway offline context.
+    function layers(name, k = 1, own = false) {
+      const r = RECIPES[name], real = ctx, log = [];
+      if (!r || typeof OfflineAudioContext === 'undefined') return log;
+      try {
+        ctx = new OfflineAudioContext(1, 4410, 44100);
+        for (const kind of ['white', 'pink', 'brown']) if (!buf[kind]) buf[kind] = noiseBuffer(kind, .1);
+        if (!shaper) shaper = new Float32Array(1024).map((_, i) => Math.tanh(2.5 * (i / 1023 * 2 - 1)) / Math.tanh(2.5));
+        mod = modFor({}, 0, log);
+        r.make(ctx.destination, 0, k, { own });
+      } catch {} finally { mod = null; ctx = real; }
+      return log;
+    }
+    const tweaks = {
+      get: name => structuredClone(tweakOf(name) || {}),
+      set(name, tw) { if (tw) local[name] = tw; else delete local[name]; try { localStorage.setItem(TWEAK_KEY, JSON.stringify(local)); } catch {} },
+      clear() { local = {}; try { localStorage.removeItem(TWEAK_KEY); } catch {} },
+      edited: name => Boolean(local[name]),
+      all: () => structuredClone({ ...BAKED, ...local }),
+      names: () => Object.keys(RECIPES),
+    };
 
     // Held voices. `chain` is a held voice's own level and pan, eased from frame to frame.
     function chain(wet,channel='combat') {
@@ -613,7 +679,7 @@ const ShipCombat = (() => {
       for(const r of Object.values(RECIPES)){r.heat=0;r.last=0;}
       ctx.close().catch(() => {}); ctx = null;
     }
-    return { init, play, hold, sweep, listen, place, tone, noise, stop };
+    return { init, play, hold, sweep, listen, place, tone, noise, stop, layers, tweaks };
   })();
 
   // ---------- Art ----------
@@ -4717,5 +4783,147 @@ const ShipCombat = (() => {
     guns:ship=>(ship.weapons||[]).filter(w=>!w.mining&&!w.gun?.seismic).map(w=>({...w,sound:fireSound(w),cooldown:0})),
     quiet:()=>{try{Sound.sweep();}catch{}},
   };
-  return { open, close, partyFight, renderPractice, landingFlight, mineralIconURL, get active() { return Boolean(g); }, get session() { return g; } };
+  // ---------- Sound lab ----------
+  // Every combat sound with live controls. Edits apply to this browser at once; Copy settings hands them over to be
+  // baked into BAKED for every player.
+  const LAB_GROUPS = [
+    ['Weapons', [['laser', 'Pulse laser'], ['cannon', 'Autocannon'], ['rail', 'Rail cannon'], ['scatter', 'Flak scattergun'], ['disrupt', 'Disruptor'],
+      ['missile', 'Missile launch'], ['ram', 'Chain Bumper'], ['beamOn', 'Beam ignition'], ['mine', 'Mining laser']]],
+    ['Alien weapons', [['acid', 'Bile spitter'], ['spore', 'Spore mortar'], ['barbs', 'Barb swarm']]],
+    ['Hits', [['shield', 'Shield hit'], ['armor', 'Armor hit'], ['hull', 'Hull hit'], ['crunch', 'Ramming'], ['overload', 'Shield collapse'],
+      ['shieldUp', 'Shields up'], ['shieldDown', 'Shields down']]],
+    ['Explosions & drive', [['boom', 'Explosion'], ['boost', 'Boost'], ['boostOut', 'Boost sputter']]],
+    ['Comms', [['radio', 'Radio blip'], ['fault', 'System fault']]],
+  ];
+  const LAB_SIZE = { laser: [0, 2, 1, 'Grade'], boom: [.2, 2.2, .1, 'Size'] };
+  const LAB_SLIDERS = [
+    ['vol', 'Volume', 0, 3, .05, 1, v => Math.round(v * 100) + '%'],
+    ['pitch', 'Pitch', -24, 24, .5, 0, v => (v > 0 ? '+' : '') + v + ' st'],
+    ['stretch', 'Length', .25, 3, .05, 1, v => '×' + v.toFixed(2)],
+    ['tone', 'Tone layers', 0, 3, .05, 1, v => Math.round(v * 100) + '%'],
+    ['noise', 'Noise layers', 0, 3, .05, 1, v => Math.round(v * 100) + '%'],
+    ['bass', 'Bass', -18, 18, .5, 0, v => (v > 0 ? '+' : '') + v + ' dB'],
+    ['treble', 'Treble', -18, 18, .5, 0, v => (v > 0 ? '+' : '') + v + ' dB'],
+    ['drive', 'Drive', 0, 1, .02, 0, v => Math.round(v * 100) + '%'],
+    ['wet', 'Reverb', 0, 3, .05, 1, v => Math.round(v * 100) + '%'],
+  ];
+  const lab = { pick: 'laser', k: {}, own: true };
+  // Only what differs from neutral, so the copied settings stay short.
+  function labTrim(tw) {
+    const out = {};
+    for (const [key, , , , , neutral] of LAB_SLIDERS) if (tw[key] != null && Math.abs(tw[key] - neutral) > 1e-6) out[key] = tw[key];
+    const layers = {};
+    for (const [i, L] of Object.entries(tw.layers || {})) {
+      const l = {};
+      if (L.off) l.off = true;
+      if (L.v != null && Math.abs(L.v - 1) > 1e-6) l.v = L.v;
+      if (L.pitch) l.pitch = L.pitch;
+      if (Object.keys(l).length) layers[i] = l;
+    }
+    if (Object.keys(layers).length) out.layers = layers;
+    return Object.keys(out).length ? out : null;
+  }
+  const labHz = f => f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 0 : 1) + ' kHz' : Math.round(f) + ' Hz';
+  function labLayerName(L) {
+    const sweep = Math.abs(L.f0 - L.f1) / L.f0 < .03 ? labHz(L.f0) : labHz(L.f0) + ' → ' + labHz(L.f1);
+    return (L.cls === 'tone' ? L.wave + ' tone' : L.wave + ' noise · ' + L.filter) + ' · ' + sweep +
+      ' · ' + Math.round(L.d * 1000) + ' ms' + (L.at > .001 ? ' · at ' + Math.round(L.at * 1000) + ' ms' : '') + (L.count > 1 ? ' · ×' + L.count : '');
+  }
+  function renderSoundLab(root) {
+    if (!root) return;
+    if (!document.getElementById('sound-lab-style')) {
+      const css = document.createElement('style'); css.id = 'sound-lab-style';
+      css.textContent = '#sound-practice{border:1px solid var(--border,#3c4650);background:var(--pan-crt,#0b1218);border-radius:.5rem;padding:1.1rem}' +
+        '.sound-lab{display:grid;grid-template-columns:minmax(150px,200px) minmax(0,1fr);gap:1.2rem}' +
+        '.sound-lab nav h4{margin:.8rem 0 .3rem;font-size:.7rem;letter-spacing:.1em;text-transform:uppercase;opacity:.7}' +
+        '.sound-lab nav button{display:block;width:100%;text-align:left;margin:0 0 3px;padding:.35rem .55rem}' +
+        '.sound-lab nav button[aria-pressed=true]{border-color:var(--amber,#d1a96a);color:var(--amber,#d1a96a)}' +
+        '.sound-lab nav button i{float:right;font-style:normal;color:var(--amber,#d1a96a)}' +
+        '.sl-play{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.6rem 0 1rem}' +
+        '.sl-sliders{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:.35rem 1.2rem}' +
+        '.sl-sliders label,.sl-layer{display:grid;grid-template-columns:7.5rem minmax(0,1fr) 4.2rem;gap:.5rem;align-items:center;font-size:.82rem}' +
+        '.sl-sliders output,.sl-layer output{text-align:right;font-variant-numeric:tabular-nums;opacity:.85}' +
+        '.sl-layers{display:grid;gap:.45rem;margin-top:.4rem}' +
+        '.sl-layer{grid-template-columns:minmax(0,1fr) 7rem 3.4rem 7rem 3.6rem;padding:.35rem .5rem;border:1px solid #ffffff1a;border-radius:.35rem}' +
+        '.sl-layer.off{opacity:.45}.sl-layer span{display:flex;gap:.45rem;align-items:center;min-width:0}' +
+        '.sl-layer small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+        '.sound-lab textarea{width:100%;min-height:7rem;font:12px/1.35 monospace;margin-top:.5rem}' +
+        '@media (max-width:760px){.sound-lab{grid-template-columns:1fr}.sl-layer{grid-template-columns:1fr 1fr}}';
+      document.head.append(css);
+    }
+    const name = lab.pick, label = LAB_GROUPS.flatMap(([, list]) => list).find(([id]) => id === name)?.[1] || name;
+    const tw = Sound.tweaks.get(name), size = LAB_SIZE[name], k = lab.k[name] ?? 1;
+    const layerList = Sound.layers(name, k, lab.own);
+    const slider = (key, text, min, max, step, value, show, attrs = '') => '<input type="range" min="' + min + '" max="' + max + '" step="' + step +
+      '" value="' + value + '" ' + attrs + ' aria-label="' + text + '"><output>' + show(Number(value)) + '</output>';
+    const nav = LAB_GROUPS.map(([group, list]) => '<h4>' + group + '</h4>' + list.map(([id, text]) =>
+      '<button type="button" data-sl-pick="' + id + '" aria-pressed="' + (id === name) + '">' + text + (Sound.tweaks.edited(id) ? '<i title="Edited">●</i>' : '') + '</button>').join('')).join('');
+    const sliders = LAB_SLIDERS.map(([key, text, min, max, step, neutral, show]) =>
+      '<label><span>' + text + '</span>' + slider(key, text, min, max, step, tw[key] ?? neutral, show, 'data-sl="' + key + '"') + '</label>').join('');
+    const pct = v => Math.round(v * 100) + '%', st = v => (v > 0 ? '+' : '') + v + ' st';
+    const layers = layerList.map((L, i) => {
+      const t = tw.layers?.[i] || {};
+      return '<div class="sl-layer' + (t.off ? ' off' : '') + '"><span><input type="checkbox" data-sl-on="' + i + '"' + (t.off ? '' : ' checked') +
+        ' aria-label="Layer ' + (i + 1) + ' on"><small title="' + labLayerName(L) + '">' + (i + 1) + '. ' + labLayerName(L) + '</small></span>' +
+        slider('v', 'Layer ' + (i + 1) + ' level', 0, 3, .05, t.v ?? 1, pct, 'data-sl-v="' + i + '"') +
+        slider('p', 'Layer ' + (i + 1) + ' pitch', -24, 24, .5, t.pitch ?? 0, st, 'data-sl-p="' + i + '"') + '</div>';
+    }).join('');
+    root.innerHTML = '<div class="sound-lab"><nav aria-label="Combat sounds">' + nav + '</nav><section>' +
+      '<h3 style="margin:0">' + label + '</h3><p class="subtle" style="margin:.25rem 0 0">Changes play back as you let go of a slider and apply to your own game right away. ' +
+      'Use Copy settings and send them over to make them the sound for everyone.</p>' +
+      '<div class="sl-play"><button type="button" class="primary" data-sl-play>▶ Play</button><button type="button" data-sl-play="raw">Original</button>' +
+      '<button type="button" data-sl-play="burst">Rapid ×4</button>' +
+      (size ? '<label style="display:flex;gap:.4rem;align-items:center">' + size[3] + ' ' + slider('k', size[3], size[0], size[1], size[2], k, v => String(v), 'data-sl-k') + '</label>' : '') +
+      '<label style="display:flex;gap:.35rem;align-items:center"><input type="checkbox" data-sl-own' + (lab.own ? ' checked' : '') + '> On my ship</label></div>' +
+      '<div class="sl-sliders">' + sliders + '</div>' +
+      '<h4 style="margin:1.1rem 0 0">Layers</h4><p class="subtle" style="margin:.2rem 0 0">The parts this sound is built from, in the order they play. Untick one to mute it.</p>' +
+      '<div class="sl-layers">' + (layers || '<p class="subtle">No layers.</p>') + '</div>' +
+      '<div class="actions" style="margin-top:1rem"><button type="button" data-sl-reset>Reset this sound</button><button type="button" data-sl-reset="all">Reset all sounds</button>' +
+      '<button type="button" data-sl-copy>Copy settings</button></div><textarea readonly hidden aria-label="Sound settings"></textarea></section></div>';
+    const play = mode => {
+      Sound.init();
+      const one = () => Sound.play(name, { k: lab.k[name] ?? 1, own: lab.own, raw: mode === 'raw', at: { level: 1, pan: 0 } });
+      if (mode === 'burst') for (let i = 0; i < 4; i++) setTimeout(one, i * 140); else one();
+    };
+    const edit = change => {
+      const next = Sound.tweaks.get(name);
+      change(next);
+      Sound.tweaks.set(name, labTrim(next));
+    };
+    root.querySelectorAll('[data-sl-pick]').forEach(b => b.onclick = () => { lab.pick = b.dataset.slPick; renderSoundLab(root); play(); });
+    root.querySelectorAll('[data-sl-play]').forEach(b => b.onclick = () => play(b.dataset.slPlay));
+    root.querySelectorAll('input[type=range]').forEach(input => {
+      const out = input.nextElementSibling, spec = LAB_SLIDERS.find(([key]) => key === input.dataset.sl);
+      const show = spec ? spec[6] : input.dataset.slV ? pct : input.dataset.slP ? st : String;
+      input.oninput = () => { out.textContent = show(Number(input.value)); };
+      input.onchange = () => {
+        const v = Number(input.value), d = input.dataset;
+        if (d.slK !== undefined) lab.k[name] = v;
+        else edit(tw => {
+          if (d.sl) tw[d.sl] = v;
+          const i = d.slV ?? d.slP;
+          if (i !== undefined) { tw.layers = tw.layers || {}; tw.layers[i] = { ...(tw.layers[i] || {}), [d.slV !== undefined ? 'v' : 'pitch']: v }; }
+        });
+        if (d.slK !== undefined) renderSoundLab(root); else root.querySelector('[data-sl-pick="' + name + '"]').innerHTML = label + (Sound.tweaks.edited(name) ? '<i title="Edited">●</i>' : '');
+        play();
+      };
+    });
+    root.querySelectorAll('[data-sl-on]').forEach(box => box.onchange = () => {
+      edit(tw => { tw.layers = tw.layers || {}; tw.layers[box.dataset.slOn] = { ...(tw.layers[box.dataset.slOn] || {}), off: !box.checked }; });
+      renderSoundLab(root); play();
+    });
+    root.querySelector('[data-sl-own]').onchange = e => { lab.own = e.target.checked; renderSoundLab(root); play(); };
+    root.querySelectorAll('[data-sl-reset]').forEach(b => b.onclick = () => {
+      if (b.dataset.slReset === 'all') { if (!confirm('Reset every sound to the shipped version?')) return; Sound.tweaks.clear(); }
+      else Sound.tweaks.set(name, null);
+      renderSoundLab(root);
+    });
+    root.querySelector('[data-sl-copy]').onclick = () => {
+      const all = Sound.tweaks.all(), text = JSON.stringify(Object.fromEntries(Object.entries(all).filter(([, v]) => v)), null, 1), area = root.querySelector('textarea');
+      area.hidden = false; area.value = 'Sound lab settings:\n' + text; area.select();
+      navigator.clipboard?.writeText(area.value).then(() => { root.querySelector('[data-sl-copy]').textContent = 'Copied'; }, () => {});
+    };
+  }
+
+  return { open, close, partyFight, renderPractice, renderSoundLab, landingFlight, mineralIconURL, get active() { return Boolean(g); }, get session() { return g; } };
 })();

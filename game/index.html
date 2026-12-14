@@ -29,7 +29,7 @@
 <script src="audio.js?v=31" defer></script>
 <script src="comets.js?v=1" defer></script>
 <script src="catalogue.js?v=16" defer></script>
-<script src="combat.js?v=51" defer></script>
+<script src="combat.js?v=52" defer></script>
 <script src="oddities.js?v=12" defer></script>
 <script src="ports.js?v=13" defer></script>
 <script src="social.js?v=4" defer></script>
@@ -38,7 +38,7 @@
 <script src="cockpit-layouts.js?v=2" defer></script>
 <script src="landing.js?v=21" defer></script>
 <script src="patrols.js?v=3" defer></script>
-<script src="practice.js?v=2" defer></script>
+<script src="practice.js?v=3" defer></script>
 <script src="port-comms.js?v=3" defer></script>
 <script src="app.js?v=351" defer></script>
 </head>
@@ -132,6 +132,7 @@
         <button data-practice="combat-practice" aria-pressed="true">Combat</button>
         <button data-practice="event-practice" aria-pressed="false">Events</button>
         <button data-practice="landing-practice" aria-pressed="false">Landing / Takeoff</button>
+        <button data-practice="sound-practice" aria-pressed="false">Sound lab</button>
       </nav>
     </div>
     <div class="practice-layout">
@@ -144,6 +145,7 @@
         <div class="actions"><button id="sim-land" class="primary">Land</button><button id="sim-depart">Take off</button></div>
         <p class="subtle">Space to lift · Shift to descend · X to brake</p>
       </section>
+      <section id="sound-practice" aria-label="Sound lab" hidden></section>
     </div>
   </section>
   <dialog id="landing-dialog" class="landing-dialog" aria-labelledby="landing-heading">
