@@ -7361,13 +7361,7 @@ function renderAtlas(){
     '</p></div></div><div class="atlas-map-stage"><canvas id="galaxy-art" tabindex="0" role="img" aria-label="Morrow galaxy map. Scroll or pinch to zoom, drag to pan. Zoom in to select visited stars. Keyboard: arrows to pan, plus and minus to zoom, Home to reset."></canvas>'+
     '<div id="atlas-system-pins" role="group" aria-label="Visited systems"></div></div>'+
     '<div id="atlas-system-details" class="atlas-system-details" hidden><div role="status"><strong></strong><span></span></div>'+
-    '<div class="actions">'+button('Plan to','atlas-plan','','','class="primary"')+button('Show on chart','atlas-chart','')+'</div></div>'+
-    '<div class="atlas-regions"><div><strong>252,000 × 210,000 LY</strong><small>Coordinates measured from the galactic center</small></div>'+
-    '<div><strong>Main Bubble</strong><small>1,000 LY across · Vane-Krupp Logistics</small></div>'+
-    '<div><strong>Five spiral arms</strong><small>Sparse gaps and an especially empty Outer Void</small></div>'+
-    F.primaryGalaxy.activityZones.map(zone=>'<div><strong>'+zone.name+'</strong><small>'+
-      ({alien:'Patrols from the Main Bubble to mid-Deep Dark',pirate:'Raider pocket on the eastern Bubble edge',hidden:'Meridian Drift sanctuary south of the galactic center'}[zone.id])+'</small></div>').join('')+
-    '<div><strong>Rift Scar</strong><small>Unclassified</small></div></div></div>';
+    '<div class="actions">'+button('Plan to','atlas-plan','','','class="primary"')+button('Show on chart','atlas-chart','')+'</div></div></div>';
   wireAtlasZoom($('galaxy-art'));
   galaxyArt();
 }

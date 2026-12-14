@@ -100,11 +100,14 @@
 #galaxy-art { touch-action:none; cursor:grab; }
 #galaxy-art:active { cursor:grabbing; }
 .flight-atlas canvas { background: #080e19; }
-.flight-atlas .atlas-regions { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
-.flight-atlas .atlas-regions strong { color: #e7dbc8; }
+#atlas .flight-atlas { display:flex; flex-direction:column; height:calc(100dvh - 26px); min-height:420px; }
+#atlas .atlas-map-stage { flex:1 1 auto; min-height:0; }
+#atlas #galaxy-art { height:100%; }
+@media (max-width: 680px) {
+  #atlas .flight-atlas { height:calc(100dvh - 9rem); min-height:320px; }
+}
 @media (max-width: 550px) {
   .flight-atlas .panel-heading { align-items: flex-start; flex-wrap: wrap; }
-  .flight-atlas .atlas-regions { grid-template-columns: 1fr; gap: .55rem; }
 }
 .system-inspection, .system-inspection .system-operations { min-width: 0; }
 @media (min-width: 681px) {

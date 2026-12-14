@@ -1416,8 +1416,6 @@ html[data-cockpit-layout] :is(.heading .tabs,.practice-head,#practice-fleet) but
   #sidebar-status #debug-name-jump > *,#sidebar-status #debug-coordinate-jump button {grid-column:1/-1}
   #sidebar-status .debug-coordinate-jump input {display:block}
   main:has(#chart:not([hidden])) > .heading {scrollbar-width:none}
-  main:has(#chart:not([hidden])) .heading .tabs {gap:3px;padding:4px}
-  main:has(#chart:not([hidden])) .heading .tabs button {padding-block:clamp(2px,calc(2.6dvh - 16px),8px)}
 }
 @media(min-width:960px){
   #chart .system-inspection .system-art:not(.orbital-photo) > #system-art {height:calc(100dvh - 2px)}
@@ -1430,7 +1428,6 @@ html[data-cockpit-layout] :is(.heading .tabs,.practice-head,#practice-fleet) but
   #chart #inspect .system-operations {padding:0;max-height:25dvh;overflow:auto;border:none}
 }
 @media(min-width:681px) and (max-height:900px){
-  main:has(#chart:not([hidden])) .heading .tabs button {min-height:0;padding-block:2px;line-height:1.28}
   #sidebar-status .system-debug-controls :is(button,input,select,.sim-link-btn) {padding:2px;line-height:1.2}
   #sidebar-status .top-controls :is(button,select) {padding-block:2px;min-height:0}
 }
