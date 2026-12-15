@@ -944,9 +944,11 @@ function dropToRing(star,object,bandIndex){
   const ringId=star.id+'/'+(belt?'ring-disk':'ring-body-'+index);
   const nest=band.material==='Metallic'&&F.random(ringId+'/'+bandIndex+'/gnawer-nest/'+Math.floor(Date.now()/3600000))<.3;
   ShipCombat.open({state,scene:combatScene(),mining:{material:band.material,kind:belt?'broad':band.kind,ringId,band:bandIndex,nest,belt,
-    pirates:ringPirateOdds(star),planetType:object.planet?.type||'Gas giant'},onEnd:result=>{
-    change({type:'ring-mine',...(belt?{target:'belt'}:{index}),band:bandIndex,outcome:result.outcome,hull:result.hull,ammo:result.ammo,
+    pirates:ringPirateOdds(star),planetType:object.planet?.type||'Gas giant'},again:true,onEnd:result=>{
+    const unloaded=change({type:'ring-mine',...(belt?{target:'belt'}:{index}),band:bandIndex,outcome:result.outcome,hull:result.hull,ammo:result.ammo,
       haul:result.haul,raidKills:result.raidKills,raiders:result.raiders});
+    // Go again: straight back into the same band once the haul is in the hold.
+    if(result.again)Promise.resolve(unloaded).then(()=>dropToRing(star,object,bandIndex));
   }});
 }
 function openCockpitCombat(){
