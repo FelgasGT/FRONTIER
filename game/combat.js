@@ -710,7 +710,7 @@ const ShipCombat = (() => {
   const SETTINGS_KEY = 'frontier-combat-settings';
   const ACTIONS = [['thrust', 'Thrust', 'w'], ['reverse', 'Reverse', 's'], ['left', 'Turn left', 'a'], ['right', 'Turn right', 'd'],
     ['strafeLeft', 'Strafe left', 'q'], ['strafeRight', 'Strafe right', 'e'], ['shield', 'Raise or lower shields', 'f'], ['charge', 'Charge shields from the capacitor', 'c'],
-    ['boost', 'Boost (drains capacitor)', 'shift'], ['brake', 'Brake', 'x'], ['autofire', 'Autofire all weapons', 'v'], ['missile', 'Launch missile / throw Seismic Charge', ' '], ['jump', 'Spool jump drive', 'j'], ['scan', 'Scan a rock (mining)', 'r']];
+    ['boost', 'Boost (drains capacitor)', 'shift'], ['brake', 'Brake', 'x'], ['autofire', 'Autofire all weapons', 'v'], ['missile', 'Launch missile / throw Seismic Charge', ' '], ['jump', 'Spool jump drive', 'j'], ['scan', 'Scan a rock (mining)', 'r'], ['automine', 'Auto mine (mining)', 'g']];
   const DEFAULT_KEYS = Object.fromEntries(ACTIONS.map(([id, , key]) => [id, key]));
   function settings() {
     let saved = {};
@@ -999,6 +999,7 @@ const ShipCombat = (() => {
     root.innerHTML = '<canvas class="sc-view" tabindex="0" aria-label="Top-down combat view. Default keys: W and S thrust, A and D turn, Q and E strafe. Aim with the pointer and hold to fire."></canvas>' +
       '<div class="sc-controls"><button type="button" data-sc="boost" aria-pressed="false" title="Hold to boost. Drains the capacitor fast.">Boost <kbd>' + keyLabel(g.binds.boost) + '</kbd></button>' +
       '<button type="button" data-sc="autofire" aria-pressed="false">Autofire <kbd>V</kbd></button>' +
+      (g.mining && !g.mining.showcase ? '<button type="button" data-sc="automine" aria-pressed="false" title="The ship picks rocks and mines them slowly on its own. Any flight key takes back control.">Auto mine <kbd>' + keyLabel(g.binds.automine) + '</kbd></button>' : '') +
       (g.player.shield ? '<button type="button" data-sc="charge" title="Pour the capacitor into the shield. Shields are down while it charges.">Charge shields <kbd>' + keyLabel(g.binds.charge) + '</kbd></button>' : '') +
       '<button type="button" data-sc="disengage" aria-pressed="false">Jump out <kbd>' + keyLabel(g.binds.jump) + '</kbd></button>' +
       '<button type="button" data-sc="pause">' + (g.practice ? 'Menu' : 'Pause') + ' <kbd>Esc</kbd></button></div>' +
@@ -1040,6 +1041,7 @@ const ShipCombat = (() => {
       Sound.init();
       const action = button.dataset.sc;
       if (action === 'autofire') toggleAutofire();
+      if (action === 'automine') toggleAutoMine();
       if (action === 'charge') { if (guest()) guestSend({ t: 'act', a: 'charge' }); else chargeShield(); }
       if (action === 'disengage') toggleSpool();
       if (action === 'pause') togglePause();
@@ -1080,6 +1082,7 @@ const ShipCombat = (() => {
       if (action === 'shield') { if (guest()) guestSend({ t: 'act', a: 'shield' }); else toggleShield(); }
       else if (action === 'charge') { if (guest()) guestSend({ t: 'act', a: 'charge' }); else chargeShield(); }
       else if (action === 'autofire') toggleAutofire();
+      else if (action === 'automine') toggleAutoMine();
       else if (action === 'missile') { if (guest()) guestSend({ t: 'act', a: 'missile' }); else spaceAction(g.player, playerTarget(), g); }
       else if (action === 'jump') toggleSpool();
       else if (!action && /^[1-9]$/.test(key)) {
@@ -1220,7 +1223,7 @@ const ShipCombat = (() => {
   };
   function syncButtons() {
     const set = (name, on) => g.dom.root.querySelector('[data-sc="' + name + '"]')?.setAttribute('aria-pressed', String(on));
-    set('autofire', g.autofire); set('disengage', g.spooling);
+    set('autofire', g.autofire); set('disengage', g.spooling); set('automine', Boolean(g.autoMine));
   }
   function toggleShield(c = g.player) {
     const s = c.shield;
@@ -1264,7 +1267,7 @@ const ShipCombat = (() => {
   // Whether the mouse button for this weapon's group is held.
   const held = (w, k) => w.group === 2 ? k.down2 : k.down;
   // What a pilot's guns answer to: the local mouse and keys, or what a remote pilot last sent the host.
-  const ctl = c => c.net || { aim: g.aim, down: g.pointer.down, down2: g.pointer.down2, autofire: g.autofire, throwCharge: g.throwCharge };
+  const ctl = c => c.net || { aim: g.aim, down: g.pointer.down, down2: g.pointer.down2, autofire: g.autofire || Boolean(g.autoMine?.fire), throwCharge: g.throwCharge };
   function toggleSpool() {
     if (g.ended) return;
     // Online there is no jump to charge: the key opens the menu, where the pilot can leave.
@@ -1305,7 +1308,7 @@ const ShipCombat = (() => {
       ['Mouse', 'Aim turrets'], ['Left click', 'Hold to fire group 1'], ['Right click', 'Hold to fire group 2'], [k('shield'), 'Raise or lower shields'], [k('charge'), 'Charge shields from the capacitor (shields down meanwhile)'], [k('boost'), 'Hold to boost (drains the capacitor fast)'], [k('brake'), 'Hold to brake'],
       ...(opts.fixed ? [['Fixed weapons', 'Aim with the bow']] : []), ...(opts.missile !== false ? [[k('missile'), opts.charge ? 'Throw a Seismic Charge' : 'Launch missile']] : []),
       ['1–9', 'Set a weapon to group 1, group 2 or auto'], [k('autofire'), 'Autofire all weapons'], ['Wheel', 'Zoom'],
-      ...(opts.scan ? [[k('scan'), 'Hold on a rock to scan it']] : []), ...(opts.jump !== false ? [[k('jump'), 'Charge the jump drive and jump out']] : [])];
+      ...(opts.scan ? [[k('scan'), 'Hold on a rock to scan it'], [k('automine'), 'Auto mine: the ship works rock slowly on its own']] : []), ...(opts.jump !== false ? [[k('jump'), 'Charge the jump drive and jump out']] : [])];
   }
   function controlsHelp() {
     return '<dl class="sc-keys">' + controlsRows(g.binds, { fixed: g.player.weapons.some(w => w.fixed), missile: g.player.weapons.some(w => w.type === 'Missile' || w.gun.seismic), charge: g.player.weapons.some(w => w.gun.seismic), jump: true, scan: Boolean(g.mining) })
@@ -1362,6 +1365,7 @@ const ShipCombat = (() => {
       p.input = pilotInput(g.keys,g.binds);
     } else p.input = { thrust: 0, strafe: 0, turn: 0 };
     g.aim = screenToWorld(g.pointer.sx, g.pointer.sy);
+    if (g.autoMine) autoMineStep(dt);
     if (g.crew) for (const c of g.crew) c.input = c.hull > 0 && c.net ? c.net.input : { thrust: 0, strafe: 0, turn: 0 };
     const crew = pilots(), all = [...crew, ...g.hostiles];
     // Each hostile goes for the nearest pilot still flying; a gnawer stays on the hull it has latched on to.
@@ -2367,6 +2371,7 @@ const ShipCombat = (() => {
       g.particles.push({ x, y, vx: Math.cos(a) * v + rock.vx, vy: Math.sin(a) * v + rock.vy, life: rand(.4, 1), max: 1, r: rand(.9, 2.6), color: rock.cols[i % 2], chip: true, drag: 1.2 });
     }
     spark(x, y, rock.material === 'Icy' ? '#dff6ff' : '#ffd9a0', src.mining ? 4 : 2, src.vx || 0, src.vy || 0);
+    cutFx(rock, x, y, out);
     // Guns smash most of the ore to dust; mining tools keep it, the drill and laser a little extra.
     ore(rock, removed, src.mining ? 1 + (src.yieldBonus || 0) * .08 : src.blast ? .3 : .35, x, y);
     if (g.t - (g.biteTick || 0) > .045) {
@@ -2413,6 +2418,7 @@ const ShipCombat = (() => {
     fling(rock, ch, src.blast ? 2 : 1);
     Sound.noise(.22, rock.material === 'Metallic' ? 1600 : 650, .12);
     Sound.tone(150, 55, .18, 'sine', .07);
+    if (ch.seam != null) seamCheck(rock, ch);
     if (!rock.chunks.length) { remove(rock); return; }
     split(rock);
   }
@@ -2450,7 +2456,9 @@ const ShipCombat = (() => {
     if (rock.gone) return;
     ore(rock, rock.area, keep, rock.x, rock.y);
     for (const ch of rock.chunks) fling(rock, ch, 1.5);
+    const seamed = rock.chunks.find(ch => ch.seam != null);
     remove(rock);
+    if (seamed) seamCheck(rock, seamed);
   }
   // The Seismic Charge's fuse, and how far its blast reaches past the rock it is planted in.
   const CHARGE_FUSE = 3, BLAST = 280;
@@ -2581,6 +2589,7 @@ const ShipCombat = (() => {
     rock.scanned = true; rock.touched = true; rock.revealT = g.t;
     paintRock(rock);
     if (!quiet) { say(describe(rock)); Sound.tone(700, 1100, .15, 'sine', .05); }
+    if (!guest() && !rock.seam && !rock.meteor && rock.minerals.length && rock.chunks.length >= 8) faultLine(rock);
   }
   // Ships bump off rock. A heavy rock barely moves; a fast hit scrapes the plating on the side that struck it.
   function bump(c, rock) {
@@ -2621,7 +2630,7 @@ const ShipCombat = (() => {
       rock.flash = Math.max(0, rock.flash - dt * 4);
       for (const ch of rock.chunks) if (ch.flash > 0) ch.flash = Math.max(0, ch.flash - dt * 5);
       // Ring rock is nearly still: anything knocked loose settles back to a slow drift.
-      if (Math.hypot(rock.vx, rock.vy) > 8) { rock.vx *= 1 - dt * .25; rock.vy *= 1 - dt * .25; }
+      if (!rock.meteor && Math.hypot(rock.vx, rock.vy) > 8) { rock.vx *= 1 - dt * .25; rock.vy *= 1 - dt * .25; }
       if (Math.abs(rock.va) > .1) rock.va *= 1 - dt * .3;
       if (p.hull > 0) bump(p, rock);
       if (g.crew) for (const c of g.crew) if (c.hull > 0 && Math.abs(c.x - rock.x) < rock.r + 300) bump(c, rock);
@@ -2647,6 +2656,8 @@ const ShipCombat = (() => {
     oreStep(dt);
     scanStep(dt);
     runStep();
+    eventStep(dt);
+    for (const rock of g.rocks) if (rock.meteor && (rock.meteor -= dt) <= 0 && !onScreen(rock.x, rock.y, 200)) remove(rock);
     for (const rock of g.rocks) if (rock.nest && !rock.woke) {
       const close = flying.some(c => c.hull > 0 && Math.hypot(c.x - rock.x, c.y - rock.y) < rock.r + 240) || g.lastBite && Math.hypot(g.lastBite.x - rock.x, g.lastBite.y - rock.y) < rock.r + 420;
       if (close) wake(rock);
@@ -2668,6 +2679,8 @@ const ShipCombat = (() => {
     const p = g.player, takers = pilots().filter(c => c.hull > 0);
     g.ore = g.ore.filter(o => {
       o.t += dt;
+      // Ore an event scattered does not hang about for ever.
+      if (o.life != null && (o.life -= dt) <= 0) return false;
       let c = null, d = Infinity;
       for (const q of takers) { const e = Math.hypot(q.x - o.x, q.y - o.y); if (e < d) { d = e; c = q; } }
       const reach = c ? c.L * .9 + 160 : 0, mouth = c ? Math.min(c.L, hitWidth(c)) * .5 + 8 : 0, takes = c && (c !== p || holdTakes(o.mineral));
@@ -2692,6 +2705,7 @@ const ShipCombat = (() => {
     if (!holdTakes(mineral) && !g.mining.hold.told) { g.mining.hold.told = true; say('Freight hold full. Jump out to unload.'); }
     float(p.x, p.y - p.L * .45, 1, color || MINERAL_TINT[mineral] || '#ffd27a');
     if (bonus) return;
+    if (g.autoMine) { if (g.t - (g.oreTick || 0) > .06) { g.oreTick = g.t; Sound.tone(1500, 1900, .05, 'sine', .025); } return; }
     const r = runStats(), k = r.combo = g.t - r.comboT < COMBO_WINDOW ? r.combo + 1 : 1, mult = comboMult(k);
     r.comboT = g.t; r.best = Math.max(r.best, k);
     if (mult > r.mult) { say('Combo ' + k + ': ×' + mult + ' ore!'); Sound.tone(880, 1760, .22, 'triangle', .05); }
@@ -2735,6 +2749,165 @@ const ShipCombat = (() => {
       if (g.t - (g.geodeSaid ?? -9) > 8) { g.geodeSaid = g.t; say('A geode is glowing nearby: rich ' + rock.minerals[0].mineral + '!'); Sound.tone(990, 1480, .35, 'sine', .04); }
     }
   }
+  // ---------- Auto mining ----------
+  // The ship picks the nearest rock worth working, scans it, stands off at gun range and fires in slow bursts. Loose
+  // ore just out of the tractor's reach is fetched first. Any flight key, a mouse button, a full hold, an event or a
+  // hostile hands the controls back.
+  const AUTO_CRUISE = 90, AUTO_BURST = 1.4, AUTO_REST = 1.1;
+  function toggleAutoMine(on = !g.autoMine, why) {
+    if (on && (!g.mining || g.mining.showcase || g.ended || g.player.hull <= 0 || g.gunner != null)) return;
+    if (on && !g.player.weapons.some(w => !w.gun.missile && !w.gun.seismic)) { say('Auto mining needs a mining tool or gun fitted.'); return; }
+    if (on && g.mining.hold.told) { say('Freight hold full. Jump out to unload.'); return; }
+    if (!on && !g.autoMine) return;
+    g.autoMine = on ? { rock: null, t: 0, fire: false, scan: false } : null;
+    say(on ? 'Auto mining: the ship works rock slowly on its own. Any flight key takes back control.' : why || 'Auto mining off.');
+    syncButtons();
+  }
+  function autoMineStep(dt) {
+    const a = g.autoMine, p = g.player, i = p.input;
+    if (g.ended || p.hull <= 0) { g.autoMine = null; syncButtons(); return; }
+    if (i.thrust || i.turn || i.strafe || i.brake || i.boost || g.pointer.down || g.pointer.down2) { toggleAutoMine(false, 'Auto mining off: you have the controls.'); return; }
+    if (g.mining.hold.told) { toggleAutoMine(false, 'Hold full: auto mining off. Jump out to unload.'); return; }
+    if (g.hostiles.some(h => live(h) && Math.hypot(h.x - p.x, h.y - p.y) < 1600)) { toggleAutoMine(false, 'Contact! Auto mining off.'); return; }
+    const guns = p.weapons.filter(w => !w.gun.missile && !w.gun.seismic), range = clamp(Math.min(...guns.map(w => w.gun.range)), 60, 700);
+    const reach = p.L * .9 + 160;
+    let goal = null, stand = 0;
+    // Loose ore the tractor cannot reach from here comes first.
+    let near = null, nd = 700;
+    for (const o of g.ore) { const d = Math.hypot(o.x - p.x, o.y - p.y); if (d > reach * .8 && d < nd) { nd = d; near = o; } }
+    const bad = r => !r || r.gone || r.meteor || (r.scanned && (!r.minerals.length || r.richness < .15)) || Math.hypot(r.vx, r.vy) > 60;
+    if (bad(a.rock) || !g.rocks.includes(a.rock)) {
+      a.rock = null; let best = Infinity;
+      for (const r of g.rocks) {
+        if (bad(r)) continue;
+        const score = Math.hypot(r.x - p.x, r.y - p.y) - r.r - (r.scanned ? 200 + r.richness * 1200 : 0) - (r.geode ? 900 : 0);
+        if (score < best && score < 3000) { best = score; a.rock = r; }
+      }
+    }
+    const r = a.rock;
+    if (near && !(r && Math.hypot(r.x - p.x, r.y - p.y) - r.r < range)) { goal = near; stand = 0; }
+    else if (r) { goal = r; stand = r.r + range * .55; }
+    a.fire = false; a.scan = false;
+    if (!goal) { p.input = { thrust: 0, strafe: 0, turn: 0, boost: false, brake: Math.hypot(p.vx, p.vy) > 10 }; return; }
+    const dx = goal.x - p.x, dy = goal.y - p.y, d = Math.hypot(dx, dy), off = wrap(Math.atan2(dy, dx) - p.a), sp = Math.hypot(p.vx, p.vy);
+    const input = { thrust: 0, strafe: 0, turn: Math.abs(off) > .1 ? Math.sign(off) : 0, boost: false, brake: false };
+    if (d > stand + 60 && Math.abs(off) < .5 && sp < AUTO_CRUISE) input.thrust = 1;
+    else if (d < stand - 70 && sp < AUTO_CRUISE * .5) input.thrust = -1;
+    else if (sp > (d > stand + 60 ? AUTO_CRUISE * 1.3 : 20)) input.brake = true;
+    p.input = input;
+    if (goal === r) {
+      g.aim = { x: r.x, y: r.y };
+      const gap = d - r.r;
+      if (!r.scanned) a.scan = gap < SCAN_RANGE;
+      // Slow and steady: bursts with rests between them.
+      else { a.t += dt; a.fire = gap < range + r.r * .4 && a.t % (AUTO_BURST + AUTO_REST) < AUTO_BURST; }
+    }
+  }
+  // ---------- Ring events ----------
+  // Now and then something passes through the field: a meteor shower to dodge or shoot, an ore comet shedding loose
+  // ore, or a derelict with a cargo lock to cut open. They are rare: the first comes after a few minutes at the
+  // earliest, and minutes pass between them.
+  const EVENT_FIRST = [150, 300], EVENT_GAP = [240, 420], DERELICT_CUT = 3;
+  function bandMineral() {
+    const bands = g.mining.bands || [], total = bands.reduce((s, b) => s + b.concentration, 0);
+    let roll = Math.random() * total;
+    return (bands.find(b => (roll -= b.concentration) < 0) || bands[0])?.mineral;
+  }
+  function looseOre(x, y, vx, vy, mineral, life) {
+    if (!mineral) return;
+    g.ore.push({ x: x + rand(-8, 8), y: y + rand(-8, 8), vx, vy, mineral, color: MINERAL_TINT[mineral] || '#ffd27a', t: 0, life });
+  }
+  function eventStep(dt) {
+    const m = g.mining, p = g.player;
+    if (m.showcase || g.ended || !(m.bands || []).length) return;
+    m.nextEvent ??= g.t + rand(...EVENT_FIRST);
+    if (!g.event && g.t >= m.nextEvent) {
+      if (g.hostiles.some(live)) m.nextEvent = g.t + 20;
+      else startEvent();
+    }
+    const e = g.event;
+    if (!e) return;
+    e.t += dt;
+    const done = () => { g.event = null; m.nextEvent = g.t + rand(...EVENT_GAP); };
+    if (e.kind === 'meteors') {
+      if (e.t > 3 && e.t < 15 && (e.spawn -= dt) <= 0) {
+        e.spawn = rand(.25, .45);
+        const a = e.dir + rand(-.08, .08), side = rand(-1000, 1000), v = rand(330, 470), size = rand(9, 20) * (m.def?.size || 1);
+        const rock = makeRock(p.x - Math.cos(e.dir) * 1500 - Math.sin(e.dir) * side, p.y - Math.sin(e.dir) * 1500 + Math.cos(e.dir) * side, size, m.material, m.bands);
+        Object.assign(rock, { vx: Math.cos(a) * v, vy: Math.sin(a) * v, va: rand(-1.5, 1.5), meteor: 9 });
+        g.rocks.push(rock);
+      }
+      if (e.t > 26) done();
+    } else if (e.kind === 'comet') {
+      e.x += e.vx * dt; e.y += e.vy * dt;
+      if (e.t < 26 && (e.shed -= dt) <= 0) { e.shed = .25; looseOre(e.x, e.y, e.vx * .15 + rand(-30, 30), e.vy * .15 + rand(-30, 30), bandMineral(), 45); }
+      if (e.t > 30) done();
+    } else if (e.kind === 'derelict') {
+      const c = e.craft;
+      c.x += c.vx * dt; c.y += c.vy * dt; c.a = wrap(c.a + c.va * dt);
+      const close = Math.hypot(c.x - p.x, c.y - p.y) < c.L * .6 + 170;
+      if (!e.looted) {
+        if (close && g.keys.has(g.binds.scan)) {
+          e.cut += dt;
+          if ((e.tick -= dt) <= 0) { e.tick = .18; spark(c.x, c.y, '#ffcf7a', 3); Sound.tone(900, 700, .05, 'square', .02); }
+          if (e.cut >= DERELICT_CUT) {
+            e.looted = true; e.lootT = e.t;
+            const n = 16 + Math.floor(Math.random() * 9);
+            for (let i = 0; i < n; i++) { const a = rand(0, TAU), v = rand(40, 130); looseOre(c.x, c.y, c.vx + Math.cos(a) * v, c.vy + Math.sin(a) * v, bandMineral(), 60); }
+            dustCloud(c.x, c.y, .35); boom(c.x, c.y, .5);
+            say('Cargo lock cut: the hold spills ' + n + ' units of ore!'); Sound.tone(500, 1500, .4, 'triangle', .06);
+          }
+        } else e.cut = Math.max(0, e.cut - dt * .5);
+      }
+      if (Math.hypot(c.x - p.x, c.y - p.y) > 4200 || (e.looted && e.t - e.lootT > 40)) done();
+    }
+  }
+  function startEvent() {
+    const p = g.player, kinds = ['meteors', 'comet', ...(g.net ? [] : ['derelict'])].filter(k => k !== g.mining.lastEvent);
+    const kind = kinds[Math.floor(Math.random() * kinds.length)], dir = rand(0, TAU), side = rand(-350, 350);
+    g.mining.lastEvent = kind;
+    if (g.autoMine) toggleAutoMine(false, 'Something is coming: auto mining off.');
+    if (kind === 'meteors') { g.event = { kind, t: 0, dir, spawn: 0 }; say('Meteor shower incoming! Dodge them or shoot them for ore.'); Sound.tone(300, 900, .5, 'sawtooth', .05); }
+    if (kind === 'comet') {
+      g.event = { kind, t: 0, x: p.x - Math.cos(dir) * 1700 - Math.sin(dir) * side, y: p.y - Math.sin(dir) * 1700 + Math.cos(dir) * side, vx: Math.cos(dir) * 150, vy: Math.sin(dir) * 150, shed: 0 };
+      say('An ore comet is crossing the ring: chase its tail!'); Sound.tone(700, 1400, .6, 'sine', .05);
+    }
+    if (kind === 'derelict') {
+      const craft = enemyCraft('Pirate', pickClass('Pirate', g.options.state, true, 'derelict'));
+      Object.assign(craft, { x: p.x + Math.cos(dir) * 1300, y: p.y + Math.sin(dir) * 1300, a: rand(0, TAU), va: rand(-.08, .08), vx: -Math.cos(dir + rand(-.4, .4)) * 30, vy: -Math.sin(dir + rand(-.4, .4)) * 30,
+        input: { thrust: 0, strafe: 0, turn: 0 }, derelict: true, shield: null });
+      g.event = { kind, t: 0, craft, cut: 0, tick: 0, looted: false };
+      say('A derelict is drifting through. Fly up close and hold ' + keyLabel(g.binds.scan) + ' to cut open its cargo lock.'); Sound.tone(220, 330, .6, 'triangle', .05);
+    }
+  }
+  // ---------- Fault lines ----------
+  // A scan can show a fault running through the rock. Its chunks are weak; cut all of them and the rock splits
+  // clean along it and gives up a pocket of ore.
+  function faultLine(rock) {
+    const a = rand(0, TAU), nx = -Math.sin(a), ny = Math.cos(a), off = rand(-.25, .25) * rock.r;
+    const cr = rock.chunks.reduce((s, c) => s + c.r, 0) / rock.chunks.length;
+    const on = rock.chunks.filter(c => Math.abs(c.x * nx + c.y * ny - off) < cr * .6);
+    if (on.length < 3 || on.length > rock.chunks.length * .5) return;
+    rock.seam = { n: on.length, done: false };
+    for (const c of on) { c.seam = a; c.hp *= .35; }
+  }
+  // The pieces of a rock share its fault: once none of them has a fault chunk left, it has split clean.
+  function seamCheck(rock, ch) {
+    const seam = rock.seam;
+    if (!seam || seam.done || g.rocks.some(r => r.seam === seam && !r.gone && r.chunks.some(c => c.seam != null))) return;
+    cleanSplit(rock, ch);
+  }
+  function cleanSplit(rock, ch) {
+    rock.seam.done = true;
+    const w = worldOf(rock, ch), n = Math.min(20, 4 + rock.seam.n * 2);
+    for (let i = 0; i < n; i++) {
+      let roll = Math.random();
+      const m = rock.minerals.find(v => (roll -= v.share) < 0) || rock.minerals[0], a = rand(0, TAU), v = rand(30, 90);
+      looseOre(w.x, w.y, rock.vx + Math.cos(a) * v, rock.vy + Math.sin(a) * v, m.mineral);
+    }
+    say('Clean split along the fault line! +' + n + ' ore.'); Sound.tone(600, 1500, .35, 'triangle', .06);
+    if (!g.autoMine) { const r = runStats(); r.combo += 5; r.comboT = g.t; r.best = Math.max(r.best, r.combo); }
+  }
   function runSummary() {
     const r = g.run, units = Object.values(g.haul).reduce((s, n) => s + n, 0), worth = Math.round(Object.entries(g.haul).reduce((s, [m, n]) => s + mineralPrice(m) * n, 0));
     const secs = Math.max(0, Math.round(g.t - r.t0)), time = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
@@ -2760,7 +2933,7 @@ const ShipCombat = (() => {
       if (d < near) { near = d; lock = rock; }
     }
     g.lock = lock;
-    if (g.keys.has(b.scan) && !g.ended) {
+    if ((g.keys.has(b.scan) || g.autoMine?.scan) && !g.ended) {
       const rock = g.lock, d = rock ? Math.hypot(rock.x - p.x, rock.y - p.y) - rock.r : Infinity;
       if (!rock) { if (!g.scanHint) { g.scanHint = true; say('Point the reticle at a rock to scan it.'); } g.scan = null; }
       else if (rock.scanned) { if (g.scan?.rock !== rock) say(describe(rock)); g.scan = { rock, t: SCAN_TIME, done: true }; }
@@ -2796,6 +2969,7 @@ const ShipCombat = (() => {
     for (const c of g.charges) c.fuse -= dt;
     mineFx(dt);
     for (const o of g.ore) { o.x += o.vx * dt; o.y += o.vy * dt; }
+    if (g.comet) { g.comet.x += g.comet.vx * dt; g.comet.y += g.comet.vy * dt; }
     scanStep(dt);
     runStep();
   }
@@ -3633,6 +3807,7 @@ const ShipCombat = (() => {
   }
   function mineSnap(net, snap) {
     snap.or = g.ore.map(o => [r1(o.x), r1(o.y), o.mineral]);
+    snap.cm = g.event?.kind === 'comet' ? [r1(g.event.x), r1(g.event.y), r1(g.event.vx), r1(g.event.vy)] : 0;
     snap.cg = g.charges.map(c => [r1(c.x), r1(c.y), r1(c.fuse)]);
     if ((net.rockT = (net.rockT ?? 0) - SNAP_RATE) > 0) return;
     net.rockT = ROCK_RATE;
@@ -3837,6 +4012,19 @@ const ShipCombat = (() => {
     g.net.rockHits.push([rock.nid, wi, r1(l.f), r1(l.s), r1(vx), r1(vy), r3(k)]);
     const ch = chunkAt(rock, x, y); if (ch) ch.flash = 1;
     rock.flash = 1;
+    cutFx(rock, x, y, Math.atan2(-vy, -vx));
+  }
+  // What cutting looks like on each kind of rock: metal glows and drips, ice and dust puff off in clouds.
+  function cutFx(rock, x, y, out) {
+    if (g.t - (rock.fxT || 0) < .07) return;
+    rock.fxT = g.t;
+    if (rock.material === 'Metallic') for (let i = 0; i < 3; i++) {
+      const a = out + rand(-.7, .7), v = rand(25, 85);
+      g.particles.push({ x, y, vx: Math.cos(a) * v + rock.vx, vy: Math.sin(a) * v + rock.vy, life: rand(.7, 1.4), max: 1.4, r: rand(1.2, 2.4), color: i ? '#ffb347' : '#fff1b8', glow: true, drag: 2.4 });
+    } else if (rock.material === 'Icy' || rock.material === 'Dusty') {
+      const a = out + rand(-.5, .5), v = rand(15, 45);
+      (g.clouds ||= []).push({ x, y, vx: Math.cos(a) * v + rock.vx, vy: Math.sin(a) * v + rock.vy, r: rand(8, 16), grow: rand(18, 34), life: rand(1.3, 2.4), max: 2.4, color: rock.material === 'Icy' ? '#e8f7ff' : rock.cols[0] });
+    }
   }
   // What our own hit looks and sounds like straight away; the host's damage numbers follow.
   function hitFx(t, x, y, vx, vy) {
@@ -3879,6 +4067,7 @@ const ShipCombat = (() => {
     const gunner = g.gunner != null;
     if (!gunner) p.input = p.hull > 0 && !g.paused && !g.ended ? pilotInput(g.keys, g.binds) : { thrust: 0, strafe: 0, turn: 0 };
     g.aim = screenToWorld(g.pointer.sx, g.pointer.sy);
+    if (g.autoMine) autoMineStep(dt);
     // Our own ship is flown here at once and pulled towards the host's copy as snapshots arrive. Its guns fire here
     // too, so shots and beams leave the ship the moment you fire; what they hit goes to the host, which applies it.
     if (p.hull > 0) { if (!gunner) fly(p, dt); else { p.x += p.vx * dt; p.y += p.vy * dt; p.a = wrap(p.a + p.va * dt); } }
@@ -3991,6 +4180,7 @@ const ShipCombat = (() => {
     }
     for (const [id, x, y, a, vx, vy, va] of m.rp || []) { const rock = map.get(id); if (rock) Object.assign(rock, { x, y, a, vx, vy, va }); }
     if (m.rx?.length) { for (const id of m.rx) { const rock = map.get(id); if (rock) { rock.gone = true; map.delete(id); } } g.rocks = g.rocks.filter(r => !r.gone); }
+    if (m.cm !== undefined) g.comet = m.cm ? { x: m.cm[0], y: m.cm[1], vx: m.cm[2], vy: m.cm[3] } : null;
     if (m.or) g.ore = m.or.map(([x, y, mineral]) => ({ x, y, vx: 0, vy: 0, mineral, color: MINERAL_TINT[mineral] || '#ffd27a', t: 1 }));
     if (m.cg) g.charges = m.cg.map(([x, y, fuse]) => ({ x, y, fuse, beep: fuse, rock: null }));
   }
@@ -4156,7 +4346,37 @@ const ShipCombat = (() => {
         ctx.drawImage(blob(tint, GLOW_STOPS), r.x - s, r.y - s, s * 2, s * 2);
         ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
       }
+      for (const r of g.rocks) {
+        const sp = Math.hypot(r.vx, r.vy);
+        if (sp < 150 || !onScreen(r.x, r.y, 300)) continue;
+        // A burning streak behind a meteor: glow stamps that shrink and fade down the trail.
+        const len = Math.min(300, sp * .5), ux = r.vx / sp, uy = r.vy / sp;
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < 14; i++) {
+          const k = i / 14, s = r.r * (2.4 - k * 1.7);
+          ctx.globalAlpha = (1 - k) * .55;
+          ctx.drawImage(blob(i < 3 ? '#fff0c8' : '#ff9a4a', GLOW_STOPS), r.x - ux * len * k - s, r.y - uy * len * k - s, s * 2, s * 2);
+        }
+        ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+      }
+      const comet = g.event?.kind === 'comet' ? g.event : g.comet;
+      if (comet && onScreen(comet.x, comet.y, 600)) {
+        const sp = Math.hypot(comet.vx, comet.vy) || 1, ux = comet.vx / sp, uy = comet.vy / sp;
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 9; i >= 0; i--) {
+          const s = 70 - i * 5, wob = Math.sin(g.t * 3 + i) * 6 * i;
+          ctx.globalAlpha = (1 - i / 10) * .8;
+          ctx.drawImage(blob(i ? '#9fd8ff' : '#f2fbff', GLOW_STOPS), comet.x - ux * i * 46 - uy * wob - s, comet.y - uy * i * 46 + ux * wob - s, s * 2, s * 2);
+        }
+        ctx.globalAlpha = 1; disc(ctx, comet.x, comet.y, 9, '#ffffff');
+        ctx.globalCompositeOperation = 'source-over';
+      }
       g.rockBudget = 6; drawFrags(ctx); for (const rock of g.rocks) drawRock(ctx, rock, cam);
+      if (g.event?.kind === 'derelict') {
+        const c = g.event.craft;
+        ctx.globalAlpha = .82; drawCraft(ctx, c); ctx.globalAlpha = 1;
+        if (!g.event.looted && Math.sin(g.t * 4) > 0) { ctx.globalCompositeOperation = 'lighter'; ctx.drawImage(blob('#ff5a3a', GLOW_STOPS), c.x - 40, c.y - 40, 80, 80); ctx.globalCompositeOperation = 'source-over'; disc(ctx, c.x, c.y, 4, '#ffb0a0'); }
+      }
       // Blast dust hangs over the rock and slowly thins out.
       if (g.clouds?.length) fogLayer('cloudFog', ctx, cam, f => { for (const c of g.clouds) {
         const k = Math.min(1, (c.max - c.life) / .35) * Math.min(1, c.life / 3);
@@ -4313,6 +4533,24 @@ const ShipCombat = (() => {
     // Live touches over the picture: ore glitter once scanned, hit flashes and glints.
     const tint = rock.scanned && rock.minerals[0] && MINERAL_TINT[rock.minerals[0].mineral];
     for (const ch of rock.chunks) {
+      // Damage shows as cracks spreading from the chunk's middle.
+      const hurt = ch.hp0 ? 1 - ch.hp / ch.hp0 : 0;
+      if (hurt > .25) {
+        const R = chunkR(ch), n = 2 + Math.floor(hurt * 3);
+        ctx.strokeStyle = '#0000008c'; ctx.lineWidth = Math.max(px, 1.3 * px * (1 + hurt)); ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+          const a = ch.spin * 17 + i * 2.4, l = R * (.35 + hurt * .55), b = a + Math.sin(ch.spin * 31 + i) * .7;
+          ctx.moveTo(ch.x, ch.y); ctx.lineTo(ch.x + Math.cos(a) * l * .55, ch.y + Math.sin(a) * l * .55); ctx.lineTo(ch.x + Math.cos(b) * l, ch.y + Math.sin(b) * l);
+        }
+        ctx.stroke();
+      }
+      if (ch.seam != null && rock.seam && !rock.seam.done) {
+        const R = chunkR(ch) * 1.05, cx = Math.cos(ch.seam) * R, cy = Math.sin(ch.seam) * R;
+        ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = .55 + .35 * Math.sin(g.t * 4 + ch.spin * 7);
+        ctx.strokeStyle = '#ffd36a'; ctx.lineWidth = 2.6 * px; ctx.beginPath(); ctx.moveTo(ch.x - cx, ch.y - cy); ctx.lineTo(ch.x + cx, ch.y + cy); ctx.stroke();
+        ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+      }
       if (tint) fleckSpots(rock, ch, (fx, fy, fr, i) => {
         const a = .7 * Math.sin(g.t * 2.5 + ch.spin * 11 + i);
         if (a > .03) { ctx.globalAlpha = a; disc(ctx, fx - fr * .3, fy - fr * .5, fr * .45, '#ffffff'); }
@@ -4889,6 +5127,15 @@ const ShipCombat = (() => {
       ctx.fillStyle = run.mult > 1 ? '#ffb257' : '#7fd88f'; ctx.fillRect(w / 2 - cw / 2, cy + 6, cw * left, 3);
       ctx.textAlign = 'left';
     }
+    const ev = g.event;
+    if (ev?.kind === 'derelict' && !ev.looted && !g.ended) {
+      const c = ev.craft, close = Math.hypot(c.x - p.x, c.y - p.y) < c.L * .6 + 170;
+      ctx.textAlign = 'center'; ctx.fillStyle = '#ffcf9a';
+      ctx.fillText(close ? (ev.cut > 0 ? 'Cutting the cargo lock · ' + Math.floor(ev.cut / DERELICT_CUT * 100) + '%' : 'Hold ' + keyLabel(g.binds.scan) + ' to cut the cargo lock') : 'Derelict: ' + Math.round(Math.hypot(c.x - p.x, c.y - p.y)) + ' m', w / 2, h - 150);
+      if (ev.cut > 0) { ctx.fillStyle = '#ffffff1f'; ctx.fillRect(w / 2 - 90, h - 142, 180, 4); ctx.fillStyle = '#ffb257'; ctx.fillRect(w / 2 - 90, h - 142, 180 * ev.cut / DERELICT_CUT, 4); }
+      ctx.textAlign = 'left';
+    }
+    if (g.autoMine && !g.ended) { ctx.textAlign = 'center'; ctx.fillStyle = '#9fd3ff'; ctx.fillText('Auto mining · any flight key takes over', w / 2, h - 120); ctx.textAlign = 'left'; }
     const rows = Object.entries(g.haul).sort((a, b) => b[1] - a[1]);
     const hw = 200, hx = w - hw - 16, hy0 = 64, total = rows.reduce((s, [, n]) => s + n, 0), hold = g.mining.hold;
     ctx.fillStyle = '#0a1019c0'; ctx.fillRect(hx - 8, hy0 - 18, hw + 16, 57 + 16 * Math.max(1, rows.length));
@@ -4928,7 +5175,9 @@ const ShipCombat = (() => {
       ctx.fillStyle = '#ffd59a'; ctx.fillText('Goals', hx, gy + 16);
       run.goals.forEach((goal, i) => {
         const y = gy + 34 + i * 16;
-        ctx.fillStyle = goal.done ? '#7fd88f' : '#c9d4e4'; ctx.fillText((goal.done ? '✓ ' : '') + goal.text, hx, y);
+        let label = (goal.done ? '✓ ' : '') + goal.text;
+        while (label.length > 8 && ctx.measureText(label).width > hw - 38) label = label.slice(0, -2).trimEnd() + '…';
+        ctx.fillStyle = goal.done ? '#7fd88f' : '#c9d4e4'; ctx.fillText(label, hx, y);
         ctx.textAlign = 'right'; ctx.fillText(goal.done ? '+' + GOAL_BONUS : Math.min(goal.need, goal.of()) + '/' + goal.need, hx + hw, y); ctx.textAlign = 'left';
       });
     }
