@@ -955,7 +955,7 @@ const FrontierLanding = (() => {
       flight.cue?.('boost');
     }
     const wasInside=run.inside;
-    flight.step(ship,keys,bindings,dt,has(vertical,'KeyX'));
+    flight.step(ship,keys,bindings,dt,keys.has(bindings.brake));
     const lift=Number(has(vertical,'Space','ArrowUp'))-Number(has(vertical,'ShiftLeft','ShiftRight','ArrowDown'));
     // Close to the deck the thrusters push back off it, so the last metres of a descent come in gently.
     const sink=clamp(run.altitude*1.3,2.5,10);
@@ -1607,7 +1607,7 @@ const FrontierLanding = (() => {
     const key=(name)=>bindings[name].toUpperCase();
     dialog.querySelector('h2').textContent=course.name;
     dialog.querySelector('.landing-mode').textContent=departing?(land?'Manual departure':'Departure practice'):land?'Manual approach':'Landing practice';
-    dialog.querySelector('.landing-keys').textContent=key('thrust')+'/'+key('reverse')+' thrust · '+key('left')+'/'+key('right')+' turn · '+key('strafeLeft')+'/'+key('strafeRight')+' strafe · Space rise · Shift descend · X brake · Mouse fire';
+    dialog.querySelector('.landing-keys').textContent=key('thrust')+'/'+key('reverse')+' thrust · '+key('left')+'/'+key('right')+' turn · '+key('strafeLeft')+'/'+key('strafeRight')+' strafe · Space rise · Shift descend · '+key('brake')+' brake · Mouse fire';
     const canvas=dialog.querySelector('canvas'),result=dialog.querySelector('.landing-result');
     const verdict=result.querySelector('strong'),finish=result.querySelector('[data-landing-finish]');
     const saved=departing?(course.homebase?state.home?.berth:state.portDock===course.site?state.portBerth:null):null;
@@ -1740,7 +1740,7 @@ const FrontierLanding = (() => {
         }
         return;
       }
-      const alt=['Space','ShiftLeft','ShiftRight','KeyX','ArrowUp','ArrowDown'].includes(event.code);
+      const alt=['Space','ShiftLeft','ShiftRight','ArrowUp','ArrowDown'].includes(event.code);
       if(run.outcome||(!alt&&!Object.values(bindings).includes(key))||(down&&(event.ctrlKey||event.metaKey||event.altKey)))return;
       event.preventDefault();
       const held=alt?vertical:keys,value=alt?event.code:key;

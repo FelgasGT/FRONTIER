@@ -710,7 +710,7 @@ const ShipCombat = (() => {
   const SETTINGS_KEY = 'frontier-combat-settings';
   const ACTIONS = [['thrust', 'Thrust', 'w'], ['reverse', 'Reverse', 's'], ['left', 'Turn left', 'a'], ['right', 'Turn right', 'd'],
     ['strafeLeft', 'Strafe left', 'q'], ['strafeRight', 'Strafe right', 'e'], ['shield', 'Raise or lower shields', 'f'], ['charge', 'Charge shields from the capacitor', 'c'],
-    ['boost', 'Boost (drains capacitor)', 'shift'], ['autofire', 'Autofire all weapons', 'v'], ['missile', 'Launch missile', ' '], ['jump', 'Spool jump drive', 'j'], ['scan', 'Scan a rock (mining)', 'r']];
+    ['boost', 'Boost (drains capacitor)', 'shift'], ['brake', 'Brake', 'x'], ['autofire', 'Autofire all weapons', 'v'], ['missile', 'Launch missile / throw Seismic Charge', ' '], ['jump', 'Spool jump drive', 'j'], ['scan', 'Scan a rock (mining)', 'r']];
   const DEFAULT_KEYS = Object.fromEntries(ACTIONS.map(([id, , key]) => [id, key]));
   function settings() {
     let saved = {};
@@ -1078,7 +1078,7 @@ const ShipCombat = (() => {
       if (action === 'shield') { if (guest()) guestSend({ t: 'act', a: 'shield' }); else toggleShield(); }
       else if (action === 'charge') { if (guest()) guestSend({ t: 'act', a: 'charge' }); else chargeShield(); }
       else if (action === 'autofire') toggleAutofire();
-      else if (action === 'missile') { if (guest()) guestSend({ t: 'act', a: 'missile' }); else { fireMissile(g.player, playerTarget()); g.throwCharge = true; } }
+      else if (action === 'missile') { if (guest()) guestSend({ t: 'act', a: 'missile' }); else spaceAction(g.player, playerTarget(), g); }
       else if (action === 'jump') toggleSpool();
       else if (!action && /^[1-9]$/.test(key)) {
         toggleWeaponMode(Number(key) - 1);
@@ -1088,7 +1088,7 @@ const ShipCombat = (() => {
     };
     addEventListener('keydown', g.onKey);
     addEventListener('keyup', g.onKey);
-    g.onBlur = () => g && g.keys.clear();
+    g.onBlur = () => { if (g) { g.keys.clear(); g.pointer.down = g.pointer.down2 = false; } };
     addEventListener('blur', g.onBlur);
     // Online the fight goes on without you, so a hidden tab does not pause it.
     g.onVisibility = () => { if (document.hidden && g && !g.ended && !g.net) togglePause(true); };
@@ -1300,7 +1300,7 @@ const ShipCombat = (() => {
   function controlsRows(binds, opts = {}) {
     const k = id => keyLabel(binds[id]);
     return [[k('thrust') + ' / ' + k('reverse'), 'Thrust / reverse'], [k('left') + ' / ' + k('right'), 'Turn'], [k('strafeLeft') + ' / ' + k('strafeRight'), 'Strafe'],
-      ['Mouse', 'Aim turrets'], ['Left click', 'Hold to fire group 1'], ['Right click', 'Hold to fire group 2'], [k('shield'), 'Raise or lower shields'], [k('charge'), 'Charge shields from the capacitor (shields down meanwhile)'], [k('boost'), 'Hold to boost (drains the capacitor fast)'],
+      ['Mouse', 'Aim turrets'], ['Left click', 'Hold to fire group 1'], ['Right click', 'Hold to fire group 2'], [k('shield'), 'Raise or lower shields'], [k('charge'), 'Charge shields from the capacitor (shields down meanwhile)'], [k('boost'), 'Hold to boost (drains the capacitor fast)'], [k('brake'), 'Hold to brake'],
       ...(opts.fixed ? [['Fixed weapons', 'Aim with the bow']] : []), ...(opts.missile !== false ? [[k('missile'), opts.charge ? 'Throw a Seismic Charge' : 'Launch missile']] : []),
       ['1–9', 'Set a weapon to group 1, group 2 or auto'], [k('autofire'), 'Autofire all weapons'], ['Wheel', 'Zoom'],
       ...(opts.scan ? [[k('scan'), 'Hold on a rock to scan it']] : []), ...(opts.jump !== false ? [[k('jump'), 'Charge the jump drive and jump out']] : [])];
@@ -1313,13 +1313,17 @@ const ShipCombat = (() => {
   // ---------- Simulation ----------
   function loop(now) {
     if (!g) return;
-    const dt = Math.min(.05, (now - g.last) / 1000);
+    g.frame = requestAnimationFrame(loop);
+    // A frame stamp can be older than the hidden-tab ticker's last step: time never runs backwards.
+    const dt = clamp((now - g.last) / 1000, 0, .05);
     g.last = now;
+    try { frame(dt); } catch (error) { if (!g.loopError) console.error('Flight loop', error); g.loopError = error; }
+  }
+  function frame(dt) {
     if (guest()) { g.t += dt; guestStep(dt); }
     else if (!g.paused || g.net) { g.t += dt; step(dt); if (g.net) hostTick(dt); }
     draw();
     soundFrame();
-    g.frame = requestAnimationFrame(loop);
   }
   // Engines and beams are held sounds: each frame says which are going, how hard and where.
   function soundFrame() {
@@ -1580,7 +1584,8 @@ const ShipCombat = (() => {
       thrust:Number(keys.has(binds.thrust))-Number(keys.has(binds.reverse)),
       turn:Number(keys.has(binds.right))-Number(keys.has(binds.left)),
       strafe:Number(keys.has(binds.strafeRight))-Number(keys.has(binds.strafeLeft)),
-      boost:keys.has(binds.boost)||keys.has('boost-button')
+      boost:keys.has(binds.boost)||keys.has('boost-button'),
+      brake:keys.has(binds.brake)
     };
   }
   // Boost: forward drive at BOOST_PUSH times the normal acceleration and up to BOOST_TOP times the top speed, burning
@@ -1599,8 +1604,10 @@ const ShipCombat = (() => {
     return on;
   }
   function fly(c, dt, landing = false, brake = false) {
-    const { strafe, turn } = c.input, boost = !landing && boostStep(c, dt, c.input.boost);
-    const thrust = boost ? 1 : c.input.thrust;
+    // Braking cuts the drive and bleeds speed off fast; turning still works.
+    brake = brake || Boolean(c.input.brake);
+    const turn = c.input.turn, strafe = brake ? 0 : c.input.strafe, boost = !landing && boostStep(c, dt, c.input.boost && !brake);
+    const thrust = boost ? 1 : brake ? 0 : c.input.thrust;
     const fx = Math.cos(c.a), fy = Math.sin(c.a);
     const forward = thrust > 0 ? c.accel * (boost ? BOOST_PUSH : 1) : thrust < 0 ? -c.accel * .6 : 0;
     const side = strafe * c.accel * .65;
@@ -1828,6 +1835,11 @@ const ShipCombat = (() => {
     }
     return true;
   }
+  // Space throws a Seismic Charge on a mining run when one is fitted; otherwise it launches from the missile rack.
+  function spaceAction(c, target, input) {
+    if (g.mining && c.weapons.some(w => w.gun.seismic)) input.throwCharge = true;
+    else fireMissile(c, target);
+  }
   // Space launches straight from a fitted missile rack.
   function fireMissile(from, target) {
     const rack = from.weapons.find(w => w.type === 'Missile');
@@ -1892,7 +1904,12 @@ const ShipCombat = (() => {
           if (!s.burst && !s.seismic) biteRock(rock, s.x, s.y, s.damage, s);
         }
       }
-      if (s.seismic && (hit || s.life <= 0)) { if (rock) plant(s, rock); else detonate(s.x, s.y, null); continue; }
+      if (s.seismic) {
+        if (rock) { plant(s, rock); continue; }
+        if (hit) { detonate(s.x, s.y, null); continue; }
+        if (s.life <= 0 || !onScreen(s.x, s.y, 30)) { if (s.from === g.player) chargeFizzled(); continue; }
+        out.push(s); continue;
+      }
       if (s.burst && (hit || s.life <= 0)) { burst(s, struck || targets[0] || null); continue; }
       if (!hit && s.life > 0) out.push(s);
     }
@@ -2470,6 +2487,11 @@ const ShipCombat = (() => {
     if (g.t - (g.chargeLostT ?? -9) > 2) say('Seismic Charge out of sight: disarmed.');
     g.chargeLostT = g.t;
     Sound.tone(500, 180, .2, 'sine', .04);
+  }
+  function chargeFizzled() {
+    if (g.t - (g.fizzleT ?? -9) > 2) say('Seismic Charge missed: no rock in reach.');
+    g.fizzleT = g.t;
+    Sound.tone(420, 260, .18, 'sine', .035);
   }
   function plant(s, rock) {
     g.charges.push({ rock, a: Math.atan2(s.y - rock.y, s.x - rock.x) - rock.a, d: Math.hypot(s.x - rock.x, s.y - rock.y), fuse: CHARGE_FUSE, beep: CHARGE_FUSE, x: s.x, y: s.y });
@@ -3425,8 +3447,9 @@ const ShipCombat = (() => {
         net.ticker = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 50)'], { type: 'text/javascript' })));
         net.ticker.onmessage = () => {
           if (!g || g.net !== net || !document.hidden) return;
-          const now = performance.now(), dt = Math.min(.05, (now - g.last) / 1000);
-          g.last = now; g.t += dt; step(dt); hostTick(dt);
+          const now = performance.now(), dt = clamp((now - g.last) / 1000, 0, .05);
+          g.last = now;
+          try { g.t += dt; step(dt); hostTick(dt); } catch (error) { if (!g.loopError) console.error('Flight loop', error); g.loopError = error; }
         };
       } catch {}
     } else { g.player.nid = info.nid; net.crafts.set(info.nid, g.player); if (info.gun != null) g.gunner = info.gun; }
@@ -3553,7 +3576,12 @@ const ShipCombat = (() => {
         full.push(rockRecord(r)); net.rocks.set(r.nid, { rock: r, n: r.chunks.length, hp, woke: Boolean(r.woke) }); continue;
       }
       if (Math.abs(hp - sent.hp) > .3) { wear.push([r.nid, r.chunks.map(ch => r1(ch.hp))]); sent.hp = hp; }
-      at.push([r.nid, r1(r.x), r1(r.y), r3(r.a), r1(r.vx), r1(r.vy), r3(r.va)]);
+      // Guests drift each rock along its last sent velocity: resend only when the real rock has strayed from that.
+      const since = g.t - (sent.t ?? g.t);
+      if (sent.t === undefined || Math.abs(r.x - (sent.x + sent.vx * since)) > 1 || Math.abs(r.y - (sent.y + sent.vy * since)) > 1 || Math.abs(wrap(r.a - (sent.a + sent.va * since))) > .01) {
+        at.push([r.nid, r1(r.x), r1(r.y), r3(r.a), r1(r.vx), r1(r.vy), r3(r.va)]);
+        Object.assign(sent, { x: r1(r.x), y: r1(r.y), a: r3(r.a), vx: r1(r.vx), vy: r1(r.vy), va: r3(r.va), t: g.t });
+      }
     }
     for (const [id, sent] of net.rocks) if (!here.has(sent.rock) || sent.rock.gone) { gone.push(id); net.rocks.delete(id); }
     Object.assign(snap, { rk: full, rh: wear, rp: at, rx: gone });
@@ -3634,7 +3662,7 @@ const ShipCombat = (() => {
     const n = c.net;
     if (msg.t === 'in') {
       const unit = v => clamp(Math.round(Number(v) || 0), -1, 1), ax = Number(msg.a?.[0]), ay = Number(msg.a?.[1]);
-      n.input = { thrust: unit(msg.i?.[0]), strafe: unit(msg.i?.[1]), turn: unit(msg.i?.[2]), boost: Boolean(msg.i?.[3]) };
+      n.input = { thrust: unit(msg.i?.[0]), strafe: unit(msg.i?.[1]), turn: unit(msg.i?.[2]), boost: Boolean(msg.i?.[3]), brake: Boolean(msg.i?.[4]) };
       if (Number.isFinite(ax) && Number.isFinite(ay)) n.aim = { x: ax, y: ay };
       n.down = Boolean(msg.d); n.down2 = Boolean(msg.d2); n.autofire = Boolean(msg.af);
       // The guest's own guns: where each one points and how far its beam reaches, its capacitor, the shots it fired
@@ -3651,7 +3679,7 @@ const ShipCombat = (() => {
     else if (msg.t === 'act') {
       if (msg.a === 'shield' && c.hull > 0) toggleShield(c);
       else if (msg.a === 'charge' && c.hull > 0) chargeShield(c);
-      else if (msg.a === 'missile' && c.hull > 0) { fireMissile(c, targetFor(c)); n.throwCharge = true; }
+      else if (msg.a === 'missile' && c.hull > 0) spaceAction(c, targetFor(c), n);
       else if (msg.a === 'mode') { const w = c.weapons[Number(msg.i) | 0]; if (w && FIRE_MODES.some(([mode]) => mode === msg.mode)) Object.assign(w, fireMode(msg.mode)); }
       else if (msg.a === 'spawn') arenaSpawn(String(msg.kind), String(msg.cls || ''), false, c);
       else if (msg.a === 'waves') setWaves(!g.arena.auto);
@@ -3802,7 +3830,7 @@ const ShipCombat = (() => {
       if ((net.sendT -= dt) <= 0) {
         net.sendT = INPUT_RATE;
         const k = !g.paused && p.hull > 0;
-        guestSend({ t: 'in', i: [p.input.thrust, p.input.strafe, p.input.turn, p.input.boost ? 1 : 0], a: [r1(g.aim.x), r1(g.aim.y)], d: k && g.pointer.down ? 1 : 0, d2: k && g.pointer.down2 ? 1 : 0, af: g.autofire ? 1 : 0,
+        guestSend({ t: 'in', i: [p.input.thrust, p.input.strafe, p.input.turn, p.input.boost ? 1 : 0, p.input.brake ? 1 : 0], a: [r1(g.aim.x), r1(g.aim.y)], d: k && g.pointer.down ? 1 : 0, d2: k && g.pointer.down2 ? 1 : 0, af: g.autofire ? 1 : 0,
           w: p.weapons.map(w => [r3(w.angle), w.beam ? r1(Math.hypot(w.beam.x1 - w.beam.x0, w.beam.y1 - w.beam.y0)) : 0, w.beam?.hit ? 1 : 0, w.starved ? 1 : 0]),
           c: r1(p.cap.hp), s: net.shots, h: net.hits, ...(net.rockHits.length ? { rh: net.rockHits } : {}) });
         net.shots = []; net.hits = []; net.rockHits = [];
@@ -4034,11 +4062,10 @@ const ShipCombat = (() => {
       else showcaseLabels(ctx, cam);
       g.rockBudget = 6; drawFrags(ctx); for (const rock of g.rocks) drawRock(ctx, rock, cam);
       // Blast dust hangs over the rock and slowly thins out.
-      for (const c of g.clouds || []) {
-        const k = Math.min(1, (c.max - c.life) / .35) * Math.min(1, c.life / 3), gr = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, c.r);
-        gr.addColorStop(0, c.color + 'aa'); gr.addColorStop(.55, c.color + '55'); gr.addColorStop(1, c.color + '00');
-        ctx.globalAlpha = .55 * k; ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(c.x, c.y, c.r, 0, TAU); ctx.fill();
-      }
+      if (g.clouds?.length) fogLayer('cloudFog', ctx, cam, f => { for (const c of g.clouds) {
+        const k = Math.min(1, (c.max - c.life) / .35) * Math.min(1, c.life / 3);
+        f.globalAlpha = .55 * k; f.drawImage(blob(c.color, DUST_STOPS), c.x - c.r, c.y - c.r, c.r * 2, c.r * 2);
+      } });
       ctx.globalAlpha = 1;
       // Pictures of rock that has been out of sight a while are let go.
       if (g.t - (g.spriteSweep || 0) > 2) { g.spriteSweep = g.t; for (const r of g.rocks) if (r.sprite && g.t - (r.sprite.used ?? g.t) > 4) r.sprite = null; }
@@ -4133,8 +4160,36 @@ const ShipCombat = (() => {
     Object.assign(sp, { sig, k, a: rock.a, ext: size / 2 / k });
     return sp;
   }
+  // Soft layers (ring haze, blast dust) are painted at a quarter of the screen's resolution and scaled up: they are
+  // blurry by nature, and it costs a sixteenth of the pixels.
+  const FOG = 4;
+  function fogLayer(name, ctx, cam, paint) {
+    const fw = Math.ceil(g.w / FOG) + 2, fh = Math.ceil(g.h / FOG) + 2, f = g[name] ||= document.createElement('canvas');
+    if (f.width !== fw || f.height !== fh) { f.width = fw; f.height = fh; }
+    const c = f.getContext('2d'), s = cam.scale / FOG;
+    c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.clearRect(0, 0, fw, fh);
+    c.setTransform(s, 0, 0, s, fw / 2 - cam.x * s, fh / 2 - cam.y * s);
+    paint(c);
+    ctx.drawImage(f, cam.x - fw / 2 / s, cam.y - fh / 2 / s, fw / s, fh / s);
+  }
+  // One soft round blob per colour and falloff, drawn once and stamped: far cheaper than a fresh gradient per blob.
+  const blobs = new Map();
+  function blob(color, stops) {
+    const key = color + stops;
+    let c = blobs.get(key);
+    if (!c) {
+      c = document.createElement('canvas'); c.width = c.height = 64;
+      const x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+      for (const [at, alpha] of stops) gr.addColorStop(at, color + alpha);
+      x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
+      blobs.set(key, c);
+    }
+    return c;
+  }
+  const HAZE_STOPS = [[0, '48'], [.6, '1c'], [1, '00']], DUST_STOPS = [[0, 'aa'], [.55, '55'], [1, '00']];
   // Ring dust: soft drifting haze, thick where the rock is thick, so the band reads as a cloud of grit and not bare space.
-  function ringHaze(ctx, cam) {
+  function ringHaze(ctx, cam) { fogLayer('hazeFog', ctx, cam, c => paintHaze(c, cam)); }
+  function paintHaze(ctx, cam) {
     const m = g.mining, S = 520, half = Math.max(g.w, g.h) / cam.scale / 2 + S;
     const [light, mid] = ROCK[m.material].colors;
     const x0 = Math.floor((cam.x - half) / S), x1 = Math.floor((cam.x + half) / S), y0 = Math.floor((cam.y - half) / S), y1 = Math.floor((cam.y + half) / S);
@@ -4146,9 +4201,7 @@ const ShipCombat = (() => {
       if (d < .12) continue;
       drawn++;
       const drift = g.t * (6 + r1 * 8), px = x + Math.sin(drift * .05 + r1 * 9) * 40, py = y + Math.cos(drift * .04 + r1 * 7) * 30, r = S * (.7 + r1 * .7);
-      const gr = ctx.createRadialGradient(px, py, 0, px, py, r);
-      gr.addColorStop(0, (r1 < .5 ? light : mid) + '48'); gr.addColorStop(.6, (r1 < .5 ? light : mid) + '1c'); gr.addColorStop(1, (r1 < .5 ? light : mid) + '00');
-      ctx.globalAlpha = Math.min(1, .25 + d * .6); ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(px, py, r, 0, TAU); ctx.fill();
+      ctx.globalAlpha = Math.min(1, .25 + d * .6); ctx.drawImage(blob(r1 < .5 ? light : mid, HAZE_STOPS), px - r, py - r, r * 2, r * 2);
     }
     ctx.globalAlpha = 1;
   }
@@ -4993,9 +5046,9 @@ const ShipCombat = (() => {
     },
     width:widthOf,
     controls(){
-      const reserved=new Set(['arrowup','arrowdown','shift','escape',' ','x']);
+      const reserved=new Set(['arrowup','arrowdown','shift','escape',' ']);
       const saved=settings().keys;
-      const names=['thrust','reverse','left','right','strafeLeft','strafeRight'];
+      const names=['thrust','reverse','left','right','strafeLeft','strafeRight','brake'];
       const keys=names.map(name=>saved[name]);
       const useDefaults=keys.some(key=>reserved.has(key)||typeof key!=='string')||new Set(keys).size!==names.length;
       const bindings=useDefaults?DEFAULT_KEYS:saved;
