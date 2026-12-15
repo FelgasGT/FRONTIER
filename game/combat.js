@@ -2153,9 +2153,20 @@ const ShipCombat = (() => {
     const base = ROCK[rock.material].colors, main = rock.scanned && rock.minerals[0]?.mineral;
     rock.cols = main ? [mix(base[0], MINERAL_TINT[main], .5), mix(base[1], MINERAL_TINT[main], .42), base[2]] : base;
   }
+  // A small piece on its own gets a jagged, stretched outline so it reads as a shard of rock rather than a ball.
+  function shardVerts() {
+    const n = 5 + Math.floor(Math.random() * 3), phi = rand(0, TAU), stretch = rand(.25, .5);
+    return Array.from({ length: n }, (_, i) => rand(.55, 1.05) * (1 + stretch * Math.cos(2 * (i / n * TAU - phi))));
+  }
+  function shardUp(rock) {
+    if (rock.chunks.length > 4) return;
+    let changed = false;
+    for (const ch of rock.chunks) if (!ch.shard) { ch.shard = true; ch.verts = shardVerts(); changed = true; }
+    if (changed) rock.sprite = null;
+  }
   function makeChunk(x, y, r, material) {
     const sides = material === 'Metallic' ? 7 : 8 + Math.floor(Math.random() * 3), area = r * r * 2.3;
-    return { x, y, r, area, hp: area, hp0: area, flash: 0, spin: rand(0, TAU), tone: rand(-.14, .14), glint: material === 'Metallic' && Math.random() < .35,
+    return { x, y, r, area, hp: area, hp0: area, flash: 0, spin: rand(0, TAU), tone: rand(-.14, .14), glint: material === 'Metallic' && Math.random() < .12,
       verts: Array.from({ length: sides }, () => rand(material === 'Dusty' ? .62 : material === 'Metallic' ? .82 : .7, 1.14)) };
   }
   // Each rock carries the minerals its ring's spectrum shows, so a rock scan agrees with the ring scanner. About a
@@ -2173,6 +2184,7 @@ const ShipCombat = (() => {
       }
     }
     if (!chunks.length) chunks.push(makeChunk(0, 0, Math.max(6, size), material));
+    if (chunks.length <= 4) for (const ch of chunks) { ch.shard = true; ch.verts = shardVerts(); }
     let minerals = [], richness = 0;
     if (inherit) ({ minerals, richness } = inherit);
     else if (bands.length && Math.random() > .1) {
@@ -2407,7 +2419,7 @@ const ShipCombat = (() => {
   function fling(rock, ch, power = 1) {
     const w = worldOf(rock, ch), away = Math.atan2(w.y - rock.y, w.x - rock.x) + rand(-.5, .5), v = rand(30, 90) * power;
     g.frags.push({ x: w.x, y: w.y, vx: rock.vx + Math.cos(away) * v, vy: rock.vy + Math.sin(away) * v, a: rock.a + ch.spin, va: rand(-3, 3),
-      r: Math.max(3, chunkR(ch) * .8), verts: ch.verts, col: rock.cols[1], dark: rock.cols[2], rock: { material: rock.material, seed: rock.seed }, life: rand(.9, 1.4), max: 1.4 });
+      r: Math.max(3, chunkR(ch) * .8), verts: shardVerts(), col: rock.cols[1], dark: rock.cols[2], rock: { material: rock.material, seed: rock.seed }, life: rand(.9, 1.4), max: 1.4 });
     for (let i = 0; i < 6; i++) {
       const a = rand(0, TAU), s = rand(20, 110) * power;
       g.particles.push({ x: w.x, y: w.y, vx: rock.vx + Math.cos(a) * s, vy: rock.vy + Math.sin(a) * s, life: rand(.5, 1.2), max: 1.2, r: rand(1, 2.8), color: rock.cols[i % 3], chip: true, drag: 1 });
@@ -2434,16 +2446,18 @@ const ShipCombat = (() => {
       }
       groups.push(list.map(k => cs[k]));
     }
-    if (groups.length < 2) { measure(rock); return [rock]; }
+    if (groups.length < 2) { measure(rock); shardUp(rock); return [rock]; }
     groups.sort((a, b) => b.reduce((s, c) => s + c.hp, 0) - a.reduce((s, c) => s + c.hp, 0));
     const made = [rock], cx = rock.x, cy = rock.y;
     rock.chunks = groups[0];
     for (const list of groups.slice(1)) {
       const piece = { ...rock, chunks: list, nest: 0, flash: 0, oreAcc: 0 };
       g.rocks.push(piece); made.push(piece);
+      shardUp(piece);
     }
     for (const r of made) {
       recenter(r);
+      shardUp(r);
       if (r !== rock) {
         const a = Math.atan2(r.y - cy, r.x - cx), v = rand(8, 22);
         r.vx += Math.cos(a) * v; r.vy += Math.sin(a) * v; r.va += rand(-.25, .25); r.area0 = r.area;
@@ -2589,7 +2603,7 @@ const ShipCombat = (() => {
     rock.scanned = true; rock.touched = true; rock.revealT = g.t;
     paintRock(rock);
     if (!quiet) { say(describe(rock)); Sound.tone(700, 1100, .15, 'sine', .05); }
-    if (!guest() && !rock.seam && !rock.meteor && rock.minerals.length && rock.chunks.length >= 8) faultLine(rock);
+    if (!guest() && !rock.seam && !rock.meteor && rock.minerals.length && rock.chunks.length >= 8 && Math.random() < .35) faultLine(rock);
   }
   // Ships bump off rock. A heavy rock barely moves; a fast hit scrapes the plating on the side that struck it.
   function bump(c, rock) {
@@ -2658,6 +2672,7 @@ const ShipCombat = (() => {
     runStep();
     eventStep(dt);
     for (const rock of g.rocks) if (rock.meteor && (rock.meteor -= dt) <= 0 && !onScreen(rock.x, rock.y, 200)) remove(rock);
+    meteorHits();
     for (const rock of g.rocks) if (rock.nest && !rock.woke) {
       const close = flying.some(c => c.hull > 0 && Math.hypot(c.x - rock.x, c.y - rock.y) < rock.r + 240) || g.lastBite && Math.hypot(g.lastBite.x - rock.x, g.lastBite.y - rock.y) < rock.r + 420;
       if (close) wake(rock);
@@ -2718,7 +2733,7 @@ const ShipCombat = (() => {
   // ---------- The run: combo, goals, geodes ----------
   // Ore pulled in within COMBO_WINDOW of the last keeps the combo going, and a long combo pays bonus ore. Each run
   // sets three small goals that pay a few units of the ring's main mineral. Now and then a glowing geode turns up.
-  const COMBO_WINDOW = 2.5, COMBO_TIERS = [[50, 2], [25, 1.5], [10, 1.25]], GOAL_BONUS = 5, GEODE_ODDS = .025, GEODE_YIELD = 3;
+  const COMBO_WINDOW = 2.5, COMBO_TIERS = [[50, 2], [25, 1.5], [10, 1.25]], GOAL_BONUS = 5, GEODE_ODDS = .01, GEODE_YIELD = 3;
   const GLOW_STOPS = [[0, '66'], [.45, '30'], [1, '00']], BEST_KEY = 'frontier-mining-best';
   const comboMult = n => (COMBO_TIERS.find(([at]) => n >= at) || [0, 1])[1];
   const mineralPrice = mineral => globalThis.FrontierPorts?.goods.find(item => item.name === mineral)?.base || 0;
@@ -2862,6 +2877,25 @@ const ShipCombat = (() => {
       if (Math.hypot(c.x - p.x, c.y - p.y) > 4200 || (e.looted && e.t - e.lootT > 40)) done();
     }
   }
+  // A meteor that meets rock (or another meteor) bites a piece out of it and breaks up in a puff of grit and ore.
+  function meteorHits() {
+    for (const m of g.rocks) {
+      if (!m.meteor || m.gone) continue;
+      for (const r of g.rocks) {
+        if (r === m || r.gone) continue;
+        const reach = r.r + m.r * .8;
+        if (Math.abs(r.x - m.x) > reach || Math.abs(r.y - m.y) > reach || Math.hypot(r.x - m.x, r.y - m.y) > reach) continue;
+        const sp = Math.hypot(m.vx - r.vx, m.vy - r.vy), d = Math.hypot(r.x - m.x, r.y - m.y) || 1;
+        const hx = m.x + (r.x - m.x) / d * m.r, hy = m.y + (r.y - m.y) / d * m.r;
+        biteRock(r, hx, hy, sp * .3, { vx: m.vx, vy: m.vy });
+        if (r.meteor) crumble(r, .35);
+        crumble(m, .35);
+        dustCloud(hx, hy, .25); spark(hx, hy, '#ffd9a0', 6, m.vx * .2, m.vy * .2);
+        if (onScreen(hx, hy, 100)) { Sound.noise(.3, 500, .1); g.shake = Math.max(g.shake, .25); }
+        break;
+      }
+    }
+  }
   function startEvent() {
     const p = g.player, kinds = ['meteors', 'comet', ...(g.net ? [] : ['derelict'])].filter(k => k !== g.mining.lastEvent);
     const kind = kinds[Math.floor(Math.random() * kinds.length)], dir = rand(0, TAU), side = rand(-350, 350);
@@ -2907,6 +2941,15 @@ const ShipCombat = (() => {
     }
     say('Clean split along the fault line! +' + n + ' ore.'); Sound.tone(600, 1500, .35, 'triangle', .06);
     if (!g.autoMine) { const r = runStats(); r.combo += 5; r.comboT = g.t; r.best = Math.max(r.best, r.combo); }
+  }
+  function mineOrders() {
+    const st = g.options.state, Ports = globalThis.FrontierPorts;
+    let list = (st?.oreOrders || []).map(o => ({ ...o, have: (Ports?.oreHeld(st, o) || 0) + (g.haul[o.mineral] || 0) }));
+    if (!list.length && g.practice && !g.mining.showcase) {
+      const mineral = mainMineral() || 'Olivine', item = Ports?.goods.find(x => x.name === mineral);
+      list = [{ mineral, units: 200, reward: Math.round(200 * (item?.base || 12) * 1.8), siteName: 'Sample station', have: g.haul[mineral] || 0, example: true }];
+    }
+    return list;
   }
   function runSummary() {
     const r = g.run, units = Object.values(g.haul).reduce((s, n) => s + n, 0), worth = Math.round(Object.entries(g.haul).reduce((s, [m, n]) => s + mineralPrice(m) * n, 0));
@@ -3004,11 +3047,11 @@ const ShipCombat = (() => {
     if (raid?.done && !g.hostiles.some(h => h.raider && h.hull > 0)) { m.raid = null; m.vis = Math.min(m.vis, .6); return; }
     if (raid && !raid.done) {
       // Hitting 100% with a raid already coming only brings it no later than a few minutes out.
-      if (m.vis >= 1 && raid.at - g.t > 180 && !raid.warned) raid.at = g.t + rand(60, 180);
+      if (m.vis >= 1 && raid.at - g.t > 60 && !raid.warned) raid.at = g.t + rand(30, 60);
       return;
     }
     if (raid) return;
-    if (m.vis >= 1) { scheduleRaid(g.t + rand(60, 180)); say('Visibility 100%: pirates have your position. Expect company within a few minutes.'); return; }
+    if (m.vis >= 1) { scheduleRaid(g.t + rand(30, 60)); say('Visibility 100%: pirates have your position. Expect company within a minute.'); return; }
     if (m.vis < VIS.alert) return;
     // The system's pirate odds scale the risk: quiet home space is safer, pirate country much worse.
     const odds = m.pirates === 'always' ? 1 : Number(m.pirates) || 0, risk = clamp(odds / .15, .4, 2.5);
@@ -3042,7 +3085,7 @@ const ShipCombat = (() => {
     say(g.hostiles.find(h => h.kind === 'Pirate')?.intro || 'Pirates inbound.');
   }
 
-  const RUN_CAP = 120;
+  const RUN_CAP = 6000;
   const mineralVolume = mineral => globalThis.FrontierPorts?.goods.find(item => item.name === mineral)?.volume || 1;
   function holdTakes(mineral) {
     const h = g.mining?.hold;
@@ -4341,8 +4384,8 @@ const ShipCombat = (() => {
       if (!g.mining.showcase) ringHaze(ctx, cam);
       else showcaseLabels(ctx, cam);
       for (const r of g.rocks) if (r.geode && onScreen(r.x, r.y, r.r * 2 * cam.scale)) {
-        const tint = MINERAL_TINT[r.minerals[0]?.mineral] || '#ffd27a', s = r.r * (1.9 + .15 * Math.sin(g.t * 3 + r.seed * 9));
-        ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = .7 + .3 * Math.sin(g.t * 2.2 + r.seed * 5);
+        const tint = MINERAL_TINT[r.minerals[0]?.mineral] || '#ffd27a', s = r.r * (1.7 + .05 * Math.sin(g.t * .6 + r.seed * 9));
+        ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = .32;
         ctx.drawImage(blob(tint, GLOW_STOPS), r.x - s, r.y - s, s * 2, s * 2);
         ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
       }
@@ -4431,7 +4474,8 @@ const ShipCombat = (() => {
   // so the seams show, worn chunks darken and crack, and a fresh hit flashes the chunk it struck.
   function solidPath(ctx, rock, k) {
     for (const ch of rock.chunks) chunkPath(ctx, ch, k);
-    for (const ch of rock.chunks) { const r = chunkR(ch) * 1.15; ctx.moveTo(ch.x * .78 + r, ch.y * .78); ctx.arc(ch.x * .78, ch.y * .78, r, 0, TAU); }
+    // Discs under the chunks close the gaps in a big rock; a shard keeps its own jagged outline.
+    for (const ch of rock.chunks) { if (ch.shard) continue; const r = chunkR(ch) * 1.15; ctx.moveTo(ch.x * .78 + r, ch.y * .78); ctx.arc(ch.x * .78, ch.y * .78, r, 0, TAU); }
   }
   function chunkPath(ctx, ch, k) {
     const n = ch.verts.length, r = chunkR(ch) * k;
@@ -4443,7 +4487,7 @@ const ShipCombat = (() => {
   }
   // Where a chunk's ore flecks sit. The cached picture draws them; the live overlay makes them glitter.
   function fleckSpots(rock, ch, fn) {
-    if ((ch.spin * 7.3 % 1) >= .35 + rock.richness * .5) return;
+    if ((ch.spin * 7.3 % 1) >= .12 + rock.richness * .3) return;
     const r = chunkR(ch);
     for (let i = 0; i < 4; i++) {
       const a = ch.spin * (5 + i * 3.1), d = r * (.12 + .55 * ((ch.spin * (i + 2) * 3.7) % 1));
@@ -4537,7 +4581,7 @@ const ShipCombat = (() => {
       const hurt = ch.hp0 ? 1 - ch.hp / ch.hp0 : 0;
       if (hurt > .25) {
         const R = chunkR(ch), n = 2 + Math.floor(hurt * 3);
-        ctx.strokeStyle = '#0000008c'; ctx.lineWidth = Math.max(px, 1.3 * px * (1 + hurt)); ctx.lineCap = 'round';
+        ctx.strokeStyle = '#00000047'; ctx.lineWidth = px * (.8 + hurt * .5); ctx.lineCap = 'round';
         ctx.beginPath();
         for (let i = 0; i < n; i++) {
           const a = ch.spin * 17 + i * 2.4, l = R * (.35 + hurt * .55), b = a + Math.sin(ch.spin * 31 + i) * .7;
@@ -4547,17 +4591,17 @@ const ShipCombat = (() => {
       }
       if (ch.seam != null && rock.seam && !rock.seam.done) {
         const R = chunkR(ch) * 1.05, cx = Math.cos(ch.seam) * R, cy = Math.sin(ch.seam) * R;
-        ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = .55 + .35 * Math.sin(g.t * 4 + ch.spin * 7);
-        ctx.strokeStyle = '#ffd36a'; ctx.lineWidth = 2.6 * px; ctx.beginPath(); ctx.moveTo(ch.x - cx, ch.y - cy); ctx.lineTo(ch.x + cx, ch.y + cy); ctx.stroke();
+        ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = .28;
+        ctx.strokeStyle = '#ffd36a'; ctx.lineWidth = 1.6 * px; ctx.beginPath(); ctx.moveTo(ch.x - cx, ch.y - cy); ctx.lineTo(ch.x + cx, ch.y + cy); ctx.stroke();
         ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
       }
       if (tint) fleckSpots(rock, ch, (fx, fy, fr, i) => {
-        const a = .7 * Math.sin(g.t * 2.5 + ch.spin * 11 + i);
-        if (a > .03) { ctx.globalAlpha = a; disc(ctx, fx - fr * .3, fy - fr * .5, fr * .45, '#ffffff'); }
+        const a = .22 * Math.sin(g.t * .9 + ch.spin * 11 + i);
+        if (a > .05) { ctx.globalAlpha = a; disc(ctx, fx - fr * .3, fy - fr * .5, fr * .45, '#ffffff'); }
       });
-      if (ch.flash > 0) { ctx.globalAlpha = ch.flash * .5; ctx.fillStyle = '#fff4dc'; ctx.beginPath(); chunkPath(ctx, ch, .97); ctx.fill(); }
+      if (ch.flash > 0) { ctx.globalAlpha = ch.flash * .16; ctx.fillStyle = '#fff4dc'; ctx.beginPath(); chunkPath(ctx, ch, .97); ctx.fill(); }
       if (ch.glint) {
-        ctx.globalAlpha = .25 + .55 * Math.max(0, Math.sin(g.t * 2 + ch.spin * 9));
+        ctx.globalAlpha = .08 + .17 * Math.max(0, Math.sin(g.t * .7 + ch.spin * 9));
         disc(ctx, ch.x + chunkR(ch) * .2, ch.y - chunkR(ch) * .2, Math.max(1, chunkR(ch) * .12), '#ffffff');
       }
     }
@@ -5167,7 +5211,25 @@ const ShipCombat = (() => {
       // The line pirates start listening at.
       ctx.fillStyle = '#ffd0c8'; ctx.fillRect(hx + hw * VIS.alert - .5, vy + 19, 1.5, 12);
       ctx.fillStyle = '#7c8799';
-      ctx.fillText(m.raid && !m.raid.done ? 'Pirates are coming' : v >= VIS.alert ? 'Pirates may notice you' : 'Firing and blasts raise it', hx, vy + 41);
+      const eta = m.raid && !m.raid.done ? Math.max(0, Math.ceil(m.raid.at - g.t)) : 0;
+      ctx.fillText(m.raid && !m.raid.done ? (m.raid.warned ? 'Pirates inbound · ' + eta + ' s' : 'Pirates coming in about ' + Math.max(10, Math.round(eta / 10) * 10) + ' s') : v >= VIS.alert ? 'Pirates may notice you' : 'Firing and blasts raise it', hx, vy + 41);
+    }
+    let ny = hy0 - 18 + 57 + 16 * Math.max(1, rows.length) + 6 + (m.pirates ? 52 : 0);
+    if (run?.goals.length && !g.ended) ny += 32 + 16 * run.goals.length;
+    // Ore orders taken at ports: what each wants, and how much is aboard counting this run. The sim shows a sample.
+    const orders = mineOrders();
+    if (orders.length && !g.ended) {
+      ctx.fillStyle = '#0a1019c0'; ctx.fillRect(hx - 8, ny, hw + 16, 26 + 32 * orders.length);
+      ctx.fillStyle = '#ffd59a'; ctx.fillText(orders[0].example ? 'Ore orders · example' : 'Ore orders', hx, ny + 16);
+      orders.forEach((o, i) => {
+        const y = ny + 34 + i * 32, have = Math.min(o.units, o.have), done = have >= o.units;
+        let where = o.siteName + ' · ' + o.reward + ' Mr';
+        while (where.length > 8 && ctx.measureText(where).width > hw) where = where.slice(0, -2).trimEnd() + '…';
+        mineralIcon(ctx, hx + 5, y - 5, 5.5, o.mineral);
+        ctx.fillStyle = done ? '#7fd88f' : '#c9d4e4'; ctx.fillText(o.mineral, hx + 14, y);
+        ctx.textAlign = 'right'; ctx.fillText(have + '/' + o.units, hx + hw, y); ctx.textAlign = 'left';
+        ctx.fillStyle = '#7c8799'; ctx.fillText(where, hx, y + 14);
+      });
     }
     if (run?.goals.length && !g.ended) {
       const gy = hy0 - 18 + 57 + 16 * Math.max(1, rows.length) + 6 + (m.pirates ? 52 : 0);

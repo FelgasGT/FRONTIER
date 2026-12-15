@@ -336,6 +336,20 @@ function displayPortContact(speak=false){
       '<button data-port-course="'+portEscape(g.target)+'">Set destination</button></p>').join('');
     if(briefing.arrivals)
       panel+='<button data-port-command="port-passenger-complete">Disembark passengers</button>';
+    // Ore orders: ring minerals wanted here, paid on delivery. Accepted ones show in the mining HUD.
+    const orders=state.oreOrders??[];
+    panel+='<h4>Ore orders</h4>'+(FrontierPorts.oreOffers(state,star,site,Date.now()).map(offer=>'<div class="port-list"><span><strong>'+
+      offer.units+' × '+portEscape(offer.mineral)+'</strong><br>Deliver here · '+offer.reward+' Mr</span>'+
+      '<button data-port-command="port-ore-accept" data-offer="'+portEscape(offer.id)+'"'+(orders.length>=3?' disabled title="You carry 3 ore orders already"':'')+'>Accept</button></div>').join('')||
+      '<p>No new ore orders today.</p>')+
+      orders.map(order=>{
+        const held=FrontierPorts.oreHeld(state,order),here=order.site===site.id;
+        return '<div class="port-list"><span><strong>'+order.units+' × '+portEscape(order.mineral)+'</strong> · '+held+'/'+order.units+' aboard<br>'+
+          portEscape(order.siteName)+(order.starName?' · '+portEscape(order.starName):'')+' · '+order.reward+' Mr</span>'+
+          (here?'<button data-port-command="port-ore-deliver" data-offer="'+portEscape(order.id)+'"'+(held<order.units?' disabled title="Bring '+(order.units-held)+' more"':docked?'':' disabled title="Dock first"')+'>Deliver</button>':
+            '<button data-port-course="'+portEscape(order.star)+'">Set destination</button>')+
+          '<button data-port-command="port-ore-abandon" data-offer="'+portEscape(order.id)+'">Drop</button></div>';
+      }).join('');
     if(site.services.includes('market')){
       const sale=FrontierPorts.surveySale(state);
       if(sale.offers.length)panel+='<div class="port-list"><span>Survey archive · '+sale.offers.length+' systems</span>'+
@@ -350,7 +364,7 @@ function displayPortContact(speak=false){
   if(portTab==='trading'){
     rows=FrontierPorts.market(state,star,site,state.portMarket,Date.now());
     panel='<div class="port-market-tools"><label>Find commodity<input id="port-market-search" type="search" value="'+portEscape(portMarketQuery)+'" placeholder="Search market"></label>'+
-      '<label>Quantity<input id="port-quantity" type="number" min="1" max="100" step="1" value="'+portEscape(portMarketQuantity)+'"></label></div>'+
+      '<label>Quantity<input id="port-quantity" type="number" min="1" max="'+FrontierPorts.TRADE_MAX+'" step="1" value="'+portEscape(portMarketQuantity)+'"></label></div>'+
       '<p id="port-quote">Focus or hover over a price for a quote.</p>'+
       '<div class="port-market-scroll"><table><thead><tr><th>Commodity</th><th>Stock</th><th>Demand</th><th>Aboard</th><th>Volume</th><th>Buy</th><th>Sell</th></tr></thead><tbody>'+
       rows.map(g=>'<tr data-port-market-row="'+g.id+'"><th scope="row">'+portEscape(g.name)+(g.rare?' ✧':'')+'</th><td>'+g.stock+'</td><td>'+g.demandUnits+'</td><td>'+g.held+
@@ -413,7 +427,7 @@ function displayPortContact(speak=false){
       const amount=Number(portMarketQuantity);
       const item=rows.find(row=>row.id===active?.dataset.goods);
       if(!item)return;
-      if(!Number.isInteger(amount)||amount<1||amount>100){quote.textContent='Choose a quantity between 1 and 100.';return;}
+      if(!Number.isInteger(amount)||amount<1||amount>FrontierPorts.TRADE_MAX){quote.textContent='Choose a quantity between 1 and '+FrontierPorts.TRADE_MAX+'.';return;}
       const buying=active.dataset.side==='buy';
       const free=FrontierPorts.freightLimit(state)-FrontierPorts.freightUsed(state);
       const remaining=free+(buying?-1:1)*item.volume*amount;

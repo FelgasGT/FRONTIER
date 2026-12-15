@@ -458,7 +458,7 @@ function ringExtraction(state,star,command,now){
 }
 // A pilot drops into one band of a ring, mines it by hand in the cockpit, then jumps back out with what the tractor caught.
 // Only minerals that band really carries load, the hold limits the rest, and the hull and magazines can only go down.
-const RING_RUN_CAP=120;
+const RING_RUN_CAP=6000;
 function ringMining(state,star,command,now){
  if(state.scoop||state.battle||state.interstice||state.portDock||state.home?.docked||!F.surveys(state).includes(star.id))
   return {error:'Survey the system and return to flight before mining a ring.'};

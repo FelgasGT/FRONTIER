@@ -65,7 +65,8 @@
     bucket[id]=Math.min(100,Math.max(-100,(bucket[id]??0)+amount));
   }
   const wallet=state=>Number.isSafeInteger(state.credits)&&state.credits>=0?state.credits:250;
-  const freightLimit=state=>Math.floor(F.modules.stats(state).limits[0]/4*(F.career?.has(state,'bigger-manifests')?1.25:1));
+  const FREIGHT_SCALE=50;
+  const freightLimit=state=>Math.floor(F.modules.stats(state).limits[0]/4*FREIGHT_SCALE*(F.career?.has(state,'bigger-manifests')?1.25:1));
   const freightUsed=state=>goods.reduce((n,g)=>n+g.volume*(state.cargo?.goods?.[g.id]??0),0);
   const materialIndex=id=>Number(id)<3?Number(id):-1;
   const priceBook=(overrides={})=>goods.map(g=>({...g,base:overrides[g.id]??g.base,original:g.base}));
@@ -213,6 +214,20 @@
         ...(layover?{layover:layover.record.id,layoverName:layover.record.name,bonus:30}:{}),reward:Math.round(25+pick.ly*2+people*3+i*8)}];
     });
   }
+  const TRADE_MAX=5000,ORE_ORDER_MAX=3;
+  function oreOffers(state,star,site,now){
+    const epoch=Math.floor(now/day);
+    return [0,1].flatMap(i=>{
+      const id=site.id+'/ore/'+epoch+'/'+i;
+      if(state.portContractLog?.includes(id)||state.oreOrders?.some(order=>order.id===id))return [];
+      const r=key=>F.random(id+'/'+key);
+      const mineral=minerals[Math.floor(r('mineral')*minerals.length)],item=goods.find(g=>g.name===mineral);
+      const units=Math.round((60+r('units')*240)/10)*10;
+      return [{id,kind:'ore',label:'Ore order',mineral,goods:item.id,units,reward:Math.round(units*item.base*(1.3+r('premium')*.4)),
+        site:site.id,siteName:site.name,star:star.id,starName:star.name}];
+    });
+  }
+  const oreHeld=(state,order)=>state.cargo?.goods?.[order.goods]??0;
   function surveySale(state){
     const sold=new Set(state.soldSurveyData??[]);
     const offers=F.surveys(state).filter(id=>!sold.has(id)).flatMap(id=>{
@@ -283,7 +298,7 @@
       message='Sold survey data for '+sale.offers.length+' systems · '+sale.total+' Mr.';
     }else if(command.type==='port-trade'){
       const quantity=command.quantity;
-      if(!Number.isInteger(quantity)||quantity<1||quantity>100)return failure('Choose a quantity between 1 and 100.');
+      if(!Number.isInteger(quantity)||quantity<1||quantity>TRADE_MAX)return failure('Choose a quantity between 1 and '+TRADE_MAX+'.');
       mergeTradeMaterials(next.cargo);
       const item=market(next,star,site,ledger,now,overrides).find(g=>g.id===command.goods);
       if(!item||!['buy','sell'].includes(command.side))return failure('Select a commodity and trade direction.');
@@ -308,6 +323,30 @@
       if(F.peopleAboard(next)+offer.people>F.modules.stats(next).people)return failure('Fit additional passenger capacity first.');
       next.passengerGroups.push({...offer,contract:'port',name:offer.destination});
       message=offer.label+' accepted. Destination '+offer.destination+'.';
+    }else if(command.type==='port-ore-accept'){
+      const offer=oreOffers(next,star,site,now).find(item=>item.id===command.offer);
+      if(!offer)return failure('That ore order is no longer open.');
+      if((next.oreOrders??[]).length>=ORE_ORDER_MAX)return failure('You already carry '+ORE_ORDER_MAX+' ore orders. Deliver or drop one first.');
+      next.oreOrders=[...(next.oreOrders??[]),offer];
+      message='Ore order accepted: '+offer.units+' × '+offer.mineral+' for '+offer.siteName+' · '+offer.reward+' Mr.';
+    }else if(command.type==='port-ore-deliver'){
+      const order=(next.oreOrders??[]).find(item=>item.id===command.offer);
+      if(!order||order.site!==site.id)return failure('That order is not for this port.');
+      if(next.portDock!==site.id)return failure('Dock or land here to deliver.');
+      const held=oreHeld(next,order);
+      if(held<order.units)return failure('Bring '+(order.units-held)+' more '+order.mineral+'.');
+      changeGoods(next.cargo,order.goods,-order.units);
+      next.credits=wallet(next)+order.reward;
+      next.oreOrders=next.oreOrders.filter(item=>item!==order);
+      next.portContractLog=[...(next.portContractLog??[]),order.id].slice(-240);
+      shiftStanding(next,site,4);
+      message='Delivered '+order.units+' × '+order.mineral+'. Earned '+order.reward+' Mr.';
+    }else if(command.type==='port-ore-abandon'){
+      const order=(next.oreOrders??[]).find(item=>item.id===command.offer);
+      if(!order)return failure('No such ore order.');
+      next.oreOrders=next.oreOrders.filter(item=>item!==order);
+      next.portContractLog=[...(next.portContractLog??[]),order.id].slice(-240);
+      message='Dropped the ore order for '+order.units+' × '+order.mineral+'.';
     }else if(command.type==='port-passenger-stop'){
       const group=next.passengerGroups.find(g=>g.id===command.offer&&g.contract==='port'&&g.layover===star.id&&!g.stopLogged);
       if(!group)return failure('There is no scheduled passenger stop here.');
@@ -341,5 +380,5 @@
     next.log=[{text:message,kind:'trade'},...(next.log??[])].slice(0,60);
     return {state:next,message,ledger};
   }
-  return {goods,sites,profile,standing,wanted,wallet,priceBook,fuelCharge,refitLabor,serviceQuote,shipyardFees,surveySale,mergeTradeMaterials,changeGoods,freightLimit,freightUsed,marketBudget,changeBudget,market,produce,offers,act};
+  return {TRADE_MAX,oreOffers,oreHeld,goods,sites,profile,standing,wanted,wallet,priceBook,fuelCharge,refitLabor,serviceQuote,shipyardFees,surveySale,mergeTradeMaterials,changeGoods,freightLimit,freightUsed,marketBudget,changeBudget,market,produce,offers,act};
 });
