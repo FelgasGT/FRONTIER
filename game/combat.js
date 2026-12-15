@@ -5258,6 +5258,8 @@ const ShipCombat = (() => {
   function simSubject(state, loadout) {
     if (!loadout) return state;
     const F = globalThis.Frontier, s = structuredClone(state);
+    // A ship built in the fitting screen comes back whole, every module and part, while the frame still matches.
+    if (loadout.full && loadout.full.hull === loadout.hull) { s.hull = loadout.full.hull; s.assembly = structuredClone(loadout.full.assembly); s.layout = structuredClone(loadout.full.layout); }
     if (loadout.hull !== (s.hull ?? 0) || !F.logistics.hulls[s.hull ?? 0]) {
       s.hull = loadout.hull; s.assembly = F.modules.presetAssembly(loadout.hull); s.layout = null;
     }
@@ -5284,6 +5286,13 @@ const ShipCombat = (() => {
     delete s.ammo;
     F.modules.sync(s);
     return s;
+  }
+  // The practice ship refitted in the real fitting screen becomes the simulator loadout.
+  function savePracticeFit(subject) {
+    const F = globalThis.Frontier, next = settings();
+    next.loadout = { ...loadoutFrom(subject), ballast: next.loadout?.ballast || 0,
+      full: { hull: subject.hull ?? 0, assembly: structuredClone(F.modules.assemblyOf(subject)), layout: structuredClone(F.modules.layout(subject)) } };
+    saveSettings(next);
   }
   // Every ring material and ring type, with an optional gnawer nest in metal rings. The run uses the practice loadout,
   // so a Prospector, mining tools and the Seismic Charge can be tried before buying them.
@@ -5335,7 +5344,7 @@ const ShipCombat = (() => {
       Array.from({ length: large }, (_, i) => select('large.' + i, L.large[i] ?? '', weaponOptions(specs.largeWeapon), 'Forward mount ' + (i + 1))).join('') +
       FACINGS.map(f => select('armor.' + f, armor[f], Object.entries(parts).map(([id, part]) => [id, part.name]), FACING_NAMES[f] + ' plating')).join('') +
       '<label><span>Cargo ballast · <b>' + (L.ballast || 0) + ' t</b></span><input type="range" min="0" max="200" step="10" value="' + (L.ballast || 0) + '" data-load="ballast"></label>' +
-      '</div><div class="actions">' + (loadout ? '<button type="button" data-sim-reset="loadout">Back to my ship</button>' : '<span class="subtle">Showing your current ship. Change anything to try another loadout.</span>') + '</div>';
+      '</div><div class="actions"><button type="button" class="primary" data-sim-fit title="Refit a practice copy in the full fitting screen: modules, cargo rows, parts. Your real ship is untouched.">Open fitting screen</button>' + (loadout?.full && loadout.full.hull === loadout.hull ? '<span class="subtle">Custom fit from the fitting screen.</span>' : '') + (loadout ? '<button type="button" data-sim-reset="loadout">Back to my ship</button>' : '<span class="subtle">Showing your current ship. Change anything to try another loadout.</span>') + '</div>';
     const fireRows = mounted.length ? mounted.map(({ kind, point, weapon }, i) => {
       const key = weaponKey(subject, kind, point), mode = fireModeOf(fireMode(prefs.fire[key]));
       return '<li style="flex-wrap:wrap;gap:.3rem"><span><kbd>' + (i + 1) + '</kbd> ' + weapon.name + '</span><span class="sim-mode" role="group" aria-label="' + weapon.name + ' fire mode">' +
@@ -5427,6 +5436,8 @@ const ShipCombat = (() => {
       if (field === 'weapons' || field === 'large') next[field][Number(sub)] = raw === '' ? null : Number(raw);
       return next;
     }));
+    root.querySelector('[data-sim-fit]')?.addEventListener('click', () =>
+      root.dispatchEvent(new CustomEvent('practice-fit', { bubbles: true, detail: simSubject(state, settings().loadout) })));
     root.querySelectorAll('[data-fire]').forEach(button => button.onclick = () => {
       const next = settings();
       if (button.dataset.mode === '1') delete next.fire[button.dataset.fire]; else next.fire[button.dataset.fire] = button.dataset.mode;
@@ -5664,5 +5675,5 @@ const ShipCombat = (() => {
     };
   }
 
-  return { open, close, partyFight, renderPractice, renderSoundLab, landingFlight, mineralIconURL, get active() { return Boolean(g); }, get session() { return g; } };
+  return { open, close, partyFight, renderPractice, savePracticeFit, renderSoundLab, landingFlight, mineralIconURL, get active() { return Boolean(g); }, get session() { return g; } };
 })();

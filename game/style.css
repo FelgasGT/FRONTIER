@@ -2804,3 +2804,4 @@ html[data-cockpit=claude] {
   #landing-site-preview { height:9.5rem; }
 }
 
+.practice-fit-banner{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:center;justify-content:space-between;padding:.6rem .9rem;margin:0 0 .7rem;border:1px solid var(--amber);border-radius:8px;background:color-mix(in srgb,var(--amber) 12%,transparent)}

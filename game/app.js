@@ -32,6 +32,8 @@ let slot = 'drive';
 let fitCell=F.modules.equipmentBays(state)[0].start;
 let fitPoint=0;
 let moving=null;
+// While the simulator's practice ship is on the fitting screen: the real ship and any server update that came meanwhile.
+let practiceFit=null;
 let puzzle = null;
 let completedEvent = null;
 let itinerary=null, itineraryStorageKey='', itinerarySteps=null;
@@ -57,6 +59,7 @@ $('systems-toggle').querySelector('span').innerHTML=bookmarkIcon();
 const orbitalDebugControls=document.querySelector('.system-debug-controls');
 
 function saveFlight() {
+  if(practiceFit)return;
   // Emergency local cache never overwrites the original browser save.
   try { localStorage.setItem('frontier.server-cache.v1',JSON.stringify(state)); } catch (_) {}
   $('save-status').textContent='';
@@ -557,6 +560,7 @@ function renderPassengerHud() {
 let catalogueFirstDiscoveries=new Set();
 let catalogueExploration=null;
 function acceptServer(data) {
+  if(practiceFit){practiceFit.pending=data;return;}
   if(Number.isFinite(data.serverNow)){
     harvestClock={server:data.serverNow,local:performance.now()};
   }
@@ -629,7 +633,7 @@ document.addEventListener('visibilitychange',()=>{
 window.addEventListener('focus',()=>{if(!document.hidden)refreshServer();});
 
 async function refreshServer() {
-  if(!serverReady||commandBusy||refreshing||puzzle)return;
+  if(!serverReady||commandBusy||refreshing||puzzle||practiceFit)return;
   refreshing=true;
   try {
     const data=await FrontierOnline.refresh();
@@ -785,7 +789,38 @@ async function startCollection(source,control){
   }
 }
 
+// The practice ship refits on this copy only: nothing goes to the server.
+function practiceChange(command){
+  if(!/^module-|^base-refit$|^base-debug-ship$/.test(command.type)){$('feedback').textContent='This is the practice ship: only fitting changes work here.';return false;}
+  const result=F.act(state,command);
+  if(result.error){$('feedback').textContent=result.error;return false;}
+  state=result.state;state.hullHP=F.modules.stats(state).hull;moving=null;
+  $('feedback').textContent=result.message||'';
+  renderShip();
+  return true;
+}
+function startPracticeFit(subject){
+  if(practiceFit||!serverReady)return;
+  practiceFit={real:state,pending:null};
+  state=structuredClone(subject);
+  Object.assign(state,{debugMode:true,battle:null,scoop:null,interstice:null,portDock:null,clanDocked:null});state.hullHP=F.modules.stats(state).hull;
+  moving=null;shipBay.part=null;shipBay.panel='fitting';slot='drive';fitPoint=0;
+  fitCell=F.modules.equipmentBays(state)[0]?.start??0;
+  view='ship';render();window.scrollTo(0,0);
+}
+function endPracticeFit(){
+  const {real,pending}=practiceFit;
+  ShipCombat.savePracticeFit(state);
+  practiceFit=null;state=real;
+  moving=null;shipBay.part=null;slot='drive';fitPoint=0;
+  fitCell=F.modules.equipmentBays(state)[0]?.start??0;
+  if(pending)acceptServer(pending);
+  scheduleServerPoll();
+}
+document.addEventListener('practice-fit',event=>startPracticeFit(event.detail));
+
 async function change(command,retryConflict=true,stopJob=null) {
+  if(practiceFit)return practiceChange(command);
   const startJob=command.type==='scoop-start'?startingScoop:null;
   if(startJob||stopJob!==null){
     const sameJob=()=>startJob?state.location===startJob.location&&!state.scoop:state.scoop?.startedAt===stopJob;
@@ -6985,6 +7020,8 @@ function renderShip() {
     (padActions?'<div class="actions">'+padActions+'</div>':'')+
     (state.scoop?'<canvas id="ship-art" role="img" aria-label="Fuel collection"></canvas>'+scoopPanel():'')+
     (panel==='systems'?systems:panel==='cargo'?manifest:fitting)+'</div></div></div>';
+  if(practiceFit)$('ship').insertAdjacentHTML('afterbegin','<div class="practice-fit-banner" role="status"><span><strong>Practice ship</strong> for the simulator. Fit anything for free: your real ship is not touched.</span>'+
+    '<button type="button" class="primary" data-action="practice-fit-done">Back to the simulator</button></div>');
   wireShipDeck();
   if(state.scoop)shipArt();
 }
@@ -7698,6 +7735,7 @@ desktopSidebar.addEventListener('change',placeFlightHeader);
 
 function render() {
   if(view==='social'){view='profile';profileTab='social';}
+  if(practiceFit&&view!=='ship')endPracticeFit();
   if(state.interstice)view='chart';
   if (!serverReady) return;
   if (view !== 'chart'){stopOrbitalAudio();FlightAudio.stopSkim();}
@@ -8081,6 +8119,8 @@ document.addEventListener('click', async event => {
       renderMap();
     }else renderChart();
     (document.getElementById('node-' + value) || $('systems-toggle')).focus({ preventScroll: true });
+  } else if (action === 'practice-fit-done') {
+    view = 'arena'; render(); window.scrollTo(0,0);
   } else if (action === 'fitting') {
     view = 'ship'; render();
   } else if(action==='ship-panel'){
