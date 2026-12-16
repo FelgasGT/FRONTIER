@@ -647,7 +647,9 @@ function paintProtoplanetaryDisk(ctx,x,y,r,angle,orbits,starRadius,dense=false) 
     ctx.clip('evenodd');
   }
   ctx.scale(1,.31);
-  const texture=StellarPlasma.prepare(r/1.77,'Disk dust','disk/'+orbits.join('/'),dense,'#ffffff',inner/r);
+  // Key the dust by the gaps' place in the disk, not their size on screen: a zooming camera
+  // would otherwise reseed the dust every frame and make the disk appear to spin.
+  const texture=StellarPlasma.prepare(r/1.77,'Disk dust','disk/'+orbits.map(orbit=>(orbit/r).toFixed(3)).join('/'),dense,'#ffffff',Math.round(inner/r*1e4)/1e4);
   if(texture){
     // Keep the dust continuous across planetary orbits.
     texture(ctx,0,0,0);
