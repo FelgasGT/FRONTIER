@@ -333,6 +333,8 @@
       }
       for (const [lane,job] of Object.entries(home.jobs)) {
         if (job.endsAt > now) continue;
+        // Colony v2 construction has no recipe; homebase-v2.js finishes it (Colony.finishJobs).
+        if (job.v2) continue;
         if (job.recipe==='building') {
           const placed=layout(state);
           home.buildings[job.id]=job.level;

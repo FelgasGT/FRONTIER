@@ -3083,6 +3083,7 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
       }
       else {
         paintBody(ctx,x,y,r,type,object.name,object.rings,false,time);
+        if(typeof paintColonyOrbitalOverlay==='function')paintColonyOrbitalOverlay(ctx,star.id,object.name,x,y,r);
         paintSettlements(ctx,object,x,y,r);
       }
     };
@@ -3145,6 +3146,7 @@ function paintFocusedMoons(art,star,planet,x,y,r,outer,time,bind,hits,farthest){
   };
   moons.filter(moon=>moon.dy<0).forEach(paintMoon);
   paintBody(ctx,x,y,r,planet.type,planet.name,planet.rings,false,time);
+  if(typeof paintColonyOrbitalOverlay==='function')paintColonyOrbitalOverlay(ctx,star.id,planet.name,x,y,r);
   paintSettlements(ctx,planet,x,y,r);
   moons.filter(moon=>moon.dy>=0).forEach(paintMoon);
   if(!bind)return;
@@ -3514,6 +3516,7 @@ function systemArt(star, surveyed) {
         ctx.filter = r < 1 ? 'grayscale(' + (1 - r) + ') brightness(' + (.115 + .885 * r) + ')' : 'none';
       }
       paintBody(ctx,px,py,radius,planet.type,planet.name,planet.rings);
+      if(typeof paintColonyOrbitalOverlay==='function')paintColonyOrbitalOverlay(ctx,star.id,planet.name,px,py,radius);
       if(surface?.settlements)paintSettlements(ctx,surface,px,py,radius);
       mark('body-'+index,px,py,radius);
       const moons=planet.moons??[];
@@ -6300,11 +6303,18 @@ function planetLogistics(star, planet, atTarget) {
   const availability = { status: '', action: '', founding: false };
   if (!F.landableBody(planet.type)) return availability;
   const home = state.home;
+  const hasV2 = typeof FrontierColony !== 'undefined';
+  const settledCol = hasV2 && home ? FrontierColony.colonyForPlanet(state, star.id, planet.name) : null;
   if (home?.system === star.id && home.planet === planet.name) {
-    availability.status = 'Homebase';
+    const tier = hasV2 && settledCol ? FrontierColony.tierForPop(Math.floor(settledCol.v2?.population || 40)) : null;
+    availability.status = tier ? 'Homebase · Tier ' + tier.tier + ' ' + tier.name : 'Homebase';
     if (atTarget && !logistics.docked(state)) {
       availability.action = button('Land at homebase', 'base-dock', '', homeFlightBlock());
     }
+  } else if (settledCol) {
+    const tier = FrontierColony.tierForPop(Math.floor(settledCol.v2?.population || 40));
+    availability.status = 'Colony · Tier ' + tier.tier + ' ' + tier.name;
+    availability.action = button('Manage colony', 'base-v2-switch', planet.name);
   } else if (state.clan?.base?.system === star.id && state.clan.base.planet === planet.name) {
     availability.status = 'Clan base · ' + state.clan.name;
     if (atTarget && !FrontierClan.landed(state, state.clan.base)) availability.action = button('Land at clan base', 'clan-base-land', '', state.scoop ? 'Finish fuel collection.' : '');
@@ -6314,8 +6324,16 @@ function planetLogistics(star, planet, atTarget) {
       availability.clanAction = button('Found clan base', 'clan-base-found', planet.name, reason, 'data-world="' + planet.type + '"');
     }
     if (!home) {
-      availability.founding = true;
-      availability.action = button('Found homebase', 'base-found', planet.name, homeFlightBlock(), 'data-world="' + planet.type + '"');
+      const eligible = !hasV2 || FrontierColony.isEligibleWorld(planet.type);
+      const why = homeFlightBlock()
+        || (!eligible
+          ? planet.type + ' cannot host a Personal Homebase (choose Rocky, Desert, Ocean, Ice, Ammonia terrestrial, Iron, or Earthlike).'
+          : '');
+      availability.founding = eligible;
+      availability.action = button('Found homebase', 'base-found', planet.name, why, 'data-world="' + planet.type + '"');
+    } else if (home.system === star.id && hasV2 && FrontierColony.isEligibleWorld(planet.type)) {
+      const nextCheck = FrontierColony.nextPlanetStatus(state);
+      availability.action = button('Colonize world', 'base-v2-colonize', planet.name, nextCheck.ok ? '' : nextCheck.reason, 'data-world="' + planet.type + '"');
     } else if (home.routes.some(route => route.system === star.id && route.planet === planet.name)) {
       availability.status = 'Trade depot deployed';
     } else if (state.cargo.items.tradeDepot) {
@@ -8275,6 +8293,13 @@ document.addEventListener('click', async event => {
   } else if (action === 'base-tab') {
     baseView=value; renderHomebase();
     document.querySelector('[data-action=base-tab][data-value='+value+']')?.focus();
+  } else if (action === 'clan-tab') {
+    clanSubView=value; renderHomebase();
+    document.querySelector('[data-action=clan-tab][data-value="'+value+'"]')?.focus();
+  } else if (action === 'clan-tf-preview' || action === 'colony-tf-preview') {
+    personalTfPreview = Number(value);
+    renderHomebase();
+    document.querySelector('[data-action="' + action + '"][data-value="' + value + '"]')?.focus({preventScroll:true});
   } else if(action==='atlas-plan'||action==='atlas-chart'){
     if(!atlasSelectedSystem)return;
     if(action==='atlas-plan')saveItinerary({mode:'target',target:atlasSelectedSystem});
@@ -8296,11 +8321,16 @@ document.addEventListener('click', async event => {
     await startCollection(value,target);
   } else if (action === 'scoop-cancel') {
     await stopCollection();
-  } else if ((action === 'base-found' || action === 'clan-base-found') && typeof openLandingSitePicker === 'function') {
+  } else if ((action === 'base-found' || action === 'clan-base-found' || action === 'base-v2-colonize' || action === 'clan-base-colonize') && typeof openLandingSitePicker === 'function') {
     let worldType = target.dataset.world || '';
     if (!worldType) {
-      const rec = F.recordAt(state.seed, state.location);
-      const sys = rec ? worldStore.surveyed(state.seed, rec) : null;
+      const sysId = action === 'clan-base-colonize' && state.clan?.base
+        ? state.clan.base.system
+        : action === 'base-v2-colonize' && state.home
+          ? state.home.system
+          : state.location;
+      const rec = F.recordAt(state.seed, sysId);
+      const sys = rec ? (worldStore.surveyed(state.seed, rec) || F.generateSystem(state.seed, rec)) : null;
       const bodies = (sys?.planets || []).flatMap(p => [p, ...(p.moons || [])]);
       worldType = bodies.find(b => b.name === value)?.type || 'Rocky';
     }
@@ -8311,6 +8341,14 @@ document.addEventListener('click', async event => {
     const nextFocus = Array.from(document.querySelectorAll('#' + view + ' button:not(:disabled)')).find(el => el.dataset.action === action);
     (nextFocus || document.querySelector('[data-view=' + view + ']'))?.focus({ preventScroll: true });
   }
+});
+document.addEventListener('submit', event => {
+  const form = event.target?.closest?.('form[data-clan-keel]');
+  if (!form) return;
+  event.preventDefault();
+  const tier = Number(form.dataset.clanKeel);
+  const name = form.elements.shipName ? String(form.elements.shipName.value || '').trim() : '';
+  change({ type: 'clan-base-keel', tier, name });
 });
 new ResizeObserver(() => {
   if (!serverReady) return;
@@ -8335,7 +8373,7 @@ new ResizeObserver(() => {
 let lastLogisticsTick=Date.now();
 let lastJobPoll=0;
 function updateHomebase() {
-  if (!serverReady||!state.home) return;
+  if (!serverReady||(!state.home&&!state.clan?.base)) return;
   const now=Date.now();
   let finished=false;
   for (const clock of document.querySelectorAll('[data-base-clock]')) {
@@ -8351,8 +8389,10 @@ function updateHomebase() {
     if (remaining<=0) { renderHomebase(); break; }
     clock.textContent='Restock in '+baseTime(remaining);
   }
+  if (view === 'homebase' && typeof updateYardMeters === 'function') {
+    updateYardMeters();
+  }
   // Display clocks locally; only the server awards production and changes stock.
-
 }
 setInterval(updateHomebase,1000);
 document.addEventListener('visibilitychange',updateHomebase);

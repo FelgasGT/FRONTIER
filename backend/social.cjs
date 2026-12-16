@@ -1,7 +1,9 @@
 'use strict';
 const {randomUUID}=require('node:crypto');
-const Clan=require('./game/clanbase.js')(require('./game/engine.js'));
-const Career=require('./game/career.js')(require('./game/engine.js'));
+const F=require('./game/engine.js');
+require('./game/homebase-v2.js')(F);
+const Clan=require('./game/clanbase.js')(F);
+const Career=require('./game/career.js')(F);
 
 async function membership(db,world,user){
   const found=await db.query(`SELECT c.id,c.name,c.owner_id,m.role,m.permissions FROM social_clan_members m JOIN social_clans c
