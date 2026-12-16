@@ -349,7 +349,43 @@ vec4 world(vec2 p,float t){
   vec3 air=tintRGB,emit=vec3(0.);
   float relief=0.,sky=bare?0.:lava?.31:dry?.6:1.;
   float shine=pow(max(0.,dot(n,normalize(sun+vec3(0,0,1)))),48.);
-  if(gas){
+  if(k==0){
+    float az=(fract(seed*.319)-.5)*.51;
+    vec2 b=rot(az)*p;
+    float lat=b.y+.028*sin(3.*b.x+seed)+.015*sin(6.*z+seed);
+    vec2 offset=vec2(.84*(fract(seed*.77)-.5),.36*sin(seed*2.3));
+    vec2 v=(b-offset)*vec2(1.,1.95);
+    float eyeSize=.095+.14*pow(fract(seed*.43),2.);
+    // Stretch the eyewall with the jet stream and shear it into an asymmetric wake.
+    vec2 e=v/eyeSize;
+    float shear=sin(seed*3.1);
+    e.y+=.17*sin(e.x*2.35+seed)+.16*shear*e.x;
+    e.x*=1.+.13*sin(e.y*2.+seed)+.055*field1;
+    float d=length(e)+.086*field1+.06*field2;
+    float major=smoothstep(.15,.43,fract(seed*.27));float swirl=major*exp(-d*d*.59);
+    vec2 curl=rot((3.9+.22*sin(t*.4))*swirl)*v;
+    lat+=.49*(curl.y-v.y)+.018*field1+.008*field2;
+    vec3 airfield=vec3(b.x*5.+.14*t,lat*23.,z*4.)+seed;
+    float belt=sin(lat*(24.+7.*sin(seed))+.76*sin(10.*lat+seed)+.46*field1);
+    airfield.x+=1.3*belt;
+    float spindrift=fb(airfield+drift(airfield*1.4)*.79);
+    float clouds=.25*field1+.15*field2+.08*grain+.53*spindrift;
+    col=texture(geography,uv+vec2(.05*spindrift,.12*(curl.y-v.y)+.019*spindrift)).rgb;
+    col*=.83+.18*belt+.48*clouds+.078*sin(193.*lat+2.*spindrift);
+    col=mix(col,vec3(1.,.96,.89),smoothstep(.26,.97,clouds)*.51);
+    float w=d+3.*(1.-major)+.103*field2+.10*spindrift;
+    float streak=fb(vec3(curl/eyeSize*4.,seed)+field1);
+    vec3 vortex=mix(col*.46,vec3(1.,.92,.81),.42+.32*streak+.082*sin(16.*w+streak*2.));
+    if(fract(seed*.23)<.31)vortex*=vec3(1.35,.59,.36);
+    col=mix(col,vortex,1.-smoothstep(.68,1.24,w));
+    col+=vec3(.31,.28,.22)*exp(-sq((w-1.12)*6.))*(.8+.38*field1);
+    if(fract(seed*.23)<.31){
+      float polar=abs(b.y)-.883-.035*field1-.013*sin(23.*b.x+seed+t*.3);
+      emit+=vec3(.16,.95,.81)*(.54+.42*field2)*exp(-abs(polar)*41.)*(1.-smoothstep(.06,.68,mu));
+    }
+    air=mix(air,vec3(.56,.78,1.),.29);
+    sky=1.55;
+  }else if(gas){
     float swirls=fb(vec3(pos.x*8.,n.y*50.,pos.z*6.)+vec3(field2,field1,flow.z)*1.6);
     float clouds=.46*field1+.22*field2+.14*grain+.39*swirls;
     col*=.88+clouds*(k==0?.46:.28);
@@ -402,7 +438,52 @@ vec4 world(vec2 p,float t){
   float glow=sky*exp(-max(0.,r-1.)*56.)*(.10+.42*day)*(1.-smoothstep(1.04,1.08,r));
   return vec4(mix(air*glow,col,mask),mix(glow,1.,mask));
 }
+float mist(vec3 p,bool detail){
+ float h=p.y;
+ float base=noise3(p*.69+seed);
+ float stack=smoothstep(.22,.91,abs(p.x)*.34+.52*base+.18);
+ float shape=max(-h-.58+base*.45,h-1.42+base*.5);
+ shape=max(shape,stack*1.17-.53-abs(h+.06));
+ p.y*=1.24;
+ float mass=shape+.42*noise3(p*2.13)+.23*noise3(p*4.84);
+ if(!detail||mass<-.21)return mass;
+ return mass+.105*noise3(p*10.4)+.065*noise3(p*22.)+.033*noise3(p*48.);
+}
+vec3 skyPass(vec2 uv,float t){
+ vec3 ray=normalize(vec3(uv,1.));
+ vec3 eye=vec3(.12*sin(t*.71),.075*sin(t*1.7),t*(.82+orientation*.73)+seed*4.);
+ vec3 sun=normalize(vec3(-.6,.38,.9));
+ vec3 light=mix(tintRGB,vec3(1.),.38);
+ vec3 shadow=.034+vec3(.008,.015,.057)+.10*tintRGB;
+ float spec=pow(max(0.,dot(ray,sun)),6.);
+ vec3 sky=mix(.055*tintRGB+.02,light*.87,exp(-abs(ray.y)*3.2))+.4*spec*light;
+ float visibility=1., travel=.09;
+ vec3 result=vec3(0.);
+ float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+ float spark=coverage*exp(-length((uv-binaryAxis)*vec2(4.,2.)));
+ for(int i=0;i<30;i++){
+   float stepLen=.072+travel*.092;
+   vec3 p=eye+ray*(travel+stepLen*(.32+.36*jitter));
+   float mass=mist(p,true)+.16*(orientation-.5);
+   if(mass>0.){
+     float lit=clamp(.49+(mass-mist(p+sun*.24,false))*1.65-.68*mass,0.,1.);
+     vec3 tone=mix(shadow,tintRGB*.67+.11,lit*lit);
+     tone+=light*(spec+.27)*pow(lit,4.);
+     tone+=vec3(.68,.81,1.)*spark*1.35;
+     tone=mix(tone,sky,1.-exp(-travel*.125));
+     float alpha=1.-exp(-mass*stepLen*6.4);
+     result+=visibility*alpha*tone;
+     visibility*=1.-alpha;
+     if(visibility<.026)break;
+   }
+   travel+=stepLen;
+ }
+ return result+visibility*sky;
+}
+
+
 void main(){
+  if(kind==27){frag=vec4(skyPass(gl_FragCoord.xy/side*2.-vec2(1.,.5625),time),1.);return;}
   if(kind==26){frag=world((gl_FragCoord.xy/side-.5)*2.18,time);return;}
   if(kind>=20){frag=jet(gl_FragCoord.xy/vec2(side,side*.25),time);return;}
   vec2 p=((gl_FragCoord.xy+cameraOffset)/side-.5)*3.54;
@@ -546,6 +627,11 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       gl.uniform1f(seed,sprite.seed);
       gl.uniform1i(shedding,sprite.shedding?1:0);
       gl.uniform1f(clock,t);
+      if(sprite.kind===27){
+        gl.uniform1f(clouds,sprite.flash);
+        gl.uniform2f(axis,sprite.x,sprite.y);
+        uploaded=null; // Restore geography coverage on the next planet draw.
+      }
       if(sprite.kind===16){
         const orbit=binaryHoleOrbit(t);
         gl.uniform2f(axis,orbit.x,-orbit.y); // shader y points up
@@ -642,5 +728,32 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       ctx.restore();
     };
   }
-  return {prepare,plume,select,supports:type=>enabled&&!failed&&types.slice(0,11).includes(type),get enabled(){return enabled;},get failed(){return failed;}};
+  // Reuse the stellar context and noise volume. Only the clouds are rate limited.
+  function cloudDeck(name,tint){
+    if(!enabled||failed||!device)return null;
+    const image=document.createElement('canvas');
+    const sprite={image,kind:27,ctx:image.getContext('2d'),seed:Frontier.random(name+'/sky')*26,
+      orientation:Frontier.random(name+'/strength'),rgb:[1,3,5].map(i=>parseInt(tint.slice(i,i+2),16)/255),
+      minimum:0,interval:0};
+    const sizes=[192,288,416,512,640];
+    let level=2,last=-Infinity,slow=0,fast=0;
+    return (t,x,y,flash)=>{
+      if(!device||failed||!enabled)return null;
+      if(t>=last&&t-last<1/30&&!!flash===!!sprite.flash)return image;
+      const size=sizes[level];
+      if(image.width!==size){image.width=size;image.height=size*9/16;}
+      sprite.flash=flash;sprite.x=x;sprite.y=y;
+      const start=performance.now();
+      device(sprite,t);
+      const cost=performance.now()-start;
+      // Use sustained render cost, ignoring one-off spikes from compilation.
+      slow=cost>16?slow+1:0;
+      fast=cost<6?fast+1:0;
+      if(slow>=3&&level>0){level--;slow=0;}
+      if(fast>=45&&level<sizes.length-1){level++;fast=0;}
+      last=t;
+      return image;
+    };
+  }
+  return {cloudDeck,prepare,plume,select,supports:type=>enabled&&!failed&&types.slice(0,11).includes(type),get enabled(){return enabled;},get failed(){return failed;}};
 })();

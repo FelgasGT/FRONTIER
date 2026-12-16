@@ -777,7 +777,7 @@ function prepareGasSkim(job) {
     distant:skimWeatherSchedule(job.name+'/distant',.45,1.55,.18),
     hull:skimWeatherSchedule(job.name+'/hull',1.4,4.6,.24),
   };
-  return {palette:palette.map((color,i)=>darken(color,i===2?.55:.50)),planet,world,clouds,rain,weather};
+  return {palette:palette.map((color,i)=>darken(color,i===2?.55:.50)),planet,world,clouds,rain,weather,name:job.name,deck:StellarPlasma.cloudDeck(job.name,palette[1])};
 }
 
 function skimWeatherSchedule(key,min,max,lifetime) {
@@ -793,7 +793,7 @@ function skimWeatherSchedule(key,min,max,lifetime) {
   };
 }
 
-function paintGasSkim({ctx,width,height},{palette,planet,world,clouds,rain,weather},elapsed,exitProgress,still,descent=elapsed) {
+function paintGasSkim({ctx,width,height},{palette,planet,world,clouds,rain,weather,deck,name},elapsed,exitProgress,still,descent=elapsed) {
   const smooth=t=>t*t*(3-2*t);
   const unit=t=>Math.max(0,Math.min(1,t));
   const exiting=exitProgress!=null;
@@ -820,40 +820,73 @@ function paintGasSkim({ctx,width,height},{palette,planet,world,clouds,rain,weath
   const horizon=height*.46+pitch+(exiting?exit*height*.43:0);
   ctx.save();
   ctx.globalAlpha=atmosphere;
-  const sky=ctx.createLinearGradient(0,horizon-height*.52,0,horizon+height*.48);
-  sky.addColorStop(0,palette[2]);
-  sky.addColorStop(.52,palette[1]);
-  sky.addColorStop(.64,palette[0]);
-  sky.addColorStop(1,palette[2]);
-  ctx.fillStyle=sky;
-  ctx.fillRect(0,0,width,height);
-  ctx.translate(width/2,horizon);
-  ctx.rotate(roll);
-  const layers=ctx.createLinearGradient(0,-height*.65,0,height*.68);
-  layers.addColorStop(0,'#070d2168');
-  layers.addColorStop(.47,'#c7d7e516');
-  layers.addColorStop(.53,'#c7d7e526');
-  layers.addColorStop(.63,'#07101b08');
-  layers.addColorStop(1,'#070d218f');
-  ctx.fillStyle=layers;
-  ctx.fillRect(-width,-height,width*2,height*2);
-  for(const cloud of clouds){
-    // Increasing scale carries each cloud out from the vanishing point toward the camera.
-    const distance=(cloud.z+clock*.30)%1;
-    const scale=.05+distance**2*2.4;
-    const spread=width*cloud.spread*scale;
-    const x=cloud.x*width*scale,y=cloud.y*height*scale;
-    const fade=Math.sin(Math.PI*distance)**.59;
-    ctx.save();
-    ctx.globalAlpha=atmosphere*fade*.87;
-    ctx.translate(x,y);
-    ctx.scale(1,.31);
-    const mist=ctx.createRadialGradient(0,0,0,0,0,spread);
-    mist.addColorStop(0,cloud.shade+'ef');
-    mist.addColorStop(.50,cloud.shade+'a3');
-    mist.addColorStop(1,cloud.shade+'00');
-    disc(ctx,0,0,spread,mist);
-    ctx.restore();
+  const active=!still&&!exiting&&depth>=.95;
+  const near=active&&weather.near(clock),distant=active&&weather.distant(clock),hull=active&&weather.hull(clock);
+  const strike=near||distant, close=!!near;
+  const rand=s=>F.random(name+'/bolt/'+close+'/'+strike?.id+'/'+s);
+  const sx=(rand(1)-.5)*.98,sy=rand(2)*.24;
+  const flash=strike?strike.intensity*(close?1:.27):0;
+  const frame=deck?.(clock,sx,sy,flash);
+  if(frame){
+    ctx.translate(width/2,horizon);ctx.rotate(roll*.52);
+    const h=Math.max(height*1.5,width*27/32,horizon*2+width*.13);
+    ctx.drawImage(frame,-h*8/9,-h/2,h*16/9,h);
+  }else{
+      const sky=ctx.createLinearGradient(0,horizon-height*.52,0,horizon+height*.48);
+      sky.addColorStop(0,palette[2]);
+      sky.addColorStop(.52,palette[1]);
+      sky.addColorStop(.64,palette[0]);
+      sky.addColorStop(1,palette[2]);
+      ctx.fillStyle=sky;
+      ctx.fillRect(0,0,width,height);
+      ctx.translate(width/2,horizon);
+      ctx.rotate(roll);
+      const layers=ctx.createLinearGradient(0,-height*.65,0,height*.68);
+      layers.addColorStop(0,'#070d2168');
+      layers.addColorStop(.47,'#c7d7e516');
+      layers.addColorStop(.53,'#c7d7e526');
+      layers.addColorStop(.63,'#07101b08');
+      layers.addColorStop(1,'#070d218f');
+      ctx.fillStyle=layers;
+      ctx.fillRect(-width,-height,width*2,height*2);
+      for(const cloud of clouds){
+        // Increasing scale carries each cloud out from the vanishing point toward the camera.
+        const distance=(cloud.z+clock*.30)%1;
+        const scale=.05+distance**2*2.4;
+        const spread=width*cloud.spread*scale;
+        const x=cloud.x*width*scale,y=cloud.y*height*scale;
+        const fade=Math.sin(Math.PI*distance)**.59;
+        ctx.save();
+        ctx.globalAlpha=atmosphere*fade*.87;
+        ctx.translate(x,y);
+        ctx.scale(1,.31);
+        const mist=ctx.createRadialGradient(0,0,0,0,0,spread);
+        mist.addColorStop(0,cloud.shade+'ef');
+        mist.addColorStop(.50,cloud.shade+'a3');
+        mist.addColorStop(1,cloud.shade+'00');
+        disc(ctx,0,0,spread,mist);
+        ctx.restore();
+      }
+  }
+  if(strike&&!exiting&&depth>.85){
+   ctx.save();const scale=Math.max(height/576,width/1024);ctx.scale(scale,scale);ctx.globalCompositeOperation='lighter';
+   const x=sx*768,y=-sy*768;
+   let index=15;
+   function branch(x,y,dx,dy,w,n){
+     const pts=[[x,y]];
+     for(let i=0;i<n;i++){
+       x+=dx*(.4+rand(index++))+(rand(index++)-.5)*17;
+       y+=dy*(.4+rand(index++))+(rand(index++)-.5)*18;
+       pts.push([x,y]);
+       if(w>.45&&i<n*.8&&rand(index++)<.16)branch(x,y,dx*.36+(rand(index++)-.5)*13,dy*.28+5,w*.38,Math.floor(n*.32));
+     }
+     for(const [size,alpha] of [[15,.042],[5,.16],[1,.95]]){
+       ctx.globalAlpha=flash*atmosphere*alpha;ctx.strokeStyle='#c9dfff';ctx.lineWidth=w*size;ctx.lineJoin='round';
+       ctx.beginPath();for(const p of pts)ctx.lineTo(...p);ctx.stroke();
+     }
+   }
+   branch(x-180,y-355,4.6,8,close?1.7:.6,close?75:33);
+   ctx.restore();
   }
   if(!still){
     for(const drop of rain){
@@ -872,58 +905,6 @@ function paintGasSkim({ctx,width,height},{palette,planet,world,clouds,rain,weath
   }
   ctx.restore();
   if(still||exiting||depth<.95)return null;
-  const near=weather.near(clock),distant=weather.distant(clock),hull=weather.hull(clock);
-  if(distant){
-    const x=width*(.12+.76*F.random('gas-skim/distant-x/'+distant.id));
-    const y=horizon-height*(.04+F.random('gas-skim/distant-y/'+distant.id)*.17);
-    ctx.save();
-    ctx.globalCompositeOperation='screen';
-    ctx.globalAlpha=distant.intensity*.25;
-    glow(ctx,x,y,Math.min(width,height)*.13,'#9fb5ee7d');
-    ctx.strokeStyle='#bacbf6';
-    ctx.lineWidth=.85;
-    ctx.beginPath();
-    ctx.moveTo(x,y-height*.09);
-    ctx.lineTo(x-width*.024,y-height*.05);
-    ctx.lineTo(x+width*.013,y-height*.022);
-    ctx.lineTo(x-width*.01,y+height*.013);
-    ctx.stroke();
-    ctx.restore();
-  }
-  if(!near)return {near,distant,hull};
-  const strike=near.id;
-  const flip=strike%2===0?1:-1;
-  const bolt=Array.from({length:11},(_,i)=>[
-    width*(flip>0?-.03+i*.108:1.03-i*.108),
-    height*(.12+i*.069+(F.random('gas-skim/bolt/'+strike+'/'+i)-.5)*.24),
-  ]);
-  const intensity=near.intensity*(.78+.22*Math.cos((1-near.intensity)*17.36));
-  ctx.save();
-  ctx.globalCompositeOperation='screen';
-  ctx.globalAlpha=intensity*.22;
-  ctx.fillStyle='#bccfff';
-  ctx.fillRect(0,0,width,height);
-  const path=points=>{
-    ctx.beginPath();
-    points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));
-    ctx.stroke();
-  };
-  ctx.strokeStyle='#8baaff';
-  ctx.globalAlpha=intensity*.43;
-  ctx.lineWidth=7;
-  path(bolt);
-  ctx.strokeStyle='#e6edff';
-  ctx.globalAlpha=intensity;
-  ctx.lineWidth=2;
-  path(bolt);
-  ctx.globalAlpha=intensity*.67;
-  ctx.lineWidth=1.1;
-  for(const index of [2,5,7]){
-    const [x,y]=bolt[index];
-    path([[x,y],[x+flip*width*.09,y-height*.14],
-      [x+flip*width*.18,y-height*.17],[x+flip*width*.27,y-height*.29]]);
-  }
-  ctx.restore();
   return {near,distant,hull};
 }
 
