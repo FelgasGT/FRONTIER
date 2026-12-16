@@ -395,7 +395,13 @@
     'solar', 'waterplant', 'atmos', 'hydroponics', 'rig', 'drill', 'shield', 'arcology',
   ];
 
-  const ALL_V2_IDS = [...PREFAB_IDS, ...EXPANSION_IDS];
+  // Clan-only expansion buildings: the Orbital Defense Grid is a clan base's main raid defense.
+  const CLAN_EXPANSION_IDS = ['turrets'];
+  const PLOT_EXPANSION_IDS = [...EXPANSION_IDS, ...CLAN_EXPANSION_IDS];
+  // A clan base (served through the clan proxy) carries clanId on its home record.
+  const expansionIds = state => (state?.home?.clanId ? PLOT_EXPANSION_IDS : EXPANSION_IDS);
+
+  const ALL_V2_IDS = [...PREFAB_IDS, ...PLOT_EXPANSION_IDS];
 
   // Clean 12×9 starter prefab layout centered around the 3×3 Landing Pad (4, 3) with zero overlaps!
   const STARTER_POSITIONS = {
@@ -415,6 +421,20 @@
 
   // Extra building definitions for Personal Homebase v2 (Habitat Dome + 8 Colony Expansion Buildings)
   const EXTRA_BUILDINGS = {
+    turrets: {
+      name: 'Orbital Defense Grid',
+      info: 'Heavy AA and railgun batteries ringing the clan base. Adds +10 raid defense per level.',
+      shortBenefit: '+10 raid defense per lvl',
+      max: 6,
+      minTier: 1,
+      power: 2,
+      clanOnly: true,
+      base: [60, 30, 4],
+      step: [40, 22, 4],
+      time: 100 * 1000,
+      footprint: [2, 2],
+      synergies: ['power', 'shield'],
+    },
     habitat: {
       name: 'Habitat Dome',
       info: 'Pressurized residential & life-support complex. Upgrading raises colony housing capacity and population growth speed.',
@@ -638,7 +658,7 @@
   function positionsInvalid(v2) {
     if (!v2?.positions || !v2?.plot) return true;
     const rects = [];
-    const ids = [...PREFAB_IDS, ...EXPANSION_IDS.filter(id => (v2.levels?.[id] || 0) > 0)];
+    const ids = [...PREFAB_IDS, ...PLOT_EXPANSION_IDS.filter(id => (v2.levels?.[id] || 0) > 0)];
     for (const id of ids) {
       const pos = v2.positions[id];
       if (!Array.isArray(pos)) return true;
@@ -682,7 +702,7 @@
         const [w, h] = footprintOf(id);
         return { x: px, y: py, w, h };
       });
-      for (const id of EXPANSION_IDS) {
+      for (const id of PLOT_EXPANSION_IDS) {
         const legacyLvl = home.buildings[id] || 0;
         if (legacyLvl <= 0) continue;
         home.v2.levels[id] = Math.max(home.v2.levels[id] || 0, legacyLvl);
@@ -697,7 +717,7 @@
       }
       home.plot = { cols: home.v2.plot.cols, rows: home.v2.plot.rows };
       home.layout = {};
-      for (const id of [...PREFAB_IDS, ...EXPANSION_IDS]) {
+      for (const id of [...PREFAB_IDS, ...PLOT_EXPANSION_IDS]) {
         if (id === 'habitat' || !(home.v2.levels[id] > 0) || !Array.isArray(home.v2.positions[id])) continue;
         home.layout[id] = [...home.v2.positions[id]];
       }
@@ -718,7 +738,7 @@
         rects.push({ x: px, y: py, w, h });
         if (id !== 'habitat') home.layout[id] = [px, py];
       }
-      for (const id of EXPANSION_IDS) {
+      for (const id of PLOT_EXPANSION_IDS) {
         if (!(home.v2.levels?.[id] > 0)) continue;
         const [w, h] = footprintOf(id);
         const old = prevPos[id];
@@ -743,13 +763,35 @@
     if (!Array.isArray(home.colonies)) {
       home.colonies = [];
     }
+    // Clan bases converted before the Defense Grid joined the v2 plot keep their legacy grid level and get a spot for it.
+    if (home.clanId) {
+      for (const id of CLAN_EXPANSION_IDS) {
+        const legacyLvl = home.buildings?.[id] || 0;
+        if (legacyLvl <= (home.v2.levels[id] || 0)) continue;
+        home.v2.levels[id] = legacyLvl;
+        if (!Array.isArray(home.v2.positions[id])) {
+          const rects = Object.entries(home.v2.positions).filter(([other, pos]) => other !== id && Array.isArray(pos) &&
+            (PREFAB_IDS.includes(other) || (home.v2.levels[other] || 0) > 0)).map(([other, [x, y]]) => {
+            const [ow, oh] = footprintOf(other);
+            return { x, y, w: ow, h: oh };
+          });
+          const [w, h] = footprintOf(id);
+          const spot = findFreeSpot(home.v2.plot.cols, home.v2.plot.rows, rects, w, h);
+          if (spot) {
+            home.v2.positions[id] = spot;
+            home.layout = home.layout || {};
+            home.layout[id] = [...spot];
+          }
+        }
+      }
+    }
     return home.v2;
   }
 
   function levelOf(state, id) {
     const v2 = state?.home?.v2;
     if (v2?.levels?.[id] != null) return v2.levels[id];
-    if (EXPANSION_IDS.includes(id)) return 0;
+    if (PLOT_EXPANSION_IDS.includes(id)) return 0;
     if (id === 'habitat') return 1;
     return state?.home?.buildings?.[id] || 0;
   }
@@ -842,7 +884,7 @@
       const [w, h] = footprintOf(id);
       items.push({ id, x: pos[0], y: pos[1], w, h, level: levelOf(state, id) });
     }
-    for (const id of EXPANSION_IDS) {
+    for (const id of PLOT_EXPANSION_IDS) {
       const lvl = levelOf(state, id);
       const pos = v2.positions[id];
       if (lvl > 0 && Array.isArray(pos)) {
@@ -851,7 +893,7 @@
       }
     }
     const job = home.jobs?.construction;
-    if (job && job.v2Build && EXPANSION_IDS.includes(job.id) && !items.some(a => a.id === job.id) && Number.isFinite(job.x) && Number.isFinite(job.y)) {
+    if (job && job.v2Build && PLOT_EXPANSION_IDS.includes(job.id) && !items.some(a => a.id === job.id) && Number.isFinite(job.x) && Number.isFinite(job.y)) {
       const [w, h] = footprintOf(job.id);
       items.push({ id: job.id, x: job.x, y: job.y, w, h, level: 0 });
     }
@@ -1063,6 +1105,11 @@
 
   // Concrete colony milestones that unlock Expansion Buildings with clear gameplay goals
   const BUILDING_GOALS = {
+    turrets: {
+      title: 'Clan Perimeter Defense',
+      summary: 'Available from founding · counters Iron Reaver raids',
+      check: () => ({ ok: true, cur: 1, target: 1, text: 'Ready to build' }),
+    },
     solar: {
       title: 'Initial Power Expansion',
       summary: 'Available immediately after landing',
@@ -1210,13 +1257,13 @@
   }
 
   function allBuildingGoals(state) {
-    return EXPANSION_IDS.map(id => buildingGoalStatus(state, id));
+    return expansionIds(state).map(id => buildingGoalStatus(state, id));
   }
 
   function buildQuote(state, id) {
     const home = state?.home;
     if (!home) return 'Found a homebase first.';
-    if (!EXPANSION_IDS.includes(id)) return 'Already deployed as a starter prefab.';
+    if (!expansionIds(state).includes(id)) return CLAN_EXPANSION_IDS.includes(id) ? 'Clan bases only.' : 'Already deployed as a starter prefab.';
     const v2 = ensureV2(state);
     const spec = EXTRA_BUILDINGS[id];
     if (!spec) return 'Unknown building.';
@@ -1316,7 +1363,7 @@
     const v2 = state?.home?.v2;
     if (!v2) return 0;
     const tier = tierForPop(Math.floor(v2.population || 0)).tier;
-    return EXPANSION_IDS.filter(id =>
+    return expansionIds(state).filter(id =>
       levelOf(state, id) === 0 &&
       state.home.jobs?.construction?.id !== id &&
       (EXTRA_BUILDINGS[id]?.minTier || 1) <= tier &&
@@ -1628,6 +1675,7 @@
         }
       }
       delete home.jobs.construction;
+      state.log = [{ text: 'Completed ' + (buildingSpec(job.id)?.name || job.id) + ' level ' + job.level + '.', kind: 'flight' }, ...(state.log || [])].slice(0, 60);
       changed = true;
     }
     return changed;
@@ -1639,6 +1687,8 @@
     HABITABILITY_CAPS,
     PREFAB_IDS,
     EXPANSION_IDS,
+    CLAN_EXPANSION_IDS,
+    expansionIds,
     ALL_V2_IDS,
     STARTER_POSITIONS,
     EXTRA_BUILDINGS,

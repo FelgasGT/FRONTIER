@@ -405,7 +405,9 @@
   const sortieLimit = base => raidTiming.sorties + (clanPerk(base, 'clan-wing') ? 1 : 0);
   const droneCount = base => (base.stock?.drone || 0) + (base.factoryStock?.drone || 0);
   function raidStrength(base, key) {
-    const levels = Object.values(base.buildings).reduce((sum, n) => sum + n, 0);
+    // The free Level-1 prefabs every v2 colony starts with don't draw bigger raids; levels built on top of them do.
+    const starters = base.v2 ? (getColony()?.PREFAB_IDS || []).filter(id => id !== 'habitat' && (base.buildings[id] || 0) > 0).length : 0;
+    const levels = Object.values(base.buildings).reduce((sum, n) => sum + n, 0) - starters;
     const wealth = base.resources[0] + base.resources[1] + base.resources[2] * 5;
     return Math.round((8 + levels * 2 + Math.floor(wealth / 50)) * (.8 + .4 * F.random(key)));
   }
@@ -446,7 +448,7 @@
       for (const pile of [base.stock, base.factoryStock || {}]) for (const id of Object.keys(pile)) pile[id] -= Math.floor(pile[id] * share);
       if (!base.buildings.shield) {
         delay = Math.min(30, gap * 2) * 60000;
-        for (const job of Object.values(base.jobs)) if (job.endsAt > raid.arrivesAt) job.endsAt += delay;
+        for (const job of Object.values(base.jobs || {})) if (job.endsAt > raid.arrivesAt) job.endsAt += delay;
         if (base.drydock?.phase === 'building' && base.drydock.endsAt > raid.arrivesAt) base.drydock.endsAt += delay;
       }
     }
@@ -822,7 +824,7 @@
           let mappedCmd;
           if (type === 'clan-base-place') {
             mappedCmd = { ...command, type: 'base-v2-place' };
-          } else if (Col.EXPANSION_IDS.includes(command.target) && !Col.isBuilt(stand, command.target)) {
+          } else if (Col.expansionIds(stand).includes(command.target) && !Col.isBuilt(stand, command.target)) {
             // Auto-find an open tile if x/y not supplied (e.g. demo seeder)
             let x = command.x, y = command.y;
             if (!Number.isFinite(Number(x)) || !Number.isFinite(Number(y))) {

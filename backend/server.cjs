@@ -726,26 +726,9 @@ function sanitizeLandingSite(raw){
  const terrain=typeof raw.terrain==='string'?raw.terrain.replace(/[^\w\s/-]/g,'').trim().slice(0,40):'';
  return {u,v,lat,lon,water:Boolean(raw.water),...(terrain?{terrain}:{})};
 }
-const HANGAR_MAX_LEVEL=4;
+// Hangar upgrades run through Colony v2 (base-build); v2 hangars go to level 6.
+const HANGAR_MAX_LEVEL=6;
 function hangarCapacity(s){const tier=F.logistics.level(s,'garage');return tier?4+tier*4:1;}
-function upgradeHangar(s,now){
- const err=F.logistics.remoteError(s);if(err)return {error:err};
- const tier=F.logistics.level(s,'garage');if(tier<1)return F.act(s,{type:'base-build',target:'garage'},now);
- if(s.home.jobs.construction)return {error:'Construction queue is busy.'};
- if(tier>=HANGAR_MAX_LEVEL)return {error:'Already at maximum level.'};
- const cost=F.logistics.buildCost(s,'garage');
- if(!F.debugMode(s)&&cost.some((v,i)=>(s.resources[i]||0)<v))return {error:'Gather the listed materials.'};
- const next=structuredClone(s);
- if(!F.debugMode(next))next.resources=next.resources.map((v,i)=>v-cost[i]);
- const nextLevel=tier+1;
- if(F.debugMode(next)){
-  next.home.buildings.garage=nextLevel;
-  next.log=[{text:'Completed Hangar level '+nextLevel+'.',kind:'flight'},...(next.log||[])].slice(0,60);
-  return {state:next,message:'Completed Hangar level '+nextLevel+'.'};
- }
- next.home.jobs.construction={recipe:'building',id:'garage',level:nextLevel,endsAt:now+F.logistics.constructionTime(next,'garage')};
- return {state:next,message:'Started construction on Hangar level '+nextLevel+'.'};
-}
 function buildHullWithHangar(s,command,now){
  const idx=Number(command.tier),hull=F.logistics.hulls[idx],err=F.logistics.remoteError(s);
  if(!hull)return {error:'Select a hull.'};

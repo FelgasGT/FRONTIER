@@ -2707,7 +2707,7 @@ function activateTile(tile, facility) {
   yard.selected = facility || yard.selected;
   const openTile = !facility && tile.x >= 0 && tile.y >= 0 && tile.x < plot.cols && tile.y < plot.rows &&
     !activeLayout().some(a => tile.x >= a.x && tile.x < a.x + a.w && tile.y >= a.y && tile.y < a.y + a.h);
-  const hasV2Blueprints = !isPersonalV2() || FrontierColony.EXPANSION_IDS.some(id => !FrontierColony.isBuilt(state, id));
+  const hasV2Blueprints = !isPersonalV2() || FrontierColony.expansionIds(state).some(id => !FrontierColony.isBuilt(state, id));
   yard.menu = openTile && hasV2Blueprints;
   yard.goals = false;
   if (facility) {
@@ -3692,7 +3692,7 @@ function blueprintPanel() {
   if (isPersonalV2()) {
     const v2 = colonyV2();
     const curTier = FrontierColony.tierForPop(Math.floor(v2.population || 0));
-    const options = FrontierColony.EXPANSION_IDS
+    const options = FrontierColony.expansionIds(state)
       .filter(id => !FrontierColony.isBuilt(state, id) && state.home.jobs.construction?.id !== id)
       .map(id => [id, FrontierColony.EXTRA_BUILDINGS[id], FrontierColony.buildingGoalStatus(state, id)])
       .sort((a, b) => Number(!a[2].unlocked) - Number(!b[2].unlocked) || (a[1].minTier || 1) - (b[1].minTier || 1));
