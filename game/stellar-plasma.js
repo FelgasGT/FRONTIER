@@ -312,7 +312,7 @@ float stream(vec2 p,float a,float tilt,float extent,float t,float z){
 // Sample the original seeded geography, then add illumination, weather and
 // terrain detail in sphere coordinates. The albedo is uploaded only on a cache miss.
 uniform sampler2D geography;
-uniform float coverage;
+uniform float coverage,planetTilt;
 vec3 craterCell(vec3 p){
   vec3 cell=floor(p);
   vec3 center=.50+.24*drift(cell*7.);
@@ -350,7 +350,7 @@ vec4 world(vec2 p,float t){
   float relief=0.,sky=bare?0.:lava?.31:dry?.6:1.;
   float shine=pow(max(0.,dot(n,normalize(sun+vec3(0,0,1)))),48.);
   if(k==0){
-    float az=(fract(seed*.319)-.5)*.51;
+    float az=planetTilt;
     vec2 b=rot(az)*p;
     float lat=b.y+.028*sin(3.*b.x+seed)+.015*sin(6.*z+seed);
     vec2 offset=vec2(.84*(fract(seed*.77)-.5),.36*sin(seed*2.3));
@@ -370,8 +370,8 @@ vec4 world(vec2 p,float t){
     airfield.x+=1.3*belt;
     float spindrift=fb(airfield+drift(airfield*1.4)*.79);
     float clouds=.25*field1+.15*field2+.08*grain+.53*spindrift;
-    col=texture(geography,uv+vec2(.05*spindrift,.12*(curl.y-v.y)+.019*spindrift)).rgb;
-    col*=.83+.18*belt+.48*clouds+.078*sin(193.*lat+2.*spindrift);
+    col=texture(geography,uv+vec2(.035*spindrift,.12*(curl.y-v.y)+.014*spindrift)).rgb;
+    col*=.84+.16*belt+.42*clouds+.042*sin(193.*lat+2.*spindrift);
     col=mix(col,vec3(1.,.96,.89),smoothstep(.26,.97,clouds)*.51);
     float w=d+3.*(1.-major)+.103*field2+.10*spindrift;
     float streak=fb(vec3(curl/eyeSize*4.,seed)+field1);
@@ -602,7 +602,7 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
     gl.texImage3D(gl.TEXTURE_3D,0,gl.R8,128,128,128,0,gl.RED,gl.UNSIGNED_BYTE,samples);
     for(const p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_3D,p,gl.LINEAR);
     if(gl.getError()!==gl.NO_ERROR)throw Error('Stellar texture unavailable');
-    const albedo=gl.createTexture(),clouds=uniform('coverage');
+    const albedo=gl.createTexture(),clouds=uniform('coverage'),planetTilt=uniform('planetTilt');
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D,albedo);
     gl.uniform1i(uniform('geography'),1);
@@ -641,6 +641,7 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       if(sprite.base&&uploaded!==sprite.base){
         gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,sprite.base);
         gl.uniform1f(clouds,sprite.coverage);
+        gl.uniform1f(planetTilt,sprite.tilt??((sprite.seed*.319)%1-.5)*.51);
         uploaded=sprite.base;
       }
       gl.drawArrays(gl.TRIANGLES,0,3);
@@ -665,7 +666,7 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
     }
     const size=Math.min(768,Math.max(64,Math.ceil(radius*scale*(world?2.8:4.25)/64)*64));
     const cache=world?(size>192?closeups:worlds):sprites;
-    const key=[kind,id,size,shedding,hex,flight].join(':');
+    const key=[kind,id,size,shedding,hex,flight,world?.tilt].join(':');
     let sprite=cache.get(key);
     if(!sprite){
       const image=document.createElement('canvas');
@@ -675,7 +676,7 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       ctx.globalCompositeOperation='copy';
       const minimum=image.height!==size?1/32:size<=128?.12:.05;
       const rgb=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255);
-      sprite={image,ctx,style,base:world?.paint(size),coverage:world?.coverage,kind,shedding,rgb,orientation,seed:Frontier.random(id+'/texture')*26,last:-Infinity,minimum,interval:kind===16?0:minimum};
+      sprite={image,ctx,style,base:world?.paint(size),coverage:world?.coverage,tilt:world?.tilt,kind,shedding,rgb,orientation,seed:Frontier.random(id+'/texture')*26,last:-Infinity,minimum,interval:kind===16?0:minimum};
     }
     if(sprite.orientation!==orientation){
       sprite.orientation=orientation;

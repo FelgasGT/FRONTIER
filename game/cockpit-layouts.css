@@ -1482,3 +1482,19 @@ html[data-cockpit][data-cockpit-layout] .orbit-cockpit .cockpit-system-label.spl
 }
 
 #inspect .split-plate .plate-target .cockpit-jump {margin-top:5px!important}
+
+.claude-strip-fuel[data-filling] span::after {
+  content: "↑";
+  display: inline-block;
+  margin-left: .25em;
+  color: #82f8b8;
+  font: bold 1.25em/0 system-ui;
+  text-shadow: 0 0 6px #4eff9980;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .claude-strip-fuel[data-filling] span::after { animation: fuel-rise 1.2s ease-in-out infinite; }
+}
+@keyframes fuel-rise {
+  0%,100% { transform: translateY(1px); opacity: .7; }
+  50% { transform: translateY(-2px); opacity: 1; }
+}

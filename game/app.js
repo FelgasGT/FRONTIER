@@ -891,7 +891,7 @@ async function change(command,retryConflict=true,stopJob=null) {
   }
   commandBusy=false;
   // A finished survey shows on the system itself, so its result stays out of the status line (the log keeps it).
-  $('feedback').textContent = result.error || (/^Survey complete at /.test(result.message||'') ? '' : displayFlightMessage(result.message?.replace(/^Deep Scan classified/,"Spectral Survey classified")));
+  $('feedback').textContent = result.error || (command.type==='scoop-start'||/^Survey complete at /.test(result.message||'') ? '' : displayFlightMessage(result.message?.replace(/^Deep Scan classified/,"Spectral Survey classified")));
   if (result.error) {
     finishJumpCamera();
     $('save-status').textContent = '';
@@ -1680,6 +1680,11 @@ cockpitPicker.addEventListener('change',()=>{
 });
 const flightStrips=[['fuel','Fuel'],['hull','Hull'],['heat','Heat'],['hold','Hold']];
 const panoramicStrips=[...flightStrips,['alloy','Alloy'],['crystal','Crystal'],['exotics','Exotics'],['crew','Crew']];
+function fuelRising(fraction){
+  const job=state.scoop,now=harvestNow();
+  return !!job&&job.location===state.location&&job.fuel>0&&fraction<1&&
+    now>=job.startedAt&&now<job.endsAt&&F.thermalReading(state,now).ejectAt==null;
+}
 function claudeStripReadings(){
   const stats=F.modules.stats(state),fuel=shownFuel();
   const hp=Math.max(0,Math.round(state.hullHP??stats.hull));
@@ -1702,7 +1707,7 @@ function claudeStripsMarkup(){
   const wallet='<button type="button" class="pan-wallet" data-view="economy" title="Open Economy · '+formatMorrows(balance)+'">'+
     '<span>Morrows</span><strong data-balance="'+balance+'">'+cockpitMorrows(balance)+'</strong></button>';
   return '<div class="claude-strips" role="group" aria-label="Ship systems">'+strips.map(([key,label])=>
-    '<div class="claude-strip claude-strip-'+key+'" data-strip="'+key+'"'+(key==='crew'?' title="People aboard (including passengers and survivors) / seat capacity"':'')+'><span>'+label+'</span>'+
+    '<div class="claude-strip claude-strip-'+key+'" data-strip="'+key+'"'+(key==='fuel'&&fuelRising(r.fuel[0])?' data-filling':'')+(key==='crew'?' title="People aboard (including passengers and survivors) / seat capacity"':'')+'><span>'+label+'</span>'+
     '<b role="meter" aria-label="'+label+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.round(100*Math.min(1,r[key][0]))+'">'+
     '<i style="width:'+Math.min(100,100*r[key][0])+'%"></i></b><output>'+r[key][1]+'</output>'+
     (key==='fuel'&&F.debugMode(state)&&!flight&&!state.scoop&&!state.interstice&&!state.battle
@@ -1719,6 +1724,7 @@ function updateClaudeStrips(){
   }
   for(const strip of document.querySelectorAll('.claude-strip')){
     const [value,text]=r[strip.dataset.strip];
+    if(strip.dataset.strip==='fuel')strip.toggleAttribute('data-filling',fuelRising(value));
     const fill=strip.querySelector('i'),meter=strip.querySelector('b'),output=strip.querySelector('output');
     const width=Math.min(100,100*value)+'%',reading=String(Math.round(100*Math.min(1,value)));
     if(fill.style.width!==width)fill.style.width=width;
@@ -2837,7 +2843,11 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
   const bottom=framed?height-(panel.querySelector('.claude-dash')?.offsetHeight||height*.26):height;
   const x=width/2,y=framed?(top+bottom)/2:height*(panoramic?.40:.48);
   let r=Math.min(width,height)*((object.disk||object.rings)?.44/outer:hasMoons?.21:panoramic?.225:.28);
-  if(framed)r=Math.min(r,Math.max(1,(bottom-top)*.455));
+  const plane=object.rings?planetRingPlane(object.name,object.type):null;
+  if(framed){
+    const extent=plane?outer*Math.hypot(Math.sin(plane.angle),plane.flatten*Math.cos(plane.angle)):1;
+    r=Math.min(r,Math.max(1,(bottom-top)*.455)/Math.max(1,extent));
+  }
   // Project the tilted ellipse onto the vertical screen axis, leaving room for the moon and its label.
   const tilt=hasMoons?systemOrbitalAngle(star):0;
   const reach=hasMoons?Math.max(1,Math.min(width*.43,height*.56,
@@ -2851,14 +2861,14 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
   const type=shared?star.type:object.type;
   const compactMode=compactMotionType(type);
   const wideDisk=star.diskRadiusAu&&(object.key==='disk'||object.key==='primary');
-  const diskAngle=wideDisk?systemOrbitalAngle(star):-.32;
+  const diskAngle=wideDisk?systemOrbitalAngle(star):plane?.angle??-.32;
   const diskRadius=wideDisk?Math.min(width*.43,height*.77):0;
   const bandRadii=wideDisk?[diskRadius*.87]:object.disk||object.key==='disk'?[r*1.95]:
     ringBands.map(band=>r*band.radius);
   ctx.canvas.parentElement.querySelectorAll('.ring-callout').forEach((label,index)=>{
-    const phase=-.9+.38*index;
+    const phase=plane?-.28-.16*index:-.9+.38*index;
     const rx=bandRadii[index]*Math.cos(phase);
-    const ry=bandRadii[index]*(wideDisk?.31:.27)*Math.sin(phase);
+    const ry=bandRadii[index]*(wideDisk?.31:plane?.flatten??.27)*Math.sin(phase);
     const left=x+rx*Math.cos(diskAngle)-ry*Math.sin(diskAngle);
     const top=y+rx*Math.sin(diskAngle)+ry*Math.cos(diskAngle);
     label.style.left=Math.min(width-110,left)+'px';
@@ -4703,6 +4713,9 @@ function scoopClock() {
 function stopCollectionButton(label,attributes){
   return button(stoppingScoop===null?label:'Stopping…','scoop-cancel','',stoppingScoop===null?'':'Stopping collection.',attributes);
 }
+function scoopControls(){
+  return '<button type="button" data-scoop-camera="on">Watch collection</button>'+stopCollectionButton('Stop fuel collection');
+}
 function scoopPanel() {
   const job = state.scoop;
   const time = harvestNow();
@@ -4711,8 +4724,7 @@ function scoopPanel() {
     '<strong data-scoop-clock>' + scoopClock() + '</strong></div><p class="detail-note">' + job.name +
     ' · Filling tank</p><progress data-scoop-progress aria-label="Fuel collection progress" max="' +
     (job.endsAt - job.startedAt) + '" value="' + Math.max(0, time - job.startedAt) + '"></progress><div class="actions">' +
-    (scoopCamera?'':'<button type="button" data-scoop-camera="on">Watch collection</button>'+
-      stopCollectionButton('Stop fuel collection'))+'</div></div>';
+    (scoopCamera?'':scoopControls())+'</div></div>';
 }
 function objectFuelAction(source) {
   const seconds=Math.ceil(F.fuelCollectionDuration(source,F.capacity(state)-state.fuel)/1000);
@@ -6772,7 +6784,7 @@ function renderChart() {
     (state.battle ? (atTarget ? '' : '<p class="detail-note">Engagement in progress at ' + here.name +
       '.</p><div class="actions">' + button('Return to engagement', 'select', here.id) + '</div>') :
       (action ? '<div class="actions">' + action + '</div>' : '')+(note?'<p class="detail-note">'+note+'</p>':'')) +
-    (atTarget && state.scoop ? scoopPanel() : '') +
+    (atTarget && state.scoop && !scoopCamera ? '<div class="actions">'+scoopControls()+'</div>' : '') +
     (planetActions.length ? '<section class="planet-actions"><h3>Planet operations</h3>' + planetActions.map(({ planet, action }) =>
       '<div><strong>' + planet.name + '</strong>' + action + '</div>').join('') + '</section>' : '') + combat + '</section></div>';
   const inspection=$('inspect').querySelector('.system-inspection');

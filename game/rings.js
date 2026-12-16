@@ -38,6 +38,14 @@ function visiblePlanetRings(kind,key,type) {
   return kind||(F.giantBody(type)&&F.random(key.split('/').at(-1)+'/dust-ring')<.035?'faint':null);
 }
 
+function planetRingPlane(key,type) {
+  const name=key.split('/').at(-1);
+  const roll=tag=>F.random(type+'/'+name+'/ring-plane/'+tag);
+  const steep=roll('steep')<.12;
+  const angle=(roll('side')<.5?-1:1)*(steep?42+roll('tilt')*35:roll('tilt')*38);
+  return {angle:angle*Math.PI/180,flatten:.085+.54*roll('opening')**1.45};
+}
+
 function ringBandLayout(kind,key,type) {
   if(kind==='debris')return [
     {radius:1.75,width:.22,material:'Dusty',opacity:1},
@@ -47,8 +55,8 @@ function ringBandLayout(kind,key,type) {
   const roll=tag=>F.random(type+'/'+name+'/ring-layout/'+tag);
   const giant=F.giantBody(type);
   const oversized=giant&&roll('extended')<.025;
-  const inner=1.19+roll('inner')*.26;
-  const span=oversized?2.45+roll('span')*1.5:kind==='broad'?.62+roll('span')*.61:.24+roll('span')*.29;
+  const inner=1.10+roll('inner')**1.6*.72;
+  const span=oversized?2.6+roll('span')*1.85:kind==='broad'?.54+roll('span')*1.48:.16+roll('span')**1.3*.94;
   const materials=ringComposition(kind,key,type);
   const slot=span/materials.length;
   return materials.map((material,index)=>({
@@ -70,5 +78,5 @@ function withRareStellarDisk(star) {
   return {...star,disk:'extended',diskRadiusAu};
 }
 
-return {ringScanBands,ringComposition,visiblePlanetRings,ringBandLayout,withRareStellarDisk};
+return {ringScanBands,ringComposition,visiblePlanetRings,planetRingPlane,ringBandLayout,withRareStellarDisk};
 });
