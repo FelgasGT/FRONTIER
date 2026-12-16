@@ -1101,7 +1101,7 @@ const ShipCombat = (() => {
     canvas.focus({ preventScroll: true });
   }
   function resize() {
-    const c = g.dom.canvas, dpr = Math.min(2, devicePixelRatio || 1);
+    const c = g.dom.canvas, dpr = Math.min(g.lowFx ? 1.25 : 2, devicePixelRatio || 1);
     g.w = c.clientWidth || innerWidth; g.h = c.clientHeight || innerHeight; g.dpr = dpr;
     c.width = Math.round(g.w * dpr); c.height = Math.round(g.h * dpr);
   }
@@ -1322,9 +1322,16 @@ const ShipCombat = (() => {
     // A frame stamp can be older than the hidden-tab ticker's last step: time never runs backwards.
     const dt = clamp((now - g.last) / 1000, 0, .05);
     g.last = now;
+    if (g.mining && !document.hidden) {
+      const fps = g.fpsAvg = (g.fpsAvg ?? 60) * .97 + (dt > 0 ? Math.min(120, 1 / dt) : 60) * .03;
+      // It also draws at a lower pixel density; after a second slump it stays low rather than flip-flopping.
+      if (!g.lowFx && fps < 40 && g.t > 3) { g.lowFx = true; g.lowFxT = g.t; g.lowFxN = (g.lowFxN || 0) + 1; g.onResize?.(); }
+      else if (g.lowFx && g.lowFxN < 2 && fps > 56 && g.t - g.lowFxT > 8) { g.lowFx = false; g.onResize?.(); }
+    }
     try { frame(dt); } catch (error) { if (!g.loopError) console.error('Flight loop', error); g.loopError = error; }
   }
   function frame(dt) {
+
     if (guest()) { g.t += dt; guestStep(dt); }
     else if (!g.paused || g.net) { g.t += dt; step(dt); if (g.net) hostTick(dt); }
     draw();
@@ -2164,10 +2171,14 @@ const ShipCombat = (() => {
     for (const ch of rock.chunks) if (!ch.shard) { ch.shard = true; ch.verts = shardVerts(); changed = true; }
     if (changed) rock.sprite = null;
   }
-  function makeChunk(x, y, r, material) {
-    const sides = material === 'Metallic' ? 7 : 8 + Math.floor(Math.random() * 3), area = r * r * 2.3;
-    return { x, y, r, area, hp: area, hp0: area, flash: 0, spin: rand(0, TAU), tone: rand(-.14, .14), glint: material === 'Metallic' && Math.random() < .12,
-      verts: Array.from({ length: sides }, () => rand(material === 'Dusty' ? .62 : material === 'Metallic' ? .82 : .7, 1.14)) };
+  // Each material breaks its own way: metal into blocky angular chunks, ice into splinters along one grain,
+  // dust into soft crumbly lumps, rock into irregular stony pieces.
+  function makeChunk(x, y, r, material, grain = 0) {
+    const spin = rand(0, TAU), area = r * r * 2.3;
+    const sides = material === 'Metallic' ? 5 + Math.floor(Math.random() * 2) : material === 'Icy' ? 6 : material === 'Dusty' ? 9 + Math.floor(Math.random() * 2) : 7 + Math.floor(Math.random() * 3);
+    const verts = Array.from({ length: sides }, (_, i) => material === 'Metallic' ? rand(.8, 1.2) : material === 'Dusty' ? rand(.72, 1.08)
+      : material === 'Icy' ? rand(.62, .9) * (1 + .55 * Math.max(0, Math.cos(2 * (spin + i / sides * TAU - grain))) ** 2) : rand(.62, 1.16));
+    return { x, y, r, area, hp: area, hp0: area, flash: 0, spin, tone: rand(-.14, .14), glint: material === 'Metallic' && Math.random() < .12, verts };
   }
   // Each rock carries the minerals its ring's spectrum shows, so a rock scan agrees with the ring scanner. About a
   // quarter of them are barren. The rock is packed with chunks inside a lumpy outline.
@@ -2175,12 +2186,12 @@ const ShipCombat = (() => {
     const def = ROCK[material];
     const lumpy = material === 'Dusty' ? .22 : material === 'Metallic' ? .1 : .14, ph = [rand(0, TAU), rand(0, TAU), rand(0, TAU)];
     const outline = a => size * (1 + lumpy * (Math.sin(2 * a + ph[0]) * .9 + Math.sin(3 * a + ph[1]) * .6 + Math.sin(5 * a + ph[2]) * .35) / 1.6);
-    const cr = clamp(size * .3, 8, 24), step = cr * 1.45, chunks = [], reach = size * 1.4;
+    const cr = clamp(size * .3, 8, 24), step = cr * 1.45, chunks = [], reach = size * 1.4, grain = rand(0, TAU);
     for (let row = -Math.ceil(reach / (step * .866)); row <= Math.ceil(reach / (step * .866)); row++) {
       for (let col = -Math.ceil(reach / step) - 1; col <= Math.ceil(reach / step) + 1; col++) {
         const cx = (col + (row & 1) * .5) * step + rand(-.26, .26) * step, cy = row * step * .866 + rand(-.26, .26) * step;
         if (Math.hypot(cx, cy) > outline(Math.atan2(cy, cx)) - cr * .4) continue;
-        chunks.push(makeChunk(cx, cy, cr * rand(.82, 1.25), material));
+        chunks.push(makeChunk(cx, cy, cr * rand(.82, 1.25), material, grain));
       }
     }
     if (!chunks.length) chunks.push(makeChunk(0, 0, Math.max(6, size), material));
@@ -2534,6 +2545,8 @@ const ShipCombat = (() => {
   // A blast throws up a cloud of the ring's dust that spreads and thins out over several seconds.
   function dustCloud(x, y, size = 1) {
     const [light, mid] = ROCK[g.mining?.material || 'Rocky'].colors;
+    // A struggling machine keeps the sky from filling with more dust than it can draw.
+    if (g.lowFx && (g.clouds?.length || 0) > 100) size *= .4;
     for (let i = 0; i < 22 * size; i++) {
       const a = rand(0, TAU), v = rand(15, 110) * size, r = rand(25, 60) * size;
       (g.clouds ||= []).push({ x: x + Math.cos(a) * rand(0, 40), y: y + Math.sin(a) * rand(0, 40), vx: Math.cos(a) * v, vy: Math.sin(a) * v,
@@ -2672,7 +2685,7 @@ const ShipCombat = (() => {
     runStep();
     eventStep(dt);
     for (const rock of g.rocks) if (rock.meteor && (rock.meteor -= dt) <= 0 && !onScreen(rock.x, rock.y, 200)) remove(rock);
-    meteorHits();
+    rockCollisions(dt);
     for (const rock of g.rocks) if (rock.nest && !rock.woke) {
       const close = flying.some(c => c.hull > 0 && Math.hypot(c.x - rock.x, c.y - rock.y) < rock.r + 240) || g.lastBite && Math.hypot(g.lastBite.x - rock.x, g.lastBite.y - rock.y) < rock.r + 420;
       if (close) wake(rock);
@@ -2887,39 +2900,75 @@ const ShipCombat = (() => {
       if (Math.hypot(c.x - p.x, c.y - p.y) > 4200 || (e.looted && e.t - e.lootT > 40)) done();
     }
   }
-  // Two meteors that meet glance off each other: an elastic bounce along the line between them, with sparks.
-  function meteorBounce(m, r) {
-    const d = Math.hypot(r.x - m.x, r.y - m.y), reach = (r.r + m.r) * .85;
-    if (d > reach || d < .01) return false;
-    const nx = (r.x - m.x) / d, ny = (r.y - m.y) / d, rel = (m.vx - r.vx) * nx + (m.vy - r.vy) * ny;
-    if (rel <= 0) return false;
-    const mm = m.r * m.r, mr = r.r * r.r, j = 2 * rel / (mm + mr) * .92, push = reach - d;
-    m.vx -= j * mr * nx; m.vy -= j * mr * ny; r.vx += j * mm * nx; r.vy += j * mm * ny;
-    m.x -= nx * push * mr / (mm + mr); m.y -= ny * push * mr / (mm + mr); r.x += nx * push * mm / (mm + mr); r.y += ny * push * mm / (mm + mr);
-    m.va = rand(-3, 3); r.va = rand(-3, 3); m.meteor = Math.max(m.meteor, 5); r.meteor = Math.max(r.meteor, 5);
-    const hx = m.x + nx * m.r, hy = m.y + ny * m.r;
-    spark(hx, hy, '#ffe2b0', 10, (m.vx + r.vx) * .1, (m.vy + r.vy) * .1); dustCloud(hx, hy, .12);
-    g.meteorBounces = (g.meteorBounces || 0) + 1;
-    if (onScreen(hx, hy, 100)) { Sound.noise(.18, 1400, .08); Sound.tone(520, 260, .12, 'triangle', .04); g.shake = Math.max(g.shake, .15); }
-    return true;
-  }
-  // A meteor that meets rock bites a piece out of it and breaks up in a puff of grit and ore.
-  function meteorHits() {
-    for (const m of g.rocks) {
-      if (!m.meteor || m.gone) continue;
-      for (const r of g.rocks) {
-        if (r === m || r.gone) continue;
-        if (r.meteor) { if (meteorBounce(m, r)) break; continue; }
-        const reach = r.r + m.r * .8;
-        if (Math.abs(r.x - m.x) > reach || Math.abs(r.y - m.y) > reach || Math.hypot(r.x - m.x, r.y - m.y) > reach) continue;
-        const sp = Math.hypot(m.vx - r.vx, m.vy - r.vy), d = Math.hypot(r.x - m.x, r.y - m.y) || 1;
-        const hx = m.x + (r.x - m.x) / d * m.r, hy = m.y + (r.y - m.y) / d * m.r;
-        biteRock(r, hx, hy, sp * .3, { vx: m.vx, vy: m.vy });
-        crumble(m, .35);
-        dustCloud(hx, hy, .25); spark(hx, hy, '#ffd9a0', 6, m.vx * .2, m.vy * .2);
-        if (onScreen(hx, hy, 100)) { Sound.noise(.3, 500, .1); g.shake = Math.max(g.shake, .25); }
-        break;
+  // Everything adrift collides: rock on rock, meteor on rock, meteor on meteor. Contact is chunk against chunk, so lumpy
+  // rocks touch where their rock is, and they bounce apart by their masses. The host (or a solo pilot) runs it; guests
+  // get the result with the rock updates.
+  const ROCK_CELL = 400;
+  function rockMass(r) { return Math.max(30, r.area || r.r * r.r) * (r.density || 1); }
+  function rockContact(a, b) {
+    const ca = Math.cos(a.a), sa = Math.sin(a.a), cb = Math.cos(b.a), sb = Math.sin(b.a);
+    let best = null;
+    for (const q of b.chunks) {
+      const qr = chunkR(q), wx = b.x + q.x * cb - q.y * sb, wy = b.y + q.x * sb + q.y * cb, ex = wx - a.x, ey = wy - a.y;
+      if (ex * ex + ey * ey > (a.r + qr) ** 2) continue;
+      const lx = ex * ca + ey * sa, ly = -ex * sa + ey * ca;
+      for (const p of a.chunks) {
+        const dx = lx - p.x, dy = ly - p.y, rr = (chunkR(p) + qr) * .82, d2 = dx * dx + dy * dy;
+        if (d2 >= rr * rr) continue;
+        const d = Math.sqrt(d2) || .01, pen = rr - d;
+        if (!best || pen > best.pen) best = { pen, ux: dx / d, uy: dy / d, px: p.x + dx / d * chunkR(p) * .82, py: p.y + dy / d * chunkR(p) * .82 };
       }
+    }
+    if (!best) return null;
+    return { pen: best.pen, nx: best.ux * ca - best.uy * sa, ny: best.ux * sa + best.uy * ca, cx: a.x + best.px * ca - best.py * sa, cy: a.y + best.px * sa + best.py * ca };
+  }
+  function rockCollisions(dt) {
+    if (guest()) return;
+    const ships = pilots(), grid = new Map(), list = [];
+    for (const r of g.rocks) {
+      if (r.gone || r.slot || !r.chunks.length || !ships.some(c => Math.abs(r.x - c.x) < 2200 && Math.abs(r.y - c.y) < 2200)) continue;
+      const k = Math.floor(r.x / ROCK_CELL) + ',' + Math.floor(r.y / ROCK_CELL);
+      (grid.get(k) || grid.set(k, []).get(k)).push(r); r.cidx = list.length; list.push(r);
+    }
+    for (const a of list) {
+      const gx = Math.floor(a.x / ROCK_CELL), gy = Math.floor(a.y / ROCK_CELL);
+      for (let ox = -1; ox <= 1; ox++) for (let oy = -1; oy <= 1; oy++) for (const b of grid.get((gx + ox) + ',' + (gy + oy)) || []) {
+        if (b.cidx <= a.cidx || a.gone || b.gone) continue;
+        const dx = b.x - a.x, dy = b.y - a.y, reach = a.r + b.r;
+        if (Math.abs(dx) > reach || Math.abs(dy) > reach || dx * dx + dy * dy > reach * reach) continue;
+        const c = a.chunks.length <= b.chunks.length ? rockContact(b, a) : rockContact(a, b);
+        if (!c) continue;
+        // rockContact(x, y) points from x to y; make the normal point from a to b.
+        if (a.chunks.length <= b.chunks.length) { c.nx = -c.nx; c.ny = -c.ny; }
+        bounceRocks(a, b, c, dt);
+      }
+    }
+  }
+  function bounceRocks(a, b, c, dt) {
+    const ia = 1 / rockMass(a), ib = 1 / rockMass(b), share = ia + ib, { nx, ny } = c;
+    // Ease overlapping rock apart rather than snapping it.
+    const corr = Math.min(c.pen, 60 * dt + c.pen * .25);
+    a.x -= nx * corr * ia / share; a.y -= ny * corr * ia / share; b.x += nx * corr * ib / share; b.y += ny * corr * ib / share;
+    const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+    if (vn >= 0) return;
+    const meteor = a.meteor || b.meteor, e = a.meteor && b.meteor ? .85 : meteor ? .6 : .45, j = -(1 + e) * vn / share;
+    a.vx -= j * nx * ia; a.vy -= j * ny * ia; b.vx += j * nx * ib; b.vy += j * ny * ib;
+    // An off-centre knock sets them turning.
+    const spin = (r, k, sign) => { const rx = c.cx - r.x, ry = c.cy - r.y; r.va = clamp(r.va + sign * (rx * ny - ry * nx) * j * k / (r.r * r.r * .5 + 1), -1.4, 1.4); };
+    spin(a, ia, -1); spin(b, ib, 1);
+    const hit = -vn;
+    if (meteor && hit > 120) {
+      const m = a.meteor ? a : b, o = m === a ? b : a;
+      if (!o.meteor) biteRock(o, c.cx, c.cy, hit * .3, { vx: m.vx, vy: m.vy });
+      m.meteor = Math.max(m.meteor, 5);
+      if (!o.meteor && (m.knocks = (m.knocks || 0) + 1) >= 3) crumble(m, .35);
+    }
+    if (a.meteor && b.meteor) g.meteorBounces = (g.meteorBounces || 0) + 1;
+    g.rockKnocks = (g.rockKnocks || 0) + 1;
+    if (hit > 30 && onScreen(c.cx, c.cy, 120)) {
+      if (hit > 60 && (g.clouds?.length || 0) < (g.lowFx ? 60 : 160)) dustCloud(c.cx, c.cy, clamp(hit / 600, .05, .25));
+      if (hit > 140) spark(c.cx, c.cy, meteor ? '#ffe2b0' : '#e8dccb', meteor ? 10 : 5, (a.vx + b.vx) * .1, (a.vy + b.vy) * .1);
+      if (g.t - (g.knockT || 0) > .07) { g.knockT = g.t; Sound.noise(clamp(hit / 900, .05, .3), meteor ? 900 : 380, .09); if (hit > 200) g.shake = Math.max(g.shake, .15); }
     }
   }
   function startEvent() {
@@ -4414,7 +4463,7 @@ const ShipCombat = (() => {
     dust(ctx, cam, .12, 70, 1.1, '#b9c6dd55');
     dust(ctx, cam, .35, 50, 1.4, '#c8d4ee77');
     // Inside a ring, grit and pebbles stream past at every depth.
-    if (g.mining) { const [light, mid] = ROCK[g.mining.material].colors; dust(ctx, cam, .55, 34, 1.5, light + '55'); dust(ctx, cam, .78, 46, 2.4, mid + '66'); }
+    if (g.mining) { const [light, mid] = ROCK[g.mining.material].colors; dust(ctx, cam, .55, 34, 1.5, light + '55'); if (!g.lowFx) dust(ctx, cam, .78, 46, 2.4, mid + '66'); }
     ctx.save();
     const shake = reducedMotion() ? 0 : g.shake * 6;
     ctx.translate(w / 2 + rand(-shake, shake), h / 2 + rand(-shake, shake));
@@ -4435,12 +4484,13 @@ const ShipCombat = (() => {
       }
       for (const r of g.rocks) {
         const sp = Math.hypot(r.vx, r.vy);
-        if (sp < 150 || !onScreen(r.x, r.y, 300)) continue;
+        if (!r.meteor || sp < 150 || !onScreen(r.x, r.y, 300)) continue;
         // A burning streak behind a meteor: glow stamps that shrink and fade down the trail.
         const len = Math.min(300, sp * .5), ux = r.vx / sp, uy = r.vy / sp;
         ctx.globalCompositeOperation = 'lighter';
-        for (let i = 0; i < 14; i++) {
-          const k = i / 14, s = r.r * (2.4 - k * 1.7);
+        const stamps = g.lowFx ? 5 : 9;
+        for (let i = 0; i < stamps; i++) {
+          const k = i / stamps, s = r.r * (2.4 - k * 1.7);
           ctx.globalAlpha = (1 - k) * .55;
           ctx.drawImage(blob(i < 3 ? '#fff0c8' : '#ff9a4a', GLOW_STOPS), r.x - ux * len * k - s, r.y - uy * len * k - s, s * 2, s * 2);
         }
@@ -4458,7 +4508,8 @@ const ShipCombat = (() => {
         ctx.globalAlpha = 1; disc(ctx, comet.x, comet.y, 9, '#ffffff');
         ctx.globalCompositeOperation = 'source-over';
       }
-      g.rockBudget = 6; drawFrags(ctx); for (const rock of g.rocks) drawRock(ctx, rock, cam);
+
+      g.rockBudget = g.lowFx ? 2 : 6; drawFrags(ctx); for (const rock of g.rocks) drawRock(ctx, rock, cam);
       if (g.event?.kind === 'derelict') {
         const c = g.event.craft;
         ctx.globalAlpha = .82; drawCraft(ctx, c); ctx.globalAlpha = 1;
@@ -4546,16 +4597,19 @@ const ShipCombat = (() => {
       for (const ch of rock.chunks) ext = Math.max(ext, Math.hypot(ch.x, ch.y) + chunkR(ch) * (rock.material === 'Dusty' ? 1.35 : 1.25));
       rock.ext = ext + 3; rock.extN = rock.chunks.length;
     }
-    const size = Math.ceil(rock.ext * 2 * k);
-    if (size > 900) { if (rock.sprite) rock.sprite = null; return null; }
+    // A huge rock up close (or on a dense phone screen) gets its picture at a capped resolution, scaled up, rather
+    // than being painted from scratch every frame.
+    let size = Math.ceil(rock.ext * 2 * k);
+    if (size > 1024) { k *= 1024 / size; size = 1024; }
     let hp = 0; for (const ch of rock.chunks) hp += ch.hp;
     const sig = rock.chunks.length + '/' + Math.round(hp) + '/' + (rock.scanned ? 1 : 0) + '/' + rock.cols[0];
     let sp = rock.sprite;
     const fresh = sp && sp.sig === sig;
-    if (fresh && Math.abs(Math.log(sp.k / k)) < .25 && Math.abs(wrap(rock.a - sp.a)) < .3) return sp;
+    if (fresh && Math.abs(Math.log(sp.k / k)) < .25 && Math.abs(wrap(rock.a - sp.a)) < .3 + Math.min(1.1, Math.abs(rock.va) * .7)) return sp;
     // Zoom and turning can wait a frame or two; damage cannot.
     if (fresh && g.rockBudget <= 0) return sp;
     g.rockBudget--;
+
     sp ||= rock.sprite = { c: document.createElement('canvas') };
     sp.c.width = sp.c.height = size;
     const x = sp.c.getContext('2d');
@@ -4567,14 +4621,21 @@ const ShipCombat = (() => {
   // Soft layers (ring haze, blast dust) are painted at a quarter of the screen's resolution and scaled up: they are
   // blurry by nature, and it costs a sixteenth of the pixels.
   const FOG = 4;
-  function fogLayer(name, ctx, cam, paint) {
-    const fw = Math.ceil(g.w / FOG) + 2, fh = Math.ceil(g.h / FOG) + 2, f = g[name] ||= document.createElement('canvas');
-    if (f.width !== fw || f.height !== fh) { f.width = fw; f.height = fh; }
-    const c = f.getContext('2d'), s = cam.scale / FOG;
-    c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.clearRect(0, 0, fw, fh);
-    c.setTransform(s, 0, 0, s, fw / 2 - cam.x * s, fh / 2 - cam.y * s);
-    paint(c);
-    ctx.drawImage(f, cam.x - fw / 2 / s, cam.y - fh / 2 / s, fw / s, fh / s);
+  // A layer that barely changes (keep > 0, in seconds) is painted with a margin and reused while the camera pans
+  // within it, so slow haze costs a repaint a few times a second rather than every frame.
+  function fogLayer(name, ctx, cam, paint, keep = 0) {
+    const m = keep ? 1.3 : 1, fw = Math.ceil(g.w * m / FOG) + 2, fh = Math.ceil(g.h * m / FOG) + 2, f = g[name] ||= document.createElement('canvas');
+    if (f.width !== fw || f.height !== fh) { f.width = fw; f.height = fh; f.meta = null; }
+    const c = f.getContext('2d'), s = cam.scale / FOG, meta = f.meta;
+    const fresh = keep && meta && meta.s === s && g.t - meta.t < keep && g.t >= meta.t &&
+      Math.abs(cam.x - meta.x) * s < (fw - g.w / FOG) / 2 - 1 && Math.abs(cam.y - meta.y) * s < (fh - g.h / FOG) / 2 - 1;
+    if (!fresh) {
+      c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.clearRect(0, 0, fw, fh);
+      c.setTransform(s, 0, 0, s, fw / 2 - cam.x * s, fh / 2 - cam.y * s);
+      paint(c);
+      f.meta = { s, t: g.t, x: cam.x, y: cam.y };
+    }
+    ctx.drawImage(f, f.meta.x - fw / 2 / s, f.meta.y - fh / 2 / s, fw / s, fh / s);
   }
   // One soft round blob per colour and falloff, drawn once and stamped: far cheaper than a fresh gradient per blob.
   const blobs = new Map();
@@ -4592,16 +4653,22 @@ const ShipCombat = (() => {
   }
   const HAZE_STOPS = [[0, '48'], [.6, '1c'], [1, '00']], DUST_STOPS = [[0, 'aa'], [.55, '55'], [1, '00']];
   // Ring dust: soft drifting haze, thick where the rock is thick, so the band reads as a cloud of grit and not bare space.
-  function ringHaze(ctx, cam) { fogLayer('hazeFog', ctx, cam, c => paintHaze(c, cam)); }
+  function ringHaze(ctx, cam) { fogLayer('hazeFog', ctx, cam, c => paintHaze(c, cam), g.lowFx ? .5 : .25); }
   function paintHaze(ctx, cam) {
-    const m = g.mining, S = 520, half = Math.max(g.w, g.h) / cam.scale / 2 + S;
+    const m = g.mining, S = 520, half = Math.max(g.w, g.h) * .65 / cam.scale + S;
     const [light, mid] = ROCK[m.material].colors;
     const x0 = Math.floor((cam.x - half) / S), x1 = Math.floor((cam.x + half) / S), y0 = Math.floor((cam.y - half) / S), y1 = Math.floor((cam.y + half) / S);
     let drawn = 0;
     for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) {
       if (drawn > 60) return;
-      const r1 = hash01(m.ringId + '/haze/' + i + ',' + j), x = (i + r1) * S, y = (j + hash01(m.ringId + '/hazey/' + i + ',' + j)) * S;
-      const d = Math.min(1.4, fieldDensity(x, y));
+      const key = i + ',' + j, cells = m.hazeCells ||= new Map();
+      let cell = cells.get(key);
+      if (!cell) {
+        const r1 = hash01(m.ringId + '/haze/' + key), x = (i + r1) * S, y = (j + hash01(m.ringId + '/hazey/' + key)) * S;
+        cells.set(key, cell = { r1, x, y, d: Math.min(1.4, fieldDensity(x, y)) });
+        if (cells.size > 4000) cells.clear();
+      }
+      const { r1, x, y, d } = cell;
       if (d < .12) continue;
       drawn++;
       const drift = g.t * (6 + r1 * 8), px = x + Math.sin(drift * .05 + r1 * 9) * 40, py = y + Math.cos(drift * .04 + r1 * 7) * 30, r = S * (.7 + r1 * .7);
@@ -4647,43 +4714,81 @@ const ShipCombat = (() => {
     ctx.restore();
   }
   // The rock itself in its own frame: rim, textured body, each chunk shaded as a lump, ore flecks, wear.
+  // Facet lighting: each chunk splits into faces around an off-centre peak and each face is lit by the way it points,
+  // while the whole rock domes, so its lit shoulder and shadowed flank read at a glance. No outlines anywhere.
+  const FACET = { Rocky: [.6, .55, .5, '#fff4e2'], Metallic: [.85, .8, .45, '#eef4ff'], Icy: [.7, .62, .5, '#ffffff'], Dusty: [.32, .48, .6, '#fff1dc'] };
+  // Where a rock's big faces sit and which way each one points: the rock's dome plus a tilt of its own.
+  function facetSeeds(rock, R, slope, dome) {
+    if (rock.facets && rock.facets.n === rock.chunks.length && rock.facets.R === R) return rock.facets.list;
+    const order = [...rock.chunks].sort((a, b) => a.spin - b.spin), count = clamp(Math.round(rock.chunks.length / 3), 3, 11), list = [];
+    for (let i = 0; i < count && i < order.length; i++) {
+      const ch = order[Math.floor(i * order.length / count)], tilt = slope * (.55 + .45 * Math.abs(Math.sin(ch.spin * 3.1)));
+      const x = ch.x + Math.cos(ch.spin * 7) * ch.r * .4, y = ch.y + Math.sin(ch.spin * 7) * ch.r * .4;
+      let dx = x / R, dy = y / R; const dl = Math.hypot(dx, dy); if (dl > 1) { dx /= dl; dy /= dl; }
+      const nx = dx * dome + Math.cos(ch.spin * 11) * tilt, ny = dy * dome + Math.sin(ch.spin * 11) * tilt;
+      list.push({ x, y, nx, ny, nl: Math.hypot(nx, ny, 1) });
+    }
+    rock.facets = { n: rock.chunks.length, R, list };
+    return list;
+  }
+  // One scratch canvas the size of whatever is being painted, for the facet shading.
+  function facetLayer(ctx) {
+    const c = TEX.facetLayer ||= document.createElement('canvas'), w = ctx.canvas.width, h = ctx.canvas.height;
+    if (c.width < w || c.height < h) { c.width = Math.max(c.width, w); c.height = Math.max(c.height, h); }
+    return c;
+  }
   function paintRockBody(ctx, rock, px, la) {
-    const [light, mid, dark] = rock.cols, R = rock.r;
-    if (rock.material === 'Dusty') {
-      ctx.globalAlpha = .2; ctx.fillStyle = mid; ctx.beginPath();
-      for (const ch of rock.chunks) chunkPath(ctx, ch, 1.3);
-      ctx.fill(); ctx.globalAlpha = 1;
+    const [light, mid, dark] = rock.cols, R = rock.r, mat = rock.material;
+    const icy = mat === 'Icy', metal = mat === 'Metallic', dusty = mat === 'Dusty';
+    const hx = Math.cos(la), hy = Math.sin(la), [slope, gain, dome, lit] = FACET[mat] || FACET.Rocky;
+    const ln = Math.hypot(hx, hy, .75), Lx = hx / ln, Ly = hy / ln, Lz = .75 / ln;
+    if (dusty) { ctx.globalAlpha = .16; ctx.fillStyle = mid; ctx.beginPath(); for (const ch of rock.chunks) chunkPath(ctx, ch, 1.34); ctx.fill(); ctx.globalAlpha = 1; }
+    // The far side's thickness: the silhouette shifted away from the light, in deep shadow.
+    const sh = Math.max(1.5 * px, R * .045);
+    ctx.save(); ctx.translate(-hx * sh, -hy * sh); ctx.globalAlpha = dusty ? .55 : .92; ctx.fillStyle = dark; ctx.beginPath(); solidPath(ctx, rock, 1.1); ctx.fill(); ctx.restore();
+    ctx.globalAlpha = 1;
+    // Body colour from lit shoulder to shadowed flank, then the material's grain.
+    const fill = ctx.createLinearGradient(hx * R, hy * R, -hx * R, -hy * R);
+    fill.addColorStop(0, light); fill.addColorStop(.55, mid); fill.addColorStop(1, dark);
+    ctx.fillStyle = fill; ctx.beginPath(); solidPath(ctx, rock, 1.1); ctx.fill();
+    ctx.fillStyle = rockPattern(ctx, rock); ctx.beginPath(); solidPath(ctx, rock, 1.1); ctx.fill();
+    // A few big faces span the whole rock: every chunk triangle takes the face whose seed is nearest. The shading goes
+    // into its own layer opaque, so overlapping chunks never stack up, then blends over the rock.
+    const seeds = facetSeeds(rock, R, slope, dome), layer = facetLayer(ctx), lc = layer.getContext('2d'), spec = [];
+    const lw = ctx.canvas.width, lh = ctx.canvas.height;
+    lc.setTransform(1, 0, 0, 1, 0, 0); lc.clearRect(0, 0, lw, lh); lc.setTransform(ctx.getTransform());
+    for (const ch of rock.chunks) {
+      const n = ch.verts.length, r = chunkR(ch) * 1.1, pk = ch.spin * 5.3, ax = ch.x + Math.cos(pk) * r * .2, ay = ch.y + Math.sin(pk) * r * .2;
+      const vx = i => ch.x + Math.cos(ch.spin + i / n * TAU) * r * ch.verts[i % n], vy = i => ch.y + Math.sin(ch.spin + i / n * TAU) * r * ch.verts[i % n];
+      for (let i = 0; i < n; i++) {
+        const x1 = vx(i), y1 = vy(i), x2 = vx(i + 1), y2 = vy(i + 1), mx = (ax + x1 + x2) / 3, my = (ay + y1 + y2) / 3;
+        let face = seeds[0], bd = Infinity;
+        for (const sd of seeds) { const d = (sd.x - mx) ** 2 + (sd.y - my) ** 2; if (d < bd) { bd = d; face = sd; } }
+        const b = ((face.nx * Lx + face.ny * Ly + Lz) / face.nl - Lz) * gain + Math.sin(ch.spin * 9 + i * 2.7) * .01;
+        // Shadowed faces keep some light bounced off the ring; a hairline of the same shade hides the seams between triangles.
+        const v = clamp(Math.round(128 + b * 240), 62, 214);
+        lc.fillStyle = lc.strokeStyle = 'rgb(' + v + ',' + v + ',' + v + ')'; lc.lineWidth = px * 1.3; lc.lineJoin = 'round';
+        lc.beginPath(); lc.moveTo(ax, ay); lc.lineTo(x1, y1); lc.lineTo(x2, y2); lc.closePath(); lc.fill(); lc.stroke();
+        if ((icy || metal) && b > .17) spec.push([ax, ay, x1, y1, x2, y2, Math.min(.4, (b - .17) * 2)]);
+      }
     }
-    // Rim, then body, lit from the upper left of the screen.
-    const lx = Math.cos(la) * R, ly = Math.sin(la) * R;
-    const fill = ctx.createLinearGradient(lx, ly, -lx, -ly);
-    fill.addColorStop(0, light); fill.addColorStop(.5, mid); fill.addColorStop(1, dark);
-    ctx.fillStyle = dark; ctx.beginPath();
-    solidPath(ctx, rock, 1.2);
-    ctx.fill();
-    ctx.fillStyle = fill; ctx.beginPath();
-    solidPath(ctx, rock, 1.13);
-    ctx.fill();
-    ctx.lineWidth = .9 * px; ctx.strokeStyle = dark;
-    const hx = Math.cos(la), hy = Math.sin(la), icy = rock.material === 'Icy', metal = rock.material === 'Metallic';
-    // The material's texture over the whole rock.
-    ctx.fillStyle = rockPattern(ctx, rock); ctx.beginPath();
-    solidPath(ctx, rock, 1.12);
-    ctx.fill();
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'overlay'; ctx.globalAlpha = dusty ? .75 : .85;
+    ctx.drawImage(layer, 0, 0, lw, lh, 0, 0, lw, lh); ctx.restore();
+    // Glossy faces catch the light outright.
+    ctx.fillStyle = lit;
+    for (const [ax, ay, x1, y1, x2, y2, a] of spec) { ctx.globalAlpha = a; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); ctx.closePath(); ctx.fill(); }
+    ctx.globalAlpha = 1;
+    // Ice glows a little from within; every rock falls off into shadow at its rim.
+    if (icy) {
+      const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, R);
+      glow.addColorStop(0, 'rgba(205,238,255,.24)'); glow.addColorStop(1, 'rgba(205,238,255,0)');
+      ctx.fillStyle = glow; ctx.beginPath(); solidPath(ctx, rock, 1.1); ctx.fill();
+    }
+    const rim = ctx.createRadialGradient(hx * R * .2, hy * R * .2, R * .45, 0, 0, R * 1.1);
+    rim.addColorStop(0, 'rgba(0,0,0,0)'); rim.addColorStop(1, metal ? 'rgba(0,0,12,.42)' : 'rgba(0,0,0,.32)');
+    ctx.fillStyle = rim; ctx.beginPath(); solidPath(ctx, rock, 1.1); ctx.fill();
     const tint = rock.minerals[0] && MINERAL_TINT[rock.minerals[0].mineral];
-    // The whole rock bulges as one body: bright toward the light, falling into shadow on the far side.
-    const body = ctx.createRadialGradient(hx * R * .38, hy * R * .38, R * .05, 0, 0, R * 1.1);
-    body.addColorStop(0, icy ? 'rgba(255,255,255,.5)' : metal ? 'rgba(235,242,255,.22)' : 'rgba(255,248,236,.28)');
-    body.addColorStop(.45, 'rgba(255,255,255,0)'); body.addColorStop(.8, metal ? 'rgba(0,0,10,.3)' : 'rgba(0,0,0,.18)'); body.addColorStop(1, metal ? 'rgba(0,0,10,.62)' : 'rgba(0,0,0,.46)');
-    ctx.fillStyle = body; ctx.beginPath();
-    solidPath(ctx, rock, 1.13);
-    ctx.fill();
-    // Ice and metal are glossy: one sharp highlight on the lit shoulder.
-    if (icy || metal) {
-      ctx.globalAlpha = icy ? .5 : .28; ctx.fillStyle = icy ? '#ffffff' : '#eef3ff';
-      ctx.beginPath(); ctx.ellipse(hx * R * .45, hy * R * .45, R * .24, R * .08, Math.atan2(hy, hx) + Math.PI / 2, 0, TAU); ctx.fill();
-      ctx.globalAlpha = 1;
-    }
+    ctx.strokeStyle = dark;
     for (const ch of rock.chunks) {
       // Ore shows as flecks in the mineral's colour: faint until a scan, bright after.
       if (tint) {
