@@ -1118,7 +1118,11 @@ function skyProfile(star,heading){
 
 // Low-resolution integrated starlight with a turbulent absorbing layer across the disk.
 function galacticDust(ctx,width,height,profile,seed){
-  const {core,arm,middle,inward,delta}=profile;
+  const {radius,core,arm,middle,inward,delta}=profile;
+  // Ease from a nearby dust lane into a distant, foreshortened disk.
+  const t=Math.max(0,Math.min(1,(radius-.62)/.30));
+  const rim=t*t*(3-2*t);
+  const thickness=Math.min(.042,.015*width/height);
   const dust=document.createElement('canvas');
   dust.width=Math.min(560,Math.ceil(width/2));
   dust.height=Math.max(1,Math.min(360,Math.ceil(height/2)));
@@ -1126,7 +1130,7 @@ function galacticDust(ctx,width,height,profile,seed){
   const slope=.35*Math.sin(seed);
   const center=.5+delta/2.35;
   const strength=.13*core+middle*(.035+.08*arm)+.095*inward;
-  const line=u=>.47+slope*(u-.5)+.058*Math.sin(u*5+seed);
+  const line=u=>.47+(1-.94*rim)*slope*(u-.5)+(1-rim)*.058*Math.sin(u*5+seed);
   for(let j=0,k=0;j<dust.height;j++)for(let i=0;i<dust.width;i++,k+=4){
     const u=i/dust.width,v=j/dust.height;
     const a=nebulaNoise(u*8,v*5,seed)-.5;
@@ -1138,8 +1142,19 @@ function galacticDust(ctx,width,height,profile,seed){
     const lane=Math.exp(-18*(h+.5*b+.34*c)**2)*(.54+.5*a);
     const band=Math.exp(-h*h*.72)*strength;
     const hub=inward*Math.exp(-((u-center)**2)*16-h*h*.5);
-    const bright=Math.max(0,(band+.39*hub)*(1+cloud*2.35)*(1-lane));
-    const gold=Math.min(1,core+hub*2);
+    let bright=Math.max(0,(band+.39*hub)*(1+cloud*2.35)*(1-lane));
+    let gold=Math.min(1,core+hub*2);
+    if(rim>0){
+      const offset=u-center;
+      const bulge=Math.exp(-offset*offset*27);
+      const disk=Math.exp(-offset*offset*11);
+      const z=(v-line(u))/thickness+.14*(b+c+d);
+      const thin=Math.exp(-Math.abs(z)*1.32);
+      const light=.20*disk*thin+.16*bulge*Math.exp(-z*z*.44)+.042*disk*Math.exp(-Math.abs(z)*.39);
+      const grain=Math.max(.35,1+.16*a+.23*b+.35*c+.46*d);
+      bright+=(light*grain*inward-bright)*rim;
+      gold+=(.83*bulge-gold)*rim;
+    }
     image.data[k]=169+86*gold;
     image.data[k+1]=182+27*gold;
     image.data[k+2]=255-100*gold;
@@ -1147,7 +1162,7 @@ function galacticDust(ctx,width,height,profile,seed){
   }
   g.putImageData(image,0,0);
   ctx.drawImage(dust,0,0,width,height);
-  return {line,center};
+  return {line,center,rim};
 }
 
 function paintHeadingSky(ctx,width,height,star,heading){
@@ -1161,7 +1176,7 @@ function paintHeadingSky(ctx,width,height,star,heading){
     ctx.save();ctx.globalAlpha=(radius-.7)*1.5*(1-.66*inward);
     ctx.drawImage(distantGalaxies(),0,0,width,height);ctx.restore();
   }
-  const {line,center}=galacticDust(ctx,width,height,profile,seed);
+  const {line,center,rim}=galacticDust(ctx,width,height,profile,seed);
   let hash=seed+1;
   const roll=()=>{hash=Math.imul(hash,1664525)+1013904223|0;return (hash>>>0)/4294967296;};
   ctx.save();
@@ -1169,7 +1184,7 @@ function paintHeadingSky(ctx,width,height,star,heading){
     let u=roll(),v=roll();
     if(roll()<.32+.23*inward){
       if(roll()<inward*radius*.65)u=center+(roll()+roll()-1)*.34;
-      v=line(u)+(roll()+roll()-1)*(.23+.16*core);
+      v=line(u)+(roll()+roll()-1)*(.23+.16*core-.155*rim);
     }
     const size=.32+roll()**5*1.17+.19*core;
     const color=roll()<.22+.33*core?'#ffe0bd':'#c5d8ff';
