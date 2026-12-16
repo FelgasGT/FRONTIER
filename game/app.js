@@ -1088,18 +1088,113 @@ function orbitalNebulae(seed,star) {
   return visible.sort((a,b)=>a.proximity-b.proximity);
 }
 
-function orbitalBackdrop(ctx,width,height,star) {
-  const {galaxy,sector} = F.address(star.id);
-  const point=F.worldPoint(star), dimensions=F.primaryGalaxy;
-  const distance=F.isMorrow(galaxy,sector)
-    ? Math.min(1,Math.hypot(point.x/(dimensions.width/2),point.y/(dimensions.height/2)))
-    : .65;
-  const coreFalloff=Math.max(0,1-distance/.35);
-  const baseDensity=34+1766*(1-distance)**2.4;
-  const density=baseDensity+3900*coreFalloff**2;
+// Chart coordinates increase east and south. Store a compass point, never a free angle.
+const skyHeadings=F.compass;
+function orbitalHeading(star){
+  if(flight?.system.id===star.id)return F.jumpHeading(flight.from,flight.to,state.heading);
+  if(star.id!==state.location)return F.jumpHeading(navPosition(),F.worldPoint(star),state.heading);
+  if(skyHeadings.includes(state.heading))return state.heading;
+  const last=state.recentJumps?.at(-1);
+  const from=last?.to===star.id&&F.recordAt(state.seed,last.from);
+  return from?F.jumpHeading(F.worldPoint(from),F.worldPoint(star)):'E';
+}
+
+function skyProfile(star,heading){
+  const point=F.worldPoint(star),g=F.primaryGalaxy;
+  const {galaxy,sector}=F.address(star.id);
+  const x=point.x*2/g.width,y=point.y*2/g.height;
+  const radius=F.isMorrow(galaxy,sector)?Math.min(1,Math.hypot(x,y)):.65;
+  const angle=skyHeadings.indexOf(heading)*Math.PI/4;
+  const bearing=Math.atan2(-point.y,-point.x)-angle;
+  const delta=Math.atan2(Math.sin(bearing),Math.cos(bearing));
+  const inward=Math.min(1,radius*20)*Math.max(0,Math.cos(delta));
+  const core=Math.max(0,1-radius/.35);
+  const arm=.5+.5*Math.cos((Math.atan2(y,x)-radius*g.armTwist)*g.armCount);
+  const middle=Math.sin(radius*Math.PI);
+  const density=34+1766*(1-radius)**2.4+3900*core**2+
+    middle**2*(280+360*arm)+radius*(1-core)*inward**2*620;
+  return {radius,core,arm,middle,inward,delta,density};
+}
+
+// Low-resolution integrated starlight with a turbulent absorbing layer across the disk.
+function galacticDust(ctx,width,height,profile,seed){
+  const {core,arm,middle,inward,delta}=profile;
+  const dust=document.createElement('canvas');
+  dust.width=Math.min(560,Math.ceil(width/2));
+  dust.height=Math.max(1,Math.min(360,Math.ceil(height/2)));
+  const g=dust.getContext('2d'),image=g.createImageData(dust.width,dust.height);
+  const slope=.35*Math.sin(seed);
+  const center=.5+delta/2.35;
+  const strength=.13*core+middle*(.035+.08*arm)+.095*inward;
+  const line=u=>.47+slope*(u-.5)+.058*Math.sin(u*5+seed);
+  for(let j=0,k=0;j<dust.height;j++)for(let i=0;i<dust.width;i++,k+=4){
+    const u=i/dust.width,v=j/dust.height;
+    const a=nebulaNoise(u*8,v*5,seed)-.5;
+    const b=nebulaNoise(u*22+a,v*16,seed+1)-.5;
+    const c=nebulaNoise(u*62,v*38,seed+2)-.5;
+    const d=nebulaNoise(u*221,v*124,seed+3)-.5;
+    const cloud=a*.61+b*.39+c*.26+d*.16;
+    const h=(v-line(u)+.14*cloud)/(.095+.095*core);
+    const lane=Math.exp(-18*(h+.5*b+.34*c)**2)*(.54+.5*a);
+    const band=Math.exp(-h*h*.72)*strength;
+    const hub=inward*Math.exp(-((u-center)**2)*16-h*h*.5);
+    const bright=Math.max(0,(band+.39*hub)*(1+cloud*2.35)*(1-lane));
+    const gold=Math.min(1,core+hub*2);
+    image.data[k]=169+86*gold;
+    image.data[k+1]=182+27*gold;
+    image.data[k+2]=255-100*gold;
+    image.data[k+3]=255*bright;
+  }
+  g.putImageData(image,0,0);
+  ctx.drawImage(dust,0,0,width,height);
+  return {line,center};
+}
+
+function paintHeadingSky(ctx,width,height,star,heading){
+  const profile=skyProfile(star,heading);
+  const {radius,core,inward,density}=profile;
+  const key=star.id+'/sky/'+heading;
+  const seed=Math.floor(F.random(key)*10000);
   const area=Math.max(.65,Math.min(1.7,width*height/190000));
-  const coreStars=coreFalloff?{start:Math.round(baseDensity*area),emphasis:coreFalloff}:null;
-  backdrop(ctx,width,height,Math.round(density*area),star.id,.96*distance**1.25,.13*(1-distance)**5,coreStars);
+  backdrop(ctx,width,height,0,key,.96*radius**1.25,.13*(1-radius)**5);
+  if(radius>.7){
+    ctx.save();ctx.globalAlpha=(radius-.7)*1.5*(1-.66*inward);
+    ctx.drawImage(distantGalaxies(),0,0,width,height);ctx.restore();
+  }
+  const {line,center}=galacticDust(ctx,width,height,profile,seed);
+  let hash=seed+1;
+  const roll=()=>{hash=Math.imul(hash,1664525)+1013904223|0;return (hash>>>0)/4294967296;};
+  ctx.save();
+  for(let i=0;i<Math.round(density*area);i++){
+    let u=roll(),v=roll();
+    if(roll()<.32+.23*inward){
+      if(roll()<inward*radius*.65)u=center+(roll()+roll()-1)*.34;
+      v=line(u)+(roll()+roll()-1)*(.23+.16*core);
+    }
+    const size=.32+roll()**5*1.17+.19*core;
+    const color=roll()<.22+.33*core?'#ffe0bd':'#c5d8ff';
+    ctx.globalAlpha=.13+.56*roll()+.10*core;
+    if(size>1.3&&roll()<.18)glow(ctx,u*width,v*height,size*4,color+'69');
+    disc(ctx,u*width,v*height,size,color);
+  }
+  ctx.restore();
+}
+
+const headingSkies=new Map();
+function orbitalBackdrop(ctx,width,height,star){
+  const heading=orbitalHeading(star);
+  const scale=Math.min(2,Math.hypot(ctx.getTransform().a,ctx.getTransform().b)||1);
+  const key=[state.seed,star.id,heading,width,height,scale].join('/');
+  let sky=headingSkies.get(key);
+  if(!sky){
+    sky=document.createElement('canvas');
+    sky.width=Math.ceil(width*scale);sky.height=Math.ceil(height*scale);
+    const g=sky.getContext('2d');g.scale(scale,scale);
+    paintHeadingSky(g,width,height,star,heading);
+    if(headingSkies.size>=2)headingSkies.delete(headingSkies.keys().next().value);
+    headingSkies.set(key,sky);
+  }
+  ctx.drawImage(sky,0,0,width,height);
   for(const {cloud,dx,dy,proximity} of orbitalNebulae(state.seed,star)){
     const offset=Math.max(cloud.radius,Math.hypot(dx,dy));
     paintNebulaCloud(ctx,cloud,width*(.5+.32*dx/offset),height*(.5+.30*dy/offset),

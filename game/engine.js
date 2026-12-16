@@ -530,6 +530,12 @@
     const population=zone.gap+(zone.arm-zone.gap)*blend*blend*(3-2*blend);
     return {band,population};
   }
+  const compass=Object.freeze(['E','SE','S','SW','W','NW','N','NE']);
+  function jumpHeading(from,to,previous){
+    const dx=to.x-from.x,dy=to.y-from.y;
+    if(!dx&&!dy)return compass.includes(previous)?previous:'E';
+    return compass[(Math.round(Math.atan2(dy,dx)*4/Math.PI)+8)%8];
+  }
   const navigationDistance=(a,b)=>distance(worldPoint(a),worldPoint(b));
   function recordAt(seed,id){
     if(typeof id!=='string'||!/^\d+:\d+:(?:\d+:)?\d+$/.test(id))return null;
@@ -1443,6 +1449,7 @@
       if ((system || generateSystem(next.seed, target)).signals.some(faintSignal)) next.faintScans.push(target.id);
     }
     function jumpTo(target,fuel,allowInterception){
+      next.heading=jumpHeading(state.interstice||worldPoint(record),worldPoint(target),next.heading);
       if(intersticeRoll==='forced'||(allowInterception&&intersticeRoll)){
         const from=worldPoint(record),to=worldPoint(target);
         next.interstice={target:target.id,x:(from.x+to.x)/2,y:(from.y+to.y)/2};
@@ -1819,7 +1826,7 @@
   const api = { drives, tanks, weapons, opponents, planetTypes, bodyTypes, bodyFamilies, bodyRegionWeights, bodyWeights, giantBody, landableBody, preserveBodyCatalog, preserveAmmoniaCatalog, preserveEarthlikeCatalog, lifeChance, lifeTypes, signalTypes, nebulaTypes, nebulaEdge, regionalStarTypes, regionalStarOdds, surveys,missions,tutorial,campaignComplete,
     jumpFuel, spectrum, signalMode, signalPuzzle, faintSignal, patrolSignal, deepQuote, deepPuzzle, deepScanner, deepScanRange, catalog,stateCatalog,
     generateSystem,address,frontierSide,frontierHeight,originFor,recordAt,worldPoint,
-    navigationDistance,exploredOrigins,visibleCatalog,revealRange,primaryGalaxy,isMorrow,regionName,galacticStructure,
+    compass,jumpHeading,navigationDistance,exploredOrigins,visibleCatalog,revealRange,primaryGalaxy,isMorrow,regionName,galacticStructure,
     activityZone,activityEncounter,withStellarDiameters,withPlanetaryBodies,dwarfPlanets,
     catalogCandidates,preserveCatalogSystems,catalogVersion,preserveHumanSignals,filterHumanSignals,
     scoopFuelAt,advanceScoopFuel,advanceHarvest,thermalReading,coreFrequency,coreLockTolerance,stellarTemperatureValue,accretingBlackHole,harvestStellarObject,fuelSources, primaryFuelSource, fuelCollectionMethod, fuelCollectionDuration, stellarClass, harvestProfiles, signalBackdrop, localNebula, nebulaPatch, stellarDisk, ringOdds, diskOdds, debugMode, debugFuel, debugJumps, debugDestination,
