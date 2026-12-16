@@ -2847,7 +2847,17 @@ const ShipCombat = (() => {
     if (e.kind === 'meteors') {
       if (e.t > 3 && e.t < 15 && (e.spawn -= dt) <= 0) {
         e.spawn = rand(.25, .45);
-        const a = e.dir + rand(-.08, .08), side = rand(-1000, 1000), v = rand(330, 470), size = rand(9, 20) * (m.def?.size || 1);
+        // Now and then two meteors on crossing courses, timed to meet near the pilot and bounce apart.
+        if (Math.random() < .3) {
+          const px0 = p.x + rand(-350, 350), py0 = p.y + rand(-250, 250), T = rand(3, 4.5), spread = rand(.3, .55);
+          for (const s of [-1, 1]) {
+            const a = e.dir + s * spread, v = rand(330, 430), size = rand(10, 18) * (m.def?.size || 1);
+            const rock = makeRock(px0 - Math.cos(a) * v * T, py0 - Math.sin(a) * v * T, size, m.material, m.bands);
+            Object.assign(rock, { vx: Math.cos(a) * v, vy: Math.sin(a) * v, va: rand(-1.5, 1.5), meteor: 9 });
+            g.rocks.push(rock);
+          }
+        }
+        const a = e.dir + rand(-.3, .3), side = rand(-1000, 1000), v = rand(330, 470), size = rand(9, 20) * (m.def?.size || 1);
         const rock = makeRock(p.x - Math.cos(e.dir) * 1500 - Math.sin(e.dir) * side, p.y - Math.sin(e.dir) * 1500 + Math.cos(e.dir) * side, size, m.material, m.bands);
         Object.assign(rock, { vx: Math.cos(a) * v, vy: Math.sin(a) * v, va: rand(-1.5, 1.5), meteor: 9 });
         g.rocks.push(rock);
@@ -2877,18 +2887,34 @@ const ShipCombat = (() => {
       if (Math.hypot(c.x - p.x, c.y - p.y) > 4200 || (e.looted && e.t - e.lootT > 40)) done();
     }
   }
-  // A meteor that meets rock (or another meteor) bites a piece out of it and breaks up in a puff of grit and ore.
+  // Two meteors that meet glance off each other: an elastic bounce along the line between them, with sparks.
+  function meteorBounce(m, r) {
+    const d = Math.hypot(r.x - m.x, r.y - m.y), reach = (r.r + m.r) * .85;
+    if (d > reach || d < .01) return false;
+    const nx = (r.x - m.x) / d, ny = (r.y - m.y) / d, rel = (m.vx - r.vx) * nx + (m.vy - r.vy) * ny;
+    if (rel <= 0) return false;
+    const mm = m.r * m.r, mr = r.r * r.r, j = 2 * rel / (mm + mr) * .92, push = reach - d;
+    m.vx -= j * mr * nx; m.vy -= j * mr * ny; r.vx += j * mm * nx; r.vy += j * mm * ny;
+    m.x -= nx * push * mr / (mm + mr); m.y -= ny * push * mr / (mm + mr); r.x += nx * push * mm / (mm + mr); r.y += ny * push * mm / (mm + mr);
+    m.va = rand(-3, 3); r.va = rand(-3, 3); m.meteor = Math.max(m.meteor, 5); r.meteor = Math.max(r.meteor, 5);
+    const hx = m.x + nx * m.r, hy = m.y + ny * m.r;
+    spark(hx, hy, '#ffe2b0', 10, (m.vx + r.vx) * .1, (m.vy + r.vy) * .1); dustCloud(hx, hy, .12);
+    g.meteorBounces = (g.meteorBounces || 0) + 1;
+    if (onScreen(hx, hy, 100)) { Sound.noise(.18, 1400, .08); Sound.tone(520, 260, .12, 'triangle', .04); g.shake = Math.max(g.shake, .15); }
+    return true;
+  }
+  // A meteor that meets rock bites a piece out of it and breaks up in a puff of grit and ore.
   function meteorHits() {
     for (const m of g.rocks) {
       if (!m.meteor || m.gone) continue;
       for (const r of g.rocks) {
         if (r === m || r.gone) continue;
+        if (r.meteor) { if (meteorBounce(m, r)) break; continue; }
         const reach = r.r + m.r * .8;
         if (Math.abs(r.x - m.x) > reach || Math.abs(r.y - m.y) > reach || Math.hypot(r.x - m.x, r.y - m.y) > reach) continue;
         const sp = Math.hypot(m.vx - r.vx, m.vy - r.vy), d = Math.hypot(r.x - m.x, r.y - m.y) || 1;
         const hx = m.x + (r.x - m.x) / d * m.r, hy = m.y + (r.y - m.y) / d * m.r;
         biteRock(r, hx, hy, sp * .3, { vx: m.vx, vy: m.vy });
-        if (r.meteor) crumble(r, .35);
         crumble(m, .35);
         dustCloud(hx, hy, .25); spark(hx, hy, '#ffd9a0', 6, m.vx * .2, m.vy * .2);
         if (onScreen(hx, hy, 100)) { Sound.noise(.3, 500, .1); g.shake = Math.max(g.shake, .25); }
@@ -2914,6 +2940,24 @@ const ShipCombat = (() => {
       say('A derelict is drifting through. Fly up close and hold ' + keyLabel(g.binds.scan) + ' to cut open its cargo lock.'); Sound.tone(220, 330, .6, 'triangle', .05);
     }
   }
+  // A fault reads as one jagged fissure running through its chunks: a dark split with a faint warm lip.
+  function drawFissure(ctx, rock, px) {
+    const on = rock.chunks.filter(c => c.seam != null);
+    if (!on.length) return;
+    const a = on[0].seam, dx = Math.cos(a), dy = Math.sin(a), nx = -dy, ny = dx;
+    const ts = on.map(c => c.x * dx + c.y * dy), off = on.reduce((s, c) => s + c.x * nx + c.y * ny, 0) / on.length;
+    const R = on.reduce((s, c) => s + chunkR(c), 0) / on.length, t0 = Math.min(...ts) - R * .8, t1 = Math.max(...ts) + R * .8;
+    const steps = Math.max(3, Math.round((t1 - t0) / (R * .45))), pts = [];
+    for (let i = 0; i <= steps; i++) {
+      const s = t0 + (t1 - t0) * i / steps, j = (i && i < steps ? Math.sin(i * 7.31 + a * 13.7) : 0) * R * .16;
+      pts.push([dx * s + nx * (off + j), dy * s + ny * (off + j)]);
+    }
+    const path = (ox, oy) => { ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x + ox, y + oy) : ctx.moveTo(x + ox, y + oy)); };
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.globalAlpha = .5; ctx.strokeStyle = '#1a120b'; ctx.lineWidth = 2.4 * px; path(0, 0); ctx.stroke();
+    ctx.globalAlpha = .16; ctx.strokeStyle = '#ffcf80'; ctx.lineWidth = 1 * px; path(nx * 1.4 * px, ny * 1.4 * px); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
   // ---------- Fault lines ----------
   // A scan can show a fault running through the rock. Its chunks are weak; cut all of them and the rock splits
   // clean along it and gives up a pocket of ore.
@@ -2923,7 +2967,7 @@ const ShipCombat = (() => {
     const on = rock.chunks.filter(c => Math.abs(c.x * nx + c.y * ny - off) < cr * .6);
     if (on.length < 3 || on.length > rock.chunks.length * .5) return;
     rock.seam = { n: on.length, done: false };
-    for (const c of on) { c.seam = a; c.hp *= .35; }
+    for (const c of on) { c.seam = a; c.hp *= .35; c.hp0 = c.hp; }
   }
   // The pieces of a rock share its fault: once none of them has a fault chunk left, it has split clean.
   function seamCheck(rock, ch) {
@@ -4577,24 +4621,6 @@ const ShipCombat = (() => {
     // Live touches over the picture: ore glitter once scanned, hit flashes and glints.
     const tint = rock.scanned && rock.minerals[0] && MINERAL_TINT[rock.minerals[0].mineral];
     for (const ch of rock.chunks) {
-      // Damage shows as cracks spreading from the chunk's middle.
-      const hurt = ch.hp0 ? 1 - ch.hp / ch.hp0 : 0;
-      if (hurt > .25) {
-        const R = chunkR(ch), n = 2 + Math.floor(hurt * 3);
-        ctx.strokeStyle = '#00000047'; ctx.lineWidth = px * (.8 + hurt * .5); ctx.lineCap = 'round';
-        ctx.beginPath();
-        for (let i = 0; i < n; i++) {
-          const a = ch.spin * 17 + i * 2.4, l = R * (.35 + hurt * .55), b = a + Math.sin(ch.spin * 31 + i) * .7;
-          ctx.moveTo(ch.x, ch.y); ctx.lineTo(ch.x + Math.cos(a) * l * .55, ch.y + Math.sin(a) * l * .55); ctx.lineTo(ch.x + Math.cos(b) * l, ch.y + Math.sin(b) * l);
-        }
-        ctx.stroke();
-      }
-      if (ch.seam != null && rock.seam && !rock.seam.done) {
-        const R = chunkR(ch) * 1.05, cx = Math.cos(ch.seam) * R, cy = Math.sin(ch.seam) * R;
-        ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = .28;
-        ctx.strokeStyle = '#ffd36a'; ctx.lineWidth = 1.6 * px; ctx.beginPath(); ctx.moveTo(ch.x - cx, ch.y - cy); ctx.lineTo(ch.x + cx, ch.y + cy); ctx.stroke();
-        ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
-      }
       if (tint) fleckSpots(rock, ch, (fx, fy, fr, i) => {
         const a = .22 * Math.sin(g.t * .9 + ch.spin * 11 + i);
         if (a > .05) { ctx.globalAlpha = a; disc(ctx, fx - fr * .3, fy - fr * .5, fr * .45, '#ffffff'); }
@@ -4606,6 +4632,7 @@ const ShipCombat = (() => {
       }
     }
     ctx.globalAlpha = 1;
+    if (rock.seam && !rock.seam.done) drawFissure(ctx, rock, px);
     // A gnawer nest glows through its bore holes.
     if (rock.nest && !rock.woke) {
       ctx.globalCompositeOperation = 'lighter';
@@ -4664,23 +4691,26 @@ const ShipCombat = (() => {
         fleckSpots(rock, ch, (fx, fy, fr) => { ctx.beginPath(); ctx.moveTo(fx, fy - fr * 1.6); ctx.lineTo(fx + fr, fy); ctx.lineTo(fx, fy + fr * 1.6); ctx.lineTo(fx - fr, fy); ctx.closePath(); ctx.fill(); });
         ctx.globalAlpha = 1;
       }
-      ctx.beginPath(); chunkPath(ctx, ch, .97);
       const worn = 1 - ch.hp / ch.hp0;
       if (worn > .04) {
-        ctx.globalAlpha = worn * .55; ctx.fillStyle = dark; ctx.fill();
-        ctx.globalAlpha = .4 + worn * .5;
-        const r = chunkR(ch);
-        ctx.beginPath();
-        for (let i = 0; i < 1 + Math.round(worn * 3); i++) {
-          const a = ch.spin * 3 + i * 2.3;
-          ctx.moveTo(ch.x + Math.cos(a) * r * .1, ch.y + Math.sin(a) * r * .1);
-          ctx.lineTo(ch.x + Math.cos(a + .5) * r * .5, ch.y + Math.sin(a + .5) * r * .5);
-          ctx.lineTo(ch.x + Math.cos(a + .2) * r * .85, ch.y + Math.sin(a + .2) * r * .85);
-        }
-        ctx.stroke();
-        // A worn chunk shows its seam, so the damage reads; whole rock shows none.
-        ctx.beginPath(); chunkPath(ctx, ch, .97);
-        ctx.globalAlpha = .3; ctx.stroke();
+        // Wear darkens the chunk softly from its middle and splits it with fine cracks; no hard outline.
+        const r = chunkR(ch), shade = ctx.createRadialGradient(ch.x, ch.y, 0, ch.x, ch.y, r);
+        shade.addColorStop(0, 'rgba(0,0,0,' + (worn * .3).toFixed(3) + ')'); shade.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.globalAlpha = 1; ctx.fillStyle = shade; ctx.beginPath(); ctx.arc(ch.x, ch.y, r, 0, TAU); ctx.fill();
+        ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        const crack = ox => {
+          ctx.beginPath();
+          for (let i = 0; i < 1 + Math.round(worn * 3); i++) {
+            const a = ch.spin * 3 + i * 2.3;
+            ctx.moveTo(ch.x + Math.cos(a) * r * .1 + ox, ch.y + Math.sin(a) * r * .1 + ox);
+            ctx.lineTo(ch.x + Math.cos(a + .5) * r * .5 + ox, ch.y + Math.sin(a + .5) * r * .5 + ox);
+            ctx.lineTo(ch.x + Math.cos(a + .2) * r * .85 + ox, ch.y + Math.sin(a + .2) * r * .85 + ox);
+          }
+          ctx.stroke();
+        };
+        ctx.lineWidth = .8 * px; ctx.strokeStyle = dark; ctx.globalAlpha = .25 + worn * .35; crack(0);
+        ctx.strokeStyle = 'rgba(255,245,225,1)'; ctx.globalAlpha = .08 + worn * .08; crack(.8 * px);
+        ctx.strokeStyle = dark;
       }
       ctx.globalAlpha = 1;
     }
