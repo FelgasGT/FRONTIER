@@ -4033,3 +4033,30 @@ html[data-cockpit=claude] {
 
 /* Simulator fitting banner (origin/beta c6ea66bc) */
 .practice-fit-banner{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:center;justify-content:space-between;padding:.6rem .9rem;margin:0 0 .7rem;border:1px solid var(--amber);border-radius:8px;background:color-mix(in srgb,var(--amber) 12%,transparent)}
+
+/* Pirate hails */
+.ship-combat .sc-panel.sc-hail{top:auto;bottom:max(6%,130px);transform:translate(-50%,0);text-align:left;width:min(560px,94vw);border-color:#c0603a;box-shadow:0 0 0 1px #c0603a55,0 0 40px #ff5a2a33;background:linear-gradient(180deg,#1a0f0ef2,#0d1626f2)}
+.sc-hail-head{display:flex;gap:.8rem;align-items:center}
+.sc-hail-face{width:84px;height:84px;border-radius:8px;border:1px solid #c0603a;filter:saturate(.8) contrast(1.1);animation:sc-hail-static 2.4s steps(1) infinite}
+@keyframes sc-hail-static{0%,100%{opacity:1}47%{opacity:.75}48%{opacity:1}82%{opacity:.85}}
+.sc-hail-tag{margin:0 0 .2rem;color:#ff8a5a;font:700 .72rem ui-monospace,monospace;letter-spacing:.12em;animation:sc-hail-blink 1s steps(2) infinite}
+@keyframes sc-hail-blink{50%{opacity:.4}}
+.sc-hail-line{font-style:italic;color:#f3e2d6;margin:.7rem 0 .4rem}
+.sc-hail-ask{margin:.2rem 0;color:#ffd38a}
+.sc-hail-actions{flex-wrap:wrap;justify-content:flex-start!important}
+.ship-combat .sc-panel button.danger{border-color:#c0603a;color:#ffb08a}
+/* Crew and mercenaries */
+.crew-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:.6rem;margin:.6rem 0}
+.crew-card{display:flex;gap:.6rem;padding:.6rem;border:1px solid color-mix(in srgb,var(--crew) 45%,#2a3445);border-radius:10px;background:linear-gradient(135deg,color-mix(in srgb,var(--crew) 10%,#0d1420),#0b111c)}
+.crew-card.clan{box-shadow:inset 0 0 0 1px #ffd38a55}
+.crew-face{flex:none;width:72px;height:72px;border-radius:8px;image-rendering:auto}
+.crew-body{flex:1;min-width:0}
+.crew-body header strong{display:inline;font-size:.92rem}
+.crew-body header small{display:block;color:var(--crew);font-size:.75rem;margin-top:.1rem}
+.crew-body progress{width:100%;height:5px;margin:.3rem 0 0}
+.crew-bonus{margin:.3rem 0 0;font-size:.78rem}
+.crew-wage{margin:.2rem 0 0;font-size:.74rem;opacity:.75}
+.crew-down{margin:.2rem 0 0;font-size:.74rem;color:#ff8a6a}
+.crew-badge{font:700 .62rem system-ui,sans-serif;padding:.05rem .35rem;border-radius:999px;background:#ffd38a22;color:#ffd38a;border:1px solid #ffd38a66;vertical-align:middle}
+.crew-actions{display:flex;flex-wrap:wrap;gap:.3rem;margin-top:.4rem}
+.crew-actions button{font-size:.75rem;padding:.2rem .5rem}

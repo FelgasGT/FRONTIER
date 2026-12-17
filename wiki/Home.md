@@ -11,6 +11,7 @@ FRONTIER is a persistent industrial sci-fi exploration game set in the Morrow Ga
 - [[Rings and Prospecting]] lists ring minerals and explains the scanner.
 - [[Missions and Passengers]] covers rescues, passenger contracts, and reward delivery.
 - [[Homebase and Fleet]] explains how to start a base and build a second ship.
+- [[Combat and Crew]] covers fights, pirate hails, crew roles and mercenary wingmen.
 
 ## Development
 

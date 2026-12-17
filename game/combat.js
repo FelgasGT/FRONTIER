@@ -25,10 +25,11 @@ const ShipCombat = (() => {
   // Heavier plating takes less damage per hit and holds more.
   const PLATING = { light: { mult: 1, scale: 3.2 }, standard: { mult: .85, scale: 3.4 }, heavy: { mult: .68, scale: 3.6 } };
   const GUNS = {
-    Energy: { rate: 4.2, speed: 950, range: 900, spread: .025, damage: p => p * .3, charge: 3.2, color: '#78f4ff', width: 2.2, length: 16 },
-    Kinetic: { rate: .95, speed: 1700, range: 1250, spread: .006, damage: p => p * 1.35, color: '#ffd38a', width: 2.8, length: 34 },
-    Disruption: { rate: 1.4, speed: 780, range: 760, spread: .13, pellets: 3, damage: p => p * .36, charge: 7, color: '#bb94ff', width: 3.4, length: 10 },
-    Missile: { rate: .55, speed: 260, range: 1500, damage: p => p * 1.6, color: '#ffb36b', missile: true },
+    // Fewer, heavier hits: every bolt should land with a thump you can feel.
+    Energy: { rate: 2.6, speed: 980, range: 900, spread: .022, damage: p => p * .62, charge: 5, color: '#78f4ff', width: 3.4, length: 26 },
+    Kinetic: { rate: .95, speed: 1750, range: 1250, spread: .006, damage: p => p * 1.6, color: '#ffd38a', width: 3.8, length: 46 },
+    Disruption: { rate: 1.4, speed: 780, range: 760, spread: .13, pellets: 3, damage: p => p * .45, charge: 7, color: '#bb94ff', width: 4.2, length: 14 },
+    Missile: { rate: .55, speed: 260, range: 1500, damage: p => p * 2, color: '#ffb36b', missile: true },
   };
 
   const MINING_LASER={rate:2.5,speed:870,range:340,spread:.012,damage:p=>p*.42,charge:4.5,color:'#ffdb78',width:2.6,length:24};
@@ -136,6 +137,8 @@ const ShipCombat = (() => {
   // Hostile crews fire the same weapons at a fraction of a player crew's output, so a fair fight against a
   // matching hull is winnable. Tuned in the simulator against a passive Pathfinder.
   const HOSTILE_POWER = .35, HOSTILE_PACE = 1.4;
+  // Hostile ships carry less hull, plating and shield than their class tables say, so fights end in seconds, not minutes.
+  const HOSTILE_HULL = .72, HOSTILE_PLATE = .8, HOSTILE_SHIELD = .8;
   // Magazines are switched off for now: kinetic slugs and missiles never run out, for players or hostiles.
   const UNLIMITED_AMMO = true;
   // A seeded pick, so the same patrol is always the same ship.
@@ -489,6 +492,53 @@ const ShipCombat = (() => {
         for (let i = 0; i < 4; i++) hiss(v, 'brown', 'lowpass', 900, 300, 1, t + i * .09 + Math.random() * .03, .07, .6);
         osc(v, 'sawtooth', 220, 70, t, .35, .06);
       } },
+      // A heavy hit on your own hull: a deep thud through the frame, metal groaning and debris rattling off the plating.
+      bigHit: { gap: .12, dur: 1.4, wet: .5, level: k => clamp(.7 + .3 * k, .7, 1.3), make(v, t, k) {
+        const gr = grit(v, 5), s = clamp(k, .5, 1.5);
+        osc(gr, 'sine', 95, 28, t, .55 * s, 1, .002);
+        hiss(gr, 'brown', 'lowpass', 1800, 120, .8, t, .45 * s, 1, .002);
+        hiss(v, 'white', 'bandpass', 4200, 1200, 1.5, t, .06, .6);
+        // The frame groaning: two detuned saws bending down.
+        osc(lowpass(v, 900), 'sawtooth', 132, 88, t + .08, .9, .16, .12);
+        osc(lowpass(v, 900), 'sawtooth', 139, 84, t + .1, .85, .12, .14);
+        for (let i = 0; i < 9; i++) hiss(v, 'white', 'bandpass', 2400 + Math.random() * 4000, 1500, 6, t + .06 + Math.random() * .7, .025 + Math.random() * .03, .12 + .2 * Math.random());
+      } },
+      // Hull critical: a two-tone klaxon, harsh and a little detuned.
+      siren: { channel: 'radio', gain: 1.2, gap: 1.8, dur: 2.1, make(v, t) {
+        const h = lowpass(v, 2600);
+        for (let i = 0; i < 2; i++) {
+          const at = t + i * 1;
+          osc(h, 'sawtooth', 620, 620, at, .48, .16, .03); osc(h, 'sawtooth', 626, 626, at, .48, .12, .03);
+          osc(h, 'sawtooth', 465, 465, at + .5, .48, .16, .03); osc(h, 'sawtooth', 469, 469, at + .5, .48, .12, .03);
+        }
+      } },
+      // Shields down: a quick rising double chirp.
+      shieldAlarm: { channel: 'radio', gain: 1.1, gap: 1.2, dur: .5, make(v, t) {
+        for (const d of [0, .17]) { osc(v, 'square', 880, 1320, t + d, .12, .08, .005); osc(v, 'sine', 1760, 2640, t + d, .1, .06); }
+      } },
+      // An enemy ship destroyed: a crunch, a low boom swelling under it and a bright confirmation sting on top.
+      kill: { gap: .15, dur: 2.2, wet: .6, level: k => clamp(.6 + .3 * k, .6, 1.3), make(v, t, k) {
+        const gr = grit(v, 4);
+        osc(gr, 'sine', 70, 24, t, 1.2, 1, .01);
+        hiss(gr, 'brown', 'lowpass', 900, 70, .7, t, 1.6, .9, .02);
+        hiss(v, 'white', 'highpass', 6000, 2000, .7, t, .18, .4);
+        // The sting: a quick rising fifth.
+        const h = lowpass(v, 5000);
+        osc(h, 'triangle', 523, 523, t + .08, .16, .22, .005);
+        osc(h, 'triangle', 784, 784, t + .2, .42, .24, .005);
+        osc(h, 'sine', 1568, 1568, t + .2, .5, .08, .01);
+      } },
+      // The last hostile down: a rising three-note fanfare over a low swell.
+      victory: { channel: 'radio', gain: 1.3, gap: 2, dur: 2.2, make(v, t) {
+        const h = lowpass(v, 4200);
+        [[392, 0], [523, .16], [659, .32], [784, .5]].forEach(([f, d], i) => { osc(h, 'triangle', f, f, t + d, i === 3 ? 1.2 : .22, .2, .006); osc(h, 'sine', f * 2, f * 2, t + d, i === 3 ? 1 : .18, .05); });
+        osc(v, 'sine', 98, 98, t + .5, 1.4, .25, .2);
+      } },
+      // An incoming hail: a comms chirp and a crackle of static.
+      hail: { channel: 'radio', gain: 1.6, gap: .6, dur: .9, make(v, t) {
+        hiss(v, 'white', 'bandpass', 2600, 900, 2, t, .5, .12);
+        for (const [f, d] of [[1200, 0], [1600, .12], [1200, .24]]) osc(v, 'sine', f, f, t + d, .09, .1, .004);
+      } },
     };
     function play(name, o = {}) {
       if (!ctx || ctx.state === 'closed') return;
@@ -832,6 +882,31 @@ const ShipCombat = (() => {
       input: { thrust: 0, strafe: 0, turn: 0 }, prospector,
     };
   }
+  // Crew aboard: the engineer tunes regen, the pilot the drive. Gunner bonuses apply as auto weapons fire.
+  function crewBonus(state) {
+    const C = globalThis.FrontierCrew;
+    return C && state ? C.bonuses(state) : {};
+  }
+  function applyCrew(c, b) {
+    if (!b) return c;
+    c.cap.regen *= 1 + (b.capRegen || 0);
+    if (c.shield) c.shield.regen *= 1 + (b.shieldRegen || 0);
+    if (b.thrust || b.turn) {
+      Object.assign(c, drive(c.mass, c.thrust * (1 + (b.thrust || 0)), c.L));
+      c.turn *= 1 + (b.turn || 0); c.turnAccel *= 1 + (b.turn || 0);
+    }
+    return c;
+  }
+  // A contracted mercenary flies one of the pirate frames as a wingman, its guns and hull growing with its level.
+  function mercCraft(m) {
+    const cls = ENEMY_CLASSES.Pirate.find(c => c.id === m.ship?.cls) || ENEMY_CLASSES.Pirate[0];
+    const c = enemyCraft('Pirate', cls), lv = m.level || 1;
+    for (const w of c.weapons) w.power = w.power / HOSTILE_POWER * (.42 + .05 * lv);
+    const hull = Math.round(c.hullMax / HOSTILE_HULL * (.8 + .07 * lv));
+    const C = globalThis.FrontierCrew;
+    return Object.assign(c, { side: 'player', kind: 'Merc', npc: true, merc: m, name: '“' + m.nick + '” · ' + (m.ship?.name || cls.name), hullMax: hull, hull,
+      x: -230, y: 300, a: -Math.PI / 2, weak: null, resist: null, brain: 'close', range: Math.min(cls.range, 520), tag: C ? C.displayName(m) : m.nick });
+  }
   // Fauna are craft like any other, so they fly, take hits and show damage through the same code. Gnawers carry a
   // thin chitin shell on every side; the World-Maw's jaws are armoured and its magma-cracked rear is not.
   function faunaCraft(id, index = 0, count = 1) {
@@ -878,7 +953,7 @@ const ShipCombat = (() => {
   function enemyCraft(kind, cls) {
     const F = globalThis.Frontier, stats = F?.opponents?.[kind] || { hp: 36, weak: 'Disruption', resist: 'Energy' };
     const parts = { light: { name: 'Light plating', hull: 5 }, standard: { name: 'Standard plating', hull: 8 }, heavy: { name: 'Heavy plating', hull: 16 } };
-    const base = { side: 'enemy', kind, x: rand(-160, 160), y: -520, vx: 0, vy: 0, a: Math.PI / 2, va: 0, input: { thrust: 0, strafe: 0, turn: 0 },
+    const base = { side: 'enemy', kind, x: rand(-160, 160), y: -430, vx: 0, vy: 0, a: Math.PI / 2, va: 0, input: { thrust: 0, strafe: 0, turn: 0 },
       weak: stats.weak, resist: stats.resist, counters: {}, missileCooldown: 6, orbit: Math.random() < .5 ? 1 : -1, orbitTimer: rand(4, 7), brain: 'close', brainTimer: 0 };
     if (kind === 'Dummy') return { ...base, name: 'Target dummy', L: 112, W: 112, sprite: dummySprite(), x: 0, y: -90, a: Math.PI / 2,
       accel: 0, top: 0, turn: .25, turnAccel: .5, mass: 220, thrust: 0, hullMax: 260, hull: 260, weak: null, resist: null,
@@ -899,9 +974,9 @@ const ShipCombat = (() => {
     return { ...base, cls: def.id, name: def.name, intro: def.intro, L: def.L, W: def.W,
       img: def.src ? image(def.src) : null, sprite: def.src ? null : bioshipSprite(), art: { nozzles: def.nozzles || [], flame: def.flame },
       ...drive(def.mass, def.thrust, def.L), mass: def.mass, thrust: def.thrust,
-      hullMax: Math.round(stats.hp * def.hp), hull: Math.round(stats.hp * def.hp), regrow: def.regrow, range: def.range,
-      armor: plating(parts, def.armor, .7 + def.hp / 10),
-      shield: shieldSpec ? { max: shieldMax, hp: shieldMax, regen: shieldSpec.recharge * 2.2, arc: shieldSpec.arc || 360, up: true, dir: 0, overload: 0, flash: 0, lastHit: -9 } : null,
+      hullMax: Math.round(stats.hp * def.hp * HOSTILE_HULL), hull: Math.round(stats.hp * def.hp * HOSTILE_HULL), regrow: def.regrow, range: def.range,
+      armor: plating(parts, def.armor, (.7 + def.hp / 10) * HOSTILE_PLATE),
+      shield: shieldSpec ? { max: shieldMax * HOSTILE_SHIELD, hp: shieldMax * HOSTILE_SHIELD, regen: shieldSpec.recharge * 2.2, arc: shieldSpec.arc || 360, up: true, dir: 0, overload: 0, flash: 0, lastHit: -9 } : null,
       weapons: [...def.turrets.map(t => weapon(t, false)), ...def.fixed.map(t => weapon(t, true))],
       cap: { max: def.cap[0], hp: def.cap[0], regen: def.cap[1], flash: 0 },
       ammo: { ...(def.ammo || {}) }, ammoMax: { ...(def.ammo || {}) } };
@@ -971,7 +1046,8 @@ const ShipCombat = (() => {
     }
     g = {
       options, fresh, practice: Boolean(options.practice), t: 0, last: performance.now(), frame: 0, paused: false, ended: null, ending: 0,
-      player: playerCraft(options.state, options.practice, Boolean(mining)), hostiles, enemy: hostiles[0] || null,
+      player: applyCrew(playerCraft(options.state, options.practice, Boolean(mining)), options.practice ? null : crewBonus(options.state)), hostiles, enemy: hostiles[0] || null,
+      bonus: options.practice ? {} : crewBonus(options.state), allies: [],
       shots: [], missiles: [], particles: [], wrecks: [], texts: [], keys: new Set(), pointer: { x: 0, y: 0, sx: 0, sy: 0, down: false },
       zoom: 1, shake: 0, absorbed: 0, autofire: false, spool: 0, spooling: false, hintUntil: 14, respawn: 0, binds: settings().keys,
       dummyLog: [], mining, arena: arena ? { auto: false, wave: 0, next: 3, deaths: 0, best: 0 } : null, crew: arena || options.net ? [] : null, party, gunners: party && !party.guest ? [] : null, pvp: false, nidSeq: 1, ambush: options.ambush || null, props: [], rocks: [], frags: [], ore: [], haul: {}, pulses: [], charges: [], scan: null, lock: null,
@@ -980,11 +1056,34 @@ const ShipCombat = (() => {
     if (g.player.L > 400) { g.player.y += g.player.L / 2 - 52; g.zoom = .55; }
     if (mining) setupMining(mining);
     if (g.ambush) setupAmbush();
+    const F0 = globalThis.Frontier, st = options.state || {}, C = globalThis.FrontierCrew;
+    const real = !options.practice && !options.net && !party && !arena;
+    // A patrol sometimes flies with a wingman, and more often when it sees a mercenary riding escort.
+    const wingman = real && !mining ? C?.merc(st) : null;
+    if (real && kind === 'Pirate' && !options.ambush && !st.battle?.raid && hostiles.length === 1) {
+      const roll = options.practice ? Math.random() : F0.random(st.seed + '/' + st.location + '/' + (st.victories?.length || 0) + '/wing');
+      if (roll < (wingman ? .55 : .28)) {
+        const lead = hostiles[0], lighter = ENEMY_CLASSES.Pirate.filter(c => c.hp <= (ENEMY_CLASSES.Pirate.find(x => x.id === lead.cls)?.hp || 3));
+        const extra = enemyCraft('Pirate', pickClass('Pirate', st, options.practice, 'wing', lighter.length ? lighter : null, -1));
+        extra.x = lead.x + (Math.random() < .5 ? -1 : 1) * 280; extra.y = lead.y - 90;
+        hostiles.push(extra);
+      }
+    }
+    // The mercenary on contract flies in on the pilot's wing, in fights and on mining runs alike.
+    const hired = real ? C?.merc(st) : null;
+    if (hired) {
+      const ally = mercCraft(hired);
+      if (mining) { ally.x = g.player.x - 260; ally.y = g.player.y + 120; }
+      g.allies.push(ally);
+    }
+    // Some pirates open a channel before they open fire.
+    if (real && !mining && kind === 'Pirate' && options.hail) g.hail = { ...options.hail, stage: 'demand', haggled: false };
     if (arena || options.net?.host) Object.assign(g.player, { nid: 1, score: { kills: 0, deaths: 0 } });
     if (party && !party.guest) { g.player.nid = 1; for (const h of g.hostiles) h.nid = ++g.nidSeq; }
     if (options.net) netStart(options.net);
     mount();
     Sound.init();
+    if (g.hail) { openHail(); g.frame = requestAnimationFrame(loop); return; }
     say(party ? partyIntro(kind) : mining ? (g.net ? (g.net.host ? 'Mining room ' + g.net.code + ' is open: give the code to the pilots you want to mine with. ' : 'Joined mining room ' + g.net.code + '. ') : '') + mining.intro : g.net ? (g.net.host ? 'Room ' + g.net.code + ' is open. Give the code to the pilots you want to fly with.' : 'Joined room ' + g.net.code + '.')
       : arena ? 'Arena open. Call in enemies from the bar, or start endless waves.' : g.ambush ? g.ambush.intro : kind === 'Dummy' ? 'Target dummy deployed. Each side carries different plating.' : g.enemy.intro);
     g.frame = requestAnimationFrame(loop);
@@ -1040,6 +1139,7 @@ const ShipCombat = (() => {
       if (!button) return;
       Sound.init();
       const action = button.dataset.sc;
+      if (action === 'hail') { hailAnswer(button.dataset.hail); if (!g) return; canvas.focus({ preventScroll: true }); return; }
       if (action === 'autofire') toggleAutofire();
       if (action === 'automine') toggleAutoMine();
       if (action === 'charge') { if (guest()) guestSend({ t: 'act', a: 'charge' }); else chargeShield(); }
@@ -1193,6 +1293,67 @@ const ShipCombat = (() => {
     if (g.dom?.status) g.dom.status.textContent = text;
     if (!to && g.net?.host) hostSend(null, { t: 'say', text });
   }
+  // ---------- Pirate hails ----------
+  // A patrol that opens a channel first: pay what they ask, haggle, call their bluff, ignore them or open fire. What
+  // each answer does was rolled on the server's terms before the fight opened (options.hail); the server checks it.
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const HAIL_OPENERS = [
+    'Cut your drive and listen. This lane has a toll, and today it is you paying it.',
+    'Well, look what drifted in. Nobody has to bleed today, friend. Not if you share.',
+    'You are flying through our patch. We take a cut, you keep your hull. Fair, yes?',
+    'Power down your guns. We want the cargo, not your corpse. Unless you insist.',
+  ];
+  function openHail() {
+    const hl = g.hail, e = g.enemy, panel = g.dom.panel, C = globalThis.FrontierCrew;
+    Sound.play('hail', { own: true });
+    const face = hl.captain && C ? '<img class="sc-hail-face" alt="" src="' + C.portrait(hl.captain, 84) + '">' : '';
+    const who = (hl.captain ? '<b>' + esc(hl.captain.first + ' “' + hl.captain.nick + '” ' + hl.captain.last) + '</b><br>' : '') + '<small>' + esc(e?.name || 'Pirate patrol') +
+      (g.hostiles.length > 1 ? ' and ' + (g.hostiles.length - 1) + ' more' : '') + '</small>';
+    const ask = hl.stage === 'haggled' ? hl.low : hl.demand;
+    const line = hl.stage === 'haggled' ? 'Fine. Half, and we never saw each other. Last offer.' : HAIL_OPENERS[(hl.opener || 0) % HAIL_OPENERS.length];
+    panel.className = 'sc-panel sc-hail';
+    panel.innerHTML = '<div class="sc-hail-head">' + face + '<div><p class="sc-hail-tag">◉ INCOMING TRANSMISSION</p>' + who + '</div></div>' +
+      '<p class="sc-hail-line">“' + esc(line) + '”</p>' +
+      '<p class="sc-hail-ask">They want <b>' + esc(ask) + '</b>.</p><div class="actions sc-hail-actions">' +
+      '<button type="button" data-sc="hail" data-hail="pay" class="primary">Pay ' + esc(ask) + '</button>' +
+      (hl.stage === 'haggled' ? '' : '<button type="button" data-sc="hail" data-hail="haggle">Haggle</button>' +
+        '<button type="button" data-sc="hail" data-hail="bluff">Threaten (' + Math.round(hl.bluffOdds * 100) + '%)</button>' +
+        '<button type="button" data-sc="hail" data-hail="ignore">Ignore</button>') +
+      '<button type="button" data-sc="hail" data-hail="fight" class="danger">Open fire</button></div>';
+    panel.hidden = false;
+  }
+  function hailAnswer(answer) {
+    const hl = g.hail, e = g.enemy;
+    if (!hl || hl.stage === 'done') return;
+    const panel = g.dom.panel;
+    const talk = (outcome, title, text, line) => {
+      const haggled = hl.stage === 'haggled';
+      hl.stage = 'done'; panel.hidden = true; panel.className = 'sc-panel';
+      g.talked = { outcome, haggled, title, text, line };
+      for (const h of g.hostiles) h.fleeing = true;
+      endGame('victory');
+    };
+    const fight = (line, edge) => {
+      hl.stage = 'done'; panel.hidden = true; panel.className = 'sc-panel';
+      say(line);
+      Sound.play('radio', { own: true });
+      // Opening fire on them while they talk catches their shields half-charged.
+      if (edge) for (const h of g.hostiles) if (h.shield) h.shield.hp *= .5;
+    };
+    if (answer === 'pay') {
+      const ask = hl.stage === 'haggled' ? hl.low : hl.demand;
+      talk('tribute', 'Tribute paid', 'You handed over ' + ask + '. The pirates kept their word and moved on. It goes through when you return to the console.', '“Pleasure doing business.” The pirates peel away.');
+    } else if (answer === 'haggle') {
+      if (hl.haggle) { hl.stage = 'haggled'; Sound.play('hail', { own: true }); openHail(); }
+      else fight((e?.name || 'Pirate') + ': "Haggle with this, then!"');
+    } else if (answer === 'bluff') {
+      if (hl.bluff) talk('bluff', 'They backed down', 'One look at your guns and the pirates decided you were not worth it. Hull ' + Math.ceil(g.player.hull) + '/' + g.player.hullMax + '.', '"...Right. Never mind. Burn away."');
+      else fight((e?.name || 'Pirate') + ': "Big words. Let\'s see the guns, then!"');
+    } else if (answer === 'ignore') {
+      if (hl.ignore) talk('ignored', 'They lost interest', 'You let the channel hiss. The pirates went looking for easier prey.', 'The channel goes quiet. The pirates drift off.');
+      else fight((e?.name || 'Pirate') + ': "Silent type, eh? Weapons free!"');
+    } else if (answer === 'fight') fight('You opened fire first. Their shields are still cycling up!', true);
+  }
   // A jolt to one pilot's view.
   function jolt(c, add, max = 1) {
     if (c === g.player) g.shake = Math.min(max, g.shake + add);
@@ -1280,9 +1441,9 @@ const ShipCombat = (() => {
     syncButtons();
   }
   // Mining craft keep the drive warm: a jump out of a ring charges a little faster than one out of a fight.
-  const spoolTime = () => g.mining ? 4 : 5;
+  const spoolTime = () => (g.mining ? 4 : 5) * (1 - Math.min(.5, g.bonus?.spool || 0));
   function togglePause(force) {
-    if (!g || g.ended || g.panelUp === 'down') return;
+    if (!g || g.ended || g.panelUp === 'down' || (g.hail && g.hail.stage !== 'done')) return;
     g.paused = force ?? !g.paused;
     g.keys.clear(); g.pointer.down = g.pointer.down2 = false;
     const panel = g.dom.panel;
@@ -1331,8 +1492,14 @@ const ShipCombat = (() => {
     try { frame(dt); } catch (error) { if (!g.loopError) console.error('Flight loop', error); g.loopError = error; }
   }
   function frame(dt) {
-
+    // A heavy hit freezes the frame for an instant; the last kill plays out in slow motion.
+    const real = dt;
+    if (!g.net) {
+      if (g.hitstop > 0) { g.hitstop -= real; dt *= .06; }
+      else if (g.slowmo > 0) { g.slowmo -= real; dt *= .35; }
+    }
     if (guest()) { g.t += dt; guestStep(dt); }
+    else if (g.hail && g.hail.stage !== 'done') { fxStep(dt); }
     else if (!g.paused || g.net) { g.t += dt; step(dt); if (g.net) hostTick(dt); }
     draw();
     soundFrame();
@@ -1374,14 +1541,15 @@ const ShipCombat = (() => {
     g.aim = screenToWorld(g.pointer.sx, g.pointer.sy);
     if (g.autoMine) autoMineStep(dt);
     if (g.crew) for (const c of g.crew) c.input = c.hull > 0 && c.net ? c.net.input : { thrust: 0, strafe: 0, turn: 0 };
-    const crew = pilots(), all = [...crew, ...g.hostiles];
+    const crew = pilots(), allies = g.allies || [], all = [...crew, ...allies, ...g.hostiles];
+    for (const a of allies) if (a.hull > 0) allyThink(a, dt);
     // Each hostile goes for the nearest pilot still flying; a gnawer stays on the hull it has latched on to.
     for (const h of g.hostiles) if (h.hull > 0) { h.prey = preyOf(h) || p; think(h, h.prey, dt); }
     for (const c of all) if (c.hull > 0 && !c.latched) fly(c, dt);
     if (g.props.length) propStep(all, dt);
     for (const h of g.hostiles) {
       if (h.fauna) { if (h.hull > 0 && h.prey?.hull > 0 && !g.ended) melee(h, h.prey, dt); continue; }
-      for (const c of crew) if (c.hull > 0 && live(h)) collide(c, h);
+      for (const c of [...crew, ...allies]) if (c.hull > 0 && live(h)) collide(c, h);
     }
     for (let i = 0; i < crew.length; i++) for (let j = i + 1; j < crew.length; j++) if (crew[i].hull > 0 && crew[j].hull > 0) collide(crew[i], crew[j]);
     if (g.mining) mineStep(dt);
@@ -1390,6 +1558,7 @@ const ShipCombat = (() => {
     if (p.hull > 0 && !g.ended) fireWeapons(p, playerTarget(), dt);
     g.throwCharge = false;
     if (g.crew) for (const c of g.crew) { if (c.hull > 0 && !g.ended) fireWeapons(c, targetFor(c), dt); if (c.net) c.net.throwCharge = false; }
+    for (const a of allies) if (a.hull > 0 && !g.ended) fireWeapons(a, a.target || null, dt);
     for (const h of g.hostiles) if (h.hull > 0 && !g.ended && h.prey?.hull > 0) fireWeapons(h, h.prey, dt);
     for (const c of all) shields(c, dt);
     for (const c of all) if (!c.boosting && !c.shield?.charging) c.cap.hp = Math.min(c.cap.max, c.cap.hp + c.cap.regen * dt);
@@ -1400,11 +1569,26 @@ const ShipCombat = (() => {
     // One of several hostiles going down breaks up on the spot; the last one ends the fight below.
     for (const h of g.hostiles) if (h.hull <= 0 && !h.gone && h.kind !== 'Dummy') {
       h.gone = true; h.latched = null;
+      if (h.fled) { g.lastOut = 'fled'; continue; }
+      g.lastOut = 'kill';
       if (g.arena && h.lastBy?.score) h.lastBy.score.kills++;
+      killFx(h);
       wreck(h, h.kind === 'Fauna' && g.hostiles.length > 3 ? .6 : 1);
       const left = g.hostiles.filter(x => x.hull > 0).length;
       if (left || g.mining || g.arena) { boom(h.x, h.y, clamp(h.L / 220, .25, 1.6)); g.kills = (g.kills || 0) + 1; if (g.arena) arenaTally(); if (h.kind === 'Pirate' && g.mining) { g.raidKills = (g.raidKills || 0) + 1; say(left ? 'Raider down. One more out there.' : 'Raiders destroyed. The ring is quiet again.'); } if (h.fauna === 'gnawer') say(left ? left + (left === 1 ? ' gnawer' : ' gnawers') + ' left.' : 'Swarm cleared.'); }
     }
+    // A pirate that got clear of every pilot has jumped away.
+    for (const h of g.hostiles) if (h.fleeing && h.hull > 0 && !h.fled) {
+      const near = nearestPilot(h.x, h.y);
+      if (!near || Math.hypot(near.x - h.x, near.y - h.y) > 1500) { h.fled = true; h.hull = 0; g.lastOut = 'fled'; g.fled = (g.fled || 0) + 1; say(h.name + ' jumped away.'); Sound.tone(300, 1400, .5, 'sawtooth', .05); }
+    }
+    for (const a of allies) if (a.hull <= 0 && !a.gone) {
+      a.gone = true; g.mercDown = true;
+      boom(a.x, a.y, clamp(a.L / 200, .5, 1.4)); wreck(a, 1); g.shake = Math.max(g.shake, .6);
+      say(a.merc.nick + ': "I\'m hit, I\'m hit! Punching out!"');
+    }
+    damageFx(dt);
+    alarms();
     if (g.arena) {
       g.hostiles = g.hostiles.filter(h => !h.gone);
       const a = g.arena;
@@ -1446,8 +1630,96 @@ const ShipCombat = (() => {
     g.particles = g.particles.filter(q => (q.life -= dt) > 0);
     for (const q of g.particles) { q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 1 - dt * (q.drag ?? 1.5); q.vy *= 1 - dt * (q.drag ?? 1.5); }
     g.texts = g.texts.filter(t => (t.life -= dt) > 0);
-    for (const t of g.texts) t.y -= 26 * dt;
+    for (const t of g.texts) t.y -= (t.label ? 18 : 34) * dt * (t.life > .8 ? 2 : 1);
     g.shake = Math.max(0, g.shake - dt * 3);
+    g.hurt = Math.max(0, (g.hurt || 0) - dt * 1.6);
+    for (const c of [g.player, ...(g.allies || []), ...g.hostiles]) if (c.hitFlash > 0) c.hitFlash = Math.max(0, c.hitFlash - dt * 7);
+    // Clears the spoken line once it has faded from the screen.
+    if (g.message && g.t - g.message.t > 4.5 && g.dom?.status?.textContent) g.dom.status.textContent = '';
+  }
+  // ---------- Feel ----------
+  // How much fight a craft has left: hull, shield, plating and guns.
+  function strength(c) {
+    return Math.max(0, c.hull) + (c.shield && c.shield.overload <= 0 ? c.shield.hp : 0) + FACINGS.reduce((n, f) => n + (c.armor[f]?.hp || 0), 0) * .6 +
+      (c.weapons || []).reduce((n, w) => n + (w.power || 0), 0) * 3;
+  }
+  // A hostile ship destroyed: a freeze, a kick and a sting, before the wreck flies apart.
+  function killFx(h) {
+    const last = !g.hostiles.some(x => x !== h && x.hull > 0);
+    g.hitstop = Math.max(g.hitstop || 0, last ? .14 : .09);
+    if (last && !g.mining && !g.arena) g.slowmo = .9;
+    g.shake = Math.max(g.shake, last ? 1 : .55);
+    label(h.x, h.y - h.L * .4, h.kind === 'Fauna' ? 'KILLED' : 'DESTROYED', '#ffd27a');
+    Sound.play('kill', { x: h.x, y: h.y, k: last ? 1.4 : 1 });
+  }
+  // Damaged ships smoke, and burn when they are close to breaking up.
+  function damageFx(dt) {
+    if (g.lowFx && Math.random() < .5) return;
+    for (const c of [g.player, ...(g.crew || []), ...(g.allies || []), ...g.hostiles]) {
+      if (!(c.hull > 0) || c.fauna || c.kind === 'Dummy' || c.gone) continue;
+      const k = c.hull / c.hullMax, size = clamp(c.L / 104, .6, 3), w = widthOf(c);
+      if (k >= .6) continue;
+      if (!c.burns) c.burns = Array.from({ length: 2 + Math.floor(Math.random() * 2) }, () => [rand(-.32, .3), rand(-.28, .28)]);
+      if (Math.random() < (.6 - k) * 40 * dt * size) {
+        const [f, s] = c.burns[Math.floor(Math.random() * c.burns.length)], at = world(c, f * c.L, s * w);
+        g.particles.push({ x: at.x, y: at.y, vx: c.vx * .6 + rand(-14, 14), vy: c.vy * .6 + rand(-14, 14), life: rand(1.2, 2.4), max: 2.4,
+          r: rand(6, 12) * size, color: k < .3 ? '#1e1a19' : '#5d5853', smoke: true, drag: .6, thick: true });
+      }
+      if (k < .3) for (const [f, s] of c.burns) {
+        if (Math.random() > 32 * dt) continue;
+        const at = world(c, f * c.L, s * w), back = c.a + Math.PI;
+        g.particles.push({ x: at.x, y: at.y, vx: c.vx * .8 + Math.cos(back) * rand(10, 40) + rand(-15, 15), vy: c.vy * .8 + Math.sin(back) * rand(10, 40) + rand(-15, 15),
+          life: rand(.2, .5), max: .5, r: rand(3.5, 7) * size, color: Math.random() < .3 ? '#fff0c8' : Math.random() < .6 ? '#ffb257' : '#ff6a2a', glow: true, drag: 2 });
+        if (Math.random() < .08) g.particles.push({ x: at.x, y: at.y, vx: c.vx + rand(-90, 90), vy: c.vy + rand(-90, 90), life: rand(.4, .9), max: .9, r: rand(.8, 1.6), color: '#ffcf7a', glow: true, drag: .5 });
+      }
+    }
+  }
+  // Sirens: a two-tone wail with the hull critical, a double chirp with the shields down.
+  function alarms() {
+    const p = g.player;
+    if (!(p.hull > 0) || g.ended || g.paused) { g.warn = null; return; }
+    const s = p.shield, shieldDown = Boolean(s && (s.overload > 0 || s.hp <= s.max * .04)), hull = p.hull < p.hullMax * .3;
+    g.warn = { shield: shieldDown, hull };
+    if (hull && g.t >= (g.nextSiren || 0)) { Sound.play('siren', { own: true }); g.nextSiren = g.t + 2.4; g.nextShieldAlarm = g.t + 1.2; }
+    else if (shieldDown && g.t >= (g.nextShieldAlarm || 0)) { Sound.play('shieldAlarm', { own: true }); g.nextShieldAlarm = g.t + 1.7; }
+  }
+  // Big words over the fight: SHIELD DOWN, PLATING STRIPPED, DESTROYED.
+  function label(x, y, text, color) { g.texts.push({ x, y, label: text, color, life: 1.4, max: 1.4, value: 0 }); }
+  // A mercenary wingman: picks the hostile nearest the pilot, closes to its gun range and circles it.
+  function allyThink(a, dt) {
+    const p = g.player;
+    let best = null, near = Infinity;
+    for (const h of g.hostiles) {
+      if (!live(h) || h.fled) continue;
+      const d = Math.hypot(h.x - p.x, h.y - p.y) + Math.hypot(h.x - a.x, h.y - a.y) * .5;
+      if (d < near && (!g.mining || Math.hypot(h.x - p.x, h.y - p.y) < 1600)) { near = d; best = h; }
+    }
+    a.target = best;
+    if (best) { a.brain = a.hull < a.hullMax * .3 ? 'evade' : a.brain; think(a, best, dt); return; }
+    // Nothing to shoot: hold station off the pilot's flank.
+    const side = p.a + Math.PI * .75, sx = p.x + Math.cos(side) * 230, sy = p.y + Math.sin(side) * 230;
+    const dx = sx - a.x, dy = sy - a.y, dist = Math.hypot(dx, dy), face = dist > 60 ? Math.atan2(dy, dx) : p.a, err = wrap(face - a.a);
+    a.input = { thrust: dist > 90 ? 1 : 0, strafe: 0, turn: Math.abs(err) < .05 ? 0 : Math.sign(err) * Math.min(1, Math.abs(err) * 2), boost: dist > 900 };
+    if (dist < 160) { a.vx += (p.vx - a.vx) * dt * 2; a.vy += (p.vy - a.vy) * dt * 2; }
+  }
+  // Pirates who have lost a ship weigh up the fight; a side that is clearly losing breaks off and runs for it.
+  const RUN_LINES = ['Fall back! Fall back!', 'This one bites. Burn for the jump point!', 'Cut your losses, we\'re out!', 'Not worth it. Scatter!', 'Abort, abort! Break off!'];
+  function fleeStep(e, p, dt) {
+    if (!e.fleeing) {
+      if (!(g.kills >= 1) || g.arena || g.party || e.kind !== 'Pirate') return false;
+      if ((e.moraleT = (e.moraleT ?? 1.2) - dt) > 0) return false;
+      e.moraleT = 2;
+      const ours = g.hostiles.filter(h => h.hull > 0 && !h.fled).reduce((n, h) => n + strength(h), 0);
+      const theirs = [...pilots(), ...(g.allies || [])].filter(c => c.hull > 0).reduce((n, c) => n + strength(c), 0);
+      if (ours > theirs * .8 || Math.random() > .5) return false;
+      for (const h of g.hostiles) if (h.hull > 0 && !h.fled) h.fleeing = true;
+      say(e.name + ': "' + RUN_LINES[Math.floor(Math.random() * RUN_LINES.length)] + '"');
+      Sound.play('radio', { own: true });
+      label(e.x, e.y - e.L * .5, 'RUNNING', '#ffb08a');
+    }
+    const away = Math.atan2(e.y - p.y, e.x - p.x), err = wrap(away - e.a);
+    e.input = { thrust: Math.abs(err) < 1.3 ? 1 : .25, strafe: 0, turn: Math.abs(err) < .05 ? 0 : Math.sign(err) * Math.min(1, Math.abs(err) * 2), boost: Math.abs(err) < .5 };
+    return true;
   }
   function preyOf(h) {
     if (h.latched && h.latchedOn?.hull > 0) return h.latchedOn;
@@ -1639,7 +1911,7 @@ const ShipCombat = (() => {
     if (landing) return;
     // Soft walls keep the fight together.
     const d = Math.hypot(c.x, c.y), limit = 2600;
-    if (d > limit && !g.mining) { c.vx -= c.x / d * 160 * dt; c.vy -= c.y / d * 160 * dt; }
+    if (d > limit && !g.mining && !c.fleeing) { c.vx -= c.x / d * 160 * dt; c.vy -= c.y / d * 160 * dt; }
     if (boost) exhaust(c, true);
     else if (thrust > 0 && Math.random() < .5) exhaust(c);
   }
@@ -1716,7 +1988,8 @@ const ShipCombat = (() => {
   // Every ship fires through the same rules. The player's weapons are manual or auto; a hostile ship's are all auto,
   // with a gunner's wobble so it does not hit with perfect lead every time.
   function fireWeapons(c, target, dt) {
-    const player = c.side === 'player', k = player ? ctl(c) : null;
+    // A mercenary wingman is on the pilot's side but its guns work like a hostile's: on their own, at its target.
+    const player = c.side === 'player' && !c.npc, k = player ? ctl(c) : null;
     // On rock, weapons work the biggest piece still facing the ship rather than the centre, which may be bored out.
     if (target?.rock) target = rockAim(target, c.x, c.y);
     for (const w of c.weapons) {
@@ -1729,7 +2002,10 @@ const ShipCombat = (() => {
       if (g.gunner != null && c === g.player && c.weapons.indexOf(w) !== g.gunner) continue;
       const base = artPoint(c, w.mount[0], w.mount[1]);
       const auto = !player || k.autofire || w.auto;
-      w.cooldown -= dt; w.flash = Math.max(0, w.flash - dt * 6);
+      // A gunner aboard runs the guns on auto: they hit harder and reach further.
+      const crew = player && auto && c === g.player && g.bonus && !gun.missile && !w.mining ? g.bonus : null;
+      const range = gun.range * (1 + (crew?.autoRange || 0));
+      w.cooldown -= dt; w.flash = Math.max(0, w.flash - dt * 6); w.kick = Math.max(0, (w.kick || 0) - dt * 8);
       if (!player && !target) { w.beam = null; continue; }
       // Shots carry the firing ship's velocity, so the lead is worked out relative to the ship, not the turret's spot.
       let aim = auto && target ? lead({ x: base.x, y: base.y, vx: gun.missile ? 0 : c.vx, vy: gun.missile ? 0 : c.vy }, target, gun.speed * (gun.missile ? 1.6 : 1)) : gun.ram && target ? target : k ? k.aim : g.aim;
@@ -1744,7 +2020,7 @@ const ShipCombat = (() => {
       // The drill head swivels a little in its mount, so it keeps on the rock without lining up the whole ship.
       else if (gun.drill) w.angle = toward(w.angle, clamp(wrap(want), -.35, .35), 3 * dt);
       const reach = Math.hypot(target ? target.x - base.x : 0, target ? target.y - base.y : 0);
-      const inRange = target && reach < gun.range + (gun.ram ? target.L * .5 : target.rock ? target.r * .45 : 0);
+      const inRange = target && reach < range + (gun.ram ? target.L * .5 : target.rock ? target.r * .45 : 0);
       // The Seismic Charge is thrown one at a time from its own key, never by holding the mouse or on auto.
       const trigger = gun.seismic ? player && k.throwCharge : auto ? inRange : (g.gunner != null && c === g.player ? k.down || k.down2 : held(w, k)) && (!gun.ram || inRange);
       if (gun.missile && guest()) continue;
@@ -1759,17 +2035,22 @@ const ShipCombat = (() => {
       if (gun.missile) {
         if (player) noise(VIS.missile);
         for (let i = 0; i < (gun.volley || 1); i++) launch(c, target, base, dir + (gun.volley ? (i - (gun.volley - 1) / 2) * .28 : 0), gun.damage(w.power), gun);
-        if (!player) say(gun.volley ? 'Barb swarm inbound.' : 'Missile inbound.', target);
+        if (c.side !== 'player') say(gun.volley ? 'Barb swarm inbound.' : 'Missile inbound.', target);
         continue;
       }
-      w.flash = 1;
+      w.flash = 1; w.kick = 1;
       if (player) noise(VIS.fire / gun.rate);
       const muzzle = { x: base.x + Math.cos(dir) * 13, y: base.y + Math.sin(dir) * 13 };
       // The Chain Bumper hits with the ship behind it: heavier hulls ram harder and shove the target further.
       const heft = gun.ram ? clamp(Math.sqrt(c.mass / 50), .75, 2) : 1;
-      const damage = gun.damage(w.power) * heft, knock = (KNOCK[w.type] || 0) * (gun.ram ? 3.5 * heft : 1);
+      const damage = gun.damage(w.power) * heft * (1 + (crew?.autoDamage || 0)), knock = (KNOCK[w.type] || 0) * (gun.ram ? 3.5 * heft : 1);
       // A spore pod bursts where the target will be, or on contact.
-      const life = gun.burst ? clamp(reach / gun.speed, .25, gun.range / gun.speed) : gun.range / gun.speed;
+      const life = gun.burst ? clamp(reach / gun.speed, .25, range / gun.speed) : range / gun.speed;
+      // Muzzle flash: a short bright cone out of the barrel.
+      if (!g.lowFx || player) for (let i = 0; i < (player ? 5 : 3); i++) {
+        const a = dir + rand(-.35, .35), v = rand(120, 380);
+        g.particles.push({ x: muzzle.x, y: muzzle.y, vx: c.vx + Math.cos(a) * v, vy: c.vy + Math.sin(a) * v, life: rand(.05, .12), max: .12, r: rand(1.5, 3.2) * (gun.width / 2.5), color: i ? gun.color : '#ffffff', glow: true, drag: 6 });
+      }
       for (let i = 0; i < (gun.pellets || 1); i++) {
         const a = dir + rand(-gun.spread, gun.spread);
         g.shots.push({ owner: c.side, from: c, wi: c.weapons.indexOf(w), x: muzzle.x, y: muzzle.y, vx: Math.cos(a) * gun.speed + c.vx, vy: Math.sin(a) * gun.speed + c.vy,
@@ -1875,6 +2156,7 @@ const ShipCombat = (() => {
   function think(e, p, dt) {
     if (e.fauna) return faunaThink(e, p, dt);
     if (e.kind === 'Dummy') { e.input = { thrust: 0, strafe: 0, turn: .5 }; e.vx *= 1 - dt; e.vy *= 1 - dt; return; }
+    if (e.side === 'enemy' && fleeStep(e, p, dt)) return;
     const dx = p.x - e.x, dy = p.y - e.y, dist = Math.hypot(dx, dy);
     if ((e.orbitTimer -= dt) <= 0) { e.orbit *= -1; e.orbitTimer = rand(4, 8); }
     if ((e.brainTimer -= dt) <= 0) {
@@ -1895,7 +2177,7 @@ const ShipCombat = (() => {
   // ---------- Projectiles and damage ----------
   // Shots meet whichever live craft on the other side they touch first; on a mining run, rock stops them too.
   // With friendly fire on, a pilot's shots also hit every other pilot.
-  const foes = (side, from) => side === 'player' ? (g.pvp ? [...g.hostiles, ...pilots().filter(c => c !== from)] : g.hostiles).filter(live) : pilots().filter(live);
+  const foes = (side, from) => side === 'player' ? (g.pvp ? [...g.hostiles, ...pilots().filter(c => c !== from)] : g.hostiles).filter(live) : [...pilots(), ...(g.allies || [])].filter(live);
   function moveShots(dt) {
     const out = [];
     for (const s of g.shots) {
@@ -1977,6 +2259,7 @@ const ShipCombat = (() => {
       s.hp = 0; s.overload = 3.5; s.up = c.side !== 'player'; s.charging = false;
       if (player) say('Shields overloaded!', c); else say(c.name + ' shield overloaded.');
       sfx('overload', x, y, 1, c);
+      if (!g.net) { label(c.x, c.y - c.L * .5, mine ? 'SHIELDS DOWN' : 'SHIELD BROKEN', '#7ad8ff'); g.hitstop = Math.max(g.hitstop || 0, .06); g.shake = Math.max(g.shake, mine ? .5 : .3); }
       if (!insideHull(c, x, y)) return true;
     }
     const facing = facingOf(c, x, y), plate = c.armor[facing];
@@ -1995,12 +2278,20 @@ const ShipCombat = (() => {
       raw *= 1 - plate.hp / cost;
       plate.hp = 0;
       if (!c.quiet) say(FACING_NAMES[facing] + ' plating stripped on ' + (player ? 'your ship' : c.name) + '.', player ? c : undefined);
+      if (!g.net && !c.quiet) { label(x, y - 14, 'PLATING STRIPPED', '#ffc46b'); g.hitstop = Math.max(g.hitstop || 0, .05); }
     }
     const loss = raw * T.hull;
     c.hull -= loss;
     float(x, y, loss, '#ff6a52');
-    spark(x, y, '#ff8a4a', 8, vx, vy);
-    if (player) jolt(c, .35);
+    spark(x, y, '#ff8a4a', 8 + Math.min(18, loss), vx, vy);
+    c.hitFlash = 1;
+    // How hard that was, against the size of the hull it hit.
+    const heavy = loss / Math.max(1, c.hullMax);
+    if (player) jolt(c, .35 + Math.min(.6, heavy * 4));
+    if (mine) {
+      g.hurt = Math.min(1, (g.hurt || 0) + .25 + heavy * 3);
+      if (heavy > .06) { g.shake = Math.max(g.shake, .4 + heavy * 4); g.hitstop = Math.max(g.hitstop || 0, .05); Sound.play('bigHit', { own: true, k: Math.min(1.5, heavy * 10) }); }
+    } else if (by === g.player && heavy > .08 && !g.net) { g.hitstop = Math.max(g.hitstop || 0, .03); g.shake = Math.max(g.shake, .2); }
     sfx('hull', x, y, 1, c);
     return true;
   }
@@ -2733,6 +3024,8 @@ const ShipCombat = (() => {
     if (!holdTakes(mineral) && !g.mining.hold.told) { g.mining.hold.told = true; say('Freight hold full. Jump out to unload.'); }
     float(p.x, p.y - p.L * .45, 1, color || MINERAL_TINT[mineral] || '#ffd27a');
     if (bonus) return;
+    // An explorer aboard spots the richer seams: now and then a second unit comes with the first.
+    if (g.bonus?.ore && Math.random() < g.bonus.ore) creditOre(mineral, color, true);
     if (g.autoMine) { if (g.t - (g.oreTick || 0) > .06) { g.oreTick = g.t; Sound.tone(1500, 1900, .05, 'sine', .025); } return; }
     const r = runStats(), k = r.combo = g.t - r.comboT < COMBO_WINDOW ? r.combo + 1 : 1, mult = comboMult(k);
     r.comboT = g.t; r.best = Math.max(r.best, k);
@@ -3076,7 +3369,7 @@ const ShipCombat = (() => {
       else if (d > SCAN_RANGE) { if (g.scan?.rock !== rock || !g.scan.far) say('Too far to scan. Close to within ' + SCAN_RANGE + ' m.'); g.scan = { rock, t: 0, far: true }; }
       else {
         if (g.scan?.rock !== rock || g.scan.far || g.scan.done) g.scan = { rock, t: 0 };
-        if ((g.scan.t += dt) >= SCAN_TIME) { reveal(rock); g.scan.done = true; runStats().scans++; }
+        if ((g.scan.t += dt * (1 + (g.bonus?.scan || 0))) >= SCAN_TIME) { reveal(rock); g.scan.done = true; runStats().scans++; }
       }
     } else { g.scan = null; g.scanHint = false; }
     // The Prospector pings on its own and reads every rock the wave passes.
@@ -3222,9 +3515,9 @@ const ShipCombat = (() => {
   function float(x, y, value, color) {
     if (value < .05) return;
     if (g.net?.host) g.net.ev.push(['f', r1(x), r1(y), r1(value), color]);
-    const t = g.texts.find(t => t.color === color && Math.hypot(t.x - x, t.y - y) < 40 && t.life > .55);
-    if (t) { t.value += value; t.life = .9; return; }
-    g.texts.push({ x: x + rand(-6, 6), y, value, color, life: .9 });
+    const t = g.texts.find(t => !t.label && t.color === color && Math.hypot(t.x - x, t.y - y) < 40 && t.life > .55);
+    if (t) { t.value += value; t.life = 1; t.pop = 1; return; }
+    g.texts.push({ x: x + rand(-6, 6), y, value, color, life: 1, pop: 1 });
   }
   function spark(x, y, color, n, vx = 0, vy = 0) {
     if (g?.net?.host) g.net.ev.push(['s', r1(x), r1(y), color, n, r1(vx), r1(vy), g.netSrc || 0]);
@@ -3568,7 +3861,7 @@ const ShipCombat = (() => {
   const listening = () => Boolean(g.crew?.length || g.gunners?.length);
   function nearestPilot(x, y) {
     let best = null, near = Infinity;
-    for (const c of pilots()) { if (c.hull <= 0) continue; const d = Math.hypot(c.x - x, c.y - y); if (d < near) { near = d; best = c; } }
+    for (const c of [...pilots(), ...(g.allies || [])]) { if (c.hull <= 0) continue; const d = Math.hypot(c.x - x, c.y - y); if (d < near) { near = d; best = c; } }
     return best;
   }
   function arenaBar() {
@@ -3692,7 +3985,7 @@ const ShipCombat = (() => {
   function nameTags(ctx, cam) {
     const px = 1 / cam.scale;
     ctx.font = '600 ' + 12 * px + 'px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-    for (const c of pilots()) {
+    for (const c of [...pilots(), ...(g.allies || [])]) {
       if (c === g.player || c.hull <= 0) continue;
       const y = c.y - Math.max(c.L, widthOf(c)) * .62 - 10 * px, w = 56 * px;
       ctx.fillStyle = '#000a'; ctx.fillText(c.name, c.x + px, y + px);
@@ -4368,9 +4661,13 @@ const ShipCombat = (() => {
     g.dom.root.classList.add('sc-ended');
     g.dom.panel.hidden = true;
     const p = g.player, e = g.enemy;
-    if (outcome === 'victory') {
+    if (outcome === 'victory' && (g.talked || g.lastOut === 'fled')) {
+      say(g.talked ? g.talked.line : 'The last of them jumped away. The system is yours.');
+      Sound.play('kill', { own: true, k: .6 });
+    } else if (outcome === 'victory') {
       const swarm = g.hostiles.length > 1;
       say(swarm ? (g.ambush ? 'The last pirate is breaking up. The ambush is broken.' : 'The swarm is broken.') : 'The ' + e.name.toLowerCase().replace(/^the /, '') + (e.kind === 'Alien' || e.kind === 'Fauna' ? ' is coming apart.' : ' is breaking up.'));
+      Sound.play('victory', { own: true });
       for (let i = 0; i < (swarm ? 1 : 5); i++) setTimeout(() => g && boom(e.x + rand(-30, 30) * e.L / 200, e.y + rand(-30, 30) * e.L / 200, (1 + i * .2) * clamp(e.L / 220, .4, 2.2)), i * 260);
     }
     if (outcome === 'defeat') {
@@ -4393,8 +4690,15 @@ const ShipCombat = (() => {
         defeat: ['Emergency jump', 'The ship escaped with 1 hull. The pirates still hold the ' + g.ambush.what + '. Land at homebase or a port for repairs.'],
         retreat: ['Disengaged', 'You broke off. The pirates still hold the ' + g.ambush.what + '. Hull ' + hull + '.'],
       }[g.ended]
-      : g.practice ? ['Practice over', g.kills ? (g.enemy?.kind === 'Dummy' ? 'Dummies destroyed: ' : 'Kills: ') + g.kills + '.' : 'Nothing is saved from the simulator.'] : {
-      victory: ['Patrol defeated', 'Salvage is loaded when you return to the console. Hull ' + hull + '.'],
+      : g.practice ? ['Practice over', g.kills ? (g.enemy?.kind === 'Dummy' ? 'Dummies destroyed: ' : 'Kills: ') + g.kills + '.' : 'Nothing is saved from the simulator.']
+      : g.talked ? [g.talked.title, g.talked.text]
+      : g.options.state?.battle?.raid ? {
+        victory: ['Raider destroyed', 'The kill counts towards the clan\'s defence of the base. Hull ' + hull + '.'],
+        defeat: ['Emergency jump', 'The ship escaped with 1 hull. The raiders are still at the base.'],
+        retreat: ['Disengaged', 'You broke off the sortie. Hull ' + hull + '.'],
+      }[g.ended] : {
+      victory: g.fled ? ['Pirates routed', (g.hostiles.some(h => h.hull <= 0 && !h.fled) ? 'You destroyed ' + g.hostiles.filter(h => h.hull <= 0 && !h.fled).length + ' and the rest ran. ' : 'They ran. ') + 'Salvage is loaded when you return to the console. Hull ' + hull + '.']
+        : [g.hostiles.length > 1 ? 'Pirates destroyed' : (g.enemy?.kind === 'Alien' ? 'Alien destroyed' : 'Patrol defeated'), 'Salvage is loaded when you return to the console. Hull ' + hull + '.'],
       defeat: ['Emergency jump', 'The ship escaped with 1 hull. Land at homebase or a port for repairs.'],
       retreat: ['Disengaged', 'The patrol remains in the system. Hull ' + hull + '.'],
     }[g.ended];
@@ -4411,6 +4715,9 @@ const ShipCombat = (() => {
     if (!g) return;
     const result = { outcome: g.ended || 'retreat', hull: Math.max(1, Math.ceil(g.player.hull)), absorbed: Math.round(g.absorbed), ammo: { ...g.player.ammo }, haul: { ...g.haul } };
     result.raidKills = g.raidKills || 0; result.raiders = g.mining?.raiders || 0; result.down = g.player.hull <= 0;
+    // Talked out of a fight: tribute paid, a bluff that worked, or a hail ignored.
+    if (g.talked) { result.outcome = g.talked.outcome; result.haggled = Boolean(g.talked.haggled); result.hull = g.player.hullStart ?? result.hull; }
+    result.mercDown = Boolean(g.mercDown);
     result.again = again;
     const callback = g.practice ? null : g.options.onEnd, reopen = again && g.practice ? g.fresh : null;
     // A practice ring is picked at random: going again keeps the same one.
@@ -4438,9 +4745,21 @@ const ShipCombat = (() => {
   // ---------- Drawing ----------
   function camera() {
     // Bigger hulls pull the camera back so a capital ship still leaves room to fight.
-    const p = g.player, scale = Math.min(g.w, g.h) / 640 * g.zoom * clamp(Math.sqrt(104 / p.L), .5, 1);
+    const p = g.player;
+    let scale = Math.min(g.w, g.h) / 640 * g.zoom * clamp(Math.sqrt(104 / p.L), .5, 1);
+    // In a straight fight the camera leans toward the target and pulls back (up to a point) to keep it on screen.
+    const e = !g.mining && !g.arena && !g.party && g.enemy && live(g.enemy) && !g.enemy.fleeing ? g.enemy : null;
+    let fx = 0, fy = 0;
+    if (e) {
+      const dx = e.x - p.x, dy = e.y - p.y, need = Math.max(Math.abs(dx) / (g.w * .42), Math.abs(dy) / (g.h * .38)) * scale;
+      if (need > 1) scale /= Math.min(need, 1.5);
+      const d = Math.hypot(dx, dy), pull = Math.min(.35, 900 / Math.max(1, d) * .35);
+      if (d < 1600) { fx = dx * pull; fy = dy * pull; }
+    }
+    g.camScale = g.camScale ? g.camScale + (scale - g.camScale) * .05 : scale;
+    scale = g.camScale;
     const px = (g.pointer.sx - g.w / 2) / scale, py = (g.pointer.sy - g.h / 2) / scale;
-    const cx = p.x + clamp(px, -400, 400) * .25, cy = p.y + clamp(py, -400, 400) * .25;
+    const cx = p.x + fx + clamp(px, -400, 400) * .25, cy = p.y + fy + clamp(py, -400, 400) * .25;
     g.cam = g.cam ? { x: g.cam.x + (cx - g.cam.x) * .12, y: g.cam.y + (cy - g.cam.y) * .12, scale } : { x: cx, y: cy, scale };
     return g.cam;
   }
@@ -4470,7 +4789,7 @@ const ShipCombat = (() => {
     ctx.scale(cam.scale, cam.scale);
     ctx.translate(-cam.x, -cam.y);
     boundary(ctx);
-    for (const q of g.particles) if (q.smoke) { ctx.globalAlpha = .35 * q.life / q.max; disc(ctx, q.x, q.y, q.r * (2 - q.life / q.max), q.color); }
+    for (const q of g.particles) if (q.smoke) { ctx.globalAlpha = (q.thick ? .55 : .35) * q.life / q.max; disc(ctx, q.x, q.y, q.r * (2 - q.life / q.max), q.color); }
     ctx.globalAlpha = 1;
     const p = g.player;
     if (g.mining) {
@@ -4531,9 +4850,10 @@ const ShipCombat = (() => {
     for (const h of g.hostiles) if (live(h) && !h.latched) drawCraft(ctx, h);
     if (g.arena || g.party) for (const c of pilots()) { if (c.hull > 0) drawCraft(ctx, c); }
     else if (p.hull > 0 || g.ended !== 'defeat') drawCraft(ctx, p);
+    for (const a of g.allies || []) if (a.hull > 0) drawCraft(ctx, a);
     for (const h of g.hostiles) if (live(h) && h.latched) drawCraft(ctx, h);
     for (const wr of g.wrecks) drawWreck(ctx, wr);
-    if (g.crew?.length) nameTags(ctx, cam);
+    if (g.crew?.length || g.allies?.length) nameTags(ctx, cam);
     if (g.mining) miningOverlay(ctx, cam);
     ctx.globalCompositeOperation = 'lighter';
     for (const s of g.shots) {
@@ -4546,24 +4866,71 @@ const ShipCombat = (() => {
       }
       const sp = Math.hypot(s.vx, s.vy), ux = s.vx / sp, uy = s.vy / sp;
       ctx.strokeStyle = s.color; ctx.lineCap = 'round';
-      ctx.globalAlpha = .35; ctx.lineWidth = s.width * 2.6;
+      ctx.globalAlpha = .22; ctx.lineWidth = s.width * 4.4;
+      ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x - ux * s.length * .8, s.y - uy * s.length * .8); ctx.stroke();
+      ctx.globalAlpha = .55; ctx.lineWidth = s.width * 2.2;
       ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x - ux * s.length, s.y - uy * s.length); ctx.stroke();
-      ctx.globalAlpha = 1; ctx.lineWidth = s.width * .8; ctx.strokeStyle = '#fff8ea';
+      ctx.globalAlpha = 1; ctx.lineWidth = s.width * .9; ctx.strokeStyle = '#fff8ea';
       ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x - ux * s.length * .7, s.y - uy * s.length * .7); ctx.stroke();
+      if (!g.lowFx) { ctx.globalAlpha = .5; ctx.drawImage(blob(s.color, GLOW_STOPS), s.x - s.width * 4, s.y - s.width * 4, s.width * 8, s.width * 8); }
     }
     for (const q of g.particles) if (!q.smoke && !q.chip) { ctx.globalAlpha = q.life / q.max; disc(ctx, q.x, q.y, q.r, q.color); }
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
     for (const m of g.missiles) drawMissile(ctx, m);
-    ctx.font = '600 13px ui-monospace,monospace'; ctx.textAlign = 'center';
+    ctx.textAlign = 'center';
+    // Damage numbers scale with the hit and pop when they land; labels call out the big moments.
+    const inv = 1 / cam.scale;
     for (const t of g.texts) {
       ctx.globalAlpha = clamp(t.life / .5, 0, 1);
-      ctx.fillStyle = '#000a'; ctx.fillText(Math.max(1, Math.round(t.value)), t.x + 1, t.y + 1);
-      ctx.fillStyle = t.color; ctx.fillText(Math.max(1, Math.round(t.value)), t.x, t.y);
+      if (t.pop > 0) t.pop = Math.max(0, t.pop - .08);
+      const pop = 1 + (t.pop || 0) * .5;
+      if (t.label) {
+        const size = 15 * inv * clamp(1 + (t.max - t.life) * 3, 1, 1.25);
+        ctx.font = '800 ' + size + 'px system-ui,sans-serif';
+        ctx.fillStyle = '#000c'; ctx.fillText(t.label, t.x + 1.5 * inv, t.y + 1.5 * inv);
+        ctx.fillStyle = t.color; ctx.fillText(t.label, t.x, t.y);
+        continue;
+      }
+      const v = Math.max(1, Math.round(t.value)), size = clamp(13 + Math.sqrt(v) * 1.6, 13, 34) * pop * clamp(inv, .8, 1.6);
+      ctx.font = '800 ' + size + 'px ui-monospace,monospace';
+      ctx.fillStyle = '#000c'; ctx.fillText(v, t.x + 1.5, t.y + 1.5);
+      ctx.fillStyle = t.pop > .5 ? '#ffffff' : t.color; ctx.fillText(v, t.x, t.y);
     }
     ctx.globalAlpha = 1;
     ctx.restore();
+    // Taking hull damage reddens the edges of the screen; a critical hull keeps them pulsing.
+    const crit = g.player.hull > 0 && g.player.hull < g.player.hullMax * .3 && !g.ended;
+    const hurt = Math.max(g.hurt || 0, crit ? .35 + .25 * Math.sin(g.t * 6) : 0);
+    if (hurt > .02) {
+      const grad = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * .35, w / 2, h / 2, Math.max(w, h) * .75);
+      grad.addColorStop(0, 'rgba(255,30,20,0)'); grad.addColorStop(1, 'rgba(255,30,20,' + Math.min(.6, hurt * .75) + ')');
+      ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
+    }
     if (g.flash > 0) { ctx.fillStyle = 'rgba(255,220,170,' + g.flash * .25 + ')'; ctx.fillRect(0, 0, w, h); g.flash = Math.max(0, g.flash - .03); }
     hud(ctx, w, h);
+    warnings(ctx, w, h);
+  }
+  // Flashing warning strips under the top of the screen while the shields are down or the hull is critical.
+  function warnings(ctx, w, h) {
+    const list = [];
+    if (g.warn?.hull) list.push(['HULL CRITICAL', '#ff3b2f']);
+    if (g.warn?.shield) list.push(['SHIELDS DOWN', '#3fb8ff']);
+    if (!list.length || (g.hail && g.hail.stage !== 'done')) return;
+    const on = Math.sin(g.t * 9) > -.3;
+    ctx.save();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '800 15px system-ui,sans-serif';
+    list.forEach(([text, color], i) => {
+      const y = 150 + i * 34, bw = 230;
+      ctx.globalAlpha = on ? .9 : .35;
+      ctx.fillStyle = '#0b0608cc'; ctx.fillRect(w / 2 - bw / 2, y - 13, bw, 26);
+      ctx.fillStyle = color; ctx.fillRect(w / 2 - bw / 2, y - 13, 6, 26); ctx.fillRect(w / 2 + bw / 2 - 6, y - 13, 6, 26);
+      // Hazard stripes along the strip edges.
+      ctx.globalAlpha *= .6;
+      for (let x = -bw / 2 + 10; x < bw / 2 - 10; x += 14) { ctx.beginPath(); ctx.moveTo(w / 2 + x, y + 13); ctx.lineTo(w / 2 + x + 7, y + 13); ctx.lineTo(w / 2 + x + 12, y + 9); ctx.lineTo(w / 2 + x + 5, y + 9); ctx.closePath(); ctx.fill(); }
+      ctx.globalAlpha = on ? 1 : .45;
+      ctx.fillStyle = color; ctx.fillText('⚠ ' + text + ' ⚠', w / 2, y - 1);
+    });
+    ctx.restore();
   }
   // Rocks are lit from one side in world space, so the light stays put as they turn. Each chunk is drawn on its own,
   // so the seams show, worn chunks darken and crack, and a fresh hit flashes the chunk it struck.
@@ -4956,7 +5323,11 @@ const ShipCombat = (() => {
         const col=weapon.mining?1:weapon.tier%2,row=weapon.mining?0:Math.floor(weapon.tier/2);
         ctx.drawImage(atlas,col*cw,row*ch,cw,ch,x-size/2,y-size*.66,size,size);
       }
-      if (ready(c.img)) ctx.drawImage(c.img, -w / 2, -c.L / 2, w, c.L);
+      if (ready(c.img)) {
+        ctx.drawImage(c.img, -w / 2, -c.L / 2, w, c.L);
+        // A fresh hull hit flashes the whole ship white-hot for a moment.
+        if (c.hitFlash > 0) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = c.hitFlash * .55; ctx.drawImage(c.img, -w / 2, -c.L / 2, w, c.L); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; }
+      }
       else { ctx.globalAlpha = .7; ctx.fillStyle = '#5a5f6b'; ctx.beginPath(); ctx.moveTo(0, -c.L * .5); ctx.lineTo(w * .3, c.L * .35); ctx.lineTo(0, c.L * .22); ctx.lineTo(-w * .3, c.L * .35); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1; }
       // The World-Maw's gullet burns inside its jaws, brightest while it is drawing a ship in.
       if (c.fauna === 'maw' && ready(c.img)) {
@@ -5079,6 +5450,7 @@ const ShipCombat = (() => {
     ctx.save();
     ctx.translate(base.x - c.x, base.y - c.y);
     ctx.rotate(c.a + weapon.angle + Math.PI / 2);
+    if (weapon.kick > 0) ctx.translate(0, weapon.kick * size * .14);
     const missile = weapon.type === 'Missile';
     const img=image(weapon.mining?'fitting-mining.webp':missile?'fitting-countermeasures.webp':'fitting-equipment.webp');
     if (ready(img)) {

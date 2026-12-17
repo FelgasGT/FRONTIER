@@ -107,7 +107,13 @@ function ambushSpoils(next,ambush){
 function combatResolve(state,command){
  if(!state.battle)return {error:'No active engagement.'};
  const outcome=command.outcome;
- if(!['victory','retreat','defeat'].includes(outcome))return {error:'Unknown engagement outcome.'};
+ if(!['victory','retreat','defeat','tribute','bluff','ignored'].includes(outcome))return {error:'Unknown engagement outcome.'};
+ // A hailing pirate can be paid off, faced down or ignored. The rolls are seeded, so the server checks the same ones.
+ const talk=['tribute','bluff','ignored'].includes(outcome);
+ if(talk&&!Crew.hails(state))return {error:'Nobody is hailing you.'};
+ if(outcome==='bluff'&&!Crew.bluffWorks(state))return {error:'They did not back down.'};
+ if(outcome==='ignored'&&!Crew.ignoreWorks(state))return {error:'They did not lose interest.'};
+ if(outcome==='tribute'&&command.haggled&&!Crew.haggleWorks(state))return {error:'They did not take the lower offer.'};
  const enemy=F.opponents[state.battle.enemy];
  if(!enemy)return {error:'Unknown patrol.'};
  const next=structuredClone(state);
@@ -128,11 +134,23 @@ function combatResolve(state,command){
   next.ammo[type]=Number.isInteger(left)?Math.max(0,Math.min(count,left)):count;
  }
  next.battle=null;
- let message;
+ const crew=Crew.bonuses(next);
+ let message,extra='';
+ // A mercenary whose ship went down sits out while it is rebuilt.
+ const wing=Crew.mercAny(next);
+ if(wing&&command.mercDown===true&&!talk){wing.downUntil=Date.now()+8*3600000;extra+=' '+Crew.displayName(wing)+'\'s '+wing.ship.name+' is in for repairs for 8 hours.';}
+ // The engineer patches the hull once the shooting stops.
+ if(crew.patch>0&&outcome!=='defeat'){const max=F.modules.stats(next).hull,before=next.hullHP;next.hullHP=Math.min(max,next.hullHP+crew.patch);if(next.hullHP>before)extra+=' Your engineer patched '+(next.hullHP-before)+' hull.';}
+ if(talk){
+  if(outcome==='tribute'){const paid=Crew.payTribute(next,command.haggled===true);message='Paid the pirates '+Crew.demandText(paid)+'. They let you go.';}
+  else message=outcome==='bluff'?'The pirates thought better of it and broke off.':'The pirates lost interest and moved on.';
+  next.log=[{text:message,kind:'combat'},...(next.log||[])].slice(0,60);
+  return {state:next,message};
+ }
  if(outcome==='victory'){
   const baseSpoils=enemy.reward.map(n=>n>0?Math.max(1,n+crypto.randomInt(-Math.max(1,Math.floor(n*0.35)),Math.max(2,Math.ceil(n*0.4))+1)):0);
   const spoils=Career.has(state,'warlord')?baseSpoils.map(n=>Math.ceil(n*1.5)):baseSpoils;
-  const bounty=crypto.randomInt(45,130);
+  const bounty=Math.round(crypto.randomInt(45,130)*(1+crew.bounty));
   next.credits=Ports.wallet(next)+bounty;
   const overflow=F.logistics.cargoError(next,spoils);
   if(overflow)next.cargoDrops[next.location]=(next.cargoDrops[next.location]||[0,0,0]).map((a,i)=>a+spoils[i]);
@@ -149,6 +167,7 @@ function combatResolve(state,command){
   }
  }else if(outcome==='defeat')message='Emergency disengagement with 1 hull. Land at homebase for repairs.'+(state.battle.ambush?' The pirates still hold the '+state.battle.ambush.name.toLowerCase()+'.':'');
  else message=state.battle.ambush?'Disengaged. The pirates still hold the '+state.battle.ambush.name.toLowerCase()+' at '+state.battle.ambush.site+'.':'Disengaged. The patrol remains in the system.';
+ message+=extra;
  next.log=[{text:message,kind:'combat'},...(next.log||[])].slice(0,60);
  return {state:next,message};
 }
@@ -414,6 +433,7 @@ function nameBookmark(state,command){
 async function persist(c,p,s,action,before){const stored=structuredClone(s);if(s.home){const data=structuredClone(s.home);stored.homeDocked=!!data.docked;delete data.docked;data.owner=p.id;data.groupId=null;const planet=String(data.planetId??data.planet??'home');if(p.active_base_id){await c.query('UPDATE bases SET data=$1,revision=revision+1 WHERE id=$2 AND owner_player_id=$3',[data,p.active_base_id,p.id]);}else{p.active_base_id=uuid();try{await c.query('INSERT INTO bases(id,world_id,owner_player_id,system_id,planet_key,data) VALUES($1,$2,$3,$4,$5,$6)',[p.active_base_id,WORLD,p.id,data.system,planet,data]);}catch(e){if(e.code==='23505')throw error(409,'Another base already occupies this planet');throw e;}}}delete stored.home;delete stored.sharedSalvage;delete stored.sharedMarket;delete stored.clan;p.revision++;p.state=stored;await c.query('UPDATE players SET state=$1,revision=$2,active_base_id=$3,updated_at=now() WHERE id=$4',[stored,p.revision,p.active_base_id,p.id]);const after=balances(s);if(JSON.stringify(before)!==JSON.stringify(after))await c.query('INSERT INTO economy_ledger(world_id,player_id,action,balances_before,balances_after) VALUES($1,$2,$3,$4,$5)',[WORLD,p.id,action,before,after]);}
 const Ports=require('./game/ports.js')(F);
 const Career=require('./game/career.js')(F);
+const Crew=require('./game/crew.js')(F);
 // What the crew and squadron layer needs from the server.
 const PartyHelp={hydrate,payload,persist,system,balances,wallet:s=>Ports.wallet(s),error};
 const Rings=require('./game/rings.js')(F);
@@ -643,6 +663,18 @@ async function settleFreight(c,p,state,now){
  }
  if(due.length)state.freightRuns=state.freightRuns.filter(run=>!due.includes(run));
  return due.length>0;
+}
+// Crew and mercenaries: hiring needs the port's board; the rest works anywhere.
+async function crewCommand(c,p,state,user,command){
+ if(state.battle)return {error:'Finish the engagement first.'};
+ const ctx={now:Date.now(),debug:F.debugMode(state)};
+ if(command.type==='crew-hire'){
+  const here=await system(c,p,state.location);
+  if(!F.surveys(state).includes(here.id))return {error:'Contact a surveyed local port.'};
+  ctx.star=here;ctx.site=Ports.sites(state.seed,here).find(site=>site.id===command.site);
+ }
+ if(command.type==='crew-clan')ctx.clan=(await clanMembership(c,user))?.clan||null;
+ return Crew.act(state,command,ctx);
 }
 async function portCommand(c,p,state,command){
  const now=Date.now();
@@ -892,12 +924,12 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
    ownedBy:owner.clan?{clan:owner.clan}:owner.pilot?{pilot:owner.pilot}:null});
  }
  if(path==='/api/world'&&req.method==='GET'){const counts=await pool.query('SELECT (SELECT count(*) FROM systems WHERE world_id=$1) AS systems,(SELECT count(*) FROM players WHERE world_id=$1) AS pilots,(SELECT count(*) FROM bases WHERE world_id=$1) AS bases',[WORLD]);return send(res,200,{id:WORLD,seed:SEED,generatorVersion:GENERATOR,...counts.rows[0]});}
- if(['/api/state','/api/export'].includes(path)&&req.method==='GET'){const data=await transaction(async c=>{const p=await lockPlayer(c,user),s=await hydrate(c,p),before=balances(s);const now=Date.now(),production=F.logistics.advance(s,now),colonyTick=s.home?Colony.finishJobs(s,now):false,harvest=F.advanceHarvest(s,now);const freight=await settleFreight(c,p,s,now);if(production||colonyTick||harvest.fuelChanged||harvest.ejected||freight)await persist(c,p,s,harvest.ejected?'emergency-ejection':(production||colonyTick)?'production-tick':'scoop-progress',before);const own={...await payload(c,p,s,user),...(harvest.ejected?{message:harvest.ejected}:{})};return path==='/api/state'?Party.state(c,WORLD,user,own,PartyHelp):own;});return send(res,200,data,path.endsWith('export')?{'Content-Disposition':'attachment; filename="frontier-pilot-save.json"'}:{});}
+ if(['/api/state','/api/export'].includes(path)&&req.method==='GET'){const data=await transaction(async c=>{const p=await lockPlayer(c,user),s=await hydrate(c,p),before=balances(s);const now=Date.now(),crewPaid=Crew.settle(s,now),production=F.logistics.advance(s,now),colonyTick=s.home?Colony.finishJobs(s,now):false,harvest=F.advanceHarvest(s,now);const freight=await settleFreight(c,p,s,now);if(production||colonyTick||crewPaid||harvest.fuelChanged||harvest.ejected||freight)await persist(c,p,s,harvest.ejected?'emergency-ejection':(production||colonyTick||crewPaid)?'production-tick':'scoop-progress',before);const own={...await payload(c,p,s,user),...(harvest.ejected?{message:harvest.ejected}:{})};return path==='/api/state'?Party.state(c,WORLD,user,own,PartyHelp):own;});return send(res,200,data,path.endsWith('export')?{'Content-Disposition':'attachment; filename="frontier-pilot-save.json"'}:{});}
  if(path==='/api/import'&&req.method==='POST'){const data=await body(req);return send(res,200,await transaction(async c=>{const p=await lockPlayer(c,user);if(p.started||p.imported_at)throw error(409,'This pilot already has a server game. Create a separate pilot to import without overwriting it');const s=structuredClone(data.state);delete s.interstice;validateSave(s);delete s.sharedSalvage;delete s.sharedMarket;delete s.homeDocked;F.logistics.init(s);F.modules.sync(s);s.hullHP??=F.modules.stats(s).hull;await c.query('INSERT INTO save_imports(id,player_id,original_state) VALUES($1,$2,$3)',[uuid(),p.id,data.state]);const before=balances(fresh());await persist(c,p,s,'legacy-import',before);p.imported_at=new Date();await c.query('UPDATE players SET imported_at=now(),started=true WHERE id=$1',[p.id]);p.started=true;for(const id of new Set([s.location,...F.surveys(s)]))await system(c,p,id);for(const id of s.mined||[])await c.query('INSERT INTO world_salvage(world_id,system_id,mined_at,player_id) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING',[WORLD,id,s.salvageTimes?.[id]||Date.now(),p.id]);return payload(c,p,await hydrate(c,p),user);}));}
  if(path==='/api/commands'&&req.method==='POST'){const data=await body(req);if(!/^[a-f0-9-]{36}$/.test(data.requestId||'')||!Number.isInteger(data.revision)||!data.command||typeof data.command.type!=='string')throw error(400,'Invalid command request');validateTree(data.command);const actor=user;return send(res,200,await transaction(async c=>{const ctx=await Party.route(c,WORLD,actor,data.command,error,lockPlayer),p=ctx.p,user=ctx.user;const prior=await c.query('SELECT command,response FROM commands WHERE player_id=$1 AND request_id=$2',[p.id,data.requestId]);if(prior.rowCount){if(JSON.stringify(prior.rows[0].command)!==JSON.stringify(JSON.parse(JSON.stringify(data.command)))){ // JSONB key ordering is not significant
  const stable=v=>JSON.stringify(Object.fromEntries(Object.entries(v).sort()));if(stable(prior.rows[0].command)!==stable(data.command))throw error(409,'Request ID reused with another command');}
  return prior.rows[0].response;}
- if(p.revision!==data.revision)throw error(409,'Your game changed in another tab/device. Refreshing the server save; try the action again');const s=await hydrate(c,p),before=balances(s);let result;if(data.command.type==='economy-base-price'){
+ if(p.revision!==data.revision)throw error(409,'Your game changed in another tab/device. Refreshing the server save; try the action again');const s=await hydrate(c,p),before=balances(s);Crew.settle(s,Date.now());let result;if(data.command.type==='economy-base-price'){
   result=await setMarketPrice(c,s,data.command);
  }else if(['base-hull','base-refit'].includes(data.command.type)){
   const refit=data.command.type==='base-refit';
@@ -926,7 +958,7 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
   if(planet&&F.surveys(s).includes(star.id))s.ruinMission={system:star.id,planet:planet.name,logged:false};
  }
  result=surveyRuin(s,star);
- }else if(data.command.type.startsWith('port-')&&data.command.type!=='port-service'){result=await portCommand(c,p,s,data.command);}else if(data.command.type==='port-service'){result={error:'Contact the port and dock before requesting service.'};}else if(data.command.type==='name-home-system'){result=await nameHomeSystem(c,p,s,data.command);}else if(data.command.type==='bookmark-name'){result=nameBookmark(s,data.command);}else if(data.command.type==='sample-comet'){result=sampleComet(s,data.command);}else if(data.command.type==='squad-hull'){result=Party.hull(s,data.command);}else if(data.command.type==='combat-resolve'){result=combatResolve(s,data.command);if(!result.error&&s.battle?.raid){result.state.victories=s.victories;if(data.command.outcome==='victory'&&await clanRaidKill(c,user,s.battle.raid,Career.has(s,'raid-veteran')))result.message='Raider down. The clan defense counts your kill. '+result.message;}}else if(data.command.type.startsWith('clan-')){result=await clanCommand(c,p,s,user,data.command);}else if(data.command.type==='base-found'&&!s.home){
+ }else if(data.command.type.startsWith('port-')&&data.command.type!=='port-service'){result=await portCommand(c,p,s,data.command);}else if(data.command.type==='port-service'){result={error:'Contact the port and dock before requesting service.'};}else if(data.command.type==='name-home-system'){result=await nameHomeSystem(c,p,s,data.command);}else if(data.command.type==='bookmark-name'){result=nameBookmark(s,data.command);}else if(data.command.type==='sample-comet'){result=sampleComet(s,data.command);}else if(data.command.type==='squad-hull'){result=Party.hull(s,data.command);}else if(data.command.type==='combat-resolve'){result=combatResolve(s,data.command);if(!result.error&&s.battle?.raid){result.state.victories=s.victories;if(data.command.outcome==='victory'&&await clanRaidKill(c,user,s.battle.raid,Career.has(s,'raid-veteran')))result.message='Raider down. The clan defense counts your kill. '+result.message;}}else if(data.command.type.startsWith('clan-')){result=await clanCommand(c,p,s,user,data.command);}else if(data.command.type.startsWith('crew-')){result=await crewCommand(c,p,s,user,data.command);}else if(data.command.type==='base-found'&&!s.home){
  const claimErr=await foundingCheck(c,p,s);
  if(claimErr)result={error:claimErr};
  else{
@@ -967,7 +999,7 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
    next.log=[{kind:'discovery',text:'Mirror-Flare sighting at '+destination.name+'. Investigation logged.'},...next.log].slice(0,60);
    result.message='Mirror-Flare sighting · Investigation added to Missions.';
   }
- }if(data.command.type==='bookmark-remove')delete next.bookmarkNames?.[data.command.target];Career.award(s,next,data.command,Ports.wallet);await Party.after(c,WORLD,ctx,s,next,data.command,PartyHelp);validateSave(next);if(data.command.type==='mine')await c.query('INSERT INTO world_salvage(world_id,system_id,mined_at,player_id) VALUES($1,$2,$3,$4) ON CONFLICT(world_id,system_id) DO UPDATE SET mined_at=excluded.mined_at,player_id=excluded.player_id',[WORLD,next.location,Date.now(),p.id]);if(data.command.type==='base-barter'){const ready=next.home?.beaconTrades?.[data.command.target];if(ready)await c.query('INSERT INTO world_market(world_id,offer_id,ready_at) VALUES($1,$2,$3) ON CONFLICT(world_id,offer_id) DO UPDATE SET ready_at=excluded.ready_at',[WORLD,data.command.target,ready]);}await system(c,p,next.location,s.location!==next.location);if(result.scanned)await system(c,p,result.scanned.id);await persist(c,p,next,data.command.type,before);p.started=true;await c.query('UPDATE players SET started=true WHERE id=$1',[p.id]);const response={...await payload(c,p,await hydrate(c,p),user),message:result.message,scanned:result.scanned,...(result.encounter?{encounter:result.encounter}:{}),...(result.eventOutcome?{eventOutcome:result.eventOutcome}:{})};await c.query('INSERT INTO commands(player_id,request_id,command,response) VALUES($1,$2,$3,$4)',[p.id,data.requestId,data.command,response]);return Party.dress(c,WORLD,ctx,response);}));}
+ }if(data.command.type==='bookmark-remove')delete next.bookmarkNames?.[data.command.target];Career.award(s,next,data.command,Ports.wallet);Crew.award(s,next);await Party.after(c,WORLD,ctx,s,next,data.command,PartyHelp);validateSave(next);if(data.command.type==='mine')await c.query('INSERT INTO world_salvage(world_id,system_id,mined_at,player_id) VALUES($1,$2,$3,$4) ON CONFLICT(world_id,system_id) DO UPDATE SET mined_at=excluded.mined_at,player_id=excluded.player_id',[WORLD,next.location,Date.now(),p.id]);if(data.command.type==='base-barter'){const ready=next.home?.beaconTrades?.[data.command.target];if(ready)await c.query('INSERT INTO world_market(world_id,offer_id,ready_at) VALUES($1,$2,$3) ON CONFLICT(world_id,offer_id) DO UPDATE SET ready_at=excluded.ready_at',[WORLD,data.command.target,ready]);}await system(c,p,next.location,s.location!==next.location);if(result.scanned)await system(c,p,result.scanned.id);await persist(c,p,next,data.command.type,before);p.started=true;await c.query('UPDATE players SET started=true WHERE id=$1',[p.id]);const response={...await payload(c,p,await hydrate(c,p),user),message:result.message,scanned:result.scanned,...(result.encounter?{encounter:result.encounter}:{}),...(result.eventOutcome?{eventOutcome:result.eventOutcome}:{})};await c.query('INSERT INTO commands(player_id,request_id,command,response) VALUES($1,$2,$3,$4)',[p.id,data.requestId,data.command,response]);return Party.dress(c,WORLD,ctx,response);}));}
  throw error(404,'Not found');
 }
 async function start(){await transaction(async c=>{await c.query('SELECT pg_advisory_xact_lock(7659001)');await c.query(fs.readFileSync(__dirname+'/schema.sql','utf8'));await c.query('INSERT INTO worlds(id,seed,generator_version) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[WORLD,SEED,GENERATOR]);await c.query('UPDATE worlds SET engine_hash=$1 WHERE id=$2 AND engine_hash IS NULL',[ENGINE_HASH,WORLD]);const w=(await c.query('SELECT * FROM worlds WHERE id=$1',[WORLD])).rows[0];if(w.seed!==SEED||w.generator_version!==GENERATOR||w.engine_hash!==ENGINE_HASH)throw new Error('World generator version mismatch; migration required');preservedSystems=w.catalog_preserved;F.preserveCatalogSystems(preservedSystems);preservedHumanSignals=w.human_signal_preserved;F.preserveHumanSignals(preservedHumanSignals);preservedBodySystems=w.body_catalog_preserved;F.preserveBodyCatalog(preservedBodySystems);preservedAmmoniaSystems=w.ammonia_catalog_preserved;F.preserveAmmoniaCatalog(preservedAmmoniaSystems);preservedEarthlikeSystems=w.earthlike_catalog_preserved;F.preserveEarthlikeCatalog(preservedEarthlikeSystems);});http.createServer((req,res)=>{route(req,res).catch(e=>{if(!e.status)console.error('Request failed:',e.code||e.name);if(!res.headersSent)send(res,e.status||500,{error:e.status?e.message:'Server could not save this action. Nothing was committed'});else res.end();});}).on('upgrade',Arena({auth,origins})).listen(3000,'0.0.0.0',()=>console.log('FRONTIER database API ready'));}

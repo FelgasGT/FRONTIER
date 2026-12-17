@@ -301,7 +301,7 @@ function displayPortContact(speak=false){
   if(!site){if(dialog.open)dialog.close();return;}
   const profile=FrontierPorts.profile(star,site);
   const docked=state.portDock===site.id;
-  const tabs={missions:'Missions',bounties:'Bounties',trading:'Market',freight:'Freight',service:'Fuel & maintenance'};
+  const tabs={missions:'Missions',bounties:'Bounties',trading:'Market',freight:'Freight',service:'Fuel & maintenance',crew:'Crew & mercs'};
   $('port-contact-heading').textContent=site.name;
   const approach=$('port-approach');
   approach.dataset.portCommand=docked?'port-undock':'port-dock';
@@ -403,6 +403,13 @@ function displayPortContact(speak=false){
         (service==='refuel'?'Refuel':service==='rearm'?'Restock ammo':'Repair hull')+' · '+formatMorrows(quote.cost)+'</button>';
     }
   }
+  if(portTab==='crew'){
+    const C=globalThis.FrontierCrew,board=C?C.offers(state,star,site,Date.now()):[];
+    panel='<p>Crew sign on for a weekly wage, paid from your wallet; the first week is paid up front. Each role adds its own bonus and levels up alongside your career. '+
+      'A mercenary flies their own ship on your wing in fights and on mining runs. Up to '+(C?.MAX_CREW??3)+' crew and '+(C?.MAX_MERCS??1)+' mercenary.</p>'+
+      '<div class="crew-grid">'+(board.map(offer=>crewCard(offer,{hire:true,docked})).join('')||'<p>Nobody is looking for work here today. The board changes daily.</p>')+'</div>'+
+      (C?.roster(state).length?'<h4>Your crew</h4><div class="crew-grid">'+C.roster(state).map(m=>crewCard(m,{})).join('')+'</div>':'');
+  }
   const scroll=content.querySelector('.port-market-scroll')?.scrollTop;
   content.innerHTML=nav+'<section class="port-workspace" aria-label="'+tabs[portTab]+'">'+panel+'</section>';
   if(scroll)content.querySelector('.port-market-scroll')?.scrollTo(0,scroll);
@@ -477,7 +484,8 @@ $('port-contact-dialog').addEventListener('click',async event=>{
     if(portRequest)return;
     const command={type:control.dataset.portCommand,site:portContactId};
     const docking=command.type==='port-dock';
-    for(const field of ['side','goods','offer','service'])if(control.dataset[field])command[field]=control.dataset[field];
+    for(const field of ['side','goods','offer','service','id'])if(control.dataset[field])command[field]=control.dataset[field];
+    if(command.type==='crew-dismiss'&&!confirm('Dismiss '+control.dataset.name+'? They leave the ship for good.'))return;
     if(command.type==='port-trade')command.quantity=Number($('port-quantity').value);
     if(command.type==='port-freight-dispatch')Object.assign(command,{
       ship:$('freight-ship').value,destination:$('freight-destination').value,goods:$('freight-goods').value,
@@ -1003,11 +1011,21 @@ function dropToRing(star,object,bandIndex){
 function openCockpitCombat(){
   if(!state.battle||ShipCombat.active)return;
   const onEnd=result=>{
-    change({type:'combat-resolve',outcome:result.outcome,hull:result.hull,absorbed:result.absorbed,ammo:result.ammo});
+    change({type:'combat-resolve',outcome:result.outcome,hull:result.hull,absorbed:result.absorbed,ammo:result.ammo,haggled:result.haggled===true,mercDown:result.mercDown===true});
   };
   // In a crew or squadron the helm hosts the fight online and the others join it.
   if(globalThis.FrontierParty?.fight({state,enemy:state.battle.enemy,ambush:state.battle.ambush||null,scene:combatScene(),onEnd}))return;
-  ShipCombat.open({state,enemy:state.battle.enemy,ambush:state.battle.ambush||null,scene:combatScene(),onEnd});
+  ShipCombat.open({state,enemy:state.battle.enemy,ambush:state.battle.ambush||null,scene:combatScene(),onEnd,hail:pirateHail()});
+}
+// Some pirate patrols open a channel before they attack. The answers were rolled on the server's terms (see crew.js).
+function pirateHail(){
+  const C=globalThis.FrontierCrew;
+  if(!C?.hails(state))return null;
+  const key=state.seed+'/'+state.location+'/'+(state.victories?.length||0)+'/hail',r=k=>F.random(key+'/'+k);
+  const names=['Vex','Mako','Rook','Cinder','Hex','Sixgun','Ghost','Grit'];
+  return {demand:C.demandText(C.demand(state)),low:C.demandText(C.demand(state,true)),haggle:C.haggleWorks(state),bluff:C.bluffWorks(state),
+    ignore:C.ignoreWorks(state),bluffOdds:C.bluffOdds(state),opener:Math.floor(r('opener')*4),
+    captain:{first:['Captain','Boss','Old','Mad','Red'][Math.floor(r('title')*5)],nick:names[Math.floor(r('nick')*names.length)],last:['Varga','Kowal','Brask','Teague','Rourke'][Math.floor(r('last')*5)],face:Math.floor(r('face')*1e9),kind:'merc'}};
 }
 globalThis.FrontierParty?.hook({state:()=>state,scene:()=>combatScene(),refresh:()=>refreshServer(),feedback:text=>{$('feedback').textContent=text;},
   // Joining or leaving a crew or squadron changes the ship on screen: close any tuning puzzle and load it.
@@ -7806,6 +7824,64 @@ function renderMissions() {
     (school.redeemed&&missionTab==='campaign'?'<p class="subtle mission-footnote">Flight school complete.</p>':'');
 }
 
+// Crew and mercenaries: one card each, with a stand-in portrait, role, level, wage and bonus.
+function crewCard(m,{hire=false,docked=false}={}){
+  const C=globalThis.FrontierCrew;
+  if(!C)return '';
+  const merc=m.kind==='merc',role=merc?null:C.ROLES[m.role],name=C.displayName(m),wage=C.wage(m);
+  const next=m.level>=C.MAX_LEVEL?null:C.xpFor(m.level+1),floor=C.xpFor(m.level);
+  const color=merc?'#d6a24a':role.color;
+  let actions='';
+  if(hire){
+    const reason=C.hireQuote(state,m)||(docked?'':'Dock first.');
+    actions='<button data-port-command="crew-hire" data-offer="'+portEscape(m.id)+'"'+(reason?' disabled title="'+portEscape(reason)+'"':'')+'>'+(merc?'Contract':'Sign on')+' · '+formatMorrows(C.fee(m))+'</button>';
+  }else{
+    const clanWhy=m.clan?'':C.clanQuote(state,m,Date.now(),F.debugMode?.(state));
+    actions='<button data-crew-cmd="crew-rename" data-id="'+portEscape(m.id)+'" data-nick="'+portEscape(m.nick)+'">Rename</button>'+
+      (m.clan?'':'<button data-crew-cmd="crew-clan" data-id="'+portEscape(m.id)+'"'+(clanWhy?' disabled title="'+portEscape(clanWhy)+'"':'')+'>Sign to clan</button>')+
+      '<button data-port-command="crew-dismiss" data-crew-cmd="crew-dismiss" data-id="'+portEscape(m.id)+'" data-name="'+portEscape(name)+'">Dismiss</button>';
+  }
+  const status=!hire&&m.downUntil>Date.now()?'<p class="crew-down">Ship in repair until '+new Date(m.downUntil).toLocaleTimeString()+'</p>':'';
+  return '<article class="crew-card'+(merc?' merc':'')+(m.clan?' clan':'')+'" style="--crew:'+color+'">'+
+    '<img class="crew-face" alt="" width="72" height="72" src="'+C.portrait(m,72)+'">'+
+    '<div class="crew-body"><header><strong>'+portEscape(name)+'</strong>'+(m.clan?' <span class="crew-badge" title="'+portEscape(m.clanName||'Clan')+'">Clan</span>':'')+
+    '<small>'+(merc?'Mercenary · '+portEscape(m.ship?.name||'')+' ('+portEscape(C.MERC_SHIPS[m.ship?.cls]?.name||'')+')':role.icon+' '+role.name)+' · Level '+m.level+'</small></header>'+
+    (hire?'':'<progress max="1" value="'+(next===null?1:((m.xp-floor)/(next-floor))).toFixed(3)+'" aria-label="Progress to the next level"></progress>')+
+    '<p class="crew-bonus">'+(merc?'Flies on your wing in fights and mining runs. Stronger guns and hull with each level.':role.line(m.level))+'</p>'+
+    '<p class="crew-wage">'+formatMorrows(wage)+' a week'+(m.clan?' (clan rate)':'')+(!hire&&m.paidUntil?' · paid until '+new Date(m.paidUntil).toLocaleDateString():'')+'</p>'+status+
+    '<div class="crew-actions">'+actions+'</div></div></article>';
+}
+function crewPanelMarkup(){
+  const C=globalThis.FrontierCrew;
+  if(!C)return '<p class="subtle">Crew data is not available yet.</p>';
+  const list=C.roster(state),total=list.reduce((n,m)=>n+C.wage(m),0),b=C.bonuses(state);
+  const bonusLine=[b.autoDamage&&'+'+Math.round(b.autoDamage*100)+'% auto damage',b.autoRange&&'+'+Math.round(b.autoRange*100)+'% auto range',
+    b.capRegen&&'+'+Math.round(b.capRegen*100)+'% capacitor',b.shieldRegen&&'+'+Math.round(b.shieldRegen*100)+'% shield regen',b.patch&&b.patch+' hull patched after fights',
+    b.thrust&&'+'+Math.round(b.thrust*100)+'% thrust',b.spool&&Math.round(b.spool*100)+'% faster jump spool',b.ore&&'+'+Math.round(b.ore*100)+'% ore',
+    b.bounty&&'+'+Math.round(b.bounty*100)+'% bounties',b.tribute&&'pirates ask '+Math.round(b.tribute*100)+'% less'].filter(Boolean).join(' · ');
+  return '<section class="panel crew-panel"><div class="eyebrow">Crew · '+C.crewAboard(state).length+'/'+C.MAX_CREW+' berths · '+(C.mercAny(state)?1:0)+'/'+C.MAX_MERCS+' mercenary</div>'+
+    '<h2>Your crew</h2><p class="subtle">Hire crew and mercenaries from the Crew & mercs board at any port. Wages come out of your wallet weekly; anyone you can\'t pay leaves. '+
+    'After '+C.CLAN_DAYS+' days aboard, crew at level 2 or above will join your clan, and their wage halves.</p>'+
+    (list.length?'<p><b>Weekly wages:</b> '+formatMorrows(total)+(bonusLine?' · <b>Bonuses:</b> '+bonusLine:'')+'</p><div class="crew-grid">'+list.map(m=>crewCard(m)).join('')+'</div>':
+      '<p>Nobody aboard but you. Visit a port\'s Crew & mercs board to sign someone on.</p>')+'</section>';
+}
+// Roster buttons outside the port dialog: rename, sign to clan, dismiss.
+document.addEventListener('click',async event=>{
+  const control=event.target.closest('button[data-crew-cmd]');
+  if(!control||control.closest('#port-contact-dialog')&&control.dataset.crewCmd==='crew-dismiss')return;
+  const type=control.dataset.crewCmd,command={type,id:control.dataset.id};
+  if(type==='crew-rename'){
+    const nick=prompt('New nickname (up to 18 characters):',control.dataset.nick||'');
+    if(nick===null||!nick.trim())return;
+    command.nick=nick.trim();
+  }
+  if(type==='crew-dismiss'&&!confirm('Dismiss '+control.dataset.name+'? They leave the ship for good.'))return;
+  control.disabled=true;
+  await change(command);
+  if($('profile-crew')&&!$('profile-crew').hidden)$('profile-crew').innerHTML=crewPanelMarkup();
+  if($('port-contact-dialog')?.open)displayPortContact();
+});
+
 // Pilot career ranks: one card per path with its level, progress and perks.
 function careerPanelMarkup() {
   const career=globalThis.FrontierCareer?.summary(state);
@@ -7830,9 +7906,9 @@ function renderProfile() {
   if(!$('profile-social')){
     root.innerHTML='<nav class="tabs profile-tabs" aria-label="Profile sections"></nav>'+
       '<div id="profile-display" class="profile-pane panel"></div>'+
-      '<div id="profile-ranks" class="profile-pane"></div><div id="profile-social" class="profile-pane"></div><div id="profile-exploration" class="profile-pane panel"></div>';
+      '<div id="profile-ranks" class="profile-pane"></div><div id="profile-crew" class="profile-pane"></div><div id="profile-social" class="profile-pane"></div><div id="profile-exploration" class="profile-pane panel"></div>';
   }
-  const tabs=[['ranks','Ranks'],['social','Social'],['exploration','Exploration data'],['display','Display']];
+  const tabs=[['ranks','Ranks'],['crew','Crew'],['social','Social'],['exploration','Exploration data'],['display','Display']];
   root.querySelector('.profile-tabs').innerHTML=tabs.map(([id,label])=>button(label,'profile-tab',id,'','aria-pressed="'+(profileTab===id)+'"')).join('');
   for(const [id] of tabs)$('profile-'+id).hidden=id!==profileTab;
   if(profileTab==='display'){
@@ -7843,6 +7919,7 @@ function renderProfile() {
       (StellarPlasma.failed&&StellarPlasma.enabled?'<p>WebGL 2 unavailable. Using Classic.</p>':'');
   }
   if(profileTab==='ranks')$('profile-ranks').innerHTML=careerPanelMarkup();
+  if(profileTab==='crew')$('profile-crew').innerHTML=crewPanelMarkup();
   if(profileTab==='social')FrontierSocial.mount($('profile-social'));
   if(profileTab==='exploration'){
     const pane=$('profile-exploration'), data=FrontierOnline.exploration?.();
