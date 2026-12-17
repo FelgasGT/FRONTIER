@@ -2165,16 +2165,16 @@ function pipeBeacon(ctx,x,y){
   ctx.strokeStyle='#ffc78e9c';ctx.beginPath();ctx.arc(x,y,.15,0,Math.PI*2);ctx.stroke();
 }
 const nebulaPalettes = {
-  Emission: [[100,25,66],[210,54,104],[255,166,126]],
-  Reflection: [[29,51,99],[73,142,214],[194,231,255]],
-  Dark: [[25,15,37],[98,60,106],[201,139,145]],
-  Planetary: [[25,65,84],[52,183,161],[203,246,183]],
-  'Supernova remnant': [[99,32,55],[211,91,48],[255,212,137]],
-  'Molecular cloud': [[34,31,76],[115,78,162],[210,177,243]],
+  Emission: [[88,18,54],[198,48,92],[255,158,128]],
+  Reflection: [[20,44,96],[66,144,224],[206,238,255]],
+  Dark: [[16,12,24],[68,42,66],[214,148,124]],
+  Planetary: [[16,58,82],[46,192,174],[216,252,210]],
+  'Supernova remnant': [[42,102,158],[216,88,44],[255,216,144]],
+  'Molecular cloud': [[28,24,68],[112,72,164],[222,184,242]],
 };
 const nebulaForms = {
-  Emission:['Butterfly','Mushroom'], Reflection:['Veil','Butterfly'],
-  Dark:['Pillars','Mushroom'], Planetary:['Butterfly','Shell'],
+  Emission:['Butterfly','Mushroom','Veil'], Reflection:['Veil','Butterfly'],
+  Dark:['Pillars','Mushroom'], Planetary:['Shell','Butterfly'],
   'Supernova remnant':['Shell','Veil'], 'Molecular cloud':['Mushroom','Pillars'],
 };
 
@@ -2183,78 +2183,223 @@ function nebulaVisualForm(cloud) {
   return forms[Math.floor(F.random(cloud.name+'/silhouette')*forms.length)];
 }
 
+// Fast inlined quintic value noise (zero closure allocations, eliminates cubic grid artifacts).
 function nebulaNoise(x,y,seed) {
   const ix=Math.floor(x),iy=Math.floor(y),fx=x-ix,fy=y-iy;
-  const u=fx*fx*(3-2*fx),v=fy*fy*(3-2*fy);
-  const sample=(a,b)=>{
-    let hash=Math.imul(seed^Math.imul(a,198491317)^Math.imul(b,6542989),1597334677);
-    hash=Math.imul(hash^(hash>>>16),73244475);
-    return ((hash^(hash>>>15))>>>0)/4294967296;
-  };
-  return (sample(ix,iy)*(1-u)+sample(ix+1,iy)*u)*(1-v)
-    +(sample(ix,iy+1)*(1-u)+sample(ix+1,iy+1)*u)*v;
+  const u=fx*fx*fx*(fx*(fx*6-15)+10),v=fy*fy*fy*(fy*(fy*6-15)+10);
+  const s0=seed|0,ix1=ix+1,iy1=iy+1;
+  let h00=Math.imul(s0^Math.imul(ix,198491317)^Math.imul(iy,6542989),1597334677);
+  h00=Math.imul(h00^(h00>>>16),73244475);
+  let h10=Math.imul(s0^Math.imul(ix1,198491317)^Math.imul(iy,6542989),1597334677);
+  h10=Math.imul(h10^(h10>>>16),73244475);
+  let h01=Math.imul(s0^Math.imul(ix,198491317)^Math.imul(iy1,6542989),1597334677);
+  h01=Math.imul(h01^(h01>>>16),73244475);
+  let h11=Math.imul(s0^Math.imul(ix1,198491317)^Math.imul(iy1,6542989),1597334677);
+  h11=Math.imul(h11^(h11>>>16),73244475);
+  const a=((h00^(h00>>>15))>>>0)*2.3283064365386963e-10;
+  const b=((h10^(h10>>>15))>>>0)*2.3283064365386963e-10;
+  const c=((h01^(h01>>>15))>>>0)*2.3283064365386963e-10;
+  const d=((h11^(h11>>>15))>>>0)*2.3283064365386963e-10;
+  return (a+(b-a)*u)+((c+(d-c)*u)-(a+(b-a)*u))*v;
+}
+
+// Rotated-octave FBM to completely remove axis-aligned texture bias.
+function rotatedFbm(x,y,seed,octaves=4) {
+  let sum=0,amp=.52,norm=0,px=x,py=y,s=seed|0;
+  for(let o=0;o<octaves;o++){
+    sum+=nebulaNoise(px,py,s)*amp;
+    norm+=amp;
+    const nx=(px*.8-py*.6)*2.03+13.7;
+    const ny=(px*.6+py*.8)*2.03-9.3;
+    px=nx;py=ny;amp*=.5;s=(s+1013904223)|0;
+  }
+  return sum/norm;
 }
 
 function nebulaDensity(form,x,y) {
   const puff=(cx,cy,rx,ry)=>Math.exp(-2*(((x-cx)/rx)**2+((y-cy)/ry)**2));
   if(form==='Butterfly'){
     const wing=Math.abs(x);
-    return puff(x<0?-.64:.64,-.03,.54,.42+wing*.26)*.96
-      +puff(x<0?-.52:.52,.21,.49,.30)*.53+puff(0,0,.24,.21)*.30;
+    return puff(x<0?-.62:.62,-.02,.52,.38+wing*.28)*.96
+      +puff(x<0?-.48:.48,.22,.46,.28)*.56+puff(0,0,.22,.19)*.34;
   }
   if(form==='Mushroom'){
-    return puff(0,.27,.25,.66)*.71+puff(0,-.46,.75,.32)*1.02+
-      puff(-.42,-.34,.42,.29)*.65+puff(.43,-.33,.43,.31)*.66;
+    return puff(0,.28,.24,.64)*.74+puff(0,-.44,.74,.31)*1.02+
+      puff(-.42,-.32,.40,.28)*.66+puff(.43,-.31,.41,.30)*.66;
   }
   if(form==='Shell'){
-    const r=Math.hypot(x,y*1.12);
-    return Math.exp(-((r-.61-.035*Math.sin(x*11+y*8))**2)/.024)*.85+puff(.05,.06,.52,.45)*.34;
+    const r=Math.hypot(x,y*1.08);
+    const oTerm=(r-.62-.032*Math.sin(x*10+y*8))/.13;
+    const iTerm=(r-.38+.024*Math.cos(x*9-y*11))/.14;
+    const outer=Math.exp(-oTerm*oTerm)*.92;
+    const inner=Math.exp(-iTerm*iTerm)*.42;
+    return outer+inner+puff(.02,.03,.42,.38)*.26;
   }
   if(form==='Pillars'){
-    return puff(-.55,.18,.28,.66)*.76+puff(-.04,.02,.26,.88)*.96+
-      puff(.47,.32,.28,.60)*.78+puff(.03,.54,.91,.40)*.54;
+    return puff(-.54,.16,.24,.66)*.82+puff(-.03,.01,.23,.88)*.98+
+      puff(.46,.30,.24,.60)*.82+puff(.02,.58,.88,.38)*.58;
   }
-  const ridge=.31*Math.sin(x*3.6)-.12*x;
-  return Math.exp(-((y-ridge)**2)/.055)*Math.exp(-1.9*x*x)*1.04+
-    puff(.36,.20,.63,.36)*.38;
+  const ridge=.28*Math.sin(x*3.4)-.11*x;
+  return Math.exp(-((y-ridge)**2)/.048)*Math.exp(-1.75*x*x)*1.06+
+    puff(.34,.18,.60,.34)*.42;
 }
 
 const nebulaTextures=new Map();
 function nebulaTexture(cloud) {
   const detailed=StellarPlasma.enabled&&!StellarPlasma.failed;
-  const key=cloud.name+(detailed?'/filaments':'');
+  const key=cloud.name+(detailed?'/hq512':'/hq384');
   if(nebulaTextures.has(key))return nebulaTextures.get(key);
-  const side=detailed?288:180;
+  const side=detailed?512:384;
   const canvas=document.createElement('canvas');
   canvas.width=canvas.height=side;
   const ctx=canvas.getContext('2d'),image=ctx.createImageData(side,side);
-  const seed=Math.floor(F.random(cloud.name+'/texture')*0xffffffff),form=nebulaVisualForm(cloud);
-  const palette=nebulaPalettes[cloud.type]??nebulaPalettes.Emission;
-  const shift=Math.round((F.random(cloud.name+'/shade')-.5)*36);
-  for(let row=0;row<side;row++)for(let col=0;col<side;col++){
-    const x=(col+.5)/side*2.7-1.35,y=(row+.5)/side*2.7-1.35;
-    const broad=nebulaNoise(x*3,y*3,seed);
-    const warp=nebulaNoise(x*4+10,y*4-7,seed);
-    const medium=nebulaNoise(x*12+broad*2,y*12+warp*2,seed);
-    const fine=nebulaNoise(x*32,y*32,seed);
-    const wisps=1-Math.abs(2*medium-1);
-    const density=nebulaDensity(form,x+(broad-.5)*.24,y+(warp-.5)*.24);
-    const edge=Math.max(0,Math.min(1,(1.33-Math.max(Math.abs(x),Math.abs(y)))*6));
-    const lanes=cloud.type==='Dark'?.36+.64*wisps:.63+.37*wisps;
-    const tendril=detailed?nebulaNoise(x*83+fine*3,y*83+medium*4,seed+19)-.5:0;
-    const structure=detailed?1.14+.62*(fine-.5)+.46*tendril-.55*Math.max(0,.68-wisps):1;
-    const opacity=Math.min(1,Math.max(0,density-.045)*lanes*(.43+.75*broad+.33*medium)*structure)*edge;
-    if(opacity<.004)continue;
-    const tint=Math.min(2,Math.max(0,(broad*.6+medium*.33+fine*.07)*1.7+density*.45+(structure-1)*.86));
-    const band=Math.min(1,Math.floor(tint)),blend=tint-band;
-    const pixel=(row*side+col)*4;
-    for(let i=0;i<3;i++){
-      image.data[pixel+i]=palette[band][i]*(1-blend)+palette[band+1][i]*blend+shift*(i===0?1:i===2?-.7:.2);
+  const data=image.data;
+  const seed=Math.floor(F.random(cloud.name+'/texture')*0xffffffff)|0;
+  const form=nebulaVisualForm(cloud);
+  const type=cloud.type;
+  const palette=nebulaPalettes[type]??nebulaPalettes.Emission;
+  const shift=Math.round((F.random(cloud.name+'/shade')-.5)*30);
+  const isDark=type==='Dark';
+  const isRemnant=type==='Supernova remnant';
+  const isPlanetary=type==='Planetary';
+  const isReflection=type==='Reflection';
+  const invSide=2.7/side;
+
+  for(let row=0;row<side;row++){
+    const y=(row+.5)*invSide-1.35;
+    const edgeY=Math.max(0,Math.min(1,(1.34-Math.abs(y))*5.2));
+    if(edgeY<=0)continue;
+    for(let col=0;col<side;col++){
+      const x=(col+.5)*invSide-1.35;
+      const edgeX=Math.max(0,Math.min(1,(1.34-Math.abs(x))*5.2));
+      const edge=edgeX<edgeY?edgeX:edgeY;
+      if(edge<=0)continue;
+      const radial=Math.max(0,1-Math.max(0,(Math.hypot(x,y)-1.02)/.32));
+      const mask=edge*radial;
+      if(mask<=.002)continue;
+
+      // Primary domain warp (2-octave rotated FBM) + early silhouette cull for fast 512px generation.
+      const qx=rotatedFbm(x*2.4+3.1,y*2.4-1.7,seed,2)-.5;
+      const qy=rotatedFbm(x*2.4-4.6,y*2.4+5.2,seed+17,2)-.5;
+      const rx=nebulaNoise(x*5.4+qx*2.8,y*5.4+qy*2.8,seed+41)-.5;
+      const ry=nebulaNoise(x*5.4-qy*2.5+7.3,y*5.4+qx*2.5-3.8,seed+73)-.5;
+      const wx=x+qx*.42+rx*.14;
+      const wy=y+qy*.42+ry*.14;
+      const baseDens=nebulaDensity(form,wx,wy);
+      if(!isRemnant&&baseDens<.012)continue;
+      if(isRemnant&&baseDens<.012&&wx*wx+wy*wy>1.65)continue;
+
+      const broad=rotatedFbm(x*2.8+qx*1.5+rx*.55,y*2.8+qy*1.5+ry*.55,seed+109,3);
+      const medium=rotatedFbm(x*7.6+rx*2.2,y*7.6+ry*2.2,seed+151,2);
+      const fine=nebulaNoise(x*25+rx*4.2,y*25+ry*4.2,seed+211);
+      const micro=detailed?nebulaNoise(x*66+fine*3.2,y*66+medium*3.2,seed+269):0.5;
+
+      // Sharp ridged shockwave filaments + carved dark dust veins.
+      const ridge1=1-Math.abs(2*medium-1);
+      const ridge2=1-Math.abs(2*fine-1);
+      const filaments=ridge1*ridge1*.68+ridge2*ridge2*.32;
+      const dustVeins=Math.max(0,1-Math.abs(2*rotatedFbm(x*5.8-rx*1.8,y*5.8+ry*1.8,seed+313,2)-1));
+
+      let opacity=0,r=0,g=0,b=0;
+      if(isDark){
+        // Deep absorbing Bok globules & pillars with warm feathered backlit copper-sepia edges.
+        const coreCloud=Math.max(0,baseDens-.10)*(.58+.78*broad);
+        const rimTerm=(baseDens-.22)/.135;
+        const rimGlow=Math.exp(-rimTerm*rimTerm)*(.34+.82*filaments)*(.55+.45*micro)*(.48+.52*broad);
+        const coreAbsorb=Math.min(1,coreCloud*1.48*(.78+.32*dustVeins));
+        const a=Math.min(.95,Math.max(coreAbsorb*.90,rimGlow*.72))*mask;
+        if(a<.005)continue;
+        const glowMix=Math.min(1,rimGlow*1.32*(1-coreAbsorb*.76));
+        const innerTint=Math.min(1,coreAbsorb*(.22+.38*filaments));
+        r=palette[0][0]*(1-glowMix)+palette[1][0]*innerTint*.5+palette[2][0]*glowMix+shift*.3;
+        g=palette[0][1]*(1-glowMix)+palette[1][1]*innerTint*.42+palette[2][1]*glowMix;
+        b=palette[0][2]*(1-glowMix)+palette[1][2]*innerTint*.46+palette[2][2]*glowMix-shift*.2;
+        opacity=a;
+      }else if(isRemnant){
+        // Lace-like supernova shock filaments: electric blue-cyan O-III interior + fiery orange H-alpha shell.
+        const lace=Math.pow(Math.max(0,filaments-.18)/.82,1.65);
+        const shell=Math.max(0,baseDens-.05);
+        const inner=Math.exp(-2.2*(wx*wx+wy*wy))*(.35+.65*broad);
+        const shock=shell*(.28+1.45*lace)*(.72+.48*micro);
+        const a=Math.min(1,(shock+inner*.38)*mask);
+        if(a<.005)continue;
+        const hot=Math.min(1,shock*1.15+.25*fine);
+        const o3=Math.min(1,inner*1.5*(1-hot*.45));
+        r=palette[0][0]*o3+palette[1][0]*(1-o3)+hot*(palette[2][0]-palette[1][0])*.85+shift*.5;
+        g=palette[0][1]*o3+palette[1][1]*(1-o3)+hot*(palette[2][1]-palette[1][1])*.85;
+        b=palette[0][2]*o3+palette[1][2]*(1-o3)+hot*(palette[2][2]-palette[1][2])*.7-shift*.3;
+        opacity=a*.94;
+      }else if(isPlanetary){
+        // Crisp luminous bi-ring shell with delicate radial spokes and glowing O-III interior.
+        const rad=Math.hypot(wx,wy*1.08);
+        const ang=Math.atan2(wy,wx);
+        const spokes=.82+.18*Math.sin(ang*14+broad*5)+.14*Math.cos(ang*23-medium*6);
+        const ringDens=Math.max(0,baseDens-.04)*spokes;
+        const a=Math.min(1,ringDens*(.52+.68*filaments)*(.76+.34*micro)*mask);
+        if(a<.005)continue;
+        const rimT=Math.min(1,Math.max(0,(rad-.22)/.55));
+        const bright=Math.min(1,ringDens*.92+filaments*.35);
+        r=palette[0][0]*(1-bright)+palette[1][0]*bright*(1-rimT*.35)+palette[2][0]*rimT*.55+shift*.4;
+        g=palette[0][1]*(1-bright)+palette[1][1]*bright+palette[2][1]*rimT*.35;
+        b=palette[0][2]*(1-bright)+palette[1][2]*bright*(1-rimT*.15)+palette[2][2]*rimT*.35-shift*.3;
+        opacity=a*.92;
+      }else{
+        // Emission, Reflection, Molecular: rich multi-layer gas with carved dust lanes & glowing ionization ridges.
+        const dustCarve=isReflection?(1-.22*dustVeins*dustVeins):(1-.48*Math.pow(dustVeins,2.4)*Math.min(1,baseDens*1.4));
+        const combed=isReflection?(.62+.58*Math.pow(1-Math.abs(2*nebulaNoise(x*14+qx*4,y*32+qy*2,seed+389)-1),1.4)):1;
+        const front=Math.pow(filaments,1.4)*(.48+.52*micro);
+        const raw=Math.max(0,baseDens-.04)*(.44+.72*broad+.42*front)*dustCarve*combed;
+        const a=Math.min(1,raw*1.08*mask);
+        if(a<.005)continue;
+        const ionize=Math.min(2,Math.max(0,(broad*.52+filaments*.36+micro*.12)*1.55+baseDens*.42+front*.55));
+        const band=Math.min(1,Math.floor(ionize)),blend=ionize-band;
+        r=palette[band][0]*(1-blend)+palette[band+1][0]*blend+shift;
+        g=palette[band][1]*(1-blend)+palette[band+1][1]*blend+shift*.2;
+        b=palette[band][2]*(1-blend)+palette[band+1][2]*blend-shift*.65;
+        opacity=a*.92;
+      }
+
+      const pixel=(row*side+col)*4;
+      data[pixel]=Math.max(0,Math.min(255,r));
+      data[pixel+1]=Math.max(0,Math.min(255,g));
+      data[pixel+2]=Math.max(0,Math.min(255,b));
+      data[pixel+3]=Math.max(0,Math.min(255,opacity*242));
     }
-    image.data[pixel+3]=opacity*242;
   }
   ctx.putImageData(image,0,0);
-  if(nebulaTextures.size>=48)nebulaTextures.delete(nebulaTextures.keys().next().value);
+
+  // Crisp pinpoint ionizing stars / OB cluster / central white dwarf (stays sharp even when zoomed in).
+  ctx.save();
+  if(isPlanetary){
+    // Razor-sharp incandescent central white dwarf illuminating the planetary shell.
+    glow(ctx,side*.5,side*.5,side*.058,'rgba(175,246,255,0.34)');
+    glow(ctx,side*.5,side*.5,side*.016,'rgba(240,254,255,0.86)');
+    disc(ctx,side*.5,side*.5,side*.0038,'#ffffff');
+    ctx.strokeStyle='rgba(215,250,255,0.48)';
+    ctx.lineWidth=.8;
+    const sp=side*.022;
+    ctx.beginPath();
+    ctx.moveTo(side*.5-sp,side*.5);ctx.lineTo(side*.5+sp,side*.5);
+    ctx.moveTo(side*.5,side*.5-sp);ctx.lineTo(side*.5,side*.5+sp);
+    ctx.stroke();
+  }else if(!isDark){
+    const starCount=isReflection?18:isRemnant?9:24;
+    for(let i=0;i<starCount;i++){
+      const roll=tag=>F.random(cloud.name+'/emb/'+i+'/'+tag);
+      const ang=roll('a')*Math.PI*2;
+      const dist=Math.pow(roll('d'),.78)*side*.32;
+      const sx=side*.5+Math.cos(ang)*dist;
+      const sy=side*.5+Math.sin(ang)*dist;
+      const sr=side*(.0009+Math.pow(roll('r'),4.2)*.0021);
+      const col=isReflection?'#d8eeff':(roll('c')<.7?'#e8f3ff':'#ffe4c4');
+      ctx.globalAlpha=.38+roll('o')*.56;
+      if(sr>side*.0019)glow(ctx,sx,sy,sr*4.8,col+'44');
+      disc(ctx,sx,sy,sr,col);
+    }
+  }
+  ctx.restore();
+
+  if(nebulaTextures.size>=32)nebulaTextures.delete(nebulaTextures.keys().next().value);
   nebulaTextures.set(key,canvas);
   return canvas;
 }
@@ -2271,9 +2416,9 @@ function paintNebulaCloud(ctx,cloud,x,y,radius,opacity=1){
 
 function paintNebula(ctx,width,height,cloud) {
   if(!cloud)return;
-  ctx.fillStyle=cloud.color+'20';
+  ctx.fillStyle=cloud.color+'18';
   ctx.fillRect(0,0,width,height);
-  paintNebulaCloud(ctx,cloud,width*.57,height*.51,Math.max(width,height)*.61,.64);
+  paintNebulaCloud(ctx,cloud,width*.57,height*.51,Math.max(width,height)*.61,.68);
 }
 function renderSurveyArt(system, signals) {
   signals.forEach((signal, index) => {

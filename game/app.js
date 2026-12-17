@@ -1084,19 +1084,25 @@ function glow(ctx, x, y, radius, color) {
   disc(ctx, x, y, radius, gradient);
 }
 function backdrop(ctx, width, height, count, key, darkening = 0, coreGlow = 0, coreStars = null) {
+  const voidFade = Math.max(0, 1 - darkening * 1.15);
   const dust = ctx.createLinearGradient(0, 0, width, height);
-  dust.addColorStop(0, '#08101d');
-  dust.addColorStop(.52, '#17152c');
-  dust.addColorStop(1, '#080f20');
+  dust.addColorStop(0, '#02040a');
+  dust.addColorStop(.52, '#060914');
+  dust.addColorStop(1, '#020409');
   ctx.fillStyle = dust;
   ctx.fillRect(0, 0, width, height);
-  glow(ctx, width * .69, height * .2, width * .44, '#44316368');
-  glow(ctx, width * .24, height * .76, width * .38, '#16415a58');
-  if (coreGlow > 0) {
-    glow(ctx,width*.52,height*.45,Math.max(width,height)*.72,'rgba(189, 163, 145, '+coreGlow+')');
+  if (voidFade > .04) {
+    ctx.save();
+    ctx.globalAlpha = voidFade * .55;
+    glow(ctx, width * .69, height * .22, width * .42, '#251c4230');
+    glow(ctx, width * .24, height * .76, width * .36, '#0d26382a');
+    ctx.restore();
+  }
+  if (coreGlow > .003) {
+    glow(ctx,width*.52,height*.48,Math.max(width,height)*.56,'rgba(196, 162, 128, '+(coreGlow*.48).toFixed(4)+')');
   }
   if (darkening > 0) {
-    ctx.fillStyle = 'rgba(2, 3, 5, ' + darkening + ')';
+    ctx.fillStyle = 'rgba(2, 3, 6, ' + Math.min(.97, darkening) + ')';
     ctx.fillRect(0, 0, width, height);
   }
   for (let i = 0; i < count; i += 1) {
@@ -1154,90 +1160,288 @@ function skyProfile(star,heading){
   const angle=skyHeadings.indexOf(heading)*Math.PI/4;
   const bearing=Math.atan2(-point.y,-point.x)-angle;
   const delta=Math.atan2(Math.sin(bearing),Math.cos(bearing));
-  const inward=Math.min(1,radius*20)*Math.max(0,Math.cos(delta));
-  const core=Math.max(0,1-radius/.35);
+  const cosD=Math.cos(delta);
+  const dirWeight=Math.min(1,radius*10);
+  const inward=dirWeight*Math.max(0,cosD);
+  const flank=dirWeight*Math.max(0,1-Math.abs(cosD));
+  const outward=dirWeight*Math.max(0,-cosD);
+  const core=Math.max(0,1-radius/.36);
+  // Only omnidirectionally bathed in core glow inside the innermost nucleus (r < 0.08); elsewhere core glow faces coreward!
+  const nucleus=Math.max(0,1-radius/.08);
+  const coreView=core*(nucleus+(1-nucleus)*(inward*.95+flank*.22));
+  // Smooth anti-center falloff: looking outward fades steadily from mid-disk to near-empty void by r = 0.72.
+  const outwardDrop=outward*Math.max(0,Math.min(1,(radius-.18)/.52));
   const arm=.5+.5*Math.cos((Math.atan2(y,x)-radius*g.armTwist)*g.armCount);
   const middle=Math.sin(radius*Math.PI);
-  const density=34+1766*(1-radius)**2.4+3900*core**2+
-    middle**2*(280+360*arm)+radius*(1-core)*inward**2*620;
-  return {radius,core,arm,middle,inward,delta,density};
+  const density=42+(1900*(1-radius)**2.2+4000*coreView**1.6+
+    middle**2*(260+380*arm))*(1-.68*outwardDrop)+radius*(1-nucleus)*(inward**1.6*960+flank**1.8*160);
+  return {radius,core,nucleus,coreView,outwardDrop,arm,middle,inward,flank,outward,delta,density,headingAngle:angle};
 }
 
-// Low-resolution integrated starlight with a turbulent absorbing layer across the disk.
-function galacticDust(ctx,width,height,profile,seed){
-  const {radius,core,arm,middle,inward,delta}=profile;
-  // Ease from a nearby dust lane into a distant, foreshortened disk.
-  const t=Math.max(0,Math.min(1,(radius-.62)/.30));
+// Deep-contrast silky galactic starlight & sheared dark dust rifts; returns transmission/glow fields for native-pixel stars.
+function galacticDust(ctx,width,height,profile,seed,scale=1){
+  const {radius,core,nucleus,coreView,outwardDrop,arm,middle,inward,flank,outward,delta}=profile;
+  // Ease smoothly from a sleek Milky Way band into a crisp foreshortened edge-on spiral disk at the rim.
+  const t=Math.max(0,Math.min(1,(radius-.58)/.31));
   const rim=t*t*(3-2*t);
-  const thickness=Math.min(.042,.015*width/height);
+  const invRim=1-rim;
+  const thickness=Math.min(.042,.017*width/height);
+  const dw=Math.max(1,Math.min(1120,Math.ceil(width*Math.min(1,Math.max(.62,scale*.65)))));
+  const dh=Math.max(1,Math.min(580,Math.ceil(height*Math.min(1,Math.max(.62,scale*.65)))));
   const dust=document.createElement('canvas');
-  dust.width=Math.min(560,Math.ceil(width/2));
-  dust.height=Math.max(1,Math.min(360,Math.ceil(height/2)));
-  const g=dust.getContext('2d'),image=g.createImageData(dust.width,dust.height);
-  const slope=.35*Math.sin(seed);
-  const center=.5+delta/2.35;
-  const strength=.13*core+middle*(.035+.08*arm)+.095*inward;
-  const line=u=>.47+(1-.94*rim)*slope*(u-.5)+(1-rim)*.058*Math.sin(u*5+seed);
-  for(let j=0,k=0;j<dust.height;j++)for(let i=0;i<dust.width;i++,k+=4){
-    const u=i/dust.width,v=j/dust.height;
-    const a=nebulaNoise(u*8,v*5,seed)-.5;
-    const b=nebulaNoise(u*22+a,v*16,seed+1)-.5;
-    const c=nebulaNoise(u*62,v*38,seed+2)-.5;
-    const d=nebulaNoise(u*221,v*124,seed+3)-.5;
-    const cloud=a*.61+b*.39+c*.26+d*.16;
-    const h=(v-line(u)+.14*cloud)/(.095+.095*core);
-    const lane=Math.exp(-18*(h+.5*b+.34*c)**2)*(.54+.5*a);
-    const band=Math.exp(-h*h*.72)*strength;
-    const hub=inward*Math.exp(-((u-center)**2)*16-h*h*.5);
-    let bright=Math.max(0,(band+.39*hub)*(1+cloud*2.35)*(1-lane));
-    let gold=Math.min(1,core+hub*2);
-    if(rim>0){
-      const offset=u-center;
-      const bulge=Math.exp(-offset*offset*27);
-      const disk=Math.exp(-offset*offset*11);
-      const z=(v-line(u))/thickness+.14*(b+c+d);
-      const thin=Math.exp(-Math.abs(z)*1.32);
-      const light=.20*disk*thin+.16*bulge*Math.exp(-z*z*.44)+.042*disk*Math.exp(-Math.abs(z)*.39);
-      const grain=Math.max(.35,1+.16*a+.23*b+.35*c+.46*d);
-      bright+=(light*grain*inward-bright)*rim;
-      gold+=(.83*bulge-gold)*rim;
+  dust.width=dw;dust.height=dh;
+  const g=dust.getContext('2d'),image=g.createImageData(dw,dh);
+  const data=image.data;
+  // Per-pixel star-cloud density & dust-transmission maps used to place razor-sharp 1px stars occluded by dark dust lanes.
+  const starField=new Float32Array(dw*dh);
+  const dustTrans=new Float32Array(dw*dh);
+  dustTrans.fill(1);
+
+  const slope=.24*Math.sin(seed*.17+1.1);
+  // Natural angular projection: oblique (45°) places the core bulge clearly off to port/starboard; flanking (90°) puts it near the edge.
+  const center=.5+delta/1.85;
+  const dirFade=Math.max(.04,1-.88*outwardDrop);
+  const bandStrength=(.082*coreView+.034*nucleus+middle*(.020+.042*arm)+.058*inward+.018*flank*(1-rim))*dirFade;
+  const line=u=>.49+(1-.94*rim)*slope*(u-.5)+invRim*.034*Math.sin(u*4.2+seed*.7)+invRim*.011*Math.cos(u*8.6-seed*.4);
+  const bandSigma=(.076+.066*coreView+.024*nucleus)*(1-.28*outwardDrop);
+  const invBandSigma=1/Math.max(.025,bandSigma);
+  const invThick=1/thickness;
+  const bandReach=rim>.85?Math.max(thickness*7.5,.18):(bandSigma*4.2+.05);
+  const seedA=seed|0,seedB=(seed+3719)|0,seedC=(seed+8191)|0,seedD=(seed+15401)|0;
+
+  const lineY=new Float32Array(dw);
+  const hubX=new Float32Array(dw);
+  const rimBulge=new Float32Array(dw);
+  const rimDisk=new Float32Array(dw);
+  const rimEdgeFade=new Float32Array(dw);
+  const flankGrad=new Float32Array(dw);
+  // Visibility of the distant galaxy disk at the outer rim: full inward, tapering cleanly across oblique/flanking, zero outward.
+  const rimVisible=Math.max(0,Math.min(1,(Math.cos(delta)+.24)/1.06));
+  const coreSign=delta>=0?1:-1;
+  for(let i=0;i<dw;i++){
+    const u=(i+.5)/dw;
+    lineY[i]=line(u);
+    const off=u-center;
+    const off2=off*off;
+    hubX[i]=Math.exp(-off2*13.5);
+    rimBulge[i]=Math.exp(-off2*26);
+    rimDisk[i]=Math.exp(-off2*6.8);
+    // When looking sideways along the disk, the coreward side of the viewport glows gently warmer & brighter than the anti-center side.
+    const toCoreSide=coreSign>0?u:(1-u);
+    flankGrad[i]=flank*Math.pow(toCoreSide,1.8)*.75;
+    rimEdgeFade[i]=rimVisible*Math.max(0,1-Math.max(0,(Math.abs(off)-.66)/.34));
+  }
+
+  const aspect=width/Math.max(1,height);
+  for(let j=0;j<dh;j++){
+    const v=(j+.5)/dh;
+    const rowPix=j*dw;
+    const rowOff=rowPix*4;
+    for(let i=0;i<dw;i++){
+      const dy=v-lineY[i];
+      if(Math.abs(dy)>bandReach)continue;
+      if(rim>.96&&rimEdgeFade[i]<=.002)continue;
+      const u=(i+.5)/dw;
+      const ux=u*aspect;
+
+      // Gentle large-scale shear along the galactic plane + fine anisotropic dark dust filaments (no curly camo swirls).
+      const shear=rotatedFbm(ux*1.45+1.3,dy*4.2-2.1,seedA,2)-.5;
+      const broadCloud=rotatedFbm(ux*2.4+shear*.55,dy*6.5+shear*.35,seedA+11,3)-.5;
+      const midCloud=rotatedFbm(ux*6.2+shear*.9,dy*16.5-shear*.45,seedB+23,2)-.5;
+      const fineDust=nebulaNoise(ux*18+midCloud*1.4,dy*42+broadCloud*1.1,seedC)-.5;
+
+      const h=(dy+.048*broadCloud+.015*midCloud)*invBandSigma;
+      const h2=h*h;
+
+      // High-contrast sheared Great Rift dark dust lanes that cut deep toward ink-black space.
+      const riftBase=rotatedFbm(ux*3.1+shear*.75,dy*11.5+broadCloud*.65,seedC+71,3);
+      const riftFil=1-Math.abs(2*rotatedFbm(ux*7.5+midCloud*.8,dy*24-shear*.6,seedD+97,2)-1);
+      const riftAxis=(h+.28*broadCloud+.14*midCloud)*1.75;
+      const riftBand=Math.exp(-riftAxis*riftAxis);
+      const riftBroad=riftBand*Math.max(0,(riftBase-.34)*1.55);
+      const riftSharp=Math.exp(-h2*1.65)*Math.max(0,(riftFil-.52)*1.55)*(.4+.6*riftBase);
+      const dustAbsorb=Math.min(.92,(riftBroad*.86+riftSharp*.54)*(.90-.18*nucleus)*(1-.55*outwardDrop));
+      const trans=1-dustAbsorb;
+
+      // Silky, restrained unresolved starlight veil with clear directional brightness & color-temperature shift.
+      const bandBase=Math.exp(-h2*.72)*(bandStrength+flankGrad[i]*.028*(1-rim));
+      const hub=(inward+flank*.28+nucleus*.55)*hubX[i]*Math.exp(-h2*.46);
+      const veilMod=Math.max(.52,1+broadCloud*.78+midCloud*.32+fineDust*.14);
+      const softHalo=Math.exp(-h2*.22)*(.020*coreView+.014*inward*hubX[i]);
+      let bright=Math.max(0,(bandBase+.22*hub)*veilMod*trans+softHalo*(.35+.65*trans));
+      // Warm champagne-gold when facing core/bulge; cool sapphire-silver when flanking or facing anti-center!
+      let gold=Math.min(1,(coreView*.82+nucleus*.65+hub*1.55+flankGrad[i]*.26)*(1-.88*outwardDrop));
+      let starCloud=Math.max(0,(Math.exp(-h2*.78)*(.12+.76*inward+.28*flank+.48*coreView+.26*nucleus)*dirFade+hub*1.05)*veilMod);
+      let effectiveTrans=trans;
+
+      // Outer rim: crisp foreshortened edge-on spiral galaxy with warm golden bulge & dark equatorial dust lane.
+      if(rim>0){
+        const bul=rimBulge[i],dsk=rimDisk[i],vis=rimEdgeFade[i];
+        const z=dy*invThick+.10*midCloud+.06*fineDust;
+        const az=Math.abs(z);
+        const thinDisk=Math.exp(-az*1.58);
+        const thickHalo=Math.exp(-az*.44);
+        const bulgeGlow=bul*Math.exp(-z*z*.36);
+        const eqWarp=z+.14*midCloud+.07*fineDust;
+        const eqDust=Math.exp(-eqWarp*eqWarp*13.5)*(.58+.42*riftBase)*dsk;
+        const eqAbsorb=Math.min(.90,eqDust*(.88-.14*bul));
+        const rimTrans=1-eqAbsorb;
+        const rimMod=Math.max(.62,1+broadCloud*.32+midCloud*.24+fineDust*.16);
+        const rimStarlight=(.20*dsk*thinDisk*rimMod+.23*bulgeGlow*(.92+.12*fineDust)+.032*dsk*thickHalo)*rimTrans;
+        const rimBright=Math.max(0,rimStarlight*vis);
+        const rimGold=Math.min(1,.92*bulgeGlow/(bulgeGlow+.16*dsk*thinDisk+.001)+eqAbsorb*.30);
+        bright=bright*invRim+rimBright*rim;
+        gold=gold*invRim+rimGold*rim;
+        starCloud=starCloud*invRim+(dsk*thinDisk*.88+bulgeGlow*.98)*vis*rim;
+        effectiveTrans=effectiveTrans*invRim+rimTrans*rim;
+      }
+
+      const idx=rowPix+i;
+      starField[idx]=starCloud;
+      dustTrans[idx]=effectiveTrans;
+
+      if(bright<=.002)continue;
+      const warm=Math.min(1,Math.max(0,gold));
+      const cool=1-warm;
+      const r=128*cool+244*warm;
+      const gr=154*cool+206*warm;
+      const b=236*cool+158*warm;
+      const alpha=Math.min(.50,bright);
+      const k=rowOff+i*4;
+      data[k]=r;
+      data[k+1]=gr;
+      data[k+2]=b;
+      data[k+3]=alpha*255;
     }
-    image.data[k]=169+86*gold;
-    image.data[k+1]=182+27*gold;
-    image.data[k+2]=255-100*gold;
-    image.data[k+3]=255*bright;
   }
   g.putImageData(image,0,0);
   ctx.drawImage(dust,0,0,width,height);
-  return {line,center,rim};
+  return {line,center,rim,thickness,dw,dh,starField,dustTrans,bandSigma};
 }
 
-function paintHeadingSky(ctx,width,height,star,heading){
+function paintHeadingSky(ctx,width,height,star,heading,scale=1){
   const profile=skyProfile(star,heading);
-  const {radius,core,inward,density}=profile;
+  const {radius,core,nucleus,coreView,outwardDrop,inward,flank,outward,density}=profile;
   const key=star.id+'/sky/'+heading;
   const seed=Math.floor(F.random(key)*10000);
-  const area=Math.max(.65,Math.min(1.7,width*height/190000));
-  backdrop(ctx,width,height,0,key,.96*radius**1.25,.13*(1-radius)**5);
-  if(radius>.7){
-    ctx.save();ctx.globalAlpha=(radius-.7)*1.5*(1-.66*inward);
-    ctx.drawImage(distantGalaxies(),0,0,width,height);ctx.restore();
+  const area=Math.max(.85,Math.min(4.8,width*height/165000));
+  backdrop(ctx,width,height,0,key,.95*radius**1.25,.075*(1-radius)**3.8*(.25+.75*inward+.45*nucleus));
+  if(radius>.60){
+    // Tile & pan distant intergalactic galaxies by compass heading so each direction shows a distinct deep-field vista.
+    const gal=distantGalaxies();
+    const hIdx=Math.max(0,skyHeadings.indexOf(heading));
+    const shift=Math.round(((hIdx/8)%1)*width);
+    ctx.save();
+    ctx.globalAlpha=Math.min(.96,(radius-.58)*2.45*(1-.48*inward));
+    ctx.drawImage(gal,-shift,0,width,height);
+    if(shift>0)ctx.drawImage(gal,width-shift,0,width,height);
+    ctx.restore();
   }
-  const {line,center,rim}=galacticDust(ctx,width,height,profile,seed);
-  let hash=seed+1;
-  const roll=()=>{hash=Math.imul(hash,1664525)+1013904223|0;return (hash>>>0)/4294967296;};
+  const {line,center,rim,thickness,dw,dh,starField,dustTrans,bandSigma}=galacticDust(ctx,width,height,profile,seed,scale);
+  let hash=(seed+1)|0;
+  const roll=()=>{hash=(Math.imul(hash,1664525)+1013904223)|0;return (hash>>>0)*2.3283064365386963e-10;};
+  // Smooth approximate Gaussian in [-1, 1] (zero hard rectangular cutoff edges!).
+  const gauss=()=>((roll()+roll()+roll()+roll())*.5-1);
+  const coolPalette=['#a8ceff','#c8e0ff','#e4f0ff','#f8fbff'];
+  const warmPalette=['#fff7ea','#ffe7c2','#ffd19b','#ffb47d'];
+  // CRITICAL: Always snap & unsnap with the EXACT same positive scale so browser zoom < 100% never clips coordinates!
+  const snapScale=Math.max(1,scale||1);
+  const invScale=1/snapScale;
+
   ctx.save();
-  for(let i=0;i<Math.round(density*area);i++){
-    let u=roll(),v=roll();
-    if(roll()<.32+.23*inward){
-      if(roll()<inward*radius*.65)u=center+(roll()+roll()-1)*.34;
-      v=line(u)+(roll()+roll()-1)*(.23+.16*core-.155*rim);
+  // Layer 1: High-definition native 1px Milky Way star-cloud grain, genuinely occluded by dark Great Rift dust lanes.
+  // Scales smoothly with direction: rich coreward, moderate flanking, sparse/fading anti-center!
+  const dirGrain=(1-.86*outwardDrop);
+  const grainCount=Math.round(((1000+3600*(1-radius)**1.4+3400*coreView+1400*nucleus)*dirGrain+2600*inward*(.55+.45*rim))*area);
+  const vSpreadRim=thickness*2.8;
+  const vSpreadBand=bandSigma*2.35;
+  for(let i=0;i<grainCount;i++){
+    let u,v;
+    const useRim=rim>.02&&roll()<rim;
+    if(useRim){
+      u=center+gauss()*.54;
+      if(u<0||u>=1)continue;
+      v=line(u)+gauss()*vSpreadRim;
+    }else{
+      // Smoothly sample across full width (with soft Gaussian concentration toward core hub) — zero hard vertical edges!
+      if(roll()<.42*inward){
+        u=center+gauss()*.58;
+      }else{
+        u=roll();
+      }
+      if(u<0||u>=1)continue;
+      v=line(u)+gauss()*vSpreadBand;
     }
-    const size=.32+roll()**5*1.17+.19*core;
-    const color=roll()<.22+.33*core?'#ffe0bd':'#c5d8ff';
-    ctx.globalAlpha=.13+.56*roll()+.10*core;
-    if(size>1.3&&roll()<.18)glow(ctx,u*width,v*height,size*4,color+'69');
-    disc(ctx,u*width,v*height,size,color);
+    if(v<0||v>=1)continue;
+    const ix=Math.min(dw-1,Math.max(0,(u*dw)|0));
+    const iy=Math.min(dh-1,Math.max(0,(v*dh)|0));
+    const idx=iy*dw+ix;
+    const trans=dustTrans[idx];
+    const cloudD=starField[idx];
+    // Dark dust lanes block faint Milky Way stars; sparse outward areas naturally thin out!
+    const keepProb=trans*trans*Math.min(1,cloudD*1.45);
+    if(keepProb<.01||roll()>keepProb)continue;
+    const px=Math.floor(u*width*snapScale)*invScale;
+    const py=Math.floor(v*height*snapScale)*invScale;
+    const wDx=(u-center)*2.8;
+    const warmBias=Math.max(0,(coreView*.56+nucleus*.35+inward*Math.exp(-wDx*wDx)*.44)*(1-.88*outwardDrop));
+    const cRoll=roll();
+    ctx.fillStyle=cRoll<warmBias?(cRoll<warmBias*.45?'#ffddb2':'#fff2dc'):(cRoll>.78?'#b4d4ff':'#dceaff');
+    const a=(.10+.44*Math.pow(roll(),1.6))*(.42+.58*trans)*Math.min(1,.32+cloudD*.95);
+    ctx.globalAlpha=Math.min(.88,a);
+    const sz=roll()<.82?invScale:invScale*1.35;
+    ctx.fillRect(px,py,sz,sz);
+  }
+
+  // Layer 2: Crisp resolved stars across the full sky with natural spectral diversity & rare diffraction flares.
+  const totalStars=Math.round(Math.min(7200,density*Math.min(2.6,area*.78)));
+  for(let i=0;i<totalStars;i++){
+    let u=roll(),v=roll();
+    const inPlane=roll()<(.34+.28*inward+.08*flank)*(1-.72*outwardDrop);
+    if(inPlane){
+      if(roll()<inward*(.45+.35*radius))u=center+gauss()*(.52-.12*rim);
+      const spread=rim>.35?Math.max(thickness*2.4,(.20+.10*coreView)*(1-rim*.75)):(bandSigma*2.6+.04);
+      v=line(u)+gauss()*spread;
+    }
+    if(u<0||u>=1||v<0||v>=1)continue;
+    const mag=roll();
+    if(mag<.84&&inPlane){
+      const ix=Math.min(dw-1,Math.max(0,(u*dw)|0));
+      const iy=Math.min(dh-1,Math.max(0,(v*dh)|0));
+      const trans=dustTrans[iy*dw+ix];
+      if(roll()>.20+.80*trans)continue;
+    }
+    const px=u*width,py=v*height;
+    const size=.32+Math.pow(mag,6.2)*1.18+.06*coreView;
+    const cDx=(u-center)*2.8;
+    const warmChance=(.18+.34*coreView+.16*nucleus+inward*Math.exp(-cDx*cDx)*.26)*(1-.62*outwardDrop);
+    const pal=roll()<warmChance?warmPalette:coolPalette;
+    const color=pal[Math.floor(roll()*pal.length)];
+    const alpha=.18+.68*Math.pow(mag,.7)+.05*coreView;
+    ctx.globalAlpha=Math.min(1,alpha);
+    if(size>1.08&&roll()<.26){
+      glow(ctx,px,py,size*3.4,color+'46');
+      if(size>1.28&&roll()<.24){
+        ctx.save();
+        ctx.globalAlpha=alpha*.36;
+        ctx.strokeStyle=color;
+        ctx.lineWidth=.5;
+        const armLen=size*4.4;
+        ctx.beginPath();
+        ctx.moveTo(px-armLen,py);ctx.lineTo(px+armLen,py);
+        ctx.moveTo(px,py-armLen);ctx.lineTo(px,py+armLen);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+    if(size<.52){
+      ctx.fillStyle=color;
+      const snapX=Math.floor(px*snapScale)*invScale,snapY=Math.floor(py*snapScale)*invScale;
+      const d=Math.max(invScale,size*1.35);
+      ctx.fillRect(snapX,snapY,d,d);
+    }else{
+      disc(ctx,px,py,size,color);
+    }
   }
   ctx.restore();
 }
@@ -1246,21 +1450,30 @@ const headingSkies=new Map();
 function orbitalBackdrop(ctx,width,height,star){
   const heading=orbitalHeading(star);
   const scale=Math.min(2,Math.hypot(ctx.getTransform().a,ctx.getTransform().b)||1);
-  const key=[state.seed,star.id,heading,width,height,scale].join('/');
+  const key=[state.seed,star.id,heading,width,height,scale,'hq4'].join('/');
   let sky=headingSkies.get(key);
   if(!sky){
     sky=document.createElement('canvas');
     sky.width=Math.ceil(width*scale);sky.height=Math.ceil(height*scale);
     const g=sky.getContext('2d');g.scale(scale,scale);
-    paintHeadingSky(g,width,height,star,heading);
-    if(headingSkies.size>=2)headingSkies.delete(headingSkies.keys().next().value);
+    paintHeadingSky(g,width,height,star,heading,scale);
+    if(headingSkies.size>=8)headingSkies.delete(headingSkies.keys().next().value);
     headingSkies.set(key,sky);
   }
   ctx.drawImage(sky,0,0,width,height);
+  const hAngle=skyHeadings.indexOf(heading)*Math.PI/4;
+  const nebBase=Math.min(Math.max(width,height)*.42,Math.min(width,height)*.78);
   for(const {cloud,dx,dy,proximity} of orbitalNebulae(state.seed,star)){
-    const offset=Math.max(cloud.radius,Math.hypot(dx,dy));
-    paintNebulaCloud(ctx,cloud,width*(.5+.32*dx/offset),height*(.5+.30*dy/offset),
-      Math.max(width,height)*(.34+.22*proximity),.26+.32*proximity);
+    const dist=Math.max(cloud.radius,Math.hypot(dx,dy));
+    // Project nebula direction relative to the ship's current heading for 360° spatial coherence.
+    const rel=Math.atan2(dy,dx)-hAngle;
+    const bearing=Math.atan2(Math.sin(rel),Math.cos(rel));
+    const ahead=.5+.5*Math.cos(bearing);
+    const vis=proximity*(.38+.62*ahead);
+    if(vis<.06)continue;
+    const sx=width*(.5+Math.sin(bearing)*.34*(Math.hypot(dx,dy)/dist));
+    const sy=height*(.5-Math.cos(bearing)*.14+.22*(F.random(cloud.name+'/elev')-.5));
+    paintNebulaCloud(ctx,cloud,sx,sy,nebBase*(.58+.42*proximity),.18+.28*vis);
   }
 }
 let mapCenter=null;
@@ -7387,37 +7600,92 @@ let atlasGalaxyBackdrop;
 function distantGalaxies(){
   if(atlasGalaxyBackdrop)return atlasGalaxyBackdrop;
   const layer=document.createElement('canvas');
-  layer.width=1200;
-  layer.height=700;
+  layer.width=1800;
+  layer.height=1050;
   const ctx=layer.getContext('2d');
   const galaxies=[
-    {x:.15,y:.26,size:84,tilt:-.45,aspect:.47,arms:2,color:'#a5aad2'},
-    {x:.82,y:.77,size:61,tilt:.48,aspect:.68,arms:3,color:'#c8a9a2'},
-    {x:.84,y:.20,size:48,tilt:-.72,aspect:.66,arms:2,color:'#adc6de'},
-    {x:.21,y:.76,size:34,tilt:.21,aspect:.41,arms:2,color:'#b3a5cc'},
-    {x:.93,y:.48,size:29,tilt:-.32,aspect:.27,arms:2,color:'#c9b698'},
-    {x:.31,y:.19,size:19,tilt:.68,aspect:.48,arms:3,color:'#a6b0d7'},
-    {x:.68,y:.9,size:17,tilt:-.37,aspect:.73,arms:2,color:'#cba6bc'},
+    {x:.16,y:.24,size:92,tilt:-.42,aspect:.42,arms:2,kind:'spiral',core:'#ffdfb8',arm:'#a8c4f4'},
+    {x:.81,y:.74,size:74,tilt:.36,aspect:.22,arms:2,kind:'edge',core:'#ffe2bd',arm:'#c0cef2'},
+    {x:.83,y:.22,size:58,tilt:-.68,aspect:.62,arms:3,kind:'spiral',core:'#ffe8ca',arm:'#9ec5ec'},
+    {x:.22,y:.77,size:46,tilt:.24,aspect:.58,arms:2,kind:'elliptical',core:'#f5d6b4',arm:'#cdb2a8'},
+    {x:.91,y:.48,size:40,tilt:-.28,aspect:.19,arms:2,kind:'edge',core:'#ffe0b4',arm:'#b5c6e6'},
+    {x:.34,y:.18,size:28,tilt:.64,aspect:.46,arms:3,kind:'spiral',core:'#f6dfc6',arm:'#a5b8e4'},
+    {x:.66,y:.86,size:26,tilt:-.35,aspect:.68,arms:2,kind:'elliptical',core:'#e8ccb8',arm:'#bda5c8'},
+    {x:.52,y:.15,size:22,tilt:.12,aspect:.26,arms:2,kind:'edge',core:'#ffe6c6',arm:'#b8d0f0'},
+    {x:.11,y:.56,size:20,tilt:-.82,aspect:.52,arms:2,kind:'spiral',core:'#ffe0c0',arm:'#a8c6ee'},
+    {x:.73,y:.38,size:16,tilt:.45,aspect:.65,arms:2,kind:'elliptical',core:'#f2d7bc',arm:'#c5b4cc'},
   ];
   for(const [index,galaxy] of galaxies.entries()){
-    const {x,y,size,tilt,aspect,arms,color}=galaxy;
+    const {x,y,size,tilt,aspect,arms,kind,core,arm}=galaxy;
     ctx.save();
     ctx.translate(x*layer.width,y*layer.height);
     ctx.rotate(tilt);
     ctx.scale(1,aspect);
-    glow(ctx,0,0,size*.9,color+'1b');
-    glow(ctx,0,0,size*.23,color+'86');
-    for(let i=0;i<650;i++){
-      const roll=tag=>F.random('distant-galaxy/'+index+'/'+i+'/'+tag);
-      const radius=Math.sqrt(roll('radius'));
-      const angle=(i%arms)*2*Math.PI/arms+radius*3.1+(roll('spread')-.5)*(.36+.83*radius);
-      const px=Math.cos(angle)*radius*size,py=Math.sin(angle)*radius*size;
-      const intensity=(1-radius)*(.07+roll('light')*.33);
-      ctx.globalAlpha=intensity;
-      ctx.fillStyle=color;
-      const grain=.45+1.6*roll('grain')**4;
-      ctx.fillRect(px,py,grain,grain);
+    // Soft outer stellar halo + luminous golden bulge.
+    glow(ctx,0,0,size*1.05,arm+'16');
+    glow(ctx,0,0,size*.48,core+'2c');
+    glow(ctx,0,0,size*.19,core+'a8');
+    if(kind==='elliptical'){
+      glow(ctx,0,0,size*.74,arm+'24');
+      glow(ctx,0,0,size*.32,core+'66');
+      for(let i=0;i<280;i++){
+        const roll=tag=>F.random('distant-gal-e/'+index+'/'+i+'/'+tag);
+        const rad=Math.pow(roll('r'),1.6)*size*.82;
+        const ang=roll('a')*Math.PI*2;
+        ctx.globalAlpha=(1-rad/(size*.86))*(.06+roll('l')*.22);
+        disc(ctx,Math.cos(ang)*rad,Math.sin(ang)*rad,.35+roll()**3*1.0,rad<size*.3?core:arm);
+      }
+    }else if(kind==='edge'){
+      // Smoothly feathered edge-on spindle with warm bulge + elliptical dark equatorial dust lane (no hard box edges).
+      ctx.save();
+      ctx.scale(1,.22);
+      glow(ctx,0,0,size*1.02,arm+'55');
+      glow(ctx,0,0,size*.48,core+'b8');
+      ctx.restore();
+      for(let i=0;i<520;i++){
+        const roll=tag=>F.random('distant-gal-d/'+index+'/'+i+'/'+tag);
+        const px=(roll()+roll()-1)*size;
+        const bx=px/(size*.32);
+        const py=(roll()+roll()-1)*size*(.14+.16*Math.exp(-bx*bx));
+        const dist=Math.abs(px)/size;
+        ctx.globalAlpha=(1-dist)*(.08+roll('l')*.34);
+        disc(ctx,px,py,.32+roll()**4*1.1,dist<.32?core:arm);
+      }
+      // Subtle feathered dark equatorial dust lane across the bulge.
+      ctx.save();
+      ctx.globalAlpha=1;
+      ctx.scale(1,.055);
+      glow(ctx,0,0,size*.82,'rgba(3,4,8,0.68)');
+      ctx.restore();
+    }else{
+      // Grand-design spiral with warm core, soft arm glow, and resolved knot speckles.
+      for(let i=0;i<900;i++){
+        const roll=tag=>F.random('distant-galaxy/'+index+'/'+i+'/'+tag);
+        const radius=Math.pow(roll('radius'),.62);
+        const angle=(i%arms)*2*Math.PI/arms+radius*3.8+(roll('spread')-.5)*(.28+.72*radius);
+        const px=Math.cos(angle)*radius*size,py=Math.sin(angle)*radius*size;
+        const intensity=(1-radius*.92)*(.06+roll('light')*.36);
+        ctx.globalAlpha=intensity;
+        const col=radius<.26?core:(roll('h2')<.07?'#f0a4bc':arm);
+        const grain=.35+1.25*roll('grain')**4;
+        disc(ctx,px,py,grain,col);
+      }
     }
+    ctx.restore();
+  }
+  // Faint deep-field background galaxy specks for subtle intergalactic depth.
+  for(let i=0;i<36;i++){
+    const roll=tag=>F.random('deep-field/'+i+'/'+tag);
+    const gx=roll('x')*layer.width,gy=roll('y')*layer.height;
+    const gs=2.5+roll('s')**2*6.5;
+    ctx.save();
+    ctx.translate(gx,gy);
+    ctx.rotate(roll('t')*Math.PI);
+    ctx.scale(1,.32+roll('a')*.55);
+    const col=roll('c')<.45?'#f2d6b8':'#b2c8ee';
+    ctx.globalAlpha=.18+roll('o')*.32;
+    glow(ctx,0,0,gs,col+'55');
+    disc(ctx,0,0,gs*.22,col);
     ctx.restore();
   }
   atlasGalaxyBackdrop=layer;
