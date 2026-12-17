@@ -2794,10 +2794,10 @@ const ShipCombat = (() => {
     }
     if (groups.length < 2) { measure(rock); shardUp(rock); return [rock]; }
     groups.sort((a, b) => b.reduce((s, c) => s + c.hp, 0) - a.reduce((s, c) => s + c.hp, 0));
-    const made = [rock], cx = rock.x, cy = rock.y;
-    rock.chunks = groups[0];
+    const made = [rock], cx = rock.x, cy = rock.y, kin = rock.kin && g.t < rock.kinT ? rock.kin : {};
+    rock.chunks = groups[0]; rock.kin = kin; rock.kinT = Math.max(rock.kinT || 0, g.t + 2.5);
     for (const list of groups.slice(1)) {
-      const piece = { ...rock, chunks: list, nest: 0, flash: 0, oreAcc: 0 };
+      const piece = { ...rock, chunks: list, nest: 0, flash: 0, oreAcc: 0, nid: 0, stuck: null, stuckWas: null };
       g.rocks.push(piece); made.push(piece);
       shardUp(piece);
     }
@@ -2844,10 +2844,10 @@ const ShipCombat = (() => {
       seeds.forEach((s, i) => { const d = Math.hypot(s.x - ch.x, s.y - ch.y); if (d < bd) { bd = d; k = i; } });
       parts[k].push(ch);
     }
-    const made = [];
+    const made = [], kin = {};
     remove(rock);
     for (const list of parts.filter(l => l.length)) {
-      const piece = { ...rock, chunks: list, gone: false, flash: 1, oreAcc: 0, nest: 0 };
+      const piece = { ...rock, chunks: list, gone: false, flash: 1, oreAcc: 0, nest: 0, nid: 0, stuck: null, stuckWas: null, kin, kinT: g.t + 2.5 };
       g.rocks.push(piece);
       recenter(piece);
       const a = Math.atan2(piece.y - y, piece.x - x), v = rand(60, 140);
@@ -3244,7 +3244,7 @@ const ShipCombat = (() => {
   function rockMass(r) { return Math.max(30, r.area || r.r * r.r) * (r.density || 1); }
   function rockContact(a, b) {
     const ca = Math.cos(a.a), sa = Math.sin(a.a), cb = Math.cos(b.a), sb = Math.sin(b.a);
-    let best = null;
+    let best = null, sx = 0, sy = 0;
     for (const q of b.chunks) {
       const qr = chunkR(q), wx = b.x + q.x * cb - q.y * sb, wy = b.y + q.x * sb + q.y * cb, ex = wx - a.x, ey = wy - a.y;
       if (ex * ex + ey * ey > (a.r + qr) ** 2) continue;
@@ -3253,11 +3253,18 @@ const ShipCombat = (() => {
         const dx = lx - p.x, dy = ly - p.y, rr = (chunkR(p) + qr) * .82, d2 = dx * dx + dy * dy;
         if (d2 >= rr * rr) continue;
         const d = Math.sqrt(d2) || .01, pen = rr - d;
+        sx += dx / d * pen; sy += dy / d * pen;
         if (!best || pen > best.pen) best = { pen, ux: dx / d, uy: dy / d, px: p.x + dx / d * chunkR(p) * .82, py: p.y + dy / d * chunkR(p) * .82 };
       }
     }
     if (!best) return null;
-    return { pen: best.pen, nx: best.ux * ca - best.uy * sa, ny: best.ux * sa + best.uy * ca, cx: a.x + best.px * ca - best.py * sa, cy: a.y + best.px * sa + best.py * ca };
+    // One deep pair alone can point anywhere once lumpy rocks interlock, so push along the sum of every overlap. When
+    // that cancels out or points back into the other rock, part them along the line between their centres.
+    const s = Math.hypot(sx, sy);
+    let nx = s ? (sx * ca - sy * sa) / s : 0, ny = s ? (sx * sa + sy * ca) / s : 0;
+    const bx = b.x - a.x, by = b.y - a.y, bd = Math.hypot(bx, by);
+    if (s < best.pen * .35 || nx * bx + ny * by < 0) { nx = bd ? bx / bd : 1; ny = bd ? by / bd : 0; }
+    return { pen: best.pen, nx, ny, cx: a.x + best.px * ca - best.py * sa, cy: a.y + best.px * sa + best.py * ca };
   }
   function rockCollisions(dt) {
     if (guest()) return;
@@ -3267,31 +3274,42 @@ const ShipCombat = (() => {
       const k = Math.floor(r.x / ROCK_CELL) + ',' + Math.floor(r.y / ROCK_CELL);
       (grid.get(k) || grid.set(k, []).get(k)).push(r); r.cidx = list.length; list.push(r);
     }
+    for (const r of list) { r.stuckWas = r.stuck; r.stuck = null; }
     for (const a of list) {
       const gx = Math.floor(a.x / ROCK_CELL), gy = Math.floor(a.y / ROCK_CELL);
       for (let ox = -1; ox <= 1; ox++) for (let oy = -1; oy <= 1; oy++) for (const b of grid.get((gx + ox) + ',' + (gy + oy)) || []) {
         if (b.cidx <= a.cidx || a.gone || b.gone) continue;
+        // Pieces of one break start out interlocked: let them drift apart before they can collide.
+        if (a.kin && a.kin === b.kin && g.t < a.kinT) continue;
         const dx = b.x - a.x, dy = b.y - a.y, reach = a.r + b.r;
         if (Math.abs(dx) > reach || Math.abs(dy) > reach || dx * dx + dy * dy > reach * reach) continue;
         const c = a.chunks.length <= b.chunks.length ? rockContact(b, a) : rockContact(a, b);
         if (!c) continue;
         // rockContact(x, y) points from x to y; make the normal point from a to b.
         if (a.chunks.length <= b.chunks.length) { c.nx = -c.nx; c.ny = -c.ny; }
+        // Rocks still overlapping after a moment are wedged: part them along the line between their centres.
+        c.stuck = (a.stuckWas?.get(b) || b.stuckWas?.get(a) || 0) + dt;
+        (a.stuck ||= new Map()).set(b, c.stuck);
+        if (c.stuck > .4) {
+          const bx = b.x - a.x, by = b.y - a.y, bd = Math.hypot(bx, by);
+          c.nx = bd ? bx / bd : 1; c.ny = bd ? by / bd : 0;
+        }
         bounceRocks(a, b, c, dt);
       }
     }
   }
   function bounceRocks(a, b, c, dt) {
     const ia = 1 / rockMass(a), ib = 1 / rockMass(b), share = ia + ib, { nx, ny } = c;
-    // Ease overlapping rock apart rather than snapping it.
-    const corr = Math.min(c.pen, 60 * dt + c.pen * .25);
+    // Ease overlapping rock apart rather than snapping it; wedged rock is pushed harder and stops turning into the other.
+    const wedged = c.stuck > .4, corr = Math.min(c.pen, (wedged ? 160 : 60) * dt + c.pen * (wedged ? .4 : .25));
+    if (wedged) for (const r of [a, b]) r.va *= Math.max(0, 1 - dt * 4);
     a.x -= nx * corr * ia / share; a.y -= ny * corr * ia / share; b.x += nx * corr * ib / share; b.y += ny * corr * ib / share;
     const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
     if (vn >= 0) return;
     const meteor = a.meteor || b.meteor, e = a.meteor && b.meteor ? .85 : meteor ? .6 : .45, j = -(1 + e) * vn / share;
     a.vx -= j * nx * ia; a.vy -= j * ny * ia; b.vx += j * nx * ib; b.vy += j * ny * ib;
     // An off-centre knock sets them turning.
-    const spin = (r, k, sign) => { const rx = c.cx - r.x, ry = c.cy - r.y; r.va = clamp(r.va + sign * (rx * ny - ry * nx) * j * k / (r.r * r.r * .5 + 1), -1.4, 1.4); };
+    const spin = (r, k, sign) => { if (wedged) return; const rx = c.cx - r.x, ry = c.cy - r.y; r.va = clamp(r.va + sign * (rx * ny - ry * nx) * j * k / (r.r * r.r * .5 + 1), -1.4, 1.4); };
     spin(a, ia, -1); spin(b, ib, 1);
     const hit = -vn;
     if (meteor && hit > 120) {
