@@ -4060,3 +4060,10 @@ html[data-cockpit=claude] {
 .crew-badge{font:700 .62rem system-ui,sans-serif;padding:.05rem .35rem;border-radius:999px;background:#ffd38a22;color:#ffd38a;border:1px solid #ffd38a66;vertical-align:middle}
 .crew-actions{display:flex;flex-wrap:wrap;gap:.3rem;margin-top:.4rem}
 .crew-actions button{font-size:.75rem;padding:.2rem .5rem}
+/* Injured crew and the wanted board */
+.crew-card.hurt .crew-face{filter:grayscale(.6) brightness(.8);box-shadow:inset 0 0 0 2px #ff5a5a}
+.crew-hurt{font-weight:600}
+.crew-card.wanted .crew-face{filter:sepia(.35) contrast(1.15)}
+.crew-card.wanted.claimed{opacity:.55}
+.crew-card.wanted.claimed .crew-face{filter:grayscale(1)}
+.ship-combat .sc-wanted{display:inline-block;margin-left:.3rem;padding:.05rem .4rem;border-radius:4px;background:#ff5a3a22;border:1px solid #ff7a5c;color:#ff9a7a;font:700 .68rem ui-monospace,monospace;letter-spacing:.06em}

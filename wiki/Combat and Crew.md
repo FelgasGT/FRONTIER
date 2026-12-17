@@ -11,11 +11,42 @@ Warnings flash under the enemy panel:
 
 Each enemy kill plays a sting. The last kill of a fight plays out in slow motion.
 
+### Impacts
+
+What a hit looks like and sounds like depends on the weapon and on what it lands on.
+
+| Weapon | Shield | Plating or hull |
+| --- | --- | --- |
+| Energy | A ripple runs along the bubble from the hit | Molten splash and glowing drips, with a sizzle; smoke once it reaches the hull |
+| Kinetic | The slug skips off the bubble with a whine | Sparks and chips of plating; glancing rounds ricochet (see below) |
+| Disruption | Arcs race over the whole bubble | Arcs crawl over the hull with an electric crackle |
+| Missile | A shock ring across the bubble | Sparks, debris and the explosion |
+
+**Ricochets:** a kinetic round that meets plating at a shallow angle skips off it and does only 45% of its damage. The angle it needs to bite depends on the plating: within 72° of square-on for light plating, 66° for standard and 60° for heavy. Hit plating head-on, or go for the bare hull once a side is stripped. Rams, collisions and beams never ricochet.
+
 ## Pirate patrols
 
 A patrol sometimes flies with a wingman. This happens more often when you have a mercenary on your wing.
 
 Once you destroy one pirate, the rest weigh up the fight. If they are clearly outmatched, they break off and run. A pirate that gets about 1,500 m clear of every ship on your side jumps away. If the whole patrol escapes, the fight counts as a victory ("Pirates routed").
+
+## Wanted captains
+
+Every port's **Bounties** tab lists three wanted pirate captains. The list changes every week. Each captain haunts one region: Main Bubble, Core & Inner Reach, Fringes or Deep Dark.
+
+| Region | Flagship | Bounty |
+| --- | --- | --- |
+| Main Bubble, Core & Inner Reach | Vanguard raider | 600–900 Mr |
+| Fringes | Hammerhead corvette | 1,000–1,500 Mr |
+| Deep Dark | Bastion marauder | 1,800–2,600 Mr |
+
+A pirate patrol you engage in a captain's region has a 30% chance to be theirs. The captain flies a tougher flagship (45% more hull, 30% more shield, 15% more firepower) with an escort, and a red WANTED tag shows their bounty.
+
+- **Kill the captain** to claim the bounty (raised by a quartermaster) and the contents of their hold: alloy, crystal and exotics.
+- A captain whose flagship drops below 30% hull **runs** for the jump point. Catch them before they get 1,500 m clear.
+- A captain who **escapes**, or whom you **pay off, threaten or ignore**, holds a grudge. Each grudge raises their bounty by 25% (up to 4 grudges) and adds 20% to the chance that they come for you (up to 3 grudges).
+
+You can claim each captain once.
 
 ## Hails
 
@@ -48,5 +79,16 @@ Crew learn alongside you. Each member takes 60% of the career XP you earn on the
 | Quartermaster | Trade | +6% bounties, pirates ask 5% less |
 
 A mercenary flies their own ship as a wingman in pirate fights and on solo mining runs. Their guns and hull grow with each level. If their ship is destroyed, it is under repair for 8 hours.
+
+### Injuries
+
+A hard beating can hurt the crew. After a fight in which you lose more than 35% of your hull, each crew member may be injured; the chance rises with the damage, up to 50% on an emergency jump.
+
+- **Light injury:** bonus halved and XP halved, for 5–10 hours.
+- **Serious injury** (heavy damage or an emergency jump): off duty, with no bonus and no XP, for 16–24 hours.
+- A fit engineer aboard cuts everyone else's healing time by 30%.
+- Dock at any port and use the **Infirmary** button on the member's card to heal them at once. It costs 7 Mr per hour left for a light injury and 14 Mr per hour for a serious one (minimum 20 Mr).
+
+Mercenaries are never injured; their ship goes in for repairs instead.
 
 Everyone has a stand-in portrait and a nickname. Rename them from **Profile → Crew**. A crew member who has served 5 days and reached level 2 can be signed to your clan, which halves their wage.

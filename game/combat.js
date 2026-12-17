@@ -465,6 +465,26 @@ const ShipCombat = (() => {
         hiss(v, 'white', 'bandpass', 1800, 700, 1.5, t, .12, .35);
         if (o.own) osc(lowpass(v, 320), 'sawtooth', 62, 48, t + .06, .7, .25, .1);
       } },
+      // A round skipping off plating or a shield: a bright ping that whines away.
+      ricochet: { gain: 1.6, gap: .05, dur: .5, level: (k, own) => (own ? 1 : .7) * clamp(k, .4, 1.2), make(v, t) {
+        const p = jitter() * (.9 + Math.random() * .25);
+        osc(v, 'sine', 3400 * p, 1250 * p, t, .38, .14, .002);
+        osc(v, 'triangle', 5200 * p, 2500 * p, t, .16, .05, .002);
+        hiss(v, 'white', 'bandpass', 4200 * p, 2200, 6, t, .05, .4);
+        for (const [f, d, a] of [[2870, .2, .05], [4130, .14, .03]]) osc(v, 'sine', f * p, f * p * .98, t, d, a);
+      } },
+      // An energy bolt on metal: a spit of white noise frying away.
+      sizzle: { gain: 1.4, gap: .05, dur: .6, level: (k, own) => (own ? 1 : .65) * clamp(k, .4, 1.2), make(v, t) {
+        hiss(v, 'white', 'highpass', 5200, 2600, .7, t, .45, .3, .004);
+        for (let i = 0; i < 7; i++) hiss(v, 'white', 'bandpass', 2500 + Math.random() * 4000, 3000, 5, t + Math.random() * .4, .015, .25);
+        osc(v, 'sine', 240, 120, t, .12, .12);
+      } },
+      // Disruption crackle: a burst of electric snaps over a buzzing hum.
+      zap: { gain: 1.5, gap: .06, dur: .5, level: (k, own) => (own ? 1 : .7) * clamp(k, .4, 1.2), make(v, t) {
+        osc(lowpass(v, 2400), 'sawtooth', 120, 95, t, .35, .12, .005);
+        osc(lowpass(v, 2400), 'square', 180, 150, t, .3, .05, .005);
+        for (let i = 0; i < 9; i++) hiss(v, 'white', 'highpass', 3000, 3000, .7, t + Math.random() * .35, .01 + Math.random() * .015, .3 + Math.random() * .2);
+      } },
       // Two hulls ramming.
       crunch: { gap: .1, dur: .9, wet: .4, make(v, t) {
         const gr = grit(v, 4);
@@ -1060,9 +1080,22 @@ const ShipCombat = (() => {
     const real = !options.practice && !options.net && !party && !arena;
     // A patrol sometimes flies with a wingman, and more often when it sees a mercenary riding escort.
     const wingman = real && !mining ? C?.merc(st) : null;
+    const captain = real && kind === 'Pirate' && !options.ambush && !st.battle?.raid && hostiles.length === 1 ? options.captain : null;
+    if (captain) {
+      const cls = ENEMY_CLASSES.Pirate.find(c => c.id === captain.cls), old = hostiles[0];
+      const lead = cls ? enemyCraft('Pirate', cls) : old;
+      lead.x = old.x; lead.y = old.y;
+      const name = captain.first + ' “' + captain.nick + '” ' + captain.last;
+      lead.hullMax = lead.hull = Math.round(lead.hullMax * 1.45);
+      if (lead.shield) { lead.shield.max *= 1.3; lead.shield.hp = lead.shield.max; }
+      for (const w of lead.weapons) w.power *= 1.15;
+      Object.assign(lead, { captain, name: name + ' · ' + (cls?.name || lead.name), tag: name,
+        intro: 'WANTED: ' + name + ', flying a ' + (cls?.name || 'flagship').toLowerCase() + '. ' + captain.crime + ' Bounty ' + captain.reward + ' Mr.' });
+      hostiles[0] = lead; g.enemy = lead; g.captainId = captain.id;
+    }
     if (real && kind === 'Pirate' && !options.ambush && !st.battle?.raid && hostiles.length === 1) {
       const roll = options.practice ? Math.random() : F0.random(st.seed + '/' + st.location + '/' + (st.victories?.length || 0) + '/wing');
-      if (roll < (wingman ? .55 : .28)) {
+      if (captain || roll < (wingman ? .55 : .28)) {
         const lead = hostiles[0], lighter = ENEMY_CLASSES.Pirate.filter(c => c.hp <= (ENEMY_CLASSES.Pirate.find(x => x.id === lead.cls)?.hp || 3));
         const extra = enemyCraft('Pirate', pickClass('Pirate', st, options.practice, 'wing', lighter.length ? lighter : null, -1));
         extra.x = lead.x + (Math.random() < .5 ? -1 : 1) * 280; extra.y = lead.y - 90;
@@ -1307,10 +1340,10 @@ const ShipCombat = (() => {
     const hl = g.hail, e = g.enemy, panel = g.dom.panel, C = globalThis.FrontierCrew;
     Sound.play('hail', { own: true });
     const face = hl.captain && C ? '<img class="sc-hail-face" alt="" src="' + C.portrait(hl.captain, 84) + '">' : '';
-    const who = (hl.captain ? '<b>' + esc(hl.captain.first + ' “' + hl.captain.nick + '” ' + hl.captain.last) + '</b><br>' : '') + '<small>' + esc(e?.name || 'Pirate patrol') +
+    const who = (hl.captain ? '<b>' + esc(hl.captain.first + ' “' + hl.captain.nick + '” ' + hl.captain.last) + '</b>' + (hl.wanted ? ' <span class="sc-wanted">WANTED · ' + esc(hl.wanted) + ' Mr</span>' : '') + '<br>' : '') + '<small>' + esc(e?.name || 'Pirate patrol') +
       (g.hostiles.length > 1 ? ' and ' + (g.hostiles.length - 1) + ' more' : '') + '</small>';
     const ask = hl.stage === 'haggled' ? hl.low : hl.demand;
-    const line = hl.stage === 'haggled' ? 'Fine. Half, and we never saw each other. Last offer.' : HAIL_OPENERS[(hl.opener || 0) % HAIL_OPENERS.length];
+    const line = hl.stage === 'haggled' ? 'Fine. Half, and we never saw each other. Last offer.' : hl.line || HAIL_OPENERS[(hl.opener || 0) % HAIL_OPENERS.length];
     panel.className = 'sc-panel sc-hail';
     panel.innerHTML = '<div class="sc-hail-head">' + face + '<div><p class="sc-hail-tag">◉ INCOMING TRANSMISSION</p>' + who + '</div></div>' +
       '<p class="sc-hail-line">“' + esc(line) + '”</p>' +
@@ -1573,6 +1606,7 @@ const ShipCombat = (() => {
       g.lastOut = 'kill';
       if (g.arena && h.lastBy?.score) h.lastBy.score.kills++;
       killFx(h);
+      if (h.captain) { g.captainOut = 'killed'; label(h.x, h.y - h.L * .4 - 26, 'BOUNTY CLAIMED', '#7dffb0'); say(h.tag + ' is dead. The bounty is yours.'); }
       wreck(h, h.kind === 'Fauna' && g.hostiles.length > 3 ? .6 : 1);
       const left = g.hostiles.filter(x => x.hull > 0).length;
       if (left || g.mining || g.arena) { boom(h.x, h.y, clamp(h.L / 220, .25, 1.6)); g.kills = (g.kills || 0) + 1; if (g.arena) arenaTally(); if (h.kind === 'Pirate' && g.mining) { g.raidKills = (g.raidKills || 0) + 1; say(left ? 'Raider down. One more out there.' : 'Raiders destroyed. The ring is quiet again.'); } if (h.fauna === 'gnawer') say(left ? left + (left === 1 ? ' gnawer' : ' gnawers') + ' left.' : 'Swarm cleared.'); }
@@ -1580,7 +1614,7 @@ const ShipCombat = (() => {
     // A pirate that got clear of every pilot has jumped away.
     for (const h of g.hostiles) if (h.fleeing && h.hull > 0 && !h.fled) {
       const near = nearestPilot(h.x, h.y);
-      if (!near || Math.hypot(near.x - h.x, near.y - h.y) > 1500) { h.fled = true; h.hull = 0; g.lastOut = 'fled'; g.fled = (g.fled || 0) + 1; say(h.name + ' jumped away.'); Sound.tone(300, 1400, .5, 'sawtooth', .05); }
+      if (!near || Math.hypot(near.x - h.x, near.y - h.y) > 1500) { h.fled = true; h.hull = 0; g.lastOut = 'fled'; g.fled = (g.fled || 0) + 1; say(h.captain ? h.tag + ' escaped. The bounty on them will grow.' : h.name + ' jumped away.'); if (h.captain) g.captainOut = 'fled'; Sound.tone(300, 1400, .5, 'sawtooth', .05); }
     }
     for (const a of allies) if (a.hull <= 0 && !a.gone) {
       a.gone = true; g.mercDown = true;
@@ -1704,7 +1738,14 @@ const ShipCombat = (() => {
   }
   // Pirates who have lost a ship weigh up the fight; a side that is clearly losing breaks off and runs for it.
   const RUN_LINES = ['Fall back! Fall back!', 'This one bites. Burn for the jump point!', 'Cut your losses, we\'re out!', 'Not worth it. Scatter!', 'Abort, abort! Break off!'];
+  const CAPTAIN_RUN = ['You haven\'t seen the last of me!', 'Not today. Not like this!', 'Burn everything to the drive. We\'re leaving!', 'I\'ll remember your transponder, pilot.'];
   function fleeStep(e, p, dt) {
+    if (!e.fleeing && e.captain && e.hull < e.hullMax * .3 && !g.arena && !g.party) {
+      e.fleeing = true;
+      say(e.tag + ': "' + CAPTAIN_RUN[Math.floor(Math.random() * CAPTAIN_RUN.length)] + '" The captain is running. Catch them before they jump!');
+      Sound.play('radio', { own: true });
+      label(e.x, e.y - e.L * .5, 'CAPTAIN RUNNING', '#ff7a5c');
+    }
     if (!e.fleeing) {
       if (!(g.kills >= 1) || g.arena || g.party || e.kind !== 'Pirate') return false;
       if ((e.moraleT = (e.moraleT ?? 1.2) - dt) > 0) return false;
@@ -2055,7 +2096,7 @@ const ShipCombat = (() => {
         const a = dir + rand(-gun.spread, gun.spread);
         g.shots.push({ owner: c.side, from: c, wi: c.weapons.indexOf(w), x: muzzle.x, y: muzzle.y, vx: Math.cos(a) * gun.speed + c.vx, vy: Math.sin(a) * gun.speed + c.vy,
           life, damage, knock, type: w.type, color: gun.color, width: gun.width, length: gun.length, glob: gun.glob, burst: gun.burst,
-          mining: w.mining, yieldBonus: w.miningYield, seismic: gun.seismic });
+          mining: w.mining, yieldBonus: w.miningYield, seismic: gun.seismic, ram: gun.ram });
       }
       // Fixed kinetic guns kick back through the hull; a light frame feels every rail slug.
       if (w.fixed && w.type === 'Kinetic' && !gun.ram) shove(c, damage * (gun.pellets || 1) * KNOCK.Kinetic * .35, -Math.cos(dir), -Math.sin(dir));
@@ -2191,7 +2232,7 @@ const ShipCombat = (() => {
           // A guest's shot shown on the host: the guest reports its own hits, so this one only stops where it lands.
           if (s.ghost) { if (shieldCovers(t, s.x, s.y) || insideHull(t, s.x, s.y)) { hit = true; struck = t; break; } continue; }
           if (s.burst || s.seismic) { if (shieldCovers(t, s.x, s.y) || insideHull(t, s.x, s.y)) { hit = true; struck = t; break; } continue; }
-          if (strike(t, s.damage, s.type, s.x, s.y, s.vx, s.vy, s.from)) { hit = true; struck = t; shove(t, s.damage * (s.knock || 0), s.vx, s.vy); break; }
+          if (strike(t, s.damage, s.type, s.x, s.y, s.vx, s.vy, s.from, s)) { hit = true; struck = t; shove(t, s.damage * (s.knock || 0), s.vx, s.vy); break; }
         }
         if (!hit && g.props.length && propAt(s.x, s.y)) { hit = true; if (!s.burst && !s.seismic) spark(s.x, s.y, '#ffd9a0', 4, -s.vx, -s.vy); break; }
         if (!hit && g.rocks.length && (rock = rockAt(s.x, s.y))) {
@@ -2237,7 +2278,7 @@ const ShipCombat = (() => {
     g.missiles = out;
   }
   // Applies a hit at (x,y) if it touches the craft. Shield first, then that side's plating, then the hull.
-  function strike(c, amount, type, x, y, vx, vy, by) {
+  function strike(c, amount, type, x, y, vx, vy, by, shot = null) {
     const shielded = shieldCovers(c, x, y);
     if (!shielded && !insideHull(c, x, y)) return false;
     if (by && by !== c) c.lastBy = by;
@@ -2247,7 +2288,7 @@ const ShipCombat = (() => {
     if (shielded) {
       const s = c.shield, cost = raw * T.shield;
       s.flash = 1; s.lastHit = g.t;
-      spark(x, y, shieldHex(c.shield), 4, vx, vy);
+      impactFx(c, x, y, vx, vy, type, 'shield', cost / 14);
       if (s.hp >= cost) {
         s.hp -= cost; if (mine) g.absorbed += raw;
         float(x, y, cost, shieldHex(c.shield));
@@ -2265,11 +2306,14 @@ const ShipCombat = (() => {
     const facing = facingOf(c, x, y), plate = c.armor[facing];
     plate.flash = 1;
     if (plate.hp > 0) {
+      // A kinetic round that meets plating at a shallow angle skips off it and keeps less than half its punch.
+      const deflect = Boolean(shot) && type === 'Kinetic' && !shot.ram && glancing(c, x, y, vx, vy, plate.mult);
+      if (deflect) raw *= RICOCHET;
       const cost = raw * T.armor * plate.mult;
       if (plate.hp >= cost) {
         plate.hp -= cost;
-        float(x, y, cost, '#ffc46b');
-        spark(x, y, '#ffd28a', 5, vx, vy);
+        float(x, y, cost, deflect ? '#d8c9a8' : '#ffc46b');
+        impactFx(c, x, y, vx, vy, type, deflect ? 'deflect' : 'armor', cost / 14);
         if (plate.hp <= 0.01 || plate.hp < plate.max * .02) plate.hp = 0;
         if (plate.hp === 0 && !c.quiet) say(FACING_NAMES[facing] + ' plating stripped on ' + (player ? 'your ship' : c.name) + '.', player ? c : undefined);
         sfx('armor', x, y, 1, c);
@@ -2283,7 +2327,7 @@ const ShipCombat = (() => {
     const loss = raw * T.hull;
     c.hull -= loss;
     float(x, y, loss, '#ff6a52');
-    spark(x, y, '#ff8a4a', 8 + Math.min(18, loss), vx, vy);
+    impactFx(c, x, y, vx, vy, type, 'hull', loss / 10);
     c.hitFlash = 1;
     // How hard that was, against the size of the hull it hit.
     const heavy = loss / Math.max(1, c.hullMax);
@@ -3527,6 +3571,98 @@ const ShipCombat = (() => {
       g.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(.15, .4), max: .4, r: rand(.8, 2), color, glow: true, drag: 3 });
     }
   }
+  // ---------- Impacts ----------
+  // What a hit looks like depends on the gun and on what it lands on. Shields ripple, ring or crackle, and kinetic
+  // rounds skip off them; plating sparks, scorches or turns a glancing round away; bare hull tears, melts or burns.
+  const RICOCHET = .45;
+  // The outward direction of the surface at a point: the bubble's radius, or the hull ellipse's normal.
+  function surfaceNormal(c, x, y, shield) {
+    if (shield) { const dx = x - c.x, dy = y - c.y, d = Math.hypot(dx, dy) || 1; return { x: dx / d, y: dy / d }; }
+    const p = local(c, x, y), a = c.L / 2, b = hitWidth(c) / 2, nf = p.f / (a * a), ns = p.s / (b * b);
+    const ca = Math.cos(c.a), sa = Math.sin(c.a), nx = nf * ca - ns * sa, ny = nf * sa + ns * ca, d = Math.hypot(nx, ny) || 1;
+    return { x: nx / d, y: ny / d };
+  }
+  // Whether a round comes in too flat to bite: past 72° from square on light plating, 66° on standard, 60° on heavy.
+  function glancing(c, x, y, vx, vy, mult = 1) {
+    const sp = Math.hypot(vx, vy);
+    if (!sp) return false;
+    const n = surfaceNormal(c, x, y), into = -(vx * n.x + vy * n.y) / sp;
+    return into < Math.cos((mult >= 1 ? 72 : mult > .8 ? 66 : 60) * Math.PI / 180);
+  }
+  // Electric arcs crawling over a ship (or its shield) for a moment.
+  function zap(c, color, dur, shield = false) { c.zap = { until: g.t + dur, dur, color, shield }; }
+  function impactFx(c, x, y, vx, vy, type, where, k = 1) {
+    if (!g || !c) return;
+    if (g.net?.host) g.net.ev.push(['i', c.nid || 0, r1(x), r1(y), r1(vx), r1(vy), type, where, r3(k), g.netSrc || 0]);
+    // Beams and pellets land many times a second; the effects come at most every few frames per ship.
+    if (where !== 'deflect' && g.t - (c.fxGate ?? -9) < .03) return;
+    c.fxGate = g.t;
+    if (g.lowFx && Math.random() < .4) return;
+    const P = g.particles, sp = Math.hypot(vx, vy) || 1, dx = vx / sp, dy = vy / sp, s = clamp(k, .5, 2.2);
+    const n = surfaceNormal(c, x, y, where === 'shield'), cvx = c.vx || 0, cvy = c.vy || 0;
+    const fan = (count, ax, ay, spread, v0, v1, base) => {
+      const at = Math.atan2(ay, ax);
+      for (let i = 0; i < count; i++) {
+        const a = at + rand(-spread, spread), v = rand(v0, v1), life = rand(base.life * .5, base.life);
+        P.push({ ...base, x, y, vx: cvx + Math.cos(a) * v, vy: cvy + Math.sin(a) * v, life, max: base.life });
+      }
+    };
+    const flash = (r, color = '#ffffff', life = .14) => P.push({ x, y, vx: cvx, vy: cvy, life, max: life, r, color, glow: true, drag: 0 });
+    // The round's path mirrored about the surface: where a skipping round goes.
+    const dot = dx * n.x + dy * n.y, rx = dx - 2 * dot * n.x, ry = dy - 2 * dot * n.y;
+    if (where === 'shield') {
+      const sh = c.shield;
+      if (sh) { (sh.ripples ||= []).push({ a: Math.atan2(y - c.y, x - c.x), t: g.t, type, k: s }); if (sh.ripples.length > 6) sh.ripples.shift(); }
+      const col = sh ? shieldHex(sh) : '#b484ff';
+      if (type === 'Kinetic') {
+        // The slug skips off the bubble and whines away.
+        P.push({ x, y, vx: cvx + rx * 640, vy: cvy + ry * 640, life: .3, max: .3, r: 1.8, color: '#ffe7b0', glow: true, streak: 20, drag: .6 });
+        fan(5, rx, ry, .4, 160, 380, { r: 1.1, color: '#fff3d6', glow: true, streak: 7, drag: 3, life: .25 });
+        sfx('ricochet', x, y, .6, c);
+      } else if (type === 'Disruption') {
+        // Disruption tears at the field: arcs race over the whole bubble.
+        zap(c, '#d2b8ff', .35, true);
+        fan(6, n.x, n.y, 1.4, 40, 150, { r: 1.4, color: '#e6d6ff', glow: true, drag: 4, life: .35 });
+        sfx('zap', x, y, .8, c);
+      } else if (type === 'Missile') {
+        P.push({ x, y, vx: cvx, vy: cvy, life: .45, max: .45, r: 6, ring: 70 * s, color: col, glow: true, drag: 0 });
+      } else fan(7, n.x, n.y, 1.3, 30, 130, { r: 1.6, color: col, glow: true, drag: 3.5, life: .45 });
+      flash(6 * s);
+      return;
+    }
+    if (where === 'deflect') {
+      // A glancing round: a bright ping and the slug tumbling off at the mirrored angle.
+      P.push({ x, y, vx: cvx + rx * 760, vy: cvy + ry * 760, life: .32, max: .32, r: 2, color: '#ffe2a0', glow: true, streak: 24, drag: .6 });
+      fan(8, rx, ry, .5, 180, 440, { r: 1.2, color: '#fff6dc', glow: true, streak: 7, drag: 3, life: .22 });
+      flash(7);
+      sfx('ricochet', x, y, 1, c);
+      return;
+    }
+    const hull = where === 'hull';
+    if (type === 'Energy') {
+      // Molten metal: a white-hot splash, glowing drips and, through to the hull, a curl of smoke.
+      fan(hull ? 9 : 6, n.x, n.y, 1.1, 40, 160, { r: 1.7, color: '#ffcf6e', glow: true, drag: 2.2, life: .9 });
+      flash(hull ? 8 * s : 5 * s, '#fff2c0', .3);
+      if (hull) P.push({ x, y, vx: cvx + n.x * 24, vy: cvy + n.y * 24, life: 1.3, max: 1.3, r: 5 * s, color: '#4c4642', smoke: true, drag: .8 });
+      sfx('sizzle', x, y, hull ? 1 : .7, c);
+    } else if (type === 'Disruption') {
+      // Charge dumping into the frame: arcs over the hull and a spit of sparks.
+      zap(c, '#c9a8ff', hull ? .6 : .4);
+      fan(5, n.x, n.y, 1.5, 60, 200, { r: 1.2, color: '#eadcff', glow: true, streak: 5, drag: 3.5, life: .3 });
+      flash(5 * s, '#e9ddff');
+      sfx('zap', x, y, 1, c);
+    } else if (type === 'Acid') {
+      fan(6, n.x, n.y, 1.2, 15, 70, { r: 2, color: '#a6ff6a', glow: true, drag: 2, life: .8 });
+      P.push({ x, y, vx: cvx + n.x * 12, vy: cvy + n.y * 12, life: 1.4, max: 1.4, r: 6, color: '#5d7a3a', smoke: true, drag: .8 });
+      sfx('sizzle', x, y, .8, c);
+    } else {
+      // Kinetic, missiles and jaws: hot sparks spray off, and chips of plating or hull tumble away.
+      fan(hull ? 12 : 8, n.x, n.y, .9, 140, 440, { r: 1.2, color: '#ffd28a', glow: true, streak: 6, drag: 3, life: .3 });
+      fan(Math.round((hull ? 5 : 3) * s), n.x, n.y, 1.1, 40, 170, { r: rand(1.8, 3.4), color: hull ? '#6d6862' : '#9a958d', chip: true, drag: 1, life: 1.1 });
+      flash(hull ? 7 * s : 5 * s, '#fff0c8');
+      if (hull && s > 1.2) P.push({ x, y, vx: cvx + n.x * 30, vy: cvy + n.y * 30, life: 1.2, max: 1.2, r: 6 * s, color: '#4a4440', smoke: true, drag: .8 });
+    }
+  }
   function boom(x, y, size = 1) {
     if (g?.net?.host) g.net.ev.push(['b', r1(x), r1(y), r3(size)]);
     for (let i = 0; i < 26 * size; i++) {
@@ -3993,6 +4129,12 @@ const ShipCombat = (() => {
       ctx.fillStyle = '#0a1019cc'; ctx.fillRect(c.x - w / 2, y + 4 * px, w, 4 * px);
       ctx.fillStyle = '#ff6a52'; ctx.fillRect(c.x - w / 2, y + 4 * px, w * clamp(c.hull / c.hullMax, 0, 1), 4 * px);
     }
+    for (const c of g.hostiles) {
+      if (!c.captain || !(c.hull > 0)) continue;
+      const y = c.y - Math.max(c.L, widthOf(c)) * .62 - 10 * px, text = 'WANTED · ' + c.tag + ' · ' + c.captain.reward + ' Mr';
+      ctx.fillStyle = '#000a'; ctx.fillText(text, c.x + px, y + px);
+      ctx.fillStyle = c.fleeing ? '#ffb08a' : '#ff7a5c'; ctx.fillText(text, c.x, y);
+    }
   }
 
   // ---------- Crew and squadron fights ----------
@@ -4419,9 +4561,10 @@ const ShipCombat = (() => {
     if (!(amount > 0)) return;
     const type = gun.beam ? 'Energy' : w.type;
     g.netSrc = c.nid;
-    let spot = world(t, f, side), landed = strike(t, amount, type, spot.x, spot.y, vx, vy, c);
+    const round = gun.ram || gun.beam ? null : {};
+    let spot = world(t, f, side), landed = strike(t, amount, type, spot.x, spot.y, vx, vy, c, round);
     // The target sits a little differently on the host: a hit at the very edge is moved in towards its middle.
-    if (!landed) { spot = world(t, f * .5, side * .5); landed = strike(t, amount, type, spot.x, spot.y, vx, vy, c); }
+    if (!landed) { spot = world(t, f * .5, side * .5); landed = strike(t, amount, type, spot.x, spot.y, vx, vy, c, round); }
     g.netSrc = 0;
     if (!landed) return;
     if (!gun.beam && !gun.burst) shove(t, amount * (KNOCK[w.type] || 0) * (gun.ram ? 3.5 * heft : 1), vx, vy);
@@ -4456,12 +4599,12 @@ const ShipCombat = (() => {
     }
   }
   // What our own hit looks and sounds like straight away; the host's damage numbers follow.
-  function hitFx(t, x, y, vx, vy) {
-    if (shieldCovers(t, x, y)) { t.shield.flash = 1; spark(x, y, shieldHex(t.shield), 4, vx, vy); sfx('shield', x, y, 1, t); return; }
+  function hitFx(t, x, y, vx, vy, type = 'Energy') {
+    if (shieldCovers(t, x, y)) { t.shield.flash = 1; impactFx(t, x, y, vx, vy, type, 'shield'); sfx('shield', x, y, 1, t); return; }
     const plate = t.armor?.[facingOf(t, x, y)];
     if (plate) plate.flash = 1;
-    if (plate?.hp > 0) { spark(x, y, '#ffd28a', 5, vx, vy); sfx('armor', x, y, 1, t); }
-    else { spark(x, y, '#ff8a4a', 8, vx, vy); sfx('hull', x, y, 1, t); }
+    if (plate?.hp > 0) { impactFx(t, x, y, vx, vy, type, type === 'Kinetic' && glancing(t, x, y, vx, vy, plate.mult) ? 'deflect' : 'armor'); sfx('armor', x, y, 1, t); }
+    else { impactFx(t, x, y, vx, vy, type, 'hull'); sfx('hull', x, y, 1, t); }
   }
   // Shots on a guest's screen: our own fly and hit here; everyone else's come from the host and only move on.
   function guestShots(dt) {
@@ -4485,7 +4628,7 @@ const ShipCombat = (() => {
         continue;
       }
       if (cover) { spark(s.x, s.y, '#ffd9a0', 4, -s.vx, -s.vy); continue; }
-      if (hit) { hitReport(hit, s.wi, s.x, s.y, s.vx, s.vy, 1); hitFx(hit, s.x, s.y, s.vx, s.vy); continue; }
+      if (hit) { hitReport(hit, s.wi, s.x, s.y, s.vx, s.vy, 1); hitFx(hit, s.x, s.y, s.vx, s.vy, s.type); continue; }
       if (s.life > 0) out.push(s);
     }
     g.shots = out;
@@ -4562,6 +4705,7 @@ const ShipCombat = (() => {
       else if (e[0] === 's') { if (!e[7] || e[7] !== g.player.nid) spark(e[1], e[2], e[3], e[4], e[5], e[6]); }
       else if (e[0] === 'a') { if (!e[6] || e[6] !== g.player.nid) Sound.play(e[1], { x: e[2], y: e[3], k: e[4], own: e[5] > 0 && e[5] === g.player.nid }); }
       else if (e[0] === 'f') float(e[1], e[2], e[3], e[4]);
+      else if (e[0] === 'i') { if (!e[9] || e[9] !== g.player.nid) { const c = e[1] === g.player.nid ? g.player : net.crafts.get(e[1]); if (c) impactFx(c, e[2], e[3], e[4], e[5], e[6], e[7], e[8]); } }
       else if (e[0] === 'w') { const c = net.crafts.get(e[1]); if (c) wreck(c, e[2]); }
       else if (e[0] === 'j' && e[2] === g.player.nid) g.shake = Math.min(1.6, g.shake + e[1]);
       else if (e[0] === 'd' && g.mining) { dustCloud(e[1], e[2], 1); (g.waves ||= []).push({ x: e[1], y: e[2], t: 0 }); g.shake = Math.max(g.shake, .6); }
@@ -4666,7 +4810,7 @@ const ShipCombat = (() => {
       Sound.play('kill', { own: true, k: .6 });
     } else if (outcome === 'victory') {
       const swarm = g.hostiles.length > 1;
-      say(swarm ? (g.ambush ? 'The last pirate is breaking up. The ambush is broken.' : 'The swarm is broken.') : 'The ' + e.name.toLowerCase().replace(/^the /, '') + (e.kind === 'Alien' || e.kind === 'Fauna' ? ' is coming apart.' : ' is breaking up.'));
+      if (g.captainOut === 'killed') say(capShip().tag + ' is dead. The bounty is yours.'); else say(swarm ? (g.ambush ? 'The last pirate is breaking up. The ambush is broken.' : 'The swarm is broken.') : 'The ' + e.name.toLowerCase().replace(/^the /, '') + (e.kind === 'Alien' || e.kind === 'Fauna' ? ' is coming apart.' : ' is breaking up.'));
       Sound.play('victory', { own: true });
       for (let i = 0; i < (swarm ? 1 : 5); i++) setTimeout(() => g && boom(e.x + rand(-30, 30) * e.L / 200, e.y + rand(-30, 30) * e.L / 200, (1 + i * .2) * clamp(e.L / 220, .4, 2.2)), i * 260);
     }
@@ -4676,6 +4820,7 @@ const ShipCombat = (() => {
     }
     if (outcome === 'retreat') { say(g.spooling || g.spool >= 1 ? 'Jump drive engaged.' : g.mining && g.practice ? 'Mining run ended.' : g.practice ? 'Practice ended.' : 'Jump drive engaged.'); Sound.tone(80, 900, .8, 'sawtooth', .1); }
   }
+  const capShip = () => g.hostiles.find(h => h.captain) || { tag: 'The captain', captain: { reward: 0 } };
   const haulText = haul => Object.entries(haul).sort((a, b) => b[1] - a[1]).map(([mineral, n]) => n + ' × ' + mineral).join(', ');
   function showResult() {
     const p = g.player, hull = Math.ceil(Math.max(1, p.hull)) + '/' + p.hullMax, haul = haulText(g.haul);
@@ -4691,7 +4836,10 @@ const ShipCombat = (() => {
         retreat: ['Disengaged', 'You broke off. The pirates still hold the ' + g.ambush.what + '. Hull ' + hull + '.'],
       }[g.ended]
       : g.practice ? ['Practice over', g.kills ? (g.enemy?.kind === 'Dummy' ? 'Dummies destroyed: ' : 'Kills: ') + g.kills + '.' : 'Nothing is saved from the simulator.']
-      : g.talked ? [g.talked.title, g.talked.text]
+      : g.talked ? [g.talked.title, g.talked.text + (g.captainId ? ' The captain got away, and the bounty on them will grow.' : '')]
+      : g.captainOut && g.ended === 'victory' ? (g.captainOut === 'killed'
+        ? ['Bounty claimed', capShip().tag + ' is dead. The bounty of ' + capShip().captain.reward + ' Mr and the contents of their hold are paid out when you return to the console. Hull ' + hull + '.']
+        : ['Captain escaped', capShip().tag + ' got away; the patrol is broken but the bounty stays open and will grow. Salvage is loaded when you return to the console. Hull ' + hull + '.'])
       : g.options.state?.battle?.raid ? {
         victory: ['Raider destroyed', 'The kill counts towards the clan\'s defence of the base. Hull ' + hull + '.'],
         defeat: ['Emergency jump', 'The ship escaped with 1 hull. The raiders are still at the base.'],
@@ -4718,6 +4866,7 @@ const ShipCombat = (() => {
     // Talked out of a fight: tribute paid, a bluff that worked, or a hail ignored.
     if (g.talked) { result.outcome = g.talked.outcome; result.haggled = Boolean(g.talked.haggled); result.hull = g.player.hullStart ?? result.hull; }
     result.mercDown = Boolean(g.mercDown);
+    if (g.captainId) { result.captainId = g.captainId; result.captain = g.captainOut || null; }
     result.again = again;
     const callback = g.practice ? null : g.options.onEnd, reopen = again && g.practice ? g.fresh : null;
     // A practice ring is picked at random: going again keeps the same one.
@@ -4874,7 +5023,21 @@ const ShipCombat = (() => {
       ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x - ux * s.length * .7, s.y - uy * s.length * .7); ctx.stroke();
       if (!g.lowFx) { ctx.globalAlpha = .5; ctx.drawImage(blob(s.color, GLOW_STOPS), s.x - s.width * 4, s.y - s.width * 4, s.width * 8, s.width * 8); }
     }
-    for (const q of g.particles) if (!q.smoke && !q.chip) { ctx.globalAlpha = q.life / q.max; disc(ctx, q.x, q.y, q.r, q.color); }
+    ctx.lineCap = 'round';
+    for (const q of g.particles) {
+      if (q.smoke || q.chip) continue;
+      const a = q.life / q.max;
+      ctx.globalAlpha = a;
+      if (q.streak) {
+        const sp = Math.hypot(q.vx, q.vy) || 1;
+        ctx.strokeStyle = q.color; ctx.lineWidth = q.r;
+        ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(q.x - q.vx / sp * q.streak, q.y - q.vy / sp * q.streak); ctx.stroke();
+      } else if (q.ring) {
+        ctx.strokeStyle = q.color; ctx.lineWidth = 3 * a + .6;
+        ctx.beginPath(); ctx.arc(q.x, q.y, q.r + q.ring * (1 - a), 0, TAU); ctx.stroke();
+      } else disc(ctx, q.x, q.y, q.r, q.color);
+    }
+    drawZaps(ctx);
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
     for (const m of g.missiles) drawMissile(ctx, m);
     ctx.textAlign = 'center';
@@ -5276,6 +5439,26 @@ const ShipCombat = (() => {
     }
     ctx.restore();
   }
+  // Electric arcs over a ship hit by disruption, drawn fresh each frame so they crackle.
+  function drawZaps(ctx) {
+    for (const c of new Set([g.player, ...(g.crew || []), ...(g.allies || []), ...g.hostiles])) {
+      const z = c?.zap;
+      if (!z || z.until <= g.t || !(c.hull > 0)) continue;
+      const k = (z.until - g.t) / z.dur, w = widthOf(c), R = shieldRadius(c);
+      const pick = () => {
+        if (z.shield) { const a = rand(0, TAU); return { x: c.x + Math.cos(a) * R, y: c.y + Math.sin(a) * R }; }
+        return world(c, rand(-.42, .42) * c.L, rand(-.36, .36) * w);
+      };
+      for (let i = 0; i < (z.shield ? 3 : 2); i++) {
+        const a = pick(), b = pick(), steps = 6, nx = -(b.y - a.y), ny = b.x - a.x, len = Math.hypot(nx, ny) || 1;
+        ctx.beginPath(); ctx.moveTo(a.x, a.y);
+        for (let j = 1; j < steps; j++) { const t = j / steps, o = rand(-.12, .12) * len; ctx.lineTo(a.x + (b.x - a.x) * t + nx / len * o, a.y + (b.y - a.y) * t + ny / len * o); }
+        ctx.lineTo(b.x, b.y);
+        ctx.globalAlpha = .5 * k; ctx.strokeStyle = z.color; ctx.lineWidth = 3.2; ctx.stroke();
+        ctx.globalAlpha = .95 * k; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1; ctx.stroke();
+      }
+    }
+  }
   function disc(ctx, x, y, r, color) { ctx.beginPath(); ctx.arc(x, y, Math.max(.1, r), 0, TAU); ctx.fillStyle = color; ctx.fill(); }
   function dust(ctx, cam, depth, cell, size, color) {
     const scale = cam.scale * (.5 + depth), ox = cam.x * depth, oy = cam.y * depth;
@@ -5384,6 +5567,23 @@ const ShipCombat = (() => {
       else { ctx.arc(0, 0, R, s.dir - half, s.dir + half); ctx.arc(0, 0, R * inner, s.dir + half, s.dir - half, true); ctx.closePath(); }
       ctx.fill();
       ctx.beginPath(); ctx.arc(0, 0, R, s.dir - half, s.dir + half); ctx.stroke();
+      if (s.ripples?.length) {
+        s.ripples = s.ripples.filter(r => g.t - r.t < (r.type === 'Missile' ? .6 : .45));
+        for (const r of s.ripples) {
+          const life = r.type === 'Missile' ? .6 : .45, age = (g.t - r.t) / life, fade = 1 - age;
+          let span = (r.type === 'Missile' ? .35 : .1) + age * (r.type === 'Disruption' ? 1.5 : r.type === 'Kinetic' ? .5 : .9) * Math.min(1.4, r.k);
+          let a0 = r.a - span, a1 = r.a + span;
+          if (!bubble) { a0 = Math.max(a0, s.dir - half); a1 = Math.min(a1, s.dir + half); }
+          if (a1 <= a0) continue;
+          ctx.strokeStyle = 'rgba(' + color + ',' + (.95 * fade) + ')';
+          ctx.lineWidth = (r.type === 'Kinetic' ? 1.6 : 2.6) * fade + .6;
+          ctx.beginPath(); ctx.arc(0, 0, R, a0, a1); ctx.stroke();
+          ctx.strokeStyle = 'rgba(' + color + ',' + (.45 * fade) + ')'; ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.arc(0, 0, R * (1 - .1 * age), r.a - span * .6, r.a + span * .6); ctx.stroke();
+          const hx = Math.cos(r.a) * R, hy = Math.sin(r.a) * R, hr = (r.type === 'Missile' ? 26 : 14) * fade * Math.min(1.6, r.k);
+          ctx.globalAlpha = fade; ctx.drawImage(blob('#ffffff', GLOW_STOPS), hx - hr, hy - hr, hr * 2, hr * 2); ctx.globalAlpha = 1;
+        }
+      }
       ctx.globalCompositeOperation = 'source-over';
     }
     ctx.restore();

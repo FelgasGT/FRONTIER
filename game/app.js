@@ -363,6 +363,7 @@ function displayPortContact(speak=false){
     const target=F.recordAt(state.seed,state.portBounty);
     panel=target?'<p>Patrol bounty · '+portEscape(target.name)+' <button data-port-course="'+portEscape(target.id)+'">Set destination</button></p>':'<p>Local patrol bounty · 95 Mr</p>';
     panel+='<button data-port-command="port-bounty">'+(target?'Claim bounty':'Accept bounty')+'</button>';
+    panel+=wantedBoardMarkup();
   }
   if(portTab==='trading'){
     rows=FrontierPorts.market(state,star,site,state.portMarket,Date.now());
@@ -1011,21 +1012,49 @@ function dropToRing(star,object,bandIndex){
 function openCockpitCombat(){
   if(!state.battle||ShipCombat.active)return;
   const onEnd=result=>{
-    change({type:'combat-resolve',outcome:result.outcome,hull:result.hull,absorbed:result.absorbed,ammo:result.ammo,haggled:result.haggled===true,mercDown:result.mercDown===true});
+    change({type:'combat-resolve',outcome:result.outcome,hull:result.hull,absorbed:result.absorbed,ammo:result.ammo,haggled:result.haggled===true,mercDown:result.mercDown===true,
+      ...(result.captainId?{captainId:result.captainId,captain:result.captain}:{})});
   };
   // In a crew or squadron the helm hosts the fight online and the others join it.
   if(globalThis.FrontierParty?.fight({state,enemy:state.battle.enemy,ambush:state.battle.ambush||null,scene:combatScene(),onEnd}))return;
-  ShipCombat.open({state,enemy:state.battle.enemy,ambush:state.battle.ambush||null,scene:combatScene(),onEnd,hail:pirateHail()});
+  const captain=globalThis.FrontierCrew?.captainFor(state)||null;
+  ShipCombat.open({state,enemy:state.battle.enemy,ambush:state.battle.ambush||null,scene:combatScene(),onEnd,captain,hail:pirateHail(captain)});
 }
 // Some pirate patrols open a channel before they attack. The answers were rolled on the server's terms (see crew.js).
-function pirateHail(){
+const WANTED_LINES=[
+  'You know my name, pilot. Everyone on these lanes does. Pay up and live to spend the rest.',
+  'There\'s a price on my head and a price on your hull. Only one of them gets paid today.',
+  'A bounty hunter? No. Just unlucky. Hand it over and I\'ll forget your face.',
+];
+function pirateHail(wanted=null){
   const C=globalThis.FrontierCrew;
   if(!C?.hails(state))return null;
   const key=state.seed+'/'+state.location+'/'+(state.victories?.length||0)+'/hail',r=k=>F.random(key+'/'+k);
   const names=['Vex','Mako','Rook','Cinder','Hex','Sixgun','Ghost','Grit'];
   return {demand:C.demandText(C.demand(state)),low:C.demandText(C.demand(state,true)),haggle:C.haggleWorks(state),bluff:C.bluffWorks(state),
     ignore:C.ignoreWorks(state),bluffOdds:C.bluffOdds(state),opener:Math.floor(r('opener')*4),
-    captain:{first:['Captain','Boss','Old','Mad','Red'][Math.floor(r('title')*5)],nick:names[Math.floor(r('nick')*names.length)],last:['Varga','Kowal','Brask','Teague','Rourke'][Math.floor(r('last')*5)],face:Math.floor(r('face')*1e9),kind:'merc'}};
+    ...(wanted?{wanted:wanted.reward,line:wanted.grudge?'You again. I owe you for last time, and I always pay my debts. You pay first.':WANTED_LINES[Math.floor(r('wanted')*WANTED_LINES.length)]}:{}),
+    captain:wanted?{first:wanted.first,nick:wanted.nick,last:wanted.last,face:wanted.face,kind:'merc'}:
+      {first:['Captain','Boss','Old','Mad','Red'][Math.floor(r('title')*5)],nick:names[Math.floor(r('nick')*names.length)],last:['Varga','Kowal','Brask','Teague','Rourke'][Math.floor(r('last')*5)],face:Math.floor(r('face')*1e9),kind:'merc'}};
+}
+// This week's wanted captains, for the port bounty board.
+function wantedBoardMarkup(){
+  const C=globalThis.FrontierCrew;
+  if(!C?.wanted)return '';
+  const now=Date.now(),list=C.wanted(now),ends=(C.weekOf(now)+1)*C.WEEK;
+  const zone=C.zoneOf(state),days=Math.max(1,Math.ceil((ends-now)/C.DAY));
+  return '<h4>Wanted captains</h4><p class="subtle">Named pirate captains, posted by every port. Each haunts one region: their patrols are the ones they lead. '+
+    'Kill the captain for the bounty and their hold. One who gets away, or that you pay off, holds a grudge: the bounty rises and they come looking for you. '+
+    'The list changes in '+days+' day'+(days===1?'':'s')+'.'+(state.bounties?.kills?' You have claimed '+state.bounties.kills+' bount'+(state.bounties.kills===1?'y':'ies')+' worth '+formatMorrows(state.bounties.earned||0)+'.':'')+'</p>'+
+    '<div class="crew-grid wanted-grid">'+list.map(cap=>{
+      const done=C.claimed(state,cap),grudge=C.grudgeOf(state,cap),here=zone===cap.haunt;
+      return '<article class="crew-card wanted'+(done?' claimed':'')+'" style="--crew:#ff7a5c"><img class="crew-face" alt="" width="72" height="72" src="'+C.portrait(cap,72)+'">'+
+        '<div class="crew-body"><header><strong>'+portEscape(C.captainName(cap))+'</strong><small>'+portEscape(C.MERC_SHIPS[cap.cls]?.name||({marauder:'Bastion marauder'})[cap.cls]||cap.cls)+' · '+portEscape(cap.haunt)+'</small></header>'+
+        '<p class="crew-bonus">'+portEscape(cap.crime)+'</p>'+
+        '<p class="crew-wage">'+(done?'<b>Claimed.</b> You collected this one.':'<b>'+formatMorrows(C.captainBounty(state,cap))+'</b> dead'+(grudge?' · grudge ×'+grudge:''))+'</p>'+
+        (done?'':'<p class="'+(here?'crew-down':'subtle')+'">'+(here?'Last seen in this region. Any pirate patrol here may be theirs.':'Hunts in the '+portEscape(cap.haunt)+'.')+'</p>')+
+        '</div></article>';
+    }).join('')+'</div>';
 }
 globalThis.FrontierParty?.hook({state:()=>state,scene:()=>combatScene(),refresh:()=>refreshServer(),feedback:text=>{$('feedback').textContent=text;},
   // Joining or leaving a crew or squadron changes the ship on screen: close any tuning puzzle and load it.
@@ -7837,12 +7866,15 @@ function crewCard(m,{hire=false,docked=false}={}){
     actions='<button data-port-command="crew-hire" data-offer="'+portEscape(m.id)+'"'+(reason?' disabled title="'+portEscape(reason)+'"':'')+'>'+(merc?'Contract':'Sign on')+' · '+formatMorrows(C.fee(m))+'</button>';
   }else{
     const clanWhy=m.clan?'':C.clanQuote(state,m,Date.now(),F.debugMode?.(state));
-    actions='<button data-crew-cmd="crew-rename" data-id="'+portEscape(m.id)+'" data-nick="'+portEscape(m.nick)+'">Rename</button>'+
+    const heal=C.injured?.(m)?C.healCost(m):0;
+    if(heal)actions='<button data-crew-cmd="crew-heal" data-id="'+portEscape(m.id)+'"'+(state.portDock?'':' disabled title="Dock at a port to use its infirmary."')+'>Infirmary · '+formatMorrows(heal)+'</button>';
+    actions+='<button data-crew-cmd="crew-rename" data-id="'+portEscape(m.id)+'" data-nick="'+portEscape(m.nick)+'">Rename</button>'+
       (m.clan?'':'<button data-crew-cmd="crew-clan" data-id="'+portEscape(m.id)+'"'+(clanWhy?' disabled title="'+portEscape(clanWhy)+'"':'')+'>Sign to clan</button>')+
       '<button data-port-command="crew-dismiss" data-crew-cmd="crew-dismiss" data-id="'+portEscape(m.id)+'" data-name="'+portEscape(name)+'">Dismiss</button>';
   }
-  const status=!hire&&m.downUntil>Date.now()?'<p class="crew-down">Ship in repair until '+new Date(m.downUntil).toLocaleTimeString()+'</p>':'';
-  return '<article class="crew-card'+(merc?' merc':'')+(m.clan?' clan':'')+'" style="--crew:'+color+'">'+
+  const status=!hire&&m.downUntil>Date.now()?'<p class="crew-down">Ship in repair until '+new Date(m.downUntil).toLocaleTimeString()+'</p>':
+    !hire&&C.injured?.(m)?'<p class="crew-down crew-hurt">✚ '+portEscape(C.injuryText(m))+'</p>':'';
+  return '<article class="crew-card'+(merc?' merc':'')+(m.clan?' clan':'')+(!hire&&C.injured?.(m)?' hurt':'')+'" style="--crew:'+color+'">'+
     '<img class="crew-face" alt="" width="72" height="72" src="'+C.portrait(m,72)+'">'+
     '<div class="crew-body"><header><strong>'+portEscape(name)+'</strong>'+(m.clan?' <span class="crew-badge" title="'+portEscape(m.clanName||'Clan')+'">Clan</span>':'')+
     '<small>'+(merc?'Mercenary · '+portEscape(m.ship?.name||'')+' ('+portEscape(C.MERC_SHIPS[m.ship?.cls]?.name||'')+')':role.icon+' '+role.name)+' · Level '+m.level+'</small></header>'+
@@ -7861,6 +7893,7 @@ function crewPanelMarkup(){
     b.bounty&&'+'+Math.round(b.bounty*100)+'% bounties',b.tribute&&'pirates ask '+Math.round(b.tribute*100)+'% less'].filter(Boolean).join(' · ');
   return '<section class="panel crew-panel"><div class="eyebrow">Crew · '+C.crewAboard(state).length+'/'+C.MAX_CREW+' berths · '+(C.mercAny(state)?1:0)+'/'+C.MAX_MERCS+' mercenary</div>'+
     '<h2>Your crew</h2><p class="subtle">Hire crew and mercenaries from the Crew & mercs board at any port. Wages come out of your wallet weekly; anyone you can\'t pay leaves. '+
+    'A hard beating can injure crew: hurt crew give half their bonus, or none while off duty, until they heal or a port infirmary patches them up. '+
     'After '+C.CLAN_DAYS+' days aboard, crew at level 2 or above will join your clan, and their wage halves.</p>'+
     (list.length?'<p><b>Weekly wages:</b> '+formatMorrows(total)+(bonusLine?' · <b>Bonuses:</b> '+bonusLine:'')+'</p><div class="crew-grid">'+list.map(m=>crewCard(m)).join('')+'</div>':
       '<p>Nobody aboard but you. Visit a port\'s Crew & mercs board to sign someone on.</p>')+'</section>';

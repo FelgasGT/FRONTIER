@@ -1,5 +1,5 @@
 'use strict';
-// Crew and mercenaries, and the rules for pirates who hail before they attack.
+// Crew and mercenaries, wanted pirate captains, and the rules for pirates who hail before they attack.
 // Crew sign on at ports for a weekly wage in Morrows. Each has a role with its own bonus that grows as they level up
 // alongside the pilot's career. A mercenary flies their own ship as a wingman (one at a time). Crew who have served a
 // while can be signed to the pilot's clan, which halves their wage. Shared by the client and the server: hiring,
@@ -61,11 +61,48 @@
   // Summed role bonuses for everyone aboard. Mercenaries fly their own ship and add none.
   function bonuses(state){
     const out={autoDamage:0,autoRange:0,capRegen:0,shieldRegen:0,patch:0,thrust:0,turn:0,spool:0,ore:0,scan:0,bounty:0,tribute:0};
+    const now=Date.now();
     for(const m of crewAboard(state)){
+      const hurt=injured(m,now);
+      if(hurt?.serious)continue;
       const b=ROLES[m.role]?.bonus(m.level)||{};
-      for(const [k,v] of Object.entries(b))out[k]=(out[k]||0)+v;
+      for(const [k,v] of Object.entries(b))out[k]=(out[k]||0)+v*(hurt?.5:1);
     }
     return out;
+  }
+  // ---------- Injuries ----------
+  // A ship that takes a beating can hurt the people aboard: the worse the damage, the likelier and the longer. A light
+  // injury halves a member's bonus; a serious one takes them off duty. Both heal with time, faster with a fit engineer
+  // aboard, or at once in a port's infirmary for a fee.
+  const INJURIES=['shrapnel wounds','plasma burns','a concussion','a broken arm','cracked ribs','flash blindness','a dislocated shoulder','smoke inhalation'];
+  const HOUR=3600000;
+  function injured(m,now=Date.now()){return m?.injury&&m.injury.until>now?m.injury:null;}
+  function injuryChance(lost,defeat){return defeat?.5:lost<.35?0:Math.min(.5,(lost-.25)*.9);}
+  function injure(next,{lost=0,defeat=false,now=Date.now(),roll=Math.random}={}){
+    const aboard=crewAboard(next),chance=injuryChance(lost,defeat);
+    if(!aboard.length||!chance)return [];
+    const medic=aboard.some(m=>m.role==='engineer'&&!injured(m,now));
+    const out=[];
+    for(const m of aboard){
+      if(injured(m,now)||roll()>=chance)continue;
+      const serious=defeat?roll()<.6:lost>.7&&roll()<.5;
+      let hours=serious?16+roll()*8:5+roll()*5;
+      if(medic&&m.role!=='engineer')hours*=.7;
+      m.injury={until:now+Math.round(hours*HOUR),serious,what:INJURIES[Math.floor(roll()*INJURIES.length)%INJURIES.length]};
+      out.push(m);
+    }
+    return out;
+  }
+  function injuryText(m,now=Date.now()){
+    const i=injured(m,now);
+    if(!i)return '';
+    const h=Math.max(1,Math.ceil((i.until-now)/HOUR));
+    return 'Injured · '+i.what+' · '+h+' h to heal · '+(i.serious?'off duty':'bonus halved');
+  }
+  function healCost(m,now=Date.now()){
+    const i=injured(m,now);
+    if(!i)return 0;
+    return Math.max(20,Math.ceil((i.until-now)/HOUR*(i.serious?14:7)));
   }
   function displayName(m){return m.first+' “'+m.nick+'” '+m.last;}
 
@@ -153,6 +190,16 @@
       if(reason)return fail(reason);
       m.clan=ctx.clan.id;m.clanName=ctx.clan.name;
       message=displayName(m)+' joined '+ctx.clan.name+'. Their wage halves to '+wage(m)+' Mr a week.';
+    }else if(command.type==='crew-heal'){
+      const m=find(command.id);
+      if(!m)return fail('No such crew member.');
+      if(!injured(m,now))return fail(displayName(m)+' is fit for duty.');
+      if(!ctx.site||next.portDock!==ctx.site.id)return fail('Dock at a port to use its infirmary.');
+      const cost=healCost(m,now);
+      if(wallet(next)<cost)return fail('The infirmary wants '+cost+' Mr.');
+      next.credits=wallet(next)-cost;
+      delete m.injury;
+      message=displayName(m)+' was patched up in the infirmary at '+ctx.site.name+' for '+cost+' Mr.';
     }else return fail('Unknown crew command.');
     log(message);
     return {state:next,message};
@@ -186,6 +233,10 @@
         changed=true;
       }
       if(m.downUntil&&now>=m.downUntil){delete m.downUntil;changed=true;}
+      if(m.injury&&now>=m.injury.until){
+        delete m.injury;changed=true;
+        state.log=[{text:displayName(m)+' is back on duty.',kind:'crew'},...(state.log||[])].slice(0,60);
+      }
     }
     return changed;
   }
@@ -199,8 +250,10 @@
     if(!Object.values(gained).some(Boolean))return ups;
     for(const m of list){
       const paths=m.kind==='merc'?['combat']:ROLES[m.role]?.paths||[];
+      const hurt=injured(m);
+      if(hurt?.serious)continue;
       let xp=0;
-      for(const [path,n] of Object.entries(gained))xp+=n*(paths.includes(path)?.6:.1);
+      for(const [path,n] of Object.entries(gained))xp+=n*(paths.includes(path)?.6:.1)*(hurt?.5:1);
       if(!(xp>0))continue;
       const old=m.level;
       m.xp=Math.round((m.xp||0)+xp);
@@ -251,6 +304,75 @@
   }
   const demandText=d=>[d.credits?d.credits+' Mr':'',...d.materials.map((n,i)=>n?n+' '+F.resources[i].toLowerCase():'')].filter(Boolean).join(', ')||'nothing';
 
+  // ---------- Wanted captains ----------
+  // Three named pirate captains are wanted each week, each haunting one part of the galaxy. A pirate patrol met in a
+  // captain's haunt may be theirs: a tougher flagship with an escort. Kill the captain and the bounty and their hold
+  // are yours. Let them go (pay them off, or let them run) and they hold a grudge: the bounty on them rises, and
+  // they come looking for you more often. Rolls are seeded, so the client shows exactly who the server will pay for.
+  const HAUNTS=['Main Bubble','Core & Inner Reach','Fringes','Deep Dark'];
+  const CAPTAIN_SHIP={'Main Bubble':'raider','Core & Inner Reach':'raider','Fringes':'hammerhead','Deep Dark':'marauder'};
+  const CAPTAIN_BOUNTY={raider:[600,900],hammerhead:[1000,1500],marauder:[1800,2600]};
+  const CAPTAIN_LOOT={raider:[[10,16],[5,9],[1,2]],hammerhead:[[14,22],[8,13],[2,4]],marauder:[[20,30],[12,18],[4,7]]};
+  const TITLES=['Captain','Commodore','Mad','Red','Old','Black','Iron'];
+  const CRIMES=['Gutted a Vane-Krupp ore convoy.','Spaced the crew of the freighter Halcyon.','Ransomed a colony water hauler.','Raided a medical relay.',
+    'Sold refugees to the Iron Reavers.','Burned a survey outpost to the regolith.','Hijacked a passenger liner and its passengers.','Shot up a customs cutter for sport.'];
+  const weekOf=now=>Math.floor(now/WEEK);
+  function wanted(now=Date.now(),week=weekOf(now)){
+    const r=k=>F.random('wanted/'+week+'/'+k);
+    const zones=[...HAUNTS].sort((a,b)=>r('zone/'+a)-r('zone/'+b)).slice(0,3);
+    return zones.map((haunt,i)=>{
+      const cls=CAPTAIN_SHIP[haunt],[lo,hi]=CAPTAIN_BOUNTY[cls];
+      return {id:'cap-'+week+'-'+i,week,haunt,cls,kind:'merc',first:pick(TITLES,r(i+'/title')),nick:pick(NICKS,r(i+'/nick')),last:pick(LAST,r(i+'/last')),
+        face:Math.floor(r(i+'/face')*1e9),bounty:Math.round((lo+(hi-lo)*r(i+'/bounty'))/10)*10,crime:CRIMES[(Math.floor(r('crime')*CRIMES.length)+i*3)%CRIMES.length]};
+    });
+  }
+  const captainName=c=>c.first+' “'+c.nick+'” '+c.last;
+  const grudgeOf=(state,cap)=>state?.bounties?.grudge?.[cap.id]||0;
+  function captainBounty(state,cap){return Math.round(cap.bounty*(1+.25*grudgeOf(state,cap))/10)*10;}
+  function claimed(state,cap){return (state?.bounties?.claimed||[]).includes(cap.id);}
+  // Where the pilot is: the region of the Morrow sector, or the fringes of anywhere else.
+  function zoneOf(state){
+    const star=F.recordAt?.(state.seed,state.location);
+    if(!star)return null;
+    const {galaxy,sector}=F.address(star.id);
+    return F.isMorrow(galaxy,sector)?F.regionName(F.worldPoint(star)):'Fringes';
+  }
+  function captainFor(state,now=Date.now(),week=weekOf(now)){
+    const b=state?.battle;
+    if(!b||b.enemy!=='Pirate'||b.raid||b.ambush)return null;
+    const zone=zoneOf(state);
+    if(!zone)return null;
+    for(const cap of wanted(now,week)){
+      if(cap.haunt!==zone||claimed(state,cap))continue;
+      const grudge=grudgeOf(state,cap);
+      if(F.random(hailKey(state)+'/'+cap.id)<.3+.2*Math.min(3,grudge))return {...cap,reward:captainBounty(state,cap),grudge};
+    }
+    return null;
+  }
+  // The server checks the captain the client fought: this week's, or last week's for a fight that ran over midnight.
+  function captainCheck(state,id,now=Date.now()){
+    if(typeof id!=='string'||!id)return null;
+    for(const at of [now,now-WEEK]){const cap=captainFor(state,at);if(cap?.id===id)return cap;}
+    return null;
+  }
+  function claimCaptain(next,cap,bonus=0){
+    next.bounties??={claimed:[],grudge:{}};
+    const pay=Math.round(captainBounty(next,cap)*(1+bonus));
+    const loot=CAPTAIN_LOOT[cap.cls].map(([a,b],i)=>a+Math.floor(F.random(cap.id+'/loot/'+i+'/'+next.seed)*(b-a+1)));
+    next.bounties.claimed=[...(next.bounties.claimed||[]),cap.id].slice(-30);
+    next.bounties.kills=(next.bounties.kills||0)+1;
+    next.bounties.earned=(next.bounties.earned||0)+pay;
+    next.credits=wallet(next)+pay;
+    return {pay,loot};
+  }
+  // A captain who got away: the bounty on them grows and they come looking for you.
+  function grudge(next,cap){
+    next.bounties??={claimed:[],grudge:{}};
+    const keep=Object.entries(next.bounties.grudge||{}).filter(([id])=>Number(id.split('-')[1])>=cap.week-1);
+    next.bounties.grudge={...Object.fromEntries(keep),[cap.id]:Math.min(4,grudgeOf(next,cap)+1)};
+    return captainBounty(next,cap);
+  }
+
   // ---------- Portraits ----------
   // A stand-in portrait drawn from the member's face seed until proper art exists.
   function portrait(m,size=96){
@@ -288,5 +410,6 @@
   }
 
   return {DAY,WEEK,MAX_CREW,MAX_MERCS,MAX_LEVEL,CLAN_DAYS,ROLES,MERC_SHIPS,levelOf,xpFor,wage,fee,roster,crewAboard,merc,mercAny,bonuses,displayName,
-    offers,hireQuote,act,clanQuote,settle,award,hails,demand,haggleWorks,bluffWorks,bluffOdds,ignoreWorks,payTribute,demandText,threat,portrait};
+    offers,hireQuote,act,clanQuote,settle,award,hails,demand,haggleWorks,bluffWorks,bluffOdds,ignoreWorks,payTribute,demandText,threat,portrait,
+    injured,injure,injuryChance,injuryText,healCost,wanted,weekOf,captainName,captainBounty,claimed,grudgeOf,zoneOf,captainFor,captainCheck,claimCaptain,grudge};
 });

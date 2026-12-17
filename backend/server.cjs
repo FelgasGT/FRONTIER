@@ -136,6 +136,13 @@ function combatResolve(state,command){
  next.battle=null;
  const crew=Crew.bonuses(next);
  let message,extra='';
+ // A wanted captain leading the patrol: checked against the same seeded roll the client used to put them there.
+ const captain=Crew.captainCheck(state,command.captainId);
+ // A hard beating can hurt the crew aboard.
+ if(!talk){
+  const max=F.modules.stats(next).hull||1,lost=outcome==='defeat'?1:Math.max(0,(state.battle.hull-next.hullHP)/max);
+  for(const m of Crew.injure(next,{lost,defeat:outcome==='defeat'}))extra+=' '+Crew.displayName(m)+' was hurt ('+m.injury.what+(m.injury.serious?', off duty':'')+').';
+ }
  // A mercenary whose ship went down sits out while it is rebuilt.
  const wing=Crew.mercAny(next);
  if(wing&&command.mercDown===true&&!talk){wing.downUntil=Date.now()+8*3600000;extra+=' '+Crew.displayName(wing)+'\'s '+wing.ship.name+' is in for repairs for 8 hours.';}
@@ -144,6 +151,7 @@ function combatResolve(state,command){
  if(talk){
   if(outcome==='tribute'){const paid=Crew.payTribute(next,command.haggled===true);message='Paid the pirates '+Crew.demandText(paid)+'. They let you go.';}
   else message=outcome==='bluff'?'The pirates thought better of it and broke off.':'The pirates lost interest and moved on.';
+  if(captain)message+=' '+Crew.captainName(captain)+' got away. The bounty on them rose to '+Crew.grudge(next,captain)+' Mr.';
   next.log=[{text:message,kind:'combat'},...(next.log||[])].slice(0,60);
   return {state:next,message};
  }
@@ -161,9 +169,18 @@ function combatResolve(state,command){
   message=ambush?(overflow?'Ambush broken. +'+bounty+' Mr bounty claimed; pirate salvage remains in orbital drop cache.':'Ambush broken. Loaded '+loaded+' from the pirates and +'+bounty+' Mr bounty.'):
    overflow?'Patrol defeated. +'+bounty+' Mr bounty claimed; salvage remains in orbital drop cache.':
    'Patrol defeated. Loaded '+loaded+' and +'+bounty+' Mr bounty.';
+  if(captain&&command.captain==='fled')extra+=' '+Crew.captainName(captain)+' escaped. The bounty on them rose to '+Crew.grudge(next,captain)+' Mr.';
+  else if(captain){
+   const {pay,loot}=Crew.claimCaptain(next,captain,crew.bounty);
+   const full=F.logistics.cargoError(next,loot);
+   if(full)next.cargoDrops[next.location]=(next.cargoDrops[next.location]||[0,0,0]).map((a,i)=>a+loot[i]);
+   else F.logistics.addCargo(next,loot);
+   extra+=' Bounty on '+Crew.captainName(captain)+' claimed: +'+pay+' Mr and '+loot.map((n,i)=>n?n+' '+F.resources[i].toLowerCase():'').filter(Boolean).join(', ')+
+    (full?' (in the orbital drop cache)':' from their hold')+'.';
+  }
   if(ambush){
    const site=ambushSpoils(next,ambush);
-   if(site){next.log=[{text:message,kind:'combat'},...(next.log||[])].slice(0,60);next.log=[{text:site.summary,kind:ambush.kind==='relay'?'discovery':'salvage'},...next.log].slice(0,60);return {state:next,message:message+' '+site.summary,eventOutcome:site.eventOutcome};}
+   if(site){next.log=[{text:message,kind:'combat'},...(next.log||[])].slice(0,60);next.log=[{text:site.summary,kind:ambush.kind==='relay'?'discovery':'salvage'},...next.log].slice(0,60);return {state:next,message:message+extra+' '+site.summary,eventOutcome:site.eventOutcome};}
   }
  }else if(outcome==='defeat')message='Emergency disengagement with 1 hull. Land at homebase for repairs.'+(state.battle.ambush?' The pirates still hold the '+state.battle.ambush.name.toLowerCase()+'.':'');
  else message=state.battle.ambush?'Disengaged. The pirates still hold the '+state.battle.ambush.name.toLowerCase()+' at '+state.battle.ambush.site+'.':'Disengaged. The patrol remains in the system.';
@@ -668,10 +685,10 @@ async function settleFreight(c,p,state,now){
 async function crewCommand(c,p,state,user,command){
  if(state.battle)return {error:'Finish the engagement first.'};
  const ctx={now:Date.now(),debug:F.debugMode(state)};
- if(command.type==='crew-hire'){
+ if(command.type==='crew-hire'||command.type==='crew-heal'){
   const here=await system(c,p,state.location);
   if(!F.surveys(state).includes(here.id))return {error:'Contact a surveyed local port.'};
-  ctx.star=here;ctx.site=Ports.sites(state.seed,here).find(site=>site.id===command.site);
+  ctx.star=here;ctx.site=Ports.sites(state.seed,here).find(site=>site.id===(command.site||state.portDock));
  }
  if(command.type==='crew-clan')ctx.clan=(await clanMembership(c,user))?.clan||null;
  return Crew.act(state,command,ctx);
