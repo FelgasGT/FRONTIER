@@ -1295,12 +1295,16 @@ function galacticDust(ctx,width,height,profile,seed,scale=1){
         const diskVeil=Math.exp(-z2*.22);
         const bulgeGlow=bul*Math.exp(-z2*.28);
         const haloGlow=Math.exp(-(off2*14.5+z2*.095));
-        const eqWarp=z+.14*midCloud+.07*fineDust;
-        const eqDust=Math.exp(-eqWarp*eqWarp*13.5)*(.58+.42*riftBase)*dsk;
-        const eqAbsorb=Math.min(.90,eqDust*(.88-.14*bul));
+        // Patchy, organic filamentary equatorial dust wisps (no stark ruler-straight black slit slicing the galaxy).
+        const eqWarp=z+.34*broadCloud+.22*midCloud+.10*fineDust;
+        const eqCore=Math.exp(-eqWarp*eqWarp*7.5);
+        const dustPatches=Math.max(0,(riftBase-.26)*1.45)*(.55+.45*Math.max(0,(riftFil-.30)*1.4));
+        const eqDust=eqCore*dustPatches*dsk;
+        const eqAbsorb=Math.min(.56,eqDust*(.66-.16*bul));
         const rimTrans=1-eqAbsorb;
         const rimMod=Math.max(.62,1+broadCloud*.30+midCloud*.22+fineDust*.14);
-        const rimStarlight=(.24*dsk*thinDisk*rimMod+.25*bulgeGlow*(.92+.10*fineDust)+.030*dsk*diskVeil+.024*haloGlow)*rimTrans;
+        // Foreground bulge & outer halo shine gently in front of the dust wisps while disk & far-side light are softly occluded.
+        const rimStarlight=(.24*dsk*thinDisk*rimMod+.16*bulgeGlow*(.92+.10*fineDust)+.030*dsk*diskVeil)*rimTrans+.09*bulgeGlow+.024*haloGlow;
         const rimBright=Math.max(0,rimStarlight*vis);
         const rimGold=Math.min(1,(.92*bulgeGlow+.32*haloGlow)/(bulgeGlow+.18*dsk*thinDisk+.35*haloGlow+.001)+eqAbsorb*.26);
         const rimStars=(Math.pow(dsk,.84)*(thinDisk*.92+diskVeil*.24)+bulgeGlow*.98+haloGlow*.18)*vis;
@@ -1400,8 +1404,9 @@ function paintHeadingSky(ctx,width,height,star,heading,scale=1){
     const idx=iy*dw+ix;
     const trans=dustTrans[idx];
     const cloudD=starField[idx];
-    // Dark dust lanes block faint Milky Way stars; sparse outward areas naturally thin out!
-    const keepProb=trans*trans*Math.min(1,cloudD*1.45);
+    // Dark dust lanes block faint Milky Way stars; at the rim foreground disk stars still twinkle gently across patchy dust wisps.
+    const dustGate=(1-rim)*trans*trans+rim*(.34+.66*trans);
+    const keepProb=dustGate*Math.min(1,cloudD*1.45);
     if(keepProb<.004||roll()>keepProb)continue;
     const px=Math.floor(u*width*snapScale)*invScale;
     const py=Math.floor(v*height*snapScale)*invScale;
@@ -1482,7 +1487,7 @@ const headingSkies=new Map();
 function orbitalBackdrop(ctx,width,height,star){
   const heading=orbitalHeading(star);
   const scale=Math.min(2,Math.hypot(ctx.getTransform().a,ctx.getTransform().b)||1);
-  const key=[state.seed,star.id,heading,width,height,scale,'hq6'].join('/');
+  const key=[state.seed,star.id,heading,width,height,scale,'hq7'].join('/');
   let sky=headingSkies.get(key);
   if(!sky){
     sky=document.createElement('canvas');
