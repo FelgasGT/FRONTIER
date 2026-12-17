@@ -2791,7 +2791,6 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
   const object=orbitalFocus?.id===star.id?[...stars,...bodies,...rings].find(body=>body.key===orbitalFocus.key):null;
   if(collection&&(!object||object.material))return collectionView(systemReadout(!object));
   if(object?.material){
-    const miningTool=F.modules.miningTool(state);
     const local=star.id===state.location;
     const mineableBelt=object.parentKey==='disk'&&star.disk==='asteroid-belt';
     const extract=(object.planet||mineableBelt)&&local;
@@ -2802,8 +2801,6 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
       '<label class="ring-frequency-label" for="ring-frequency">Receiver band <output id="ring-tuning-readout" for="ring-frequency">0.0</output></label>'+
       '<canvas class="ring-spectrum" id="ring-spectrum" width="640" height="58" role="img" aria-label="Spectrum peaks represent material concentrations"></canvas>'+
       '<div class="ring-frequency-track"><input id="ring-frequency" type="range" min="0" max="100" step="0.1" value="0"></div>'+
-      (extract?'<div class="ring-extraction-controls">'+(mineableBelt&&!miningTool?'<small>Fit a Mining Laser or Large Mining Drill to mine this belt.</small>':
-        '<button id="ring-extract" type="button" disabled>Extract mineral</button>'+(miningTool?'<small>'+miningTool.name+' · +'+miningTool.miningYield+' units per pocket</small>':''))+'</div>':'')+
       (extract?ringDropControls(object):'')+'</div>';
     return '<section class="orbital-focus">'+canvas.replace('</canvas>','</canvas>'+systemReadout()+scan)+'</section>';
   }
@@ -3103,7 +3100,25 @@ function tuningFeedback(control) {
   };
 }
 
-function wireRingScanner(slider,populations,ringId,stellarDisk) {
+// A peak the scanner settles on is logged once per ring as exploration data, while flying in that system.
+const ringScansSent=new Set();
+function ringScanLogger(star,object,ringId){
+  if(star.id!==state.location||!surveyedAt(star.id))return null;
+  const belt=object.parentKey==='disk',index=belt?null:Number(object.parentKey.split('-')[1]);
+  let timer=0;
+  return (target,frequency)=>{
+    const key=ringId+'/'+target.mineral;
+    clearTimeout(timer);
+    if((state.ringScans||[]).includes(key)||ringScansSent.has(key)||ringDropBlocked())return;
+    // Wait for the receiver to rest on the peak so a sweep across it doesn't log everything it passes.
+    timer=setTimeout(()=>{
+      if(ringScansSent.has(key)||orbitalFocus?.frequency!==frequency)return;
+      ringScansSent.add(key);
+      change({type:'ring-scan',...(belt?{target:'belt'}:{index}),frequency}).then(ok=>{if(!ok)ringScansSent.delete(key);});
+    },450);
+  };
+}
+function wireRingScanner(slider,populations,ringId,stellarDisk,logScan=null) {
   const bands=populations.flatMap(field=>ringScanBands(ringId,field.material,state.seed));
   const beep=tuningFeedback(slider);
   slider.value=orbitalFocus?.frequency??0;
@@ -3116,7 +3131,7 @@ function wireRingScanner(slider,populations,ringId,stellarDisk) {
     const target=bands.find(band=>band.concentration>0&&Math.abs(frequency-band.center)<=1.6);
     const output=$('ring-scan-result');
     output.hidden=!target;
-    if($('ring-extract'))$('ring-extract').disabled=!target;
+    if(target&&logScan)logScan(target,frequency);
     const result=target?target.mineral+' · '+target.material+' '+(stellarDisk?'disk':'ring')+' · '+Math.round(target.concentration*100)+'%':'';
     if(output.dataset.text!==result){
       output.dataset.text=result;
@@ -3221,10 +3236,7 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
     const ringId=star.id+'/'+object.key;
     const camera=object.planet?planetRingCamera(width,height,object.planet):null;
     const stellarDisk=object.parentKey==='disk';
-    const extractor=$('ring-extract');
     document.querySelectorAll('[data-ring-drop]').forEach(button=>button.onclick=()=>dropToRing(star,object,Number(button.dataset.ringDrop)));
-    if(extractor)extractor.onclick=()=>change({type:'ring-extract',
-      ...(stellarDisk?{target:'belt'}:{index:Number(object.parentKey.split('-')[1])}),frequency:Number(slider.value)});
     const asteroidBelt=stellarDisk&&star.disk==='asteroid-belt';
     const populations=camera?camera.bands.map((band,index)=>({
       band,material:band.material,fragments:ringScanFragments(ringId+'/'+index,band.material,true),
@@ -3235,7 +3247,7 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
     const draw=time=>{
       for(const field of populations)paintRingCloseup(ctx,width,height,field.material,field.fragments,time,camera,field.band,stellarDisk,asteroidBelt);
     };
-    if(slider)wireRingScanner(slider,populations,ringId,stellarDisk);
+    if(slider)wireRingScanner(slider,populations,ringId,stellarDisk,ringScanLogger(star,object,ringId));
     if(stellarMotionPreference.matches)draw(0);
     else animate(art,draw);
     return;

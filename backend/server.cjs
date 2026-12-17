@@ -454,43 +454,35 @@ const Crew=require('./game/crew.js')(F);
 // What the crew and squadron layer needs from the server.
 const PartyHelp={hydrate,payload,persist,system,balances,wallet:s=>Ports.wallet(s),error};
 const Rings=require('./game/rings.js')(F);
-function ringExtraction(state,star,command,now){
+// Tuning the ring scanner onto a mineral peak logs that mineral for this ring: exploration data, not ore.
+const RING_SCAN_CAP=4000;
+function ringScan(state,star,command){
  if(state.scoop||state.battle||state.interstice||state.portDock||state.home?.docked||!F.surveys(state).includes(star.id))
-  return {error:'Survey the system and return to flight before extracting.'};
- const tool=F.modules.miningTool(state);
- let id,materials;
+  return {error:'Survey the system and return to flight before logging ring scans.'};
+ let id,materials,name;
  if(command.target==='belt'){
-  if(Rings.withRareStellarDisk(star).disk!=='asteroid-belt')return {error:'This system has no prospectable asteroid belt.'};
-  if(!tool)return {error:'Fit a Mining Laser or Large Mining Drill first.'};
-  id=star.id+'/ring-disk';
-  materials=['Rocky'];
+  const disk=Rings.withRareStellarDisk(star).disk;
+  if(!disk)return {error:'This system has no debris disk.'};
+  id=star.id+'/ring-disk';materials=[disk==='asteroid-belt'?'Rocky':'Dusty'];name=disk==='asteroid-belt'?'asteroid belt':'debris disk';
  }else{
   const index=Number(command.index);
   if(!Number.isInteger(index)||index<0||index>=star.planets.length)return {error:'Select a planetary ring.'};
   const planet=star.planets[index];
+  if(!planet.rings)return {error:'This planet has no rings.'};
   const kind=Rings.visiblePlanetRings(planet.rings,planet.name,planet.type);
-  if(!kind)return {error:'This planet has no prospectable rings.'};
-  id=star.id+'/ring-body-'+index;
-  materials=Rings.ringBandLayout(kind,planet.name,planet.type).map(band=>band.material);
+  id=star.id+'/ring-body-'+index;name=planet.name+' rings';
+  materials=kind?Rings.ringBandLayout(kind,planet.name,planet.type).map(band=>band.material):[Rings.ringComposition(planet.rings,planet.name,planet.type)[0]];
  }
  const bands=materials.flatMap(material=>Rings.ringScanBands(id,material,state.seed));
  const hit=Number.isFinite(command.frequency)&&bands.find(band=>band.concentration>0&&Math.abs(command.frequency-band.center)<=1.6);
- if(!hit)return {error:'Tune to a mineral peak before extracting.'};
- const item=Ports.goods.find(g=>g.name===hit.mineral);
- const key=id+'/'+item.id;
- if((state.ringExtraction?.[key]??0)>now)return {error:'This pocket is depleted. Look for another seam.'};
- const free=Math.max(0,Ports.freightLimit(state)-Ports.freightUsed(state));
- const yieldUnits=Math.max(1,Math.floor(hit.concentration*6));
- const count=Math.min(Math.floor(free/item.volume),(Career.has(state,'rich-veins')?Math.ceil(yieldUnits*1.15):yieldUnits)+(Career.has(state,'clean-cuts')?1:0)+(tool?.miningYield??0));
- if(!count)return {error:'Your freight hold is full.'};
+ if(!hit)return {error:'Tune to a mineral peak first.'};
+ const key=id+'/'+hit.mineral;
+ if((state.ringScans??[]).includes(key))return {error:hit.mineral+' is already logged for this ring.'};
  const next=structuredClone(state);
- F.logistics.init(next);
- next.cargo.goods??={};
- next.cargo.goods[item.id]=(next.cargo.goods[item.id]??0)+count;
- next.ringExtraction=Object.fromEntries(Object.entries(next.ringExtraction??{}).filter(([,until])=>until>now));
- next.ringExtraction[key]=now+3600000;
- const message='Extracted '+count+' × '+item.name+'.';
- next.log=[{text:message,kind:'discovery'},...next.log].slice(0,60);
+ next.ringScans=[...(state.ringScans??[]),key].slice(-RING_SCAN_CAP);
+ const first=!(state.ringScans??[]).some(entry=>entry.endsWith('/'+hit.mineral));
+ const message='Logged '+hit.mineral+' ('+Math.round(hit.concentration*100)+'%) in the '+name+'.'+(first?' New ring mineral in your exploration data.':'');
+ next.log=[{text:message,kind:'discovery'},...(next.log||[])].slice(0,60);
  return {state:next,message};
 }
 // A pilot drops into one band of a ring, mines it by hand in the cockpit, then jumps back out with what the tractor caught.
@@ -968,7 +960,7 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
  }else if(data.command.type==='base-place'&&s.home){
   result=Colony.act(s,{...data.command,type:'base-v2-place'},Date.now());
  }else if(s.clanOrigin&&(data.command.type==='base-select'||data.command.type==='hull')){result={error:'Return your clan vessel to the Clan Base berth before switching hulls or boarding a personal ship.'};}else if((s.freightRuns??[]).some(run=>(data.command.type==='base-select'&&run.ship===data.command.target)||
- (data.command.type==='base-route-ship'&&typeof data.command.target==='string'&&data.command.target.endsWith('/'+run.ship)))){result={error:'That ship is currently dispatched on a freight run.'};}else if(data.command.type==='ring-extract'){result=ringExtraction(s,await system(c,p,s.location),data.command,Date.now());}else if(data.command.type==='ring-mine'){result=ringMining(s,await system(c,p,s.location),data.command,Date.now());}else if(data.command.type==='mirror-investigate'){result=investigateMirror(s);}else if(data.command.type==='ruin-investigate'){
+ (data.command.type==='base-route-ship'&&typeof data.command.target==='string'&&data.command.target.endsWith('/'+run.ship)))){result={error:'That ship is currently dispatched on a freight run.'};}else if(data.command.type==='ring-scan'){result=ringScan(s,await system(c,p,s.location),data.command);}else if(data.command.type==='ring-mine'){result=ringMining(s,await system(c,p,s.location),data.command,Date.now());}else if(data.command.type==='mirror-investigate'){result=investigateMirror(s);}else if(data.command.type==='ruin-investigate'){
  const star=await system(c,p,s.location);
  if(!s.ruinMission){
   const planet=firstRuin(star);

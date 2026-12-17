@@ -1057,6 +1057,9 @@ function paintRingSpectrum(canvas,bands,frequency) {
   ctx.clearRect(0,0,width,height);
   const x=band=>9+(width-18)*band/100;
   const baseline=height-4;
+  // The trace takes the cockpit theme's accent; outside a themed cockpit it keeps its own violet.
+  const style=getComputedStyle(canvas),themed=name=>style.getPropertyValue(name).trim();
+  const accent=themed('--pan-accent'),cursor=themed('--pan-scale-hot')||themed('--pan-heading');
   ctx.beginPath();
   ctx.moveTo(x(0),baseline);
   const samples=Math.max(200,Math.ceil(width));
@@ -1065,15 +1068,17 @@ function paintRingSpectrum(canvas,bands,frequency) {
     const signal=Math.max(...bands.map(entry=>ringResponse(band,entry)));
     ctx.lineTo(x(band),baseline-signal*(height-8));
   }
-  ctx.strokeStyle='#b8c5fa';
+  ctx.strokeStyle=accent||'#b8c5fa';
   ctx.lineWidth=2;
   ctx.stroke();
   ctx.lineTo(x(100),baseline);
   ctx.lineTo(x(0),baseline);
   ctx.closePath();
-  ctx.fillStyle='#8c80db48';
+  ctx.fillStyle=accent||'#8c80db';
+  ctx.globalAlpha=accent?.22:.28;
   ctx.fill();
-  ctx.strokeStyle='#ffd38f';
+  ctx.globalAlpha=1;
+  ctx.strokeStyle=cursor||'#ffd38f';
   ctx.lineWidth=1;
   ctx.beginPath();
   ctx.moveTo(x(frequency),1);

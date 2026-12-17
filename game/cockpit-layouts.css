@@ -715,7 +715,7 @@ html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .ring-scanner .ring-
   border-radius: 2px;
   background: var(--pan-thumb-bg);
 }
-html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .ring-scanner #ring-extract {
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .ring-scanner [data-ring-drop] {
   margin-top: .3rem;
   border: 1px solid var(--pan-cta-border);
   border-radius: 3px;
@@ -725,7 +725,14 @@ html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .ring-scanner #ring-
   letter-spacing: .08em;
   text-transform: uppercase;
 }
-html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .ring-scanner #ring-extract:disabled {
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .ring-scanner [data-ring-drop]:hover:not(:disabled) {
+  filter: brightness(1.12);
+  box-shadow: 0 0 10px var(--pan-accent-glow);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .ring-scanner .ring-extraction-controls small {
+  color: var(--pan-muted);
+}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .ring-scanner [data-ring-drop]:disabled {
   border-color: var(--pan-btn-dis-border);
   background: var(--pan-btn-dis-bg);
   color: var(--pan-btn-dis-ink);
@@ -1498,3 +1505,73 @@ html[data-cockpit][data-cockpit-layout] .orbit-cockpit .cockpit-system-label.spl
   0%,100% { transform: translateY(1px); opacity: .7; }
   50% { transform: translateY(-2px); opacity: 1; }
 }
+
+/* ============================================================================
+   Theme pass: surfaces that kept the old navy palette now follow the cockpit
+   theme. Item, path and status colours (armor types, meters, career paths) stay.
+   ============================================================================ */
+html[data-cockpit][data-cockpit-layout] .ring-extraction-controls small {color:var(--pan-muted)}
+/* Ship workbench */
+html[data-cockpit][data-cockpit-layout] .ship-workbench {--edge:var(--pan-trim-soft);--lit:var(--pan-accent)}
+html[data-cockpit][data-cockpit-layout] .ship-workbench :is(.bay-rename-open,.bay-status,.bay-select) {color:var(--pan-muted)}
+html[data-cockpit][data-cockpit-layout] .ship-workbench .bay-status:before {box-shadow:0 0 8px var(--pan-accent-glow)}
+html[data-cockpit][data-cockpit-layout] .ship-workbench .bay-bar {background:var(--pan-well)}
+html[data-cockpit][data-cockpit-layout] .ship-workbench .ship-deck-switch {background:var(--pan-well);border-color:var(--border)}
+html[data-cockpit][data-cockpit-layout] .ship-workbench .ship-deck-switch button[aria-pressed=true] {background:var(--pan-unread-bg);color:var(--pan-accent)}
+html[data-cockpit][data-cockpit-layout] :is(.ship-deck-grid,.ship-equipment-bay) {background:color-mix(in srgb,var(--pan-well) 88%,transparent);border-color:var(--pan-trim-soft)}
+html[data-cockpit][data-cockpit-layout] :is(.ship-deck-grid,.ship-equipment-cells) .fit-cell {border-color:var(--pan-trim-soft)}
+html[data-cockpit][data-cockpit-layout] :is(.ship-deck-grid,.ship-equipment-cells) .fit-cell.fitted {background:linear-gradient(145deg,color-mix(in srgb,var(--pan-trim) 26%,var(--pan-panel-bg)),var(--pan-well))}
+html[data-cockpit][data-cockpit-layout] :is(.ship-deck-grid,.ship-equipment-cells) .fit-cell.empty {background:var(--pan-well);color:var(--pan-label-ink)}
+html[data-cockpit][data-cockpit-layout] .ship-bay .fit-cell[data-move-target] {border-color:var(--pan-accent);background:var(--pan-unread-bg)}
+html[data-cockpit][data-cockpit-layout] .ship-bay .fit-cell .fit-tier {background:var(--pan-panel-bg);color:var(--pan-heading)}
+html[data-cockpit][data-cockpit-layout] :is(.ship-deck-cargo-label,.ship-equipment-bay>span) {background:var(--pan-well);color:var(--pan-label-ink)}
+html[data-cockpit][data-cockpit-layout] .ship-deck-mounts .hardpoint {background:color-mix(in srgb,var(--pan-well) 91%,transparent);border-color:var(--pan-trim-soft)}
+html[data-cockpit][data-cockpit-layout] :is(.ship-mount-label,.ship-mounted-name) {background:color-mix(in srgb,var(--pan-well) 92%,transparent);color:var(--pan-ink)}
+html[data-cockpit][data-cockpit-layout] .ship-deck-mounts .ship-mount-label {color:var(--pan-heading)}
+html[data-cockpit][data-cockpit-layout] .bay-summary {background:var(--pan-panel-bg)}
+html[data-cockpit][data-cockpit-layout] .bay-summary span {color:var(--pan-label-ink);border-color:var(--pan-trim-soft)}
+html[data-cockpit][data-cockpit-layout] .bay-summary b {color:var(--pan-heading)}
+html[data-cockpit][data-cockpit-layout] .bay-notice {background:var(--pan-unread-bg);color:var(--pan-ink);border-color:var(--pan-accent)}
+html[data-cockpit][data-cockpit-layout] .bay-content .module {border-color:var(--pan-trim-soft)}
+html[data-cockpit][data-cockpit-layout] .bay-content .module.installed {background:var(--pan-unread-bg);border-color:var(--pan-trim)}
+html[data-cockpit][data-cockpit-layout] .bay-content :is(.module p,.module-description p) {color:var(--pan-label-ink)}
+html[data-cockpit][data-cockpit-layout] .ship-workbench .bay-tabs button:hover {background:var(--pan-btn-hover)}
+html[data-cockpit][data-cockpit-layout] .fit-segment {background:var(--pan-panel-bg)}
+html[data-cockpit][data-cockpit-layout] .fit-segment-head {background:var(--pan-row-stripe)}
+html[data-cockpit][data-cockpit-layout] .fit-segment-head b {color:var(--pan-accent)}
+html[data-cockpit][data-cockpit-layout] .fit-grid {background:var(--pan-well);border-color:var(--pan-trim-soft)}
+html[data-cockpit][data-cockpit-layout] .fit-cell.empty {background:var(--pan-well);color:var(--pan-label-ink);border-color:var(--pan-trim-soft)}
+html[data-cockpit][data-cockpit-layout] .floor-add {background:var(--pan-well);color:var(--pan-accent)}
+/* Wallet and home marker */
+html[data-cockpit][data-cockpit-layout] .pan-wallet {color:var(--pan-accent);border-color:var(--pan-trim-soft)}
+html[data-cockpit][data-cockpit-layout] .pan-wallet:hover {color:var(--pan-heading)}
+html[data-cockpit][data-cockpit-layout] .economy-header p strong {color:var(--pan-accent)}
+html[data-cockpit][data-cockpit-layout] :is(.orbital-home-symbol,.orbital-home-marker) {color:var(--pan-heading)}
+/* Markets (economy view and port contact) */
+html[data-cockpit][data-cockpit-layout] .port-market-scroll {border-color:var(--pan-trim-soft)}
+html[data-cockpit][data-cockpit-layout] .port-market-scroll thead {background:var(--pan-panel-bg);color:var(--pan-heading)}
+html[data-cockpit][data-cockpit-layout] .port-market-scroll thead th {color:var(--pan-heading)}
+html[data-cockpit][data-cockpit-layout] .port-market-scroll tbody tr:nth-child(even) {background:var(--pan-row-stripe)}
+html[data-cockpit][data-cockpit-layout] .port-market-scroll :is(th,td) {border-bottom-color:var(--pan-trim-track)}
+html[data-cockpit][data-cockpit-layout] :is(.economy-systems h3 small,.economy-system-list span,.economy-system-list small) {color:var(--pan-label-ink)}
+html[data-cockpit][data-cockpit-layout] :is(.economy-tabs,.economy-system-list) button[aria-pressed=true] {border-color:var(--pan-trim);background:var(--pan-unread-bg)}
+/* Simulator lists */
+html[data-cockpit][data-cockpit-layout] .sim-online {border-color:var(--pan-trim-soft)}
+html[data-cockpit][data-cockpit-layout] :is(.sim-fit,.sc-keys) div {border-bottom-color:var(--pan-trim-track)}
+html[data-cockpit][data-cockpit-layout] .sim-fit dt {color:var(--pan-label-ink)}
+html[data-cockpit][data-cockpit-layout] .sim-list kbd {border-color:var(--pan-trim-soft);color:var(--pan-heading)}
+/* In-flight buttons, menu and spawn panel */
+html[data-cockpit][data-cockpit-layout] .ship-combat :is(.sc-controls,.sc-panel,.sc-spawn) button {background:var(--pan-btn-bg);border-color:var(--pan-trim-soft);color:var(--pan-ink)}
+html[data-cockpit][data-cockpit-layout] .ship-combat :is(.sc-controls,.sc-panel,.sc-spawn) button:hover:not(:disabled) {background:var(--pan-btn-hover);border-color:var(--pan-trim)}
+html[data-cockpit][data-cockpit-layout] .ship-combat :is(.sc-controls,.sc-spawn) button[aria-pressed=true],
+html[data-cockpit][data-cockpit-layout] .ship-combat .sc-panel button.primary {background:var(--pan-cta-bg);border-color:var(--pan-cta-border);color:var(--pan-cta-ink)}
+html[data-cockpit][data-cockpit-layout] .ship-combat kbd {border-color:var(--pan-trim-soft);color:var(--pan-label-ink)}
+html[data-cockpit][data-cockpit-layout] .ship-combat button[aria-pressed=true] kbd,
+html[data-cockpit][data-cockpit-layout] .ship-combat .sc-panel button.primary kbd {color:inherit;border-color:currentColor}
+html[data-cockpit][data-cockpit-layout] .ship-combat .sc-panel:not(.sc-hail) {background:color-mix(in srgb,var(--pan-panel-bg) 95%,transparent);border-color:var(--pan-trim);box-shadow:0 0 0 3px var(--pan-bezel),0 14px 34px rgba(0,0,0,.6),inset 0 0 24px var(--pan-crt-glow)}
+html[data-cockpit][data-cockpit-layout] .ship-combat .sc-panel h2 {color:var(--pan-heading)}
+html[data-cockpit][data-cockpit-layout] .ship-combat .sc-keys dt {color:var(--pan-accent)}
+html[data-cockpit][data-cockpit-layout] .ship-combat .sc-keys dd {color:var(--pan-ink)}
+html[data-cockpit][data-cockpit-layout] .ship-combat .sc-spawn {background:color-mix(in srgb,var(--pan-panel-bg) 82%,transparent);border-color:var(--pan-trim-soft)}
+html[data-cockpit][data-cockpit-layout] .ship-combat .sc-spawn span {color:var(--pan-label-ink)}
+html[data-cockpit][data-cockpit-layout] .ship-combat .sc-spawn .sc-tally {color:var(--pan-accent)}

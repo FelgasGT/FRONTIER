@@ -766,6 +766,20 @@ const ShipCombat = (() => {
     return images[src];
   }
   const ready = img => img && img.complete && img.naturalWidth > 0;
+  // HUD panels painted on the canvas take the cockpit theme's panel colour (read once per flight).
+  const HUD_TONES = { panel: ['--pan-panel-bg', '#0a1019'], heading: ['--pan-heading', '#ffd59a'], ink: ['--pan-ink', '#c9d4e4'], muted: ['--pan-label-ink', '#7c8799'] };
+  function hudTone(name) {
+    if (!g) return HUD_TONES[name][1];
+    if (!g.hudTones) {
+      const css = getComputedStyle(document.documentElement);
+      g.hudTones = Object.fromEntries(Object.entries(HUD_TONES).map(([key, [prop, fallback]]) => {
+        const value = css.getPropertyValue(prop).trim();
+        return [key, /^#[0-9a-f]{6}$/i.test(value) ? value : fallback];
+      }));
+    }
+    return g.hudTones[name];
+  }
+  function hudInk(alpha) { return hudTone('panel') + alpha; }
   const HULL_ART = {
     ion: { src: 'fitting-pathfinder-relief.webp', nozzles: [[.22, .975], [.78, .975]], flame: '#ffb257' },
     racer: { src: 'fitting-pathfinder-racer.webp', nozzles: [[.26, .955], [.74, .955]], flame: '#6fb6ff' },
@@ -4298,7 +4312,7 @@ const ShipCombat = (() => {
       const y = c.y - Math.max(c.L, widthOf(c)) * .62 - 10 * px, w = 56 * px;
       ctx.fillStyle = '#000a'; ctx.fillText(c.name, c.x + px, y + px);
       ctx.fillStyle = g.pvp ? '#ffb38a' : '#9fd3ff'; ctx.fillText(c.name, c.x, y);
-      ctx.fillStyle = '#0a1019cc'; ctx.fillRect(c.x - w / 2, y + 4 * px, w, 4 * px);
+      ctx.fillStyle = hudInk('cc'); ctx.fillRect(c.x - w / 2, y + 4 * px, w, 4 * px);
       ctx.fillStyle = '#ff6a52'; ctx.fillRect(c.x - w / 2, y + 4 * px, w * clamp(c.hull / c.hullMax, 0, 1), 4 * px);
     }
     for (const c of g.hostiles) {
@@ -5938,33 +5952,33 @@ const ShipCombat = (() => {
     // An online mining room keeps its code and pilots in sight at the top.
     if (g.mining && g.net) {
       ctx.font = '600 13px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-      ctx.fillStyle = '#0a1019cc'; ctx.fillRect(w / 2 - 190, 8, 380, 24);
-      ctx.fillStyle = '#ffd59a'; ctx.fillText('Mining room ' + g.net.code + (g.net.down ? ' (reconnecting…)' : '') + ' · ' + pilots().map(c => c.name).join(' · '), w / 2, 25, 370);
+      ctx.fillStyle = hudInk('cc'); ctx.fillRect(w / 2 - 190, 8, 380, 24);
+      ctx.fillStyle = hudTone('heading'); ctx.fillText('Mining room ' + g.net.code + (g.net.down ? ' (reconnecting…)' : '') + ' · ' + pilots().map(c => c.name).join(' · '), w / 2, 25, 370);
     }
     ctx.font = '600 12px system-ui,sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
     // Player panel
     const pw = small ? 230 : 280, px = 14, py = h - 104 - 18 * Math.max(1, p.weapons.length);
-    ctx.fillStyle = '#0a1019d9'; ctx.fillRect(px - 8, py - 22, pw + 16, h - py + 14);
-    ctx.fillStyle = '#ffd59a'; ctx.fillText(p.name, px, py - 6);
+    ctx.fillStyle = hudInk('d9'); ctx.fillRect(px - 8, py - 22, pw + 16, h - py + 14);
+    ctx.fillStyle = hudTone('heading'); ctx.fillText(p.name, px, py - 6);
     plateDiagram(ctx, p, px + 34, py + 44, 64);
     const bx = px + 78, bw = pw - 80;
-    ctx.fillStyle = '#c9d4e4'; ctx.fillText('Hull ' + Math.max(0, Math.ceil(p.hull)) + '/' + p.hullMax, bx, py + 8);
+    ctx.fillStyle = hudTone('ink'); ctx.fillText('Hull ' + Math.max(0, Math.ceil(p.hull)) + '/' + p.hullMax, bx, py + 8);
     bar(ctx, bx, py + 12, bw, 6, p.hull / p.hullMax, '#ff6a52');
     if (p.shield) {
       const s = p.shield;
-      ctx.fillStyle = s.overload > 0 ? '#ff8a6a' : '#c9d4e4';
+      ctx.fillStyle = s.overload > 0 ? '#ff8a6a' : hudTone('ink');
       ctx.fillText(s.overload > 0 ? 'Shield overloaded' : s.charging ? 'Shield charging · down' : 'Shield ' + (s.up ? 'up' : 'down') + (s.arc < 360 ? ' · ' + s.arc + '° arc' : ''), bx, py + 32);
       bar(ctx, bx, py + 36, bw, 6, s.hp / s.max, s.charging ? '#e8d36a' : s.up ? shieldHex(s) : '#4a4a62');
-    } else { ctx.fillStyle = '#7c8799'; ctx.fillText('No shield', bx, py + 32); }
+    } else { ctx.fillStyle = hudTone('muted'); ctx.fillText('No shield', bx, py + 32); }
     const cap = p.cap;
-    ctx.fillStyle = cap.hp < cap.max * .15 ? '#ff8a6a' : '#c9d4e4';
+    ctx.fillStyle = cap.hp < cap.max * .15 ? '#ff8a6a' : hudTone('ink');
     ctx.fillText('Capacitor ' + Math.floor(cap.hp) + '/' + cap.max + (p.boosting ? ' · boosting' : cap.boostRest ? ' · boost recharging' : ''), bx, py + 56);
     bar(ctx, bx, py + 60, bw, 6, cap.hp / cap.max, '#e8d36a');
     let wy = py + 82;
     for (const [index, weapon] of p.weapons.entries()) {
       const stocked = !UNLIMITED_AMMO && !weapon.gun.charge && weapon.type in p.ammoMax;
       const empty = stocked ? p.ammo[weapon.type]<(weapon.gun.rounds??1) : weapon.starved;
-      ctx.fillStyle = empty ? '#ff8a6a' : '#c9d4e4';
+      ctx.fillStyle = empty ? '#ff8a6a' : hudTone('ink');
       // Number, then an AUTO tag, then the name, trimmed so it never runs into the reload bar.
       const color = ctx.fillStyle, lead = index < 9 ? index + 1 + ' ' : '';
       let tx = bx;
@@ -5979,20 +5993,20 @@ const ShipCombat = (() => {
       bar(ctx, bx + bw - 40, wy - 8, 40, 5, 1 - clamp(weapon.cooldown * weapon.gun.rate, 0, 1), '#9ad0a0');
       wy += 18;
     }
-    if (!p.weapons.length) { ctx.fillStyle = '#7c8799'; ctx.fillText('No weapons fitted', bx, wy); wy += 18; }
-    ctx.fillStyle = '#7c8799'; ctx.fillText(weightClass(p.mass) + ' · ' + Math.round(p.mass) + ' t · thrust ' + p.thrust + (g.autofire ? ' · autofire' : ''), bx, wy);
+    if (!p.weapons.length) { ctx.fillStyle = hudTone('muted'); ctx.fillText('No weapons fitted', bx, wy); wy += 18; }
+    ctx.fillStyle = hudTone('muted'); ctx.fillText(weightClass(p.mass) + ' · ' + Math.round(p.mass) + ' t · thrust ' + p.thrust + (g.autofire ? ' · autofire' : ''), bx, wy);
     const speed = Math.round(Math.hypot(p.vx, p.vy));
-    ctx.fillStyle = '#7c8799'; ctx.fillText(speed + ' m/s', px, h - 12);
+    ctx.fillStyle = hudTone('muted'); ctx.fillText(speed + ' m/s', px, h - 12);
     // Enemy panel
     if (e && (g.mining || g.arena ? live(e) : e.hull > 0 || e.kind !== 'Dummy')) {
       const ew = small ? 220 : 300, ex = w / 2 - ew / 2, ey = 14;
-      ctx.fillStyle = '#0a1019d9'; ctx.fillRect(ex - 8, ey - 6, ew + 16, 70);
+      ctx.fillStyle = hudInk('d9'); ctx.fillRect(ex - 8, ey - 6, ew + 16, 70);
       const many = g.hostiles.length > 1 ? '  ·  ' + g.hostiles.filter(x => x.hull > 0).length + ' left' : '';
       ctx.fillStyle = '#ffb08a'; ctx.fillText(e.name + many + (e.weak ? '  ·  weak to ' + e.weak : ''), ex + 50, ey + 10);
       plateDiagram(ctx, e, ex + 20, ey + 32, 40);
       bar(ctx, ex + 50, ey + 18, ew - 50, 6, e.hull / e.hullMax, '#ff6a52');
       if (e.shield) bar(ctx, ex + 50, ey + 30, ew - 50, 6, e.shield.overload > 0 ? 0 : e.shield.hp / e.shield.max, shieldHex(e.shield));
-      ctx.fillStyle = '#7c8799';
+      ctx.fillStyle = hudTone('muted');
       ctx.fillText(FACINGS.map(f => FACING_NAMES[f][0] + ' ' + Math.ceil(e.armor[f].hp)).join('  '), ex + 50, ey + 54);
     }
     // Off-screen pointer to the enemy.
@@ -6009,7 +6023,7 @@ const ShipCombat = (() => {
     // Reticle
     if (!g.ended && !g.paused) {
       const { sx, sy } = g.pointer;
-      ctx.strokeStyle = g.pointer.down || g.pointer.down2 ? '#ffd59a' : '#cfe0ff'; ctx.lineWidth = 1.5;
+      ctx.strokeStyle = g.pointer.down || g.pointer.down2 ? hudTone('heading') : '#cfe0ff'; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.arc(sx, sy, 10, 0, TAU); ctx.moveTo(sx - 16, sy); ctx.lineTo(sx - 6, sy); ctx.moveTo(sx + 6, sy); ctx.lineTo(sx + 16, sy);
       ctx.moveTo(sx, sy - 16); ctx.lineTo(sx, sy - 6); ctx.moveTo(sx, sy + 6); ctx.lineTo(sx, sy + 16); ctx.stroke();
     }
@@ -6025,14 +6039,14 @@ const ShipCombat = (() => {
       ctx.fillText(g.message.text, w / 2, 112); ctx.globalAlpha = 1;
     }
     if (g.spooling) {
-      ctx.fillStyle = '#c9d4e4'; ctx.font = '600 12px system-ui,sans-serif';
+      ctx.fillStyle = hudTone('ink'); ctx.font = '600 12px system-ui,sans-serif';
       ctx.fillText('Jump drive charging · ' + Math.max(0, Math.ceil((1 - g.spool) * spoolTime())) + ' s', w / 2, h - 46);
       bar(ctx, w / 2 - 90, h - 40, 180, 6, g.spool, '#b9a6ff');
     }
     raidBanner(ctx, w, h);
     if (g.t < g.hintUntil && !g.ended) {
       ctx.globalAlpha = clamp(g.hintUntil - g.t, 0, 1) * .9;
-      ctx.font = '12px system-ui,sans-serif'; ctx.fillStyle = '#c9d4e4';
+      ctx.font = '12px system-ui,sans-serif'; ctx.fillStyle = hudTone('ink');
       const k = id => keyLabel(g.binds[id]), align = ctx.textAlign;
       ctx.textAlign = 'right';
       ctx.fillText(k('thrust') + '/' + k('reverse') + ' thrust · ' + k('left') + '/' + k('right') + ' turn · ' + k('strafeLeft') + '/' + k('strafeRight') + ' strafe · ' +
@@ -6049,9 +6063,9 @@ const ShipCombat = (() => {
     const rock = g.lock, p = g.player;
     if (rock && !live(g.enemy)) {
       const ew = small ? 230 : 320, ex = w / 2 - ew / 2, ey = 14;
-      ctx.fillStyle = '#0a1019d9'; ctx.fillRect(ex - 8, ey - 6, ew + 16, 62);
+      ctx.fillStyle = hudInk('d9'); ctx.fillRect(ex - 8, ey - 6, ew + 16, 62);
       ctx.textAlign = 'left';
-      ctx.fillStyle = '#ffd59a';
+      ctx.fillStyle = hudTone('heading');
       ctx.fillText((rock.scanned ? rock.kind : rock.material + ' rock · unscanned') + ' · ' + Math.round(rock.mass) + ' t', ex, ey + 10);
       bar(ctx, ex, ey + 18, ew, 6, rock.area / rock.area0, rock.cols[0]);
       ctx.fillStyle = rock.scanned ? (rock.minerals.length ? '#bff5c6' : '#9aa8bd') : '#9aa8bd';
@@ -6064,7 +6078,7 @@ const ShipCombat = (() => {
     const run = g.run;
     if (run && run.combo >= 3 && !g.ended) {
       const left = clamp(1 - (g.t - run.comboT) / COMBO_WINDOW, 0, 1), cw = 170, cy = rock && !live(g.enemy) ? 96 : 26;
-      ctx.textAlign = 'center'; ctx.fillStyle = run.mult > 1 ? '#ffd27a' : '#c9d4e4';
+      ctx.textAlign = 'center'; ctx.fillStyle = run.mult > 1 ? '#ffd27a' : hudTone('ink');
       ctx.fillText('Combo ' + run.combo + (run.mult > 1 ? ' · ×' + run.mult + ' ore' : ''), w / 2, cy);
       ctx.fillStyle = '#ffffff1f'; ctx.fillRect(w / 2 - cw / 2, cy + 6, cw, 3);
       ctx.fillStyle = run.mult > 1 ? '#ffb257' : '#7fd88f'; ctx.fillRect(w / 2 - cw / 2, cy + 6, cw * left, 3);
@@ -6081,27 +6095,27 @@ const ShipCombat = (() => {
     if (g.autoMine && !g.ended) { ctx.textAlign = 'center'; ctx.fillStyle = '#9fd3ff'; ctx.fillText('Auto mining · any flight key takes over', w / 2, h - 120); ctx.textAlign = 'left'; }
     const rows = Object.entries(g.haul).sort((a, b) => b[1] - a[1]);
     const hw = 200, hx = w - hw - 16, hy0 = 64, total = rows.reduce((s, [, n]) => s + n, 0), hold = g.mining.hold;
-    ctx.fillStyle = '#0a1019c0'; ctx.fillRect(hx - 8, hy0 - 18, hw + 16, 57 + 16 * Math.max(1, rows.length));
+    ctx.fillStyle = hudInk('c0'); ctx.fillRect(hx - 8, hy0 - 18, hw + 16, 57 + 16 * Math.max(1, rows.length));
     const room = Math.max(1, Math.min(hold.room, RUN_CAP)), fill = hold.room ? clamp(Math.max(hold.used / hold.room, hold.units / RUN_CAP), 0, 1) : 1;
-    ctx.textAlign = 'left'; ctx.fillStyle = '#ffd59a'; ctx.fillText('Ore hold', hx, hy0);
-    ctx.textAlign = 'right'; ctx.fillStyle = fill >= 1 ? '#ff8a7a' : '#c9d4e4'; ctx.fillText(fill >= 1 ? 'Full' : Math.round(fill * 100) + '% · ' + hold.used + '/' + room, hx + hw, hy0); ctx.textAlign = 'left';
+    ctx.textAlign = 'left'; ctx.fillStyle = hudTone('heading'); ctx.fillText('Ore hold', hx, hy0);
+    ctx.textAlign = 'right'; ctx.fillStyle = fill >= 1 ? '#ff8a7a' : hudTone('ink'); ctx.fillText(fill >= 1 ? 'Full' : Math.round(fill * 100) + '% · ' + hold.used + '/' + room, hx + hw, hy0); ctx.textAlign = 'left';
     ctx.fillStyle = '#ffffff1f'; ctx.fillRect(hx, hy0 + 6, hw, 6);
     ctx.fillStyle = fill >= 1 ? '#ff6a5a' : fill > .8 ? '#ffb257' : '#7fd88f'; ctx.fillRect(hx, hy0 + 6, hw * fill, 6);
     const hy = hy0 + 14;
-    ctx.fillStyle = '#c9d4e4';
-    if (!rows.length) { ctx.fillStyle = '#7c8799'; ctx.fillText('Empty', hx, hy + 18); }
+    ctx.fillStyle = hudTone('ink');
+    if (!rows.length) { ctx.fillStyle = hudTone('muted'); ctx.fillText('Empty', hx, hy + 18); }
     rows.forEach(([mineral, n], i) => {
       mineralIcon(ctx, hx + 5, hy + 13 + i * 16, 5.5, mineral);
-      ctx.fillStyle = '#c9d4e4'; ctx.fillText(mineral, hx + 14, hy + 18 + i * 16);
+      ctx.fillStyle = hudTone('ink'); ctx.fillText(mineral, hx + 14, hy + 18 + i * 16);
       ctx.textAlign = 'right'; ctx.fillText(String(n), hx + hw, hy + 18 + i * 16); ctx.textAlign = 'left';
     });
-    ctx.fillStyle = '#7c8799'; ctx.fillText(g.rocks.length + ' rocks · ' + (p.prospector ? 'Prospector on' : 'no Prospector'), hx, hy + 30 + 16 * Math.max(1, rows.length) - 10);
+    ctx.fillStyle = hudTone('muted'); ctx.fillText(g.rocks.length + ' rocks · ' + (p.prospector ? 'Prospector on' : 'no Prospector'), hx, hy + 30 + 16 * Math.max(1, rows.length) - 10);
     // Visibility: how loud the ship is on pirate scanners.
     const m = g.mining;
     if (m.pirates) {
       const vy = hy0 - 18 + 57 + 16 * Math.max(1, rows.length) + 6, v = m.vis, hot = v >= VIS.alert;
       const pulse = hot ? .5 + .5 * Math.sin(g.t * (v >= 1 ? 9 : 5)) : 0;
-      ctx.fillStyle = '#0a1019c0'; ctx.fillRect(hx - 8, vy, hw + 16, 46);
+      ctx.fillStyle = hudInk('c0'); ctx.fillRect(hx - 8, vy, hw + 16, 46);
       if (hot) { ctx.strokeStyle = 'rgba(255,90,70,' + (.35 + .45 * pulse) + ')'; ctx.lineWidth = 1.5; ctx.strokeRect(hx - 7.5, vy + .5, hw + 15, 45); }
       ctx.textAlign = 'left'; ctx.fillStyle = hot ? '#ff9a8a' : '#9fd3ff'; ctx.fillText('Visibility', hx, vy + 16);
       ctx.textAlign = 'right'; ctx.fillText(Math.floor(v * 100) + '%', hx + hw, vy + 16); ctx.textAlign = 'left';
@@ -6109,7 +6123,7 @@ const ShipCombat = (() => {
       ctx.fillStyle = v >= VIS.alert ? (v >= 1 ? '#ff4a3a' : '#ff6a5a') : v > .5 ? '#ffb257' : '#6fb8ff'; ctx.fillRect(hx, vy + 22, hw * v, 6);
       // The line pirates start listening at.
       ctx.fillStyle = '#ffd0c8'; ctx.fillRect(hx + hw * VIS.alert - .5, vy + 19, 1.5, 12);
-      ctx.fillStyle = '#7c8799';
+      ctx.fillStyle = hudTone('muted');
       const eta = m.raid && !m.raid.done ? Math.max(0, Math.ceil(m.raid.at - g.t)) : 0;
       ctx.fillText(m.raid && !m.raid.done ? (m.raid.warned ? 'Pirates inbound · ' + eta + ' s' : 'Pirates coming in about ' + Math.max(10, Math.round(eta / 10) * 10) + ' s') : v >= VIS.alert ? 'Pirates may notice you' : 'Firing and blasts raise it', hx, vy + 41);
     }
@@ -6118,27 +6132,27 @@ const ShipCombat = (() => {
     // Ore orders taken at ports: what each wants, and how much is aboard counting this run. The sim shows a sample.
     const orders = mineOrders();
     if (orders.length && !g.ended) {
-      ctx.fillStyle = '#0a1019c0'; ctx.fillRect(hx - 8, ny, hw + 16, 26 + 32 * orders.length);
-      ctx.fillStyle = '#ffd59a'; ctx.fillText(orders[0].example ? 'Ore orders · example' : 'Ore orders', hx, ny + 16);
+      ctx.fillStyle = hudInk('c0'); ctx.fillRect(hx - 8, ny, hw + 16, 26 + 32 * orders.length);
+      ctx.fillStyle = hudTone('heading'); ctx.fillText(orders[0].example ? 'Ore orders · example' : 'Ore orders', hx, ny + 16);
       orders.forEach((o, i) => {
         const y = ny + 34 + i * 32, have = Math.min(o.units, o.have), done = have >= o.units;
         let where = o.siteName + ' · ' + o.reward + ' Mr';
         while (where.length > 8 && ctx.measureText(where).width > hw) where = where.slice(0, -2).trimEnd() + '…';
         mineralIcon(ctx, hx + 5, y - 5, 5.5, o.mineral);
-        ctx.fillStyle = done ? '#7fd88f' : '#c9d4e4'; ctx.fillText(o.mineral, hx + 14, y);
+        ctx.fillStyle = done ? '#7fd88f' : hudTone('ink'); ctx.fillText(o.mineral, hx + 14, y);
         ctx.textAlign = 'right'; ctx.fillText(have + '/' + o.units, hx + hw, y); ctx.textAlign = 'left';
-        ctx.fillStyle = '#7c8799'; ctx.fillText(where, hx, y + 14);
+        ctx.fillStyle = hudTone('muted'); ctx.fillText(where, hx, y + 14);
       });
     }
     if (run?.goals.length && !g.ended) {
       const gy = hy0 - 18 + 57 + 16 * Math.max(1, rows.length) + 6 + (m.pirates ? 52 : 0);
-      ctx.fillStyle = '#0a1019c0'; ctx.fillRect(hx - 8, gy, hw + 16, 26 + 16 * run.goals.length);
-      ctx.fillStyle = '#ffd59a'; ctx.fillText('Goals', hx, gy + 16);
+      ctx.fillStyle = hudInk('c0'); ctx.fillRect(hx - 8, gy, hw + 16, 26 + 16 * run.goals.length);
+      ctx.fillStyle = hudTone('heading'); ctx.fillText('Goals', hx, gy + 16);
       run.goals.forEach((goal, i) => {
         const y = gy + 34 + i * 16;
         let label = (goal.done ? '✓ ' : '') + goal.text;
         while (label.length > 8 && ctx.measureText(label).width > hw - 38) label = label.slice(0, -2).trimEnd() + '…';
-        ctx.fillStyle = goal.done ? '#7fd88f' : '#c9d4e4'; ctx.fillText(label, hx, y);
+        ctx.fillStyle = goal.done ? '#7fd88f' : hudTone('ink'); ctx.fillText(label, hx, y);
         ctx.textAlign = 'right'; ctx.fillText(goal.done ? '+' + GOAL_BONUS : Math.min(goal.need, goal.of()) + '/' + goal.need, hx + hw, y); ctx.textAlign = 'left';
       });
     }

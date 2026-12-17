@@ -34,6 +34,7 @@
     signals:['exploration',30,s=>count(s.investigated)],
     faint:['exploration',15,s=>count(s.faintScans)],
     comets:['exploration',40,s=>count(s.cometSamples)],
+    ringScans:['exploration',8,s=>count(s.ringScans)],
     galaxies:['exploration',200,s=>new Set((s.visited||[]).map(id=>String(id).split(':')[0])).size-1],
     delivered:['mining',3,s=>Number(s.home?.delivered)||0],
     contracts:['trade',60,s=>Number(s.completedContracts)||0],
@@ -89,7 +90,7 @@
   const sum=list=>(list||[]).reduce((a,b)=>a+(Number(b)||0),0);
   const goods=cargo=>Object.values(cargo?.goods||{}).reduce((a,b)=>a+(Number(b)||0),0);
   const people=s=>(s.passengerGroups||[]).reduce((a,group)=>a+(group.people||0),0);
-  const mining=new Set(['mine','ring-extract','ring-mine','sample-comet','scoop-finish','scoop-cancel','base-tool','base-drop']);
+  const mining=new Set(['mine','ring-mine','sample-comet','scoop-finish','scoop-cancel','base-tool','base-drop']);
   // Called once per accepted command with the state before and after it. Mutates and returns `after`.
   function award(before,after,command,wallet){
     const type=String(command?.type||'');

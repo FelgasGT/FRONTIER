@@ -97,5 +97,5 @@ function withRareStellarDisk(star) {
   return {...star,disk:'extended',diskRadiusAu};
 }
 
-return {ringNebula,ringScanBands,ringComposition,visiblePlanetRings,planetRingPlane,ringBandLayout,withRareStellarDisk};
+return {ringScanMaterials,ringNebula,ringScanBands,ringComposition,visiblePlanetRings,planetRingPlane,ringBandLayout,withRareStellarDisk};
 });
