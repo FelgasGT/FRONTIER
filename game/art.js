@@ -3233,11 +3233,19 @@ function paintComet(ctx,x,y,r,comet,id,angle,time) {
   }
   ctx.restore();
 }
-function paintProtostarJets(ctx,x,y,r,planeAngle,time=0) {
+// half<0 paints only the upper jet (seen in front of the disk), half>0 only the
+// lower one (behind it), so callers can sandwich the disk between the two.
+function paintProtostarJets(ctx,x,y,r,planeAngle,time=0,half=0) {
   ctx.save();
   ctx.translate(x,y);
   const tilt=planeAngle+Math.sin(time*.47)*.085;
   ctx.rotate(tilt);
+  if(half){
+    const reach=r*16;
+    ctx.beginPath();
+    ctx.rect(-reach,half<0?-reach:0,reach*2,reach);
+    ctx.clip();
+  }
   const plume=StellarPlasma.plume('protostar',planeAngle,'#ffc980');
   if(plume)paintJetPair(ctx,plume,Math.PI*.5,time,r*.96,r*11.6,r*.56);
   else for(const side of [-1,1]){

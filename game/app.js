@@ -3255,8 +3255,9 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
     if(star.disk==='asteroid-belt')paintCircumstellarBelt(ctx,x,y,diskRadius,diskAngle,star.id);
     else if(!star.jetProtostar)paintProtoplanetaryDisk(ctx,x,y,diskRadius,diskAngle,gaps,radius);
     const jets=star.jetProtostar?time=>{
-      paintProtostarJets(ctx,x,y,radius,diskAngle,time);
+      paintProtostarJets(ctx,x,y,radius,diskAngle,time,1);
       paintProtoplanetaryDisk(ctx,x,y,diskRadius,diskAngle,gaps,radius,true);
+      paintProtostarJets(ctx,x,y,radius,diskAngle,time,-1);
     }:null;
     if(focusedPlasma(art,x,y,radius,star,star.id,animate,null,jets))return;
     const surface=stellarSurface(star.id,star.type);
@@ -4026,8 +4027,20 @@ function systemArt(star, surveyed) {
     }else paintPrimary(stellarLayer?.getContext('2d')??ctx);
     const paintProtostarForeground=time=>{
       if(!star.jetProtostar)return;
-      paintProtostarJets(ctx,x,y,radius,planeAngle,time??0);
-      if(diskRadius)paintProtoplanetaryDisk(ctx,x,y,diskRadius*orbitalScale,planeAngle,diskOrbits,radius,true);
+      paintProtostarJets(ctx,x,y,radius,planeAngle,time??0,diskRadius?1:0);
+      if(diskRadius){
+        paintProtoplanetaryDisk(ctx,x,y,diskRadius*orbitalScale,planeAngle,diskOrbits,radius,true);
+        // Far-side planets orbit inside the disk, not under it: repaint them over the
+        // dust, still hidden where the star stands in front of them.
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(-1e5,-1e5,2e5,2e5);
+        ctx.arc(x,y,radius,0,Math.PI*2);
+        ctx.clip('evenodd');
+        paintOrbitalLayer(false,time??0);
+        ctx.restore();
+        paintProtostarJets(ctx,x,y,radius,planeAngle,time??0,-1);
+      }
     };
     if(size!==1)paintProtostarForeground(0);
     const flares = diskRadius&&!plasma?[]:solarFlares(state.seed,star);
