@@ -1277,34 +1277,77 @@ const ShipCombat = (() => {
     scaled.getContext('2d').drawImage(c, 0, 0, scaled.width, scaled.height);
     return scaled;
   }
-  // Inside a ring: the planet fills a corner, the ring's bands sweep round it across the sky, brightest along the
-  // band we are in, and grains too small to fly round speckle everything. Same palette as the ring scanner's view.
+  // Inside a ring the planet is far below the plane and out of view: what surrounds us is the ring itself. Faint dust
+  // clouds lie all round, thickening toward the edges of the view where we look along the ring, and grains too small
+  // to fly round speckle everything. Same palette as the ring scanner's view.
   function ringInterior(ctx, w, h) {
     const m = g.mining, pal = (typeof ringMaterials !== 'undefined' && ringMaterials[m.material]) || ROCK[m.material].colors;
     const light = pal[0].slice(0, 7), dark = pal[1].slice(0, 7);
-    const R = Math.max(w, h) * .55, px = -w * .12, py = h * 1.25, here = Math.hypot(w / 2 - px, h / 2 - py);
     const thick = m.kind === 'faint' ? .35 : m.kind === 'broad' ? 1.25 : m.kind === 'debris' ? .8 : 1;
+    const rnd = seeded(hash01('ring-sky/' + (m.ringId || m.material))), cx = w / 2, cy = h / 2, reach = Math.hypot(w, h) / 2;
+    // How far out a point sits in the ring of dust round us: 0 at the centre of the view, 1 on the ring.
+    const ringness = (x, y) => clamp(1 - Math.abs(Math.hypot((x - cx) / w, (y - cy) / h) * 2 - .95) / .75, 0, 1);
     ctx.save();
-    for (let i = 0; i < 60; i++) {
-      const radius = R * (1.1 + i * .022), k = clamp(1 - Math.abs(radius - here) / (R * .55 * thick), 0, 1);
-      ctx.globalAlpha = (.012 + .055 * k * k) * Math.min(1.2, thick);
-      ctx.strokeStyle = i % 3 ? light : dark; ctx.lineWidth = R * .05 * rand(.6, 1.6);
-      ctx.beginPath(); ctx.arc(px, py, radius, -Math.PI * .75, .05); ctx.stroke();
+    for (let i = 0; i < 150; i++) {
+      const a = rnd() * TAU, d = reach * (.15 + rnd() * 1.05), x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d;
+      const r = reach * (.1 + rnd() * .32), k = .25 + .75 * ringness(x, y), col = rnd() < .6 ? light : dark;
+      const gr = ctx.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, col + '2e'); gr.addColorStop(.55, col + '12'); gr.addColorStop(1, col + '00');
+      ctx.globalAlpha = Math.min(1, (.35 + rnd() * .65) * k * thick);
+      ctx.fillStyle = gr; ctx.fillRect(x - r, y - r, r * 2, r * 2);
     }
-    ctx.restore();
-    if (!m.belt) try { if (typeof paintBody === 'function') paintBody(ctx, px, py, R, m.planetType || 'Gas giant', m.ringId, null, true); } catch (error) { console.warn('Ring planet', error); }
-    // Night side: the star is off to the upper right, so the planet's far limb falls into shadow.
-    const night = ctx.createRadialGradient(px + R * .45, py - R * .45, R * .2, px + R * .1, py - R * .1, R * 1.25);
-    night.addColorStop(0, 'rgba(0,0,0,0)'); night.addColorStop(.65, 'rgba(2,4,10,.35)'); night.addColorStop(1, 'rgba(2,4,10,.92)');
-    if (!m.belt) { ctx.save(); ctx.beginPath(); ctx.arc(px, py, R, 0, TAU); ctx.fillStyle = night; ctx.fill(); ctx.restore(); }
-    ctx.save();
     for (let i = 0, n = Math.round(w * h / 420 * thick); i < n; i++) {
-      const x = rand(0, w), y = rand(0, h), k = clamp(1 - Math.abs(Math.hypot(x - px, y - py) - here) / (R * .7), .15, 1);
-      if (!m.belt && Math.hypot(x - px, y - py) < R) continue;
-      ctx.globalAlpha = rand(.08, .5) * k; ctx.fillStyle = Math.random() < .7 ? light : dark;
-      const s = rand(.5, 1.8); ctx.fillRect(x, y, s, s);
+      const x = rand(0, w), y = rand(0, h), k = .2 + .8 * ringness(x, y);
+      ctx.globalAlpha = rand(.08, .45) * k; ctx.fillStyle = Math.random() < .7 ? light : dark;
+      const sz = rand(.5, 1.8); ctx.fillRect(x, y, sz, sz);
     }
     ctx.restore();
+  }
+  // Distant rock of the ring drifts past at two depths. The whole field moves together as the ring turns, faster the
+  // nearer the layer, and the farther rock fades into the dust.
+  const FAR_DRIFT = [.86, -.5];
+  function farRockSprites(material, layer) {
+    const key = 'far/' + material + '/' + layer;
+    if (TEX[key]) return TEX[key];
+    const veil = '#070a12', fade = layer ? .38 : .58, [light, mid, dark] = ROCK[material].colors.map(c => mix(c, veil, fade)), list = [];
+    for (let n = 0; n < 10; n++) {
+      const c = document.createElement('canvas'); c.width = c.height = 64;
+      const x = c.getContext('2d'), rnd = seeded(hash01('far-rock/' + material + '/' + layer + '/' + n));
+      const sides = 7 + Math.floor(rnd() * 5), stretch = .1 + rnd() * .35, phi = rnd() * TAU;
+      x.beginPath();
+      for (let i = 0; i < sides; i++) {
+        const a = (i + rnd() * .4) / sides * TAU, r = 27 * (.66 + rnd() * .34) * (1 + stretch * Math.cos(2 * (a - phi))) / (1 + stretch);
+        if (i) x.lineTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r); else x.moveTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r);
+      }
+      x.closePath();
+      // Lit from the same side as the near rock.
+      const gr = x.createLinearGradient(32 + Math.cos(-2.2) * 26, 32 + Math.sin(-2.2) * 26, 32 - Math.cos(-2.2) * 26, 32 - Math.sin(-2.2) * 26);
+      gr.addColorStop(0, light); gr.addColorStop(.5, mid); gr.addColorStop(1, dark);
+      x.fillStyle = gr; x.fill();
+      x.save(); x.clip();
+      for (let i = 0; i < 6; i++) { x.globalAlpha = .1 + rnd() * .14; x.fillStyle = rnd() < .55 ? '#000' : '#fff'; x.beginPath(); x.arc(8 + rnd() * 48, 8 + rnd() * 48, 3 + rnd() * 8, 0, TAU); x.fill(); }
+      x.restore();
+      list.push(c);
+    }
+    return TEX[key] = list;
+  }
+  function farRocks(ctx, cam, layer) {
+    const depth = layer ? .24 : .1, span = layer ? 460 : 320, size = layer ? 40 : 24, alpha = layer ? .92 : .75;
+    const sprites = farRockSprites(g.mining.material, layer), scale = cam.scale * (.5 + depth), t = reducedMotion() ? 0 : g.t;
+    const v = layer ? 22 : 9, ox = cam.x * depth - t * v * FAR_DRIFT[0], oy = cam.y * depth - t * v * FAR_DRIFT[1];
+    const x0 = Math.floor((ox - g.w / 2 / scale) / span) - 1, x1 = Math.ceil((ox + g.w / 2 / scale) / span) + 1;
+    const y0 = Math.floor((oy - g.h / 2 / scale) / span) - 1, y1 = Math.ceil((oy + g.h / 2 / scale) / span) + 1;
+    for (let i = x0; i <= x1; i++) for (let j = y0; j <= y1; j++) {
+      let sd = (i * 73856093 ^ j * 19349663 ^ (layer ? 7919 : 104729)) >>> 0;
+      const next = () => (sd = (sd * 1103515245 + 12345) >>> 0) % 1000 / 1000;
+      if (next() > (layer ? .5 : .65)) continue;
+      const fx = next(), fy = next(), fs = next(), r = Math.max(1.5, size * (.45 + fs * fs * 1.6) * scale);
+      const sx = g.w / 2 + ((i + fx) * span - ox) * scale, sy = g.h / 2 + ((j + fy) * span - oy) * scale;
+      if (sx < -r || sx > g.w + r || sy < -r || sy > g.h + r) continue;
+      ctx.globalAlpha = alpha * (.7 + .3 * next());
+      ctx.drawImage(sprites[Math.floor(next() * sprites.length)], sx - r, sy - r, r * 2, r * 2);
+    }
+    ctx.globalAlpha = 1;
   }
   // The backdrop painters read pixels back, which can leave their canvas in CPU memory, and some browsers then
   // re-upload it to the GPU on every frame. An ImageBitmap is a fixed texture. The canvas is used for the first
@@ -4948,7 +4991,9 @@ const ShipCombat = (() => {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(bg, Math.round((-mx - clamp(cam.x * .02, -mx, mx)) * k), Math.round((-my - clamp(cam.y * .02, -my, my)) * k));
     ctx.setTransform(k, 0, 0, k, 0, 0);
+    if (g.mining && !g.mining.showcase) farRocks(ctx, cam, 0);
     dust(ctx, cam, .12, 70, 1.1, '#b9c6dd55');
+    if (g.mining && !g.mining.showcase && !g.lowFx) farRocks(ctx, cam, 1);
     dust(ctx, cam, .35, 50, 1.4, '#c8d4ee77');
     // Inside a ring, grit and pebbles stream past at every depth.
     if (g.mining) { const [light, mid] = ROCK[g.mining.material].colors; dust(ctx, cam, .55, 34, 1.5, light + '55'); if (!g.lowFx) dust(ctx, cam, .78, 46, 2.4, mid + '66'); }
