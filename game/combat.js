@@ -2488,7 +2488,9 @@ const ShipCombat = (() => {
     let pat = pats.get(ctx);
     if (!pat) pats.set(ctx, pat = ctx.createPattern(rockTexture(rock.material), 'repeat'));
     const s = rock.material === 'Metallic' ? .6 : .72;
-    pat.setTransform?.(new DOMMatrix([s, 0, 0, s, rock.seed * 400, rock.seed * 977 % 400]));
+    // The grain moves with the rock's faces when it re-centres, so it does not slide across what is left.
+    const ox = rock.facets?.ox || 0, oy = rock.facets?.oy || 0;
+    pat.setTransform?.(new DOMMatrix([s, 0, 0, s, rock.seed * 400 + ox, rock.seed * 977 % 400 + oy]));
     return pat;
   }
   function paintRock(rock) {
@@ -5267,7 +5269,20 @@ const ShipCombat = (() => {
   const FACET = { Rocky: [.6, .55, .5, '#fff4e2'], Metallic: [.85, .8, .45, '#eef4ff'], Icy: [.7, .62, .5, '#ffffff'], Dusty: [.32, .48, .6, '#fff1dc'] };
   // Where a rock's big faces sit and which way each one points: the rock's dome plus a tilt of its own.
   function facetSeeds(rock, R, slope, dome) {
-    if (rock.facets && rock.facets.n === rock.chunks.length && rock.facets.R === R) return rock.facets.list;
+    const f = rock.facets;
+    if (f && f.n === rock.chunks.length) return f.list;
+    // A chunk broke off, the rock split or re-centred, or a guest got a fresh copy: keep the faces where they were on
+    // the rock (found from a chunk that is still there), so breaking one chunk does not relight everything that is left.
+    // The list is replaced, not changed in place, since the pieces of a split share it.
+    if (f?.at) {
+      let dx = 0, dy = 0, found = false;
+      for (const ch of rock.chunks) { const p = f.at.get(ch.spin); if (p) { dx = ch.x - p[0]; dy = ch.y - p[1]; found = true; break; } }
+      if (found) {
+        const list = dx || dy ? f.list.map(sd => ({ ...sd, x: sd.x + dx, y: sd.y + dy })) : f.list;
+        rock.facets = { n: rock.chunks.length, R: f.R, list, at: new Map(rock.chunks.map(ch => [ch.spin, [ch.x, ch.y]])), ox: (f.ox || 0) + dx, oy: (f.oy || 0) + dy };
+        return list;
+      }
+    }
     const order = [...rock.chunks].sort((a, b) => a.spin - b.spin), count = clamp(Math.round(rock.chunks.length / 3), 3, 11), list = [];
     for (let i = 0; i < count && i < order.length; i++) {
       const ch = order[Math.floor(i * order.length / count)], tilt = slope * (.55 + .45 * Math.abs(Math.sin(ch.spin * 3.1)));
@@ -5276,7 +5291,7 @@ const ShipCombat = (() => {
       const nx = dx * dome + Math.cos(ch.spin * 11) * tilt, ny = dy * dome + Math.sin(ch.spin * 11) * tilt;
       list.push({ x, y, nx, ny, nl: Math.hypot(nx, ny, 1) });
     }
-    rock.facets = { n: rock.chunks.length, R, list };
+    rock.facets = { n: rock.chunks.length, R, list, at: new Map(rock.chunks.map(ch => [ch.spin, [ch.x, ch.y]])) };
     return list;
   }
   // One scratch canvas the size of whatever is being painted, for the facet shading.
@@ -5299,6 +5314,7 @@ const ShipCombat = (() => {
     const fill = ctx.createLinearGradient(hx * R, hy * R, -hx * R, -hy * R);
     fill.addColorStop(0, light); fill.addColorStop(.55, mid); fill.addColorStop(1, dark);
     ctx.fillStyle = fill; ctx.beginPath(); solidPath(ctx, rock, 1.1); ctx.fill();
+    facetSeeds(rock, R, slope, dome);
     ctx.fillStyle = rockPattern(ctx, rock); ctx.beginPath(); solidPath(ctx, rock, 1.1); ctx.fill();
     // A few big faces span the whole rock: every chunk triangle takes the face whose seed is nearest. The shading goes
     // into its own layer opaque, so overlapping chunks never stack up, then blends over the rock.
