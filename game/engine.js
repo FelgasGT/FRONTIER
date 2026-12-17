@@ -336,7 +336,42 @@
     const radii=stellarDiameterKm(type,primaryMass,id)+stellarDiameterKm(companion.type,companion.mass,id+'/companion/0');
     return {...record,systemKind:'close_binary',binarySeparationAu:Number((radii*.46/149597870.7).toPrecision(3))};
   }
-  function catalogCandidates(seed, galaxy, sector, cell=0) {
+  // A separate slot keeps old IDs, surveyed bodies and routes intact even in sparse cells.
+  function nebulaHost(seed,galaxy,sector,cell,cloud,records){
+    const id=[galaxy,sector,cell,14].join(':');
+    const roll=tag=>random(seed+'/nebula-host/'+id+'/'+tag);
+    const choice=roll('type');
+    const [type,min,max]={
+      Emission:choice<.08?['Wolf–Rayet',12,45]:['Blue giant',16,40],
+      Reflection:['Blue giant',3,8],
+      Dark:choice<.65?['Protostar',.16,1.3]:['Red dwarf',.12,.55],
+      Planetary:['White dwarf',.53,.92],
+      'Supernova remnant':choice<.04?['Magnetar',1.25,2]:choice<.38?['Pulsar',1.2,2]:['Neutron star',1.2,2.1],
+      'Molecular cloud':['Protostar',.18,2.4],
+    }[cloud.type];
+    const mass=Number((min+(max-min)*roll('mass')).toFixed(2));
+    // Sample the inner ellipse in cloud coordinates, leaving existing map markers clear.
+    const cos=Math.cos(cloud.rotation),sin=Math.sin(cloud.rotation);
+    let x,y,best=-1;
+    const phase=roll('position')*2*Math.PI;
+    for(let i=0;i<16;i++){
+      const angle=phase+i*Math.PI/8;
+      const r=cloud.radius*(.27+.16*roll('offset'+i));
+      const u=r*Math.cos(angle),v=r*Math.sin(angle)*cloud.aspect;
+      const px=u*cos-v*sin,py=u*sin+v*cos;
+      const gap=Math.min(...records.map(star=>(star.x-px)**2+(star.y-py)**2));
+      if(gap>best){best=gap;x=px;y=py;}
+    }
+    return {id,name:cloud.name,x,y,type,primaryMass:mass,mass,companions:[],depot:false,nebulaHost:cloud.type};
+  }
+  function catalogCandidates(seed,galaxy,sector,cell=0){
+    const records=baseCatalog(seed,galaxy,sector,cell);
+    // Cell zero already has Threnody at its center. Its shape depends on that catalog.
+    const cloud=cell&&nebulaPatch(seed,galaxy,sector,cell);
+    if(cloud)records.push(nebulaHost(seed,galaxy,sector,cell,cloud,records));
+    return records;
+  }
+  function baseCatalog(seed, galaxy, sector, cell=0) {
     if(cell) {
       const roll=(index,tag)=>random([seed,'frontier-v1',galaxy,sector,cell,index,tag].join('/'));
       const columns=['K','M','N','V','Z'];
@@ -437,7 +472,7 @@
     const records = catalogCandidates(seed,galaxy,sector,cell);
     if (!cell || !isMorrow(galaxy,sector)) return records;
     return records.filter(star => {
-      if (preservedSystems.has(star.id) || compactTestSystems[star.id] || star.id==='0:0:209978:3' ||
+      if (star.nebulaHost || preservedSystems.has(star.id) || compactTestSystems[star.id] || star.id==='0:0:209978:3' ||
           star.id===pulsarAnchorageId || star.id===supergiantShowcaseId || star.id===smallBlackHoleId || star.id===closeBinaryId || star.id===galacticCoreId ||
           star.id===accretingAnchorageId || (specialCharts[cell] && address(star.id).index===11)) return true;
       return random(seed+'/spiral-population-v2/'+star.id) < galacticStructure(worldPoint(star)).population;
@@ -1046,7 +1081,10 @@
       case 'Red supergiant': return 'M Ia/Ib · Red supergiant';
       case 'Blue supergiant': return 'O/B Ia+ · Blue supergiant';
       case 'Protostar': return 'Protostar · T Tauri';
-      case 'Blue giant': return hotStarClasses[Math.floor(random(star.id + '/spectral-class') * hotStarClasses.length)] + ' class';
+      case 'Blue giant':
+        if(star.nebulaHost==='Emission')return 'O class';
+        if(star.nebulaHost==='Reflection')return 'B class';
+        return hotStarClasses[Math.floor(random(star.id + '/spectral-class') * hotStarClasses.length)] + ' class';
       case 'Yellow dwarf': return (random(star.id + '/spectral-class') < .25 ? 'F' : 'G') + ' class';
       case 'Red dwarf': return (random(star.id + '/spectral-class') < .20 ? 'K' : 'M') + ' class';
       default: return star.type;
@@ -1063,9 +1101,9 @@
     'Thorne–Żytkow object':[3150,4200],
   };
 
-  function stellarTemperatureValue({id,type,coolRemnant}){
-    const spectral=stellarClass({id,type}).match(/^([OBAFGKMLTY]) class/);
-    const bounds=coolRemnant?[3000,5000]:spectral?spectralTemperatures[spectral[1]]:stellarTemperatures[type];
+  function stellarTemperatureValue({id,type,coolRemnant,nebulaHost}){
+    const spectral=stellarClass({id,type,nebulaHost}).match(/^([OBAFGKMLTY]) class/);
+    const bounds=nebulaHost==='Planetary'?[50000,150000]:coolRemnant?[3000,5000]:spectral?spectralTemperatures[spectral[1]]:stellarTemperatures[type];
     if(!bounds)return null;
     const [min,max]=bounds, value=min+(max-min)*random(id+'/temperature');
     const step=value>=100000?10000:value>=10000?100:10;
@@ -1313,6 +1351,16 @@
       const cell = Number(tile[1] ?? tile[2]);
       return cell > 0 && cell < frontierSide*frontierHeight
         ? catalog(seed,0,0,cell).filter(star => normalize(star.name)===query) : [];
+    }
+    // The base-36 suffix encodes the chart and cell. Verify the whole name after lookup.
+    const cloudQuery=/^[a-z]+ [a-z]+ ([0-9a-z]+)$/.exec(query);
+    if(cloudQuery){
+      const code=parseInt(cloudQuery[1],36),size=frontierSide*frontierHeight;
+      const chart=Math.floor(code/size),cell=code%size;
+      if(cell&&chart<galaxies.length*sectors.length){
+        const host=recordAt(seed,[Math.floor(chart/sectors.length),chart%sectors.length,cell,14].join(':'));
+        if(host&&normalize(host.name)===query)return [host];
+      }
     }
     const named = [...Object.keys(compactTestSystems),closeBinaryId].map(id => recordAt(seed,id));
     for (const cell of Object.keys(specialCharts)) {
