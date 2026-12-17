@@ -2842,7 +2842,7 @@ const ShipCombat = (() => {
     const made = [rock], cx = rock.x, cy = rock.y, kin = rock.kin && g.t < rock.kinT ? rock.kin : {};
     rock.chunks = groups[0]; rock.kin = kin; rock.kinT = Math.max(rock.kinT || 0, g.t + 2.5);
     for (const list of groups.slice(1)) {
-      const piece = { ...rock, chunks: list, nest: 0, flash: 0, oreAcc: 0, nid: 0, stuck: null, stuckWas: null };
+      const piece = { ...rock, chunks: list, nest: 0, flash: 0, oreAcc: 0, nid: 0, stuck: null, stuckWas: null, sprite: null };
       g.rocks.push(piece); made.push(piece);
       shardUp(piece);
     }
@@ -2892,7 +2892,7 @@ const ShipCombat = (() => {
     const made = [], kin = {};
     remove(rock);
     for (const list of parts.filter(l => l.length)) {
-      const piece = { ...rock, chunks: list, gone: false, flash: 1, oreAcc: 0, nest: 0, nid: 0, stuck: null, stuckWas: null, kin, kinT: g.t + 2.5 };
+      const piece = { ...rock, chunks: list, gone: false, flash: 1, oreAcc: 0, nest: 0, nid: 0, stuck: null, stuckWas: null, kin, kinT: g.t + 2.5, sprite: null };
       g.rocks.push(piece);
       recenter(piece);
       const a = Math.atan2(piece.y - y, piece.x - x), v = rand(60, 140);
@@ -5197,12 +5197,14 @@ const ShipCombat = (() => {
     let size = Math.ceil(rock.ext * 2 * k);
     if (size > 1024) { k *= 1024 / size; size = 1024; }
     let hp = 0; for (const ch of rock.chunks) hp += ch.hp;
-    const sig = rock.chunks.length + '/' + Math.round(hp) + '/' + (rock.scanned ? 1 : 0) + '/' + rock.cols[0];
+    const shape = rock.chunks.length + '/' + (rock.scanned ? 1 : 0) + '/' + rock.cols[0], sig = shape + '/' + Math.round(hp);
     let sp = rock.sprite;
     const fresh = sp && sp.sig === sig;
     if (fresh && Math.abs(Math.log(sp.k / k)) < .25 && Math.abs(wrap(rock.a - sp.a)) < .3 + Math.min(1.1, Math.abs(rock.va) * .7)) return sp;
-    // Zoom and turning can wait a frame or two; damage cannot.
+    // Zoom and turning can wait a frame or two; a broken chunk cannot. Wear alone on a big picture waits a moment:
+    // a beam bites several times a second, and repainting a huge rock on every bite stalls the frame.
     if (fresh && g.rockBudget <= 0) return sp;
+    if (sp && !fresh && sp.shape === shape && size >= 512 && g.t - sp.t < .25) return sp;
     g.rockBudget--;
 
     sp ||= rock.sprite = { c: document.createElement('canvas') };
@@ -5210,7 +5212,7 @@ const ShipCombat = (() => {
     const x = sp.c.getContext('2d');
     x.setTransform(k, 0, 0, k, size / 2, size / 2);
     paintRockBody(x, rock, (g.dpr || 1) / k, -2.2 - rock.a);
-    Object.assign(sp, { sig, k, a: rock.a, ext: size / 2 / k });
+    Object.assign(sp, { sig, shape, t: g.t, k, a: rock.a, ext: size / 2 / k });
     return sp;
   }
   // Soft layers (ring haze, blast dust) are painted at a quarter of the screen's resolution and scaled up: they are

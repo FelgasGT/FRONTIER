@@ -2386,6 +2386,8 @@ function animateOrbitalLayer({ctx,width,height},draw) {
   const frame = now => {
     stellarFrame = 0;
     if (view!=='chart' || !element.isConnected) return;
+    // A fight or a mining run covers the chart: keep the loop alive but paint nothing until it closes.
+    if (typeof ShipCombat!=='undefined' && ShipCombat.active) { stellarFrame=requestAnimationFrame(frame); return; }
     if (now-last >= 32 || stellarMotionPreference.matches) {
       ctx.drawImage(background,0,0,width,height);
       draw(stellarMotionPreference.matches ? 0 : (now-stellarMotionEpoch)/1000);
