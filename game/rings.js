@@ -8,12 +8,31 @@ const ringScanMaterials={
   Metallic:['Iron–nickel alloy','Cobalt-bearing metal','Platinum-group metals'],
   Dusty:['Silicate grains','Carbonaceous grains','Iron sulfide'],
 };
-function ringScanBands(id,material) {
-  const materials=Object.values(ringScanMaterials).flat();
+// Whether a ring's star sits inside a nebula. Ring ids start with the star's id; the world seed finds its cloud.
+const ringClouds=new Map();
+function ringNebula(id,seed) {
+  if(seed==null)return null;
+  const star=String(id).split('/')[0],key=seed+'|'+star;
+  if(ringClouds.has(key))return ringClouds.get(key);
+  let cloud=null;
+  try{
+    const record=F.recordAt(seed,star);
+    if(record){const {galaxy,sector}=F.address(star);cloud=F.localNebula(seed,galaxy,sector,record)?.type??null;}
+  }catch{}
+  if(ringClouds.size>2000)ringClouds.clear();
+  ringClouds.set(key,cloud);
+  return cloud;
+}
+// A ring inside a nebula is fed by the cloud: most of its minerals show, and far richer. Pass the world seed so the
+// nebula can be found; without it the ring reads as open space.
+function ringScanBands(id,material,seed) {
+  const materials=Object.values(ringScanMaterials).flat(),rich=Boolean(ringNebula(id,seed));
   return ringScanMaterials[material].map(mineral=>{
     const roll=tag=>F.random(id+'/ring-spectrum/'+mineral+'/'+tag);
     return {material,mineral,center:6+8*materials.indexOf(mineral),
-      concentration:roll('present')<.42?0:.10+.90*roll('density')**2};
+      concentration:rich
+        ?(roll('present')<.18?0:.38+.62*roll('density')**.85)
+        :(roll('present')<.42?0:.10+.90*roll('density')**2)};
   });
 }
 
@@ -78,5 +97,5 @@ function withRareStellarDisk(star) {
   return {...star,disk:'extended',diskRadiusAu};
 }
 
-return {ringScanBands,ringComposition,visiblePlanetRings,planetRingPlane,ringBandLayout,withRareStellarDisk};
+return {ringNebula,ringScanBands,ringComposition,visiblePlanetRings,planetRingPlane,ringBandLayout,withRareStellarDisk};
 });

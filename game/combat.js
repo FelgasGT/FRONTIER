@@ -57,6 +57,17 @@ const ShipCombat = (() => {
     maw: { name: 'The World-Maw', src: 'fauna-world-maw.webp', L: 960, hitW: 300, hp: 1100, mass: 5200, accel: 46, top: 135, turn: .32, turnAccel: .35,
       bite: 82, rate: .36, pull: 1150, weak: 'Kinetic', resist: 'Energy' },
   };
+  // Vespera drifters: passive nebula fauna, one morph per kind of cloud. They glide through fights and mining runs
+  // inside a nebula and never attack; they shy away from ships and scatter from gunfire.
+  const DRIFTER = {
+    Emission: { src: 'fauna-drifter-emission.webp', glow: '#f786ab' },
+    Reflection: { src: 'fauna-drifter-reflection.webp', glow: '#8eb8ff' },
+    Dark: { src: 'fauna-drifter-dark.webp', glow: '#9a8fbf' },
+    Planetary: { src: 'fauna-drifter-planetary.webp', glow: '#94ffe3' },
+    'Supernova remnant': { src: 'fauna-drifter-supernova.webp', glow: '#ffb379' },
+    'Molecular cloud': { src: 'fauna-drifter-molecular.webp', glow: '#bca8e9' },
+  };
+  const DRIFTER_L = 165;
   // Fauna exercises in the simulator: a small pack, a full swarm (the pack's 6–24 range) and the apex.
   const FAUNA_SPARS = [['gnawer', 'Gnawer pack', 8], ['swarm', 'Gnawer swarm', 20], ['maw', 'The World-Maw', 1]];
 
@@ -1075,6 +1086,7 @@ const ShipCombat = (() => {
     // A capital hull starts further back with the camera pulled out, so its nose doesn't sit on the opponent.
     if (g.player.L > 400) { g.player.y += g.player.L / 2 - 52; g.zoom = .55; }
     if (mining) setupMining(mining);
+    if (DRIFTER[options.scene?.nebula] && !mining?.showcase) setupDrifters(options.scene.nebula);
     if (g.ambush) setupAmbush();
     const F0 = globalThis.Frontier, st = options.state || {}, C = globalThis.FrontierCrew;
     const real = !options.practice && !options.net && !party && !arena;
@@ -1276,6 +1288,102 @@ const ShipCombat = (() => {
     scaled.width = Math.ceil(w * k); scaled.height = Math.ceil(h * k);
     scaled.getContext('2d').drawImage(c, 0, 0, scaled.width, scaled.height);
     return scaled;
+  }
+  // ---------- Vespera drifters ----------
+  // A few glide through the field around the ship and a few more far off behind the dust. Each is a picture cut into
+  // strips: the wings ripple in a wave that runs out to their tips, the tendrils sway behind, and the creature glows
+  // softly in its cloud's colour. They are scenery: every pilot sees their own, and nothing can hit them.
+  function setupDrifters(nebula) {
+    const def = DRIFTER[nebula], p = g.player, low = () => g.lowFx;
+    const near = Array.from({ length: 3 + Math.floor(Math.random() * 3) }, () => spawnDrifter({}, p, rand(300, 1500), rand(0, TAU)));
+    const far = Array.from({ length: 3 }, () => ({ lx: rand(-900, 900), ly: rand(-600, 600), a: rand(0, TAU), v: rand(10, 22), L: DRIFTER_L * rand(.45, .7), phase: rand(0, TAU), sway: rand(0, TAU), va: 0, turn: rand(-.15, .15) }));
+    g.drifters = { def, img: image(def.src), art: null, near, far, low };
+  }
+  // A drifter turns up out of sight and glides across the field.
+  function spawnDrifter(d, p, dist, at) {
+    return Object.assign(d, { x: p.x + Math.cos(at) * dist, y: p.y + Math.sin(at) * dist, a: at + Math.PI + rand(-.9, .9), v: rand(22, 40),
+      L: DRIFTER_L * rand(.8, 1.2), phase: rand(0, TAU), sway: rand(0, TAU), turn: rand(-.12, .12), scare: 0, flee: 0 });
+  }
+  function drifterStep(dt) {
+    const D = g.drifters, p = g.player, ships = [p, ...(g.crew || []), ...(g.allies || []), ...g.hostiles].filter(c => c && c.hull > 0);
+    for (const d of D.near) {
+      // Ships and gunfire nearby set it fleeing; it settles back to a glide over a few seconds.
+      let fx = 0, fy = 0;
+      for (const c of ships) { const dx = d.x - c.x, dy = d.y - c.y, r = Math.hypot(dx, dy) || 1, reach = 260 + c.L * .8 + Math.hypot(c.vx, c.vy) * .6; if (r < reach) { fx += dx / r * (1 - r / reach); fy += dy / r * (1 - r / reach); } }
+      for (const s of g.shots) { const dx = d.x - s.x, dy = d.y - s.y, r = Math.hypot(dx, dy); if (r < d.L * 1.4) { fx += dx / (r || 1) * 1.5; fy += dy / (r || 1) * 1.5; } }
+      for (const m of g.missiles || []) { const dx = d.x - m.x, dy = d.y - m.y, r = Math.hypot(dx, dy); if (r < 300) { fx += dx / (r || 1); fy += dy / (r || 1); } }
+      if (fx || fy) { d.scare = Math.min(1, d.scare + dt * 3 + Math.hypot(fx, fy) * dt * 2); d.flee = Math.atan2(fy, fx); }
+      else d.scare = Math.max(0, d.scare - dt * .25);
+      // A slow wander, or a hard bank away from the threat.
+      if (d.scare > .05) d.a += clamp(wrap(d.flee - d.a), -1, 1) * dt * (.6 + d.scare * 1.6);
+      else { d.turn += rand(-.08, .08) * dt; d.turn = clamp(d.turn, -.16, .16); d.a += d.turn * dt; }
+      const v = d.v + d.scare * 130;
+      d.x += Math.cos(d.a) * v * dt; d.y += Math.sin(d.a) * v * dt;
+      // Wingbeats quicken with speed; the tendrils trail at their own pace.
+      d.phase += dt * TAU * (.32 + v / 260); d.sway += dt * (1.2 + v / 90);
+      // One that has drifted well clear comes back round from somewhere out of sight.
+      if (Math.hypot(d.x - p.x, d.y - p.y) > 2600) spawnDrifter(d, p, rand(1500, 1900), Math.atan2(p.vy, p.vx) + rand(-1.4, 1.4));
+    }
+    for (const d of D.far) {
+      d.turn += rand(-.05, .05) * dt; d.turn = clamp(d.turn, -.1, .1); d.a += d.turn * dt;
+      d.lx += Math.cos(d.a) * d.v * dt; d.ly += Math.sin(d.a) * d.v * dt;
+      d.phase += dt * TAU * (.22 + d.v / 300); d.sway += dt * 1.1;
+    }
+  }
+  // The picture at a working size, made once the image has loaded.
+  function drifterArt() {
+    const D = g.drifters;
+    if (D.art) return D.art;
+    if (!ready(D.img)) return null;
+    const c = document.createElement('canvas'); c.width = c.height = 384;
+    c.getContext('2d').drawImage(D.img, 0, 0, 384, 384);
+    return D.art = c;
+  }
+  // The creature in its own frame, head first along its heading. size: drawn length scale; alpha: overall fade.
+  function drawDrifter(ctx, d, x, y, size, alpha) {
+    const art = drifterArt();
+    if (!art) return;
+    const S = art.width, W = d.L * 1.1 * size, k = W / S, wing = S * .68, beat = Math.sin(d.phase);
+    ctx.save();
+    ctx.translate(x, y); ctx.rotate(d.a + Math.PI / 2);
+    // A soft glow in the cloud's colour, breathing with the wingbeat.
+    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = alpha * (.22 + .1 * beat);
+    const gr = W * .62; ctx.drawImage(blob(g.drifters.def.glow, GLOW_STOPS), -gr, -gr * 1.05, gr * 2, gr * 2);
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = alpha;
+    // Wings: vertical strips, each pushed fore or aft by a wave that runs outward, and drawn in as the tips lift.
+    const n = g.lowFx ? 14 : 26, sw = S / n;
+    for (let i = 0; i < n; i++) {
+      const u = ((i + .5) / n - .5) * 2, au = Math.abs(u), wave = Math.sin(d.phase - au * 1.7);
+      const lift = au ** 1.5 * wave, squash = 1 - .07 * au * (1 + wave);
+      const cx = u * squash * W / 2, w = sw * k * (1 - .1 * au * (1 + wave)) + .9, dy = -lift * W * .045;
+      ctx.drawImage(art, i * sw, 0, sw, wing, cx - w / 2, -W / 2 + dy, w, wing * k * (1 + .025 * lift));
+    }
+    // Tendrils: rows below the body, swinging more the further they trail.
+    const m = g.lowFx ? 8 : 16, rh = (S - wing) / m;
+    for (let j = 0; j < m; j++) {
+      const t = (j + .5) / m, off = Math.sin(d.sway - t * 3.2) * t ** 1.4 * W * .055;
+      ctx.drawImage(art, 0, wing + j * rh, S, rh, -W / 2 + off, -W / 2 + (wing + j * rh) * k, W, rh * k + .8);
+    }
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+  // Far drifters live in a slow parallax layer behind the dust, small and faded.
+  function farDrifters(ctx, cam) {
+    const D = g.drifters, depth = .3, scale = cam.scale * (.5 + depth), list = g.lowFx ? D.far.slice(0, 2) : D.far;
+    for (const d of list) {
+      let sx = g.w / 2 + (d.lx - cam.x * depth) * scale, sy = g.h / 2 + (d.ly - cam.y * depth) * scale;
+      const margin = d.L * scale + 60;
+      // Out of view on one side, it comes back in on the far side.
+      if (sx < -margin * 3 || sx > g.w + margin * 3 || sy < -margin * 3 || sy > g.h + margin * 3) {
+        const side = Math.random() < .5, from = Math.random() < .5 ? -1 : 1;
+        d.lx = cam.x * depth + (side ? from * (g.w / 2 + margin * 2) : rand(-g.w / 2, g.w / 2)) / scale;
+        d.ly = cam.y * depth + (side ? rand(-g.h / 2, g.h / 2) : from * (g.h / 2 + margin * 2)) / scale;
+        d.a = Math.atan2(-(d.ly - cam.y * depth), -(d.lx - cam.x * depth)) + rand(-.6, .6);
+        continue;
+      }
+      if (sx < -margin || sx > g.w + margin || sy < -margin || sy > g.h + margin) continue;
+      drawDrifter(ctx, d, sx, sy, scale, .42);
+    }
   }
   // Inside a ring the planet is far below the plane and out of view: what surrounds us is the ring itself. Faint dust
   // clouds lie all round, thickening toward the edges of the view where we look along the ring, and grains too small
@@ -1577,6 +1685,7 @@ const ShipCombat = (() => {
     if (guest()) { g.t += dt; guestStep(dt); }
     else if (g.hail && g.hail.stage !== 'done') { fxStep(dt); }
     else if (!g.paused || g.net) { g.t += dt; step(dt); if (g.net) hostTick(dt); }
+    if (g.drifters) drifterStep(real * (g.slowmo > 0 ? .35 : 1));
     draw();
     soundFrame();
   }
@@ -2602,7 +2711,7 @@ const ShipCombat = (() => {
   }
   function setupMining(m) {
     const kind = RING_KINDS[m.kind] || RING_KINDS.narrow, def = ROCK[m.material] || ROCK.Rocky;
-    const read = id => (globalThis.FrontierRings?.ringScanBands?.(id, m.material) || []).filter(band => band.concentration > 0);
+    const read = id => (globalThis.FrontierRings?.ringScanBands?.(id, m.material, g.options.state?.seed) || []).filter(band => band.concentration > 0);
     // A real ring can be barren, just as its spectrum shows. The simulator picks a practice ring that carries something.
     if (!m.ringId) for (let i = 0; i < 30 && !(i && read(m.ringId).length); i++) m.ringId = 'sim/' + Math.random().toString(36).slice(2);
     const bands = read(m.ringId);
@@ -4992,6 +5101,7 @@ const ShipCombat = (() => {
     ctx.drawImage(bg, Math.round((-mx - clamp(cam.x * .02, -mx, mx)) * k), Math.round((-my - clamp(cam.y * .02, -my, my)) * k));
     ctx.setTransform(k, 0, 0, k, 0, 0);
     if (g.mining && !g.mining.showcase) farRocks(ctx, cam, 0);
+    if (g.drifters) farDrifters(ctx, cam);
     dust(ctx, cam, .12, 70, 1.1, '#b9c6dd55');
     if (g.mining && !g.mining.showcase && !g.lowFx) farRocks(ctx, cam, 1);
     dust(ctx, cam, .35, 50, 1.4, '#c8d4ee77');
@@ -5059,6 +5169,7 @@ const ShipCombat = (() => {
     }
     for (const q of g.particles) if (q.chip) { ctx.globalAlpha = Math.min(1, 1.5 * q.life / q.max); ctx.fillStyle = q.color; ctx.fillRect(q.x - q.r / 2, q.y - q.r / 2, q.r, q.r); }
     ctx.globalAlpha = 1;
+    if (g.drifters) for (const d of g.drifters.near) if (onScreen(d.x, d.y, d.L * cam.scale)) drawDrifter(ctx, d, d.x, d.y, 1, .94);
     // Latched gnawers ride on top of the hull they are chewing.
     for (const prop of g.props) drawProp(ctx, prop);
     for (const h of g.hostiles) if (live(h) && !h.latched) drawCraft(ctx, h);

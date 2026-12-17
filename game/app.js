@@ -964,7 +964,9 @@ function combatScene(){
   const type=surveyedAt(star.id)?star.type:state.deepScans?.[star.id];
   let active=true;
   try{if(type&&compactMotionType(type))active=blackHoleActive(worldStore.surveyed(state.seed,star)??star);}catch{}
-  return {id:star.id,name:star.name,type,active};
+  let nebula=null;
+  try{nebula=F.localNebula(state.seed,state.galaxy,state.sector,star)?.type??null;}catch{}
+  return {id:star.id,name:star.name,type,active,nebula};
 }
 // The bands of a ring the ship can drop into: one per band, so a two-band ring offers two.
 function ringDropBands(object){
@@ -3102,7 +3104,7 @@ function tuningFeedback(control) {
 }
 
 function wireRingScanner(slider,populations,ringId,stellarDisk) {
-  const bands=populations.flatMap(field=>ringScanBands(ringId,field.material));
+  const bands=populations.flatMap(field=>ringScanBands(ringId,field.material,state.seed));
   const beep=tuningFeedback(slider);
   slider.value=orbitalFocus?.frequency??0;
   const tune=(audible)=>{

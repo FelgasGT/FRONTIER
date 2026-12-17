@@ -473,7 +473,7 @@ function ringExtraction(state,star,command,now){
   id=star.id+'/ring-body-'+index;
   materials=Rings.ringBandLayout(kind,planet.name,planet.type).map(band=>band.material);
  }
- const bands=materials.flatMap(material=>Rings.ringScanBands(id,material));
+ const bands=materials.flatMap(material=>Rings.ringScanBands(id,material,state.seed));
  const hit=Number.isFinite(command.frequency)&&bands.find(band=>band.concentration>0&&Math.abs(command.frequency-band.center)<=1.6);
  if(!hit)return {error:'Tune to a mineral peak before extracting.'};
  const item=Ports.goods.find(g=>g.name===hit.mineral);
@@ -513,7 +513,7 @@ function ringMining(state,star,command,now){
  }
  const material=materials[Number(command.band)];
  if(!material)return {error:'Select a ring band.'};
- const allowed=new Set(Rings.ringScanBands(id,material).filter(band=>band.concentration>0).map(band=>band.mineral));
+ const allowed=new Set(Rings.ringScanBands(id,material,state.seed).filter(band=>band.concentration>0).map(band=>band.mineral));
  const next=structuredClone(state);
  F.logistics.init(next);F.logistics.advance(next,now);F.modules.sync(next);
  const defeat=command.outcome==='defeat';
