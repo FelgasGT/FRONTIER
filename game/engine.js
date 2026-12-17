@@ -588,7 +588,7 @@
       return record?[worldPoint(record)]:[];
     });
   }
-  function visibleCatalog(state,center,radius,origins=exploredOrigins(state),readCatalog=catalog){
+  function visibleCatalog(state,center,radius,origins=exploredOrigins(state),readCatalog=catalog,reach=revealRange,keep=null){
     const primary = isMorrow(state.galaxy, state.sector);
     const padding = 32;
     const tileAt = (position, count) => primary ? galacticTile(position, count) : Math.ceil(position / chartSpacing);
@@ -602,7 +602,7 @@
       const row = primary ? (y - startingRow + frontierHeight) % frontierHeight : y;
       for (const star of readCatalog(state.seed, state.galaxy, state.sector, row * frontierSide + column)) {
         const point=worldPoint(star);
-        if(distance(center,point)<=radius&&origins.some(origin=>distance(origin,point)<=revealRange))visible.push(star);
+        if(distance(center,point)<=radius&&(origins.some(origin=>distance(origin,point)<=reach)||keep?.(star)))visible.push(star);
       }
     }
     return visible;
@@ -1294,7 +1294,7 @@
     return { mode, strips, order: scramble([0, 1, 2], 'strip'), answer: '0,1,2' };
   }
   const deepScanner = { range: 26, testAccess: true, requiredTier: 2 };
-  const deepScanRange = state => Math.round((deepScanner.range + api.modules.stats(state).survey * 6) * (perk(state,'long-eyes') ? 1.15 : 1));
+  const deepScanRange = state => Math.round((deepScanner.range + (api.modules.stats(state).surveyRange ?? 0)) * (perk(state,'long-eyes') ? 1.15 : 1));
   const patrolSignal = star => ({ id: star.id + '/patrol', kind: 'bio', life: 'Patrol' });
   function deepQuote(state, target) {
     const here = originFor(state);

@@ -1575,3 +1575,9 @@ html[data-cockpit][data-cockpit-layout] .ship-combat .sc-keys dd {color:var(--pa
 html[data-cockpit][data-cockpit-layout] .ship-combat .sc-spawn {background:color-mix(in srgb,var(--pan-panel-bg) 82%,transparent);border-color:var(--pan-trim-soft)}
 html[data-cockpit][data-cockpit-layout] .ship-combat .sc-spawn span {color:var(--pan-label-ink)}
 html[data-cockpit][data-cockpit-layout] .ship-combat .sc-spawn .sc-tally {color:var(--pan-accent)}
+
+/* Overhead counter icons */
+.claude-strip span,.pan-wallet span {display:inline-flex;align-items:center;gap:.3em}
+.strip-icon {flex:none;width:1.45em;height:1.45em;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;overflow:visible}
+.claude-strip .strip-icon {color:var(--strip);filter:drop-shadow(0 0 3px color-mix(in srgb,var(--strip) 45%,transparent))}
+.pan-wallet .strip-icon {color:var(--pan-accent);filter:drop-shadow(0 0 3px var(--pan-accent-glow))}

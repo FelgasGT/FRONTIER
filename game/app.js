@@ -1739,18 +1739,27 @@ function moveMap(center){
   mapCenter=clampMapToExplored(center,origins.length?origins:[F.worldPoint(F.originFor(state))]);
   if(!mapFrame)mapFrame=requestAnimationFrame(()=>{mapFrame=0;if(view==='chart')renderMap();});
 }
+// Sensors chart what the deep scanner can reach: the fog opens to the scan range around every system you've visited.
+// Systems you already know (visited, surveyed or deep-scanned) stay charted wherever they are.
+function chartSight(){
+  return F.debugMode(state)?F.revealRange:Math.min(F.revealRange,F.deepScanRange(state));
+}
+function chartKnown(){
+  const known=new Set([...(state.visited||[]),...F.surveys(state),...Object.keys(state.deepScans||{})]);
+  return star=>known.has(star.id);
+}
 function chartMapViewport(center,width,height,scale,origins) {
   const prior=chartViewportCache;
-  const padX=Math.ceil(width*.30),padY=Math.ceil(height*.30);
-  if(prior?.origins===origins&&prior.width===width&&prior.height===height&&prior.scale===scale&&
+  const padX=Math.ceil(width*.30),padY=Math.ceil(height*.30),sight=chartSight();
+  if(prior?.origins===origins&&prior.sight===sight&&prior.known===state&&prior.width===width&&prior.height===height&&prior.scale===scale&&
       Math.abs(center.x-prior.center.x)*scale<=padX&&Math.abs(center.y-prior.center.y)*scale<=padY)return prior;
   fogLayer.width=Math.ceil(width)+2*padX;
   fogLayer.height=Math.ceil(height)+2*padY;
   const radius=Math.hypot(fogLayer.width,fogLayer.height)/2/scale+3;
-  const reveals=origins.filter(point=>F.distance(point,center)<=radius+F.revealRange);
-  const candidates=F.visibleCatalog(state,center,radius,reveals).map(star=>({star,point:F.worldPoint(star)}));
+  const reveals=origins.filter(point=>F.distance(point,center)<=radius+sight);
+  const candidates=F.visibleCatalog(state,center,radius,reveals,undefined,sight,chartKnown()).map(star=>({star,point:F.worldPoint(star)}));
   const fog=fogLayer.getContext('2d');
-  const r=F.revealRange*scale;
+  const r=sight*scale;
   fog.fillStyle='#050914e0';
   fog.fillRect(0,0,fogLayer.width,fogLayer.height);
   fog.globalCompositeOperation='destination-out';
@@ -1763,7 +1772,7 @@ function chartMapViewport(center,width,height,scale,origins) {
   }
   fog.fill();
   fog.globalCompositeOperation='source-over';
-  chartViewportCache={origins,width,height,scale,center:{...center},padX,padY,candidates};
+  chartViewportCache={origins,sight,known:state,width,height,scale,center:{...center},padX,padY,candidates};
   return chartViewportCache;
 }
 
@@ -2109,14 +2118,27 @@ const compactBalance=new Intl.NumberFormat('en',{notation:'compact',maximumFract
 function cockpitMorrows(amount){
   return amount>=10000000?compactBalance.format(amount)+' Mr':formatMorrows(amount);
 }
+// Small line icons for the overhead counters, drawn in each counter's own colour.
+const stripIconPaths={
+  fuel:'<path d="M8 2C8 2 3.6 7.1 3.6 10a4.4 4.4 0 0 0 8.8 0C12.4 7.1 8 2 8 2z"/>',
+  hull:'<path d="M8 1.8 13 3.6v4.2c0 3.2-2.2 5.3-5 6.4-2.8-1.1-5-3.2-5-6.4V3.6z"/>',
+  heat:'<path d="M6.5 9.4V3.2a1.5 1.5 0 0 1 3 0v6.2a3 3 0 1 1-3 0zM8 6.2v4.6"/>',
+  hold:'<path d="M2.5 5 8 2.5 13.5 5v6L8 13.5 2.5 11zM2.5 5 8 7.5 13.5 5M8 7.5v6"/>',
+  alloy:'<path d="M1.8 12.2h12.4L12 5.4H4zM4 5.4 5.1 3h5.8L12 5.4"/>',
+  crystal:'<path d="M4.2 2.5h7.6L14.4 6 8 14 1.6 6zM1.6 6h12.8M6.2 2.5 5.2 6 8 14l2.8-8-1-3.5"/>',
+  exotics:'<circle cx="8" cy="8" r="1.2"/><ellipse cx="8" cy="8" rx="6.3" ry="2.4"/><ellipse cx="8" cy="8" rx="6.3" ry="2.4" transform="rotate(60 8 8)"/><ellipse cx="8" cy="8" rx="6.3" ry="2.4" transform="rotate(-60 8 8)"/>',
+  crew:'<circle cx="8" cy="5" r="2.6"/><path d="M3 14c.4-3 2.4-4.6 5-4.6s4.6 1.6 5 4.6"/>',
+  morrows:'<circle cx="8" cy="8" r="6"/><path d="M5.4 10.6V5.6L8 8.6l2.6-3v5"/>',
+};
+const stripIcon=key=>stripIconPaths[key]?'<svg class="strip-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">'+stripIconPaths[key]+'</svg>':'';
 function claudeStripsMarkup(){
   const r=claudeStripReadings();
   const strips=panoramicStrips;
   const balance=FrontierPorts.wallet(state);
   const wallet='<button type="button" class="pan-wallet" data-view="economy" title="Open Economy · '+formatMorrows(balance)+'">'+
-    '<span>Morrows</span><strong data-balance="'+balance+'">'+cockpitMorrows(balance)+'</strong></button>';
+    '<span>'+stripIcon('morrows')+'Morrows</span><strong data-balance="'+balance+'">'+cockpitMorrows(balance)+'</strong></button>';
   return '<div class="claude-strips" role="group" aria-label="Ship systems">'+strips.map(([key,label])=>
-    '<div class="claude-strip claude-strip-'+key+'" data-strip="'+key+'"'+(key==='fuel'&&fuelRising(r.fuel[0])?' data-filling':'')+(key==='crew'?' title="People aboard (including passengers and survivors) / seat capacity"':'')+'><span>'+label+'</span>'+
+    '<div class="claude-strip claude-strip-'+key+'" data-strip="'+key+'"'+(key==='fuel'&&fuelRising(r.fuel[0])?' data-filling':'')+(key==='crew'?' title="People aboard (including passengers and survivors) / seat capacity"':'')+'><span>'+stripIcon(key)+label+'</span>'+
     '<b role="meter" aria-label="'+label+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.round(100*Math.min(1,r[key][0]))+'">'+
     '<i style="width:'+Math.min(100,100*r[key][0])+'%"></i></b><output>'+r[key][1]+'</output>'+
     (key==='fuel'&&F.debugMode(state)&&!flight&&!state.scoop&&!state.interstice&&!state.battle
@@ -7416,7 +7438,7 @@ function renderShip() {
       slot==='cargo'?[item.size+'×1',item.mass+' t','+'+item.itemSlots+' item slots','+'+Math.round(item.materialBonus*100)+'% base material capacity',...(debug?[]:['1 ship component'])] :
       slot==='passenger'?[item.size+'×1',item.mass+' t',item.draw+' power','+'+item.seats+' seats']:
       slot==='shield'?[item.size+'×1',item.arc?'120° forward arc':'360° full coverage',item.draw+' power',item.shield+' shield',item.recharge+' recharge']:
-      slot==='survey'?['1×1',item.draw+' power',...(item.surveyLevel===0?['Mining survey']:['+'+(tier+1)*6+' ly Spectral Survey','Less nebula interference'])]:
+      slot==='survey'?['1×1',item.draw+' power',...(item.surveyLevel===0?['Mining survey']:['+'+(item.surveyRange??0)+' ly scan and chart range','Stacks with a second array','Less nebula interference'])]:
       slot==='countermeasure'?['1×1',item.draw+' power','−'+Math.round(item.reduction*100)+'% '+item.counters.toLowerCase()+' damage']:
       [item.footprint.join('×'),item.draw+' power',...Object.entries(item.harvestRates).map(([kind,rate])=>F.harvestProfiles[kind].name+' '+(F.harvestProfiles[kind].fuelPerMinute*rate)+' fuel/min baseline')];
     return '<div class="module'+(fitted?' installed':'')+'">'+fittingModuleArt(slot,tier)+'<div class="module-description"><h3>'+item.name+'</h3><p>'+fields.join(' · ')+'</p>'+
@@ -7567,7 +7589,7 @@ function paintAtlasFog(ctx,width,height,known,scale){
   fog.fillStyle='#06091065';
   fog.fillRect(0,0,width,height);
   fog.globalCompositeOperation='destination-out';
-  const radius=Math.max(2.4,F.revealRange*scale);
+  const radius=Math.max(2.4,chartSight()*scale);
   fog.fillStyle='#ffffff';
   for(const entry of known){
     if(entry.explored)disc(fog,entry.x,entry.y,radius,'#ffffff');
@@ -7797,7 +7819,7 @@ function galaxyArt(){
   paintRiftScar(ctx,project,galaxy);
   const explored=known.filter(entry=>entry.explored);
   for(const {x,y,type,point,visited} of known){
-    if(visited||(type&&explored.some(entry=>F.distance(point,entry.point)<=F.revealRange))){
+    if(visited||(type&&explored.some(entry=>F.distance(point,entry.point)<=chartSight()))){
       disc(ctx,x,y,atlasCamera.zoom>10?2.45:1.55,type?F.classes[type]??'#e2f5ff':'#a8c0d7');
     }
   }

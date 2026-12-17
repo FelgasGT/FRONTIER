@@ -32,8 +32,8 @@
         { name:'Reinforced Directional Shield',size:1,draw:2,shield:28,recharge:6,arc:120,cost:[52,30,7] },
       ],
       survey:[
-        { name:'Survey Array',size:1,draw:2,cost:[24,16,1] },
-        { name:'Longwave Survey Array',size:1,draw:3,cost:[44,28,5] },
+        { name:'Survey Array',size:1,draw:2,cost:[24,16,1],surveyRange:15 },
+        { name:'Longwave Survey Array',size:1,draw:3,cost:[44,28,5],surveyRange:35 },
         { name:'Prospector',size:1,draw:1,surveyLevel:0,cost:[26,18,2],art:'fitting-prospector-radar.webp',
           description:'Mining survey bay designed to scan individual rocks and reveal their mineral contents before extraction.' },
       ],
@@ -390,7 +390,8 @@
       const hullSlots=shape.slots;
       const bonus=(hullSlots-1)*.5+cargo.reduce((sum,item)=>sum+item.materialBonus,0);
       const shield=grid.find(item=>item.kind==='shield');
-      const array=grid.find(item=>item.kind==='survey');
+      const arrays=grid.filter(item=>item.kind==='survey');
+      const array=arrays.reduce((best,item)=>!best||(spec(item).surveyLevel??item.tier+1)>(spec(best).surveyLevel??best.tier+1)?item:best,null);
       const countermeasures={};
       for(const module of grid.filter(item=>item.kind==='countermeasure').map(spec))
         countermeasures[module.counters]=Math.min(.6,(countermeasures[module.counters]??0)+module.reduction);
@@ -407,6 +408,7 @@
         countermeasures, boostRange, scoop:grid.find(item=>item.kind==='scoop')?.tier??null,
         shield:shieldValue,recharge:shield?spec(shield).recharge:0,shieldArc:shield?(spec(shield).arc??360):0,
         survey:array?(spec(array).surveyLevel??array.tier+1):0,
+        surveyRange:arrays.reduce((sum,item)=>sum+(spec(item).surveyRange??0),0),
         cells:shape.cells,hull:shape.hull,hullArmor:armorOf(assemblyOf(subject)),mass,bayMass,cargoMass,thrust:shape.thrust,
         agility:Math.round(shape.thrust/mass*100)/100,efficiency:shape.efficiency,people:6+passengerBays.reduce((sum,item)=>sum+item.seats,0) };
     }
@@ -459,7 +461,6 @@
       if (!grid.some(x=>x.kind==='power')) return 'Keep at least one power cell installed.';
       if (grid.filter(x=>x.kind==='scoop').length>1) return 'Only one scoop can be installed.';
       if (grid.filter(x=>x.kind==='shield').length>1) return 'Only one shield generator can be installed.';
-      if (grid.filter(x=>x.kind==='survey').length>1) return 'Only one survey array can be installed.';
       const tiles=grid.flatMap(covered);
       const limit=hullSpec(state).cells;
       if (grid.some(item=>!covered(item).length||!item.legacyCargo&&item.at<cells&&covered(item).some(cell=>cell>=limit))) return 'That module extends past the edge of the grid.';
@@ -532,7 +533,7 @@
         if(!specs[kind]?.[tier]||kind==='weapon'||kind==='largeWeapon')return {error:'Choose a grid module.'};
         const itemSpec=spec(item);
         let existing=candidate.grid.find(x=>x.at===item.at&&x.kind===kind);
-        if(!debug&&['scoop','shield','survey'].includes(kind)) existing=candidate.grid.find(x=>x.kind===kind);
+        if(!debug&&['scoop','shield'].includes(kind)) existing=candidate.grid.find(x=>x.kind===kind);
         if(existing&&existing.tier===tier){
           if(existing.at===item.at)return {error:'Already installed here.'};
           return {error:'Use Move to reposition the installed module.'};

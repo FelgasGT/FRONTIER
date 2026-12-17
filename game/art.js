@@ -1223,95 +1223,585 @@ function paintAtmosphere(ctx,x,y,r,type,key,tilt) {
   ctx.restore();
 }
 
-function fragmentRelief(ctx,x,y,size,rock,key){
+const fragmentFieldCache=new Map();
+
+// Realistic lumpy 3D asteroid rock with directional terminator shading, ridge facets, and recessed impact craters.
+function paintAsteroidRock(ctx,px,py,size,key,palette,lightX=-.58,lightY=-.58){
+  const roll=k=>F.random(key+'/'+k);
+  const sides=size>10?18:size>4?14:9;
+  const rot=roll('rot')*Math.PI*2;
+  const elong=.72+roll('elong')*.52;
+  const p2=roll('p2')*Math.PI*2,a2=.14+roll('a2')*.14;
+  const p3=roll('p3')*Math.PI*2,a3=.06+roll('a3')*.11;
+  const p4=roll('p4')*Math.PI*2,a4=.04+roll('a4')*.07;
+  const dentA=roll('da')*Math.PI*2,dentD=roll('dd')<.55?(.08+roll('dd2')*.14):0;
+  const pts=[];
+  for(let j=0;j<sides;j++){
+    const th=j/sides*Math.PI*2;
+    let rad=1+a2*Math.cos(2*th+p2)+a3*Math.cos(3*th+p3)+a4*Math.sin(4*th+p4)+(roll('v'+j)-.5)*.14;
+    if(dentD){
+      const da=Math.atan2(Math.sin(th-dentA),Math.cos(th-dentA));
+      rad-=dentD*Math.exp(-da*da*7.5);
+    }
+    const lx=Math.cos(th)*rad*size,ly=Math.sin(th)*rad*size*elong;
+    const c=Math.cos(rot),s=Math.sin(rot);
+    pts.push([px+lx*c-ly*s,py+lx*s+ly*c]);
+  }
   ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0],pts[0][1]);
+  for(let j=1;j<pts.length;j++)ctx.lineTo(pts[j][0],pts[j][1]);
+  ctx.closePath();
+
+  if(size<2.1){
+    ctx.fillStyle=palette.mid;
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  // Directional 3D lighting gradient (bright sunlit regolith to deep vacuum terminator shadow).
+  const gx0=px+lightX*size*.92,gy0=py+lightY*size*.92;
+  const gx1=px-lightX*size*1.05,gy1=py-lightY*size*1.05;
+  const baseGrad=ctx.createLinearGradient(gx0,gy0,gx1,gy1);
+  baseGrad.addColorStop(0,palette.hi);
+  baseGrad.addColorStop(.38,palette.mid);
+  baseGrad.addColorStop(.70,palette.dark);
+  baseGrad.addColorStop(1,'#09080e');
+  ctx.fillStyle=baseGrad;
+  ctx.fill();
+
   ctx.clip();
-  ctx.translate(x,y);
-  const shade=ctx.createLinearGradient(-size*.59,-size*.68,size*.51,size*.56);
-  shade.addColorStop(0,rock?'#efd1a8':'#d6ecf7');
-  shade.addColorStop(.39,rock?'#8f7464':'#687f94');
-  shade.addColorStop(.57,rock?'#51434a':'#273244');
-  shade.addColorStop(1,'#131420');
-  ctx.fillStyle=shade;ctx.fillRect(-size*1.4,-size*1.4,size*2.8,size*2.8);
-  const roll=k=>F.random(key+'/facet/'+k);
-  if(rock){
-    let last=[size*1.35,0];
-    for(let i=1;i<=13;i++){
-      const a=i/13*2*Math.PI;
-      const next=[size*1.35*Math.cos(a),size*1.35*Math.sin(a)];
-      sketch(ctx,[last,next,[-size*.25,-size*.13]],roll(i)>.48?'#fce5cc26':'#1d132840');
-      last=next;
+  // Organic irregular ridge planes & shadowed rock facets (not radial pie slices).
+  const ridgeCount=size>14?7:size>5?4:2;
+  for(let f=0;f<ridgeCount;f++){
+    const fx=px+(roll('fx'+f)-.5)*size*1.25;
+    const fy=py+(roll('fy'+f)-.5)*size*1.25;
+    const fr=size*(.32+roll('fr'+f)*.45);
+    const fa=roll('fa'+f)*Math.PI*2;
+    const lit=((fx-px)*lightX+(fy-py)*lightY)>-size*.18;
+    const poly=[];
+    for(let k=0;k<5;k++){
+      const ka=fa+k/5*Math.PI*2+(roll('fk'+f+k)-.5)*.4;
+      const kr=fr*(.55+roll('kr'+f+k)*.55);
+      poly.push([fx+Math.cos(ka)*kr,fy+Math.sin(ka)*kr]);
     }
-    for(let i=0;i<Math.min(500,Math.ceil(size*8));i++){
-      const xx=(roll(i+'x')*2-1)*size,yy=(roll(i+'y')*2-1)*size;
-      const pit=.21+roll(i+'s')**4*size*.074;
-      disc(ctx,xx,yy+pit*.5,pit,'#ffefe82c');
-      disc(ctx,xx,yy,pit,'#180f2252');
+    sketch(ctx,poly,lit?(roll('fl'+f)>.4?palette.facetHi:'rgba(14,11,18,.26)'):'rgba(8,7,13,.46)');
+  }
+
+  // Subtle mineral dust grain & regolith mottling.
+  if(size>=4){
+    const specks=Math.min(45,Math.floor(size*1.7));
+    for(let s=0;s<specks;s++){
+      const sx=px+(roll('sx'+s)*2-1)*size;
+      const sy=py+(roll('sy'+s)*2-1)*size;
+      const sr=Math.max(.35,size*(.018+roll('sr'+s)*.032));
+      disc(ctx,sx,sy,sr,roll('sc'+s)>.55?'rgba(255,240,220,.14)':'rgba(10,8,14,.28)');
     }
+  }
+
+  // Recessed 3D impact craters (soft sunlit far-lip gradient + deep shadow bowl on lightward inner wall).
+  if(size>=4.5){
+    const craters=Math.min(12,Math.max(2,Math.floor(size*.38)));
+    for(let c=0;c<craters;c++){
+      const cx=px+(roll('cx'+c)-.5)*size*1.32;
+      const cy=py+(roll('cy'+c)-.5)*size*1.32;
+      const cr=size*(.065+roll('cs'+c)**2.1*.17);
+      const inLight=((cx-px)*lightX+(cy-py)*lightY)>-size*.22;
+      const aspect=.58+roll('ca'+c)*.38;
+      const cRot=roll('cr'+c)*Math.PI;
+      ctx.save();
+      ctx.translate(cx,cy);
+      ctx.rotate(cRot);
+      ctx.scale(1,aspect);
+      // Soft far-light sunlit rim highlight
+      if(inLight){
+        const lip=ctx.createRadialGradient(-lightX*cr*.28,-lightY*cr*.28,cr*.45,-lightX*cr*.24,-lightY*cr*.24,cr*1.12);
+        lip.addColorStop(0,'rgba(255,238,214,0)');
+        lip.addColorStop(.72,'rgba(255,238,214,.18)');
+        lip.addColorStop(1,'rgba(255,238,214,0)');
+        disc(ctx,-lightX*cr*.22,-lightY*cr*.22,cr*1.12,lip);
+      }
+      // Deep shadow bowl shifted slightly toward the light (cast by near crater rim)
+      const bowl=ctx.createRadialGradient(lightX*cr*.28,lightY*cr*.28,0,0,0,cr);
+      bowl.addColorStop(0,'rgba(7,5,11,.62)');
+      bowl.addColorStop(.62,'rgba(18,14,22,.28)');
+      bowl.addColorStop(1,'rgba(18,14,22,0)');
+      disc(ctx,0,0,cr,bowl);
+      ctx.restore();
+    }
+  }
+
+  // Soft terminator limb darkening + crisp sunlit edge catchlight.
+  const term=ctx.createRadialGradient(px+lightX*size*.45,py+lightY*size*.45,size*.12,px-lightX*size*.15,py-lightY*size*.15,size*1.28);
+  term.addColorStop(0,'rgba(255,244,228,.11)');
+  term.addColorStop(.52,'rgba(0,0,0,0)');
+  term.addColorStop(1,'rgba(4,4,8,.70)');
+  ctx.fillStyle=term;
+  ctx.fillRect(px-size*1.5,py-size*1.5,size*3,size*3);
+
+  ctx.restore();
+  // Subtle sunlit rim highlight on light-facing rock edge.
+  if(size>=3.5){
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0],pts[0][1]);
+    for(let j=1;j<pts.length;j++)ctx.lineTo(pts[j][0],pts[j][1]);
+    ctx.closePath();
+    const rimG=ctx.createLinearGradient(gx0,gy0,gx1,gy1);
+    rimG.addColorStop(0,palette.rim);
+    rimG.addColorStop(.38,'rgba(255,240,220,0)');
+    rimG.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.strokeStyle=rimG;
+    ctx.lineWidth=Math.max(.45,Math.min(1.2,size*.045));
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+// Realistic orbital wreckage pieces: torn hull plating, structural truss girders, shattered solar wings, split bulkheads, and metal shards.
+function paintWreckPiece(ctx,px,py,size,key,kind){
+  const roll=k=>F.random(key+'/'+k);
+  const rot=roll('rot')*Math.PI*2;
+  ctx.save();
+  ctx.translate(px,py);
+  ctx.rotate(rot);
+
+  if(kind==='truss'){
+    const len=size*(1.45+roll('len')*.75);
+    const w=Math.max(1.2,size*(.28+roll('w')*.14));
+    const bays=Math.max(3,Math.min(7,Math.round(len/(w*1.15))));
+    const lw=Math.max(.55,w*.19);
+    ctx.lineCap='butt';
+    ctx.lineJoin='miter';
+    // Dark shadow under-frame
+    ctx.strokeStyle='#151c27';
+    ctx.lineWidth=lw*1.45;
+    ctx.beginPath();
+    ctx.moveTo(-len*.52,-w*.5);ctx.lineTo(len*.48,-w*.5);
+    ctx.moveTo(-len*.48,w*.5);ctx.lineTo(len*.54,w*.5);
+    for(let b=0;b<bays;b++){
+      const x0=-len*.5+b/bays*len,x1=-len*.5+(b+1)/bays*len;
+      ctx.moveTo(x0,-w*.5);ctx.lineTo(x1,w*.5);
+      if(b%2===0||roll('x'+b)>.35){ctx.moveTo(x0,w*.5);ctx.lineTo(x1,-w*.5);}
+    }
+    ctx.stroke();
+    // Sunlit brushed-steel top girders
+    const tg=ctx.createLinearGradient(-len*.5,-w,len*.5,w);
+    tg.addColorStop(0,'#cad9e6');
+    tg.addColorStop(.5,'#6f8295');
+    tg.addColorStop(1,'#242e3c');
+    ctx.strokeStyle=tg;
+    ctx.lineWidth=lw;
+    ctx.stroke();
+    // Bent snapped girder tip
+    ctx.beginPath();
+    ctx.moveTo(len*.48,-w*.5);ctx.lineTo(len*.64,-w*.72);
+    ctx.moveTo(-len*.52,-w*.5);ctx.lineTo(-len*.66,-w*.18);
+    ctx.stroke();
+  }else if(kind==='array'){
+    const len=size*(1.35+roll('len')*.55);
+    const w=size*(.56+roll('w')*.22);
+    const skew=(roll('sk')-.5)*.28;
+    // Jagged broken solar wing outline (engineered straight sides + ripped broken end)
+    const poly=[
+      [-len*.52,-w*.48],
+      [len*.38,-w*.48+len*skew*.2],
+      [len*.52,-w*.12+len*skew*.2],
+      [len*.32,w*.08+len*skew*.2],
+      [len*.46,w*.44+len*skew*.2],
+      [-len*.52,w*.48]
+    ];
+    ctx.beginPath();
+    ctx.moveTo(poly[0][0],poly[0][1]);
+    for(let j=1;j<poly.length;j++)ctx.lineTo(poly[j][0],poly[j][1]);
+    ctx.closePath();
+    const pg=ctx.createLinearGradient(-len*.5,-w*.5,len*.5,w*.5);
+    pg.addColorStop(0,'#274168');
+    pg.addColorStop(.42,'#14243e');
+    pg.addColorStop(.78,'#0d1729');
+    pg.addColorStop(1,'#070b14');
+    ctx.fillStyle=pg;
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    // Fine metallic photovoltaic cell busbars
+    const cols=Math.max(4,Math.min(10,Math.round(len/Math.max(2.6,size*.24))));
+    ctx.strokeStyle='rgba(148,184,218,.34)';
+    ctx.lineWidth=Math.max(.35,size*.032);
+    ctx.beginPath();
+    for(let c=1;c<cols;c++){
+      const xx=-len*.52+c/cols*len;
+      ctx.moveTo(xx,-w*.6);ctx.lineTo(xx,w*.6);
+    }
+    ctx.moveTo(-len*.55,0);ctx.lineTo(len*.55,0);
+    ctx.stroke();
+    // Missing shattered cell dark void + crisp diagonal sun reflection band
+    ctx.fillStyle='rgba(5,7,12,.72)';
+    ctx.fillRect(len*.08,-w*.48,len*.20,w*.44);
+    const sheen=ctx.createLinearGradient(-len*.3,-w*.5,len*.2,w*.5);
+    sheen.addColorStop(0,'rgba(210,235,255,0)');
+    sheen.addColorStop(.48,'rgba(210,235,255,.22)');
+    sheen.addColorStop(.58,'rgba(210,235,255,0)');
+    ctx.fillStyle=sheen;
+    ctx.fillRect(-len*.6,-w*.6,len*1.2,w*1.2);
+    ctx.restore();
+    // Bent metallic frame edge
+    ctx.strokeStyle='#889eb0b0';
+    ctx.lineWidth=Math.max(.55,size*.06);
+    ctx.stroke();
+  }else if(kind==='bulkhead'){
+    const len=size*(1.25+roll('len')*.45);
+    const w=size*(.78+roll('w')*.28);
+    // Torn cylindrical/curved station hull drum with ripped open dark interior
+    ctx.beginPath();
+    ctx.moveTo(-len*.5,-w*.48);
+    ctx.lineTo(len*.28,-w*.5);
+    ctx.lineTo(len*.52,-w*.22);
+    ctx.lineTo(len*.34,w*.04);
+    ctx.lineTo(len*.48,w*.32);
+    ctx.lineTo(len*.18,w*.5);
+    ctx.lineTo(-len*.52,w*.44);
+    ctx.quadraticCurveTo(-len*.64,0,-len*.5,-w*.48);
+    ctx.closePath();
+    const cyl=ctx.createLinearGradient(0,-w*.55,0,w*.55);
+    cyl.addColorStop(0,'#cad8e4');
+    cyl.addColorStop(.26,'#8d9fae');
+    cyl.addColorStop(.58,'#425060');
+    cyl.addColorStop(.86,'#1a222e');
+    cyl.addColorStop(1,'#0b0e16');
+    ctx.fillStyle=cyl;
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    // Recessed hull rib seams & weathered industrial ochre band
+    ctx.fillStyle=roll('band')<.55?'rgba(196,144,78,.42)':'rgba(122,158,186,.32)';
+    ctx.fillRect(-len*.22,-w*.55,len*.18,w*1.1);
+    ctx.strokeStyle='rgba(10,14,22,.65)';
+    ctx.lineWidth=Math.max(.5,size*.05);
+    ctx.beginPath();
+    ctx.moveTo(-len*.24,-w*.6);ctx.lineTo(-len*.24,w*.6);
+    ctx.moveTo(len*.08,-w*.6);ctx.lineTo(len*.08,w*.6);
+    ctx.stroke();
+    // Dark torn interior cavity + soot scorch around breach
+    const cav=ctx.createRadialGradient(len*.36,0,size*.05,len*.32,0,size*.58);
+    cav.addColorStop(0,'rgba(4,5,9,.96)');
+    cav.addColorStop(.58,'rgba(12,14,20,.78)');
+    cav.addColorStop(1,'rgba(12,14,20,0)');
+    ctx.fillStyle=cav;
+    ctx.fillRect(-len*.1,-w*.6,len*.8,w*1.2);
+    ctx.restore();
+    // Dangling broken conduits/cables from the ripped bulkhead opening
+    ctx.strokeStyle='#6e8192a8';
+    ctx.lineWidth=Math.max(.45,size*.045);
+    ctx.beginPath();
+    ctx.moveTo(len*.34,-w*.12);ctx.quadraticCurveTo(len*.58,-w*.28,len*.72,-w*.04);
+    ctx.moveTo(len*.30,w*.18);ctx.quadraticCurveTo(len*.56,w*.34,len*.68,w*.42);
+    ctx.stroke();
+    // Subtle dying internal amber spark deep inside torn bulkhead (rare, tiny, never a giant glow blob)
+    if(roll('ember')<.42){
+      glow(ctx,len*.26,w*.02,size*.42,'rgba(255,168,92,.48)');
+      disc(ctx,len*.26,w*.02,Math.max(.6,size*.06),'#ffe3b8');
+    }
+  }else if(kind==='hull'){
+    // Torn armor plating: straight engineered edges on one side, jagged ripped edges on the other.
+    const w=size*(1.1+roll('w')*.55),h=size*(.62+roll('h')*.44);
+    const poly=[
+      [-w*.5,-h*.46],
+      [w*.42,-h*.48],
+      [w*.54,-h*.14],
+      [w*.36,h*.12],
+      [w*.48,h*.44],
+      [w*.05,h*.52],
+      [-w*.22,h*.36],
+      [-w*.52,h*.46]
+    ];
+    ctx.beginPath();
+    ctx.moveTo(poly[0][0],poly[0][1]);
+    for(let j=1;j<poly.length;j++)ctx.lineTo(poly[j][0],poly[j][1]);
+    ctx.closePath();
+    const hg=ctx.createLinearGradient(-w*.5,-h*.5,w*.5,h*.5);
+    hg.addColorStop(0,roll('tone')<.28?'#c7b89c':'#c4d3df');
+    hg.addColorStop(.45,'#5e6f81');
+    hg.addColorStop(.82,'#222b38');
+    hg.addColorStop(1,'#0d111a');
+    ctx.fillStyle=hg;
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    // Panel seam + heat scorch along the ripped edge
+    ctx.strokeStyle='rgba(12,16,24,.6)';
+    ctx.lineWidth=Math.max(.4,size*.045);
+    ctx.beginPath();
+    ctx.moveTo(-w*.55,-h*.04);ctx.lineTo(w*.55,-h*.04);
+    ctx.moveTo(-w*.06,-h*.55);ctx.lineTo(-w*.06,h*.55);
+    ctx.stroke();
+    const scorch=ctx.createRadialGradient(w*.42,h*.1,0,w*.38,h*.08,size*.75);
+    scorch.addColorStop(0,'rgba(7,8,12,.85)');
+    scorch.addColorStop(1,'rgba(7,8,12,0)');
+    ctx.fillStyle=scorch;
+    ctx.fillRect(-w*.6,-h*.6,w*1.2,h*1.2);
+    ctx.restore();
+    // Crisp sunlit sheared metal bevel along top edge
+    ctx.strokeStyle='rgba(218,236,248,.45)';
+    ctx.lineWidth=Math.max(.45,size*.045);
+    ctx.beginPath();
+    ctx.moveTo(poly[0][0],poly[0][1]);ctx.lineTo(poly[1][0],poly[1][1]);
+    ctx.stroke();
   }else{
-    ctx.rotate(roll('axis')*Math.PI);
-    for(let i=-6;i<7;i++){
-      ctx.fillStyle=i%3?'#131a27ac':'#c6ebff85';
-      ctx.fillRect(-size,i*size*.15,size*2,size*.056);
-      ctx.fillStyle=i%4?'#131920':'#ffb762';
-      ctx.fillRect((roll(i)-.5)*size,i*size*.15,size*.16,size*.066);
+    // Smaller jagged alloy / thermal-foil shard
+    const foil=roll('foil')<.18;
+    const pts=Array.from({length:5},(_,j)=>{
+      const a=j/5*Math.PI*2+(roll('sa'+j)-.5)*.45;
+      const rad=size*(.48+roll('sr'+j)*.62);
+      return [Math.cos(a)*rad,Math.sin(a)*rad*(.45+roll('sy')*.45)];
+    });
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0],pts[0][1]);
+    for(let j=1;j<pts.length;j++)ctx.lineTo(pts[j][0],pts[j][1]);
+    ctx.closePath();
+    const sg=ctx.createLinearGradient(-size,-size,size,size);
+    if(foil){
+      sg.addColorStop(0,'#f0d08a');sg.addColorStop(.5,'#9e7a3b');sg.addColorStop(1,'#292012');
+    }else{
+      sg.addColorStop(0,'#c6d6e4');sg.addColorStop(.48,'#566678');sg.addColorStop(1,'#141a24');
     }
+    ctx.fillStyle=sg;
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function renderProtoBeltLayer(ctx,cx,cy,r,key,rich){
+  const roll=tag=>F.random(key+'/protobelt/'+tag);
+  const gauss=tag=>(roll(tag+'1')+roll(tag+'2')+roll(tag+'3'))/1.5-1;
+  ctx.save();
+  ctx.translate(cx,cy);
+  ctx.rotate((roll('angle')-.5)*.92);
+
+  // Broad 3D perspective orbital stream with smooth Gaussian density tapering at both ends (zero chopped C-arc!).
+  const streamPt=(t,radOff,zOff=0)=>{
+    const a=t*1.32;
+    const rad=r*(1.04+radOff);
+    return [Math.sin(a)*rad*1.34, (Math.cos(a)-.74)*rad*.56+radOff*r*.46+zOff*r*.34];
+  };
+
+  // Layer 1: Broad wispy protoplanetary silicate & carbonaceous dust lanes weaving through the belt.
+  const dustPuffs=rich?42:16;
+  for(let i=0;i<dustPuffs;i++){
+    const t=gauss('dt'+i)*.90;
+    const ro=gauss('dr'+i)*.38;
+    const [px,py]=streamPt(t,ro,gauss('dz'+i)*.25);
+    const fade=Math.exp(-t*t*1.75);
+    const rad=r*(.22+roll('ds'+i)*.38);
+    ctx.save();
+    ctx.translate(px,py);
+    ctx.rotate(-t*.48);
+    ctx.scale(1.75,.48);
+    const col=i%3===0?'184,150,118':i%3===1?'122,102,96':'148,124,104';
+    const a=(.024+roll('da'+i)*.048)*fade;
+    const dg=ctx.createRadialGradient(0,0,0,0,0,rad);
+    dg.addColorStop(0,`rgba(${col},${a.toFixed(4)})`);
+    dg.addColorStop(.55,`rgba(${col},${(a*.40).toFixed(4)})`);
+    dg.addColorStop(1,`rgba(${col},0)`);
+    disc(ctx,0,0,rad,dg);
+    ctx.restore();
+  }
+
+  // Layer 2: Fine regolith dust grains & sunlit micro-pebbles spanning the full belt width.
+  const gritCount=rich?920:210;
+  for(let i=0;i<gritCount;i++){
+    const t=gauss('gt'+i)*1.02;
+    const ro=gauss('gr'+i)*.54;
+    const [px,py]=streamPt(t,ro,gauss('gz'+i)*.42);
+    const fade=Math.exp(-t*t*1.25);
+    if(roll('gk'+i)>fade*1.15)continue;
+    const sz=Math.max(.35,r*(.0026+roll('gs'+i)**4*.012));
+    const lit=roll('gl'+i);
+    ctx.globalAlpha=(.15+lit*.60)*Math.min(1,fade*1.25);
+    disc(ctx,px,py,sz,lit>.65?'#ecd6bc':lit>.30?'#a69282':'#6a5f61');
+  }
+  ctx.globalAlpha=1;
+
+  // Spectral asteroid palettes: S-type stony, C-type dark carbonaceous, M-type iron-nickel, dusty reddish silicate.
+  const rockPalettes=[
+    {hi:'#dcc1a1',mid:'#967d69',dark:'#4b3e3c',facetHi:'rgba(246,224,198,.22)',rim:'rgba(255,238,214,.32)'},
+    {hi:'#948c89',mid:'#5d5657',dark:'#2d292e',facetHi:'rgba(186,178,176,.18)',rim:'rgba(218,212,214,.26)'},
+    {hi:'#bcc4ce',mid:'#767f8b',dark:'#39404b',facetHi:'rgba(220,232,244,.22)',rim:'rgba(235,244,255,.34)'},
+    {hi:'#caa182',mid:'#866355',dark:'#443130',facetHi:'rgba(240,204,178,.20)',rim:'rgba(255,222,196,.30)'},
+  ];
+
+  // Build depth-sorted asteroid roster (wide 3D scatter + power-law boulders + 3 hero proto-planetesimals).
+  const count=rich?78:30;
+  const rocks=[];
+  for(let i=0;i<count;i++){
+    const hero=rich&&i<3;
+    const outlier=!hero&&i<15;
+    const t=hero?((i-1)*.44+(roll('ht'+i)-.5)*.22):(gauss('rt'+i)*(outlier?1.02:.92));
+    const ro=hero?(gauss('hr'+i)*.22):(gauss('rr'+i)*(outlier?.66:.46));
+    const zo=hero?(gauss('hz'+i)*.18):(gauss('rz'+i)*(outlier?.62:.34));
+    const [px,py]=streamPt(t,ro,zo);
+    const depth=roll('dep'+i);
+    const size=hero?r*(.098+roll('hs'+i)*.068):r*(.011+roll('rs'+i)**2.5*.076)*(.70+.45*depth);
+    const pal=rockPalettes[Math.floor(roll('pal'+i)*rockPalettes.length)];
+    rocks.push({px,py,size,depth:hero?.76+i*.06:depth,pal,key:key+'/rock/'+i,hero});
+  }
+  rocks.sort((a,b)=>a.depth-b.depth);
+
+  // Far-side rocks -> subtle mid-stream dust veil -> near-side crisp sunlit rocks & hero planetoids.
+  let dustPass=false;
+  for(const rock of rocks){
+    if(!dustPass&&rock.depth>.48){
+      dustPass=true;
+      ctx.save();
+      ctx.scale(1.75,.42);
+      const veil=ctx.createRadialGradient(0,r*.15,r*.08,0,r*.15,r*1.05);
+      veil.addColorStop(0,'rgba(176,146,118,.072)');
+      veil.addColorStop(.58,'rgba(120,98,84,.030)');
+      veil.addColorStop(1,'rgba(120,98,84,0)');
+      disc(ctx,0,r*.15,r*1.05,veil);
+      ctx.restore();
+    }
+    ctx.save();
+    ctx.globalAlpha=.66+.34*rock.depth;
+    paintAsteroidRock(ctx,rock.px,rock.py,rock.size,rock.key,rock.pal);
+    // Tiny co-orbiting regolith moonlets around hero proto-planetoids
+    if(rock.hero){
+      for(let m=0;m<5;m++){
+        const ma=F.random(rock.key+'/ma'+m)*Math.PI*2;
+        const md=rock.size*(1.28+F.random(rock.key+'/md'+m)*1.25);
+        const ms=Math.max(.75,rock.size*(.09+F.random(rock.key+'/ms'+m)*.13));
+        paintAsteroidRock(ctx,rock.px+Math.cos(ma)*md,rock.py+Math.sin(ma)*md*.72,ms,rock.key+'/m'+m,rock.pal);
+      }
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function renderDebrisFieldLayer(ctx,cx,cy,r,key,rich){
+  const roll=tag=>F.random(key+'/debris/'+tag);
+  const gauss=tag=>(roll(tag+'1')+roll(tag+'2')+roll(tag+'3'))/1.5-1;
+  ctx.save();
+  ctx.translate(cx,cy);
+  ctx.rotate((roll('angle')-.5)*1.05);
+
+  // 2–3 natural breakup sub-clusters so the debris reads like fractured sections of a vessel/station drifting apart.
+  const hubs=[
+    [-r*.54,(roll('h0y')-.5)*r*.28],
+    [r*.04,(roll('h1y')-.5)*r*.22],
+    [r*.58,(roll('h2y')-.5)*r*.30],
+  ];
+
+  // Layer 1: Faint sheared cryo-vapor & soot drift pockets around the breakup clusters.
+  const mistCount=rich?24:10;
+  for(let i=0;i<mistCount;i++){
+    const hub=hubs[i%hubs.length];
+    const mx=hub[0]+gauss('mx'+i)*r*.62;
+    const my=hub[1]+gauss('my'+i)*r*.38+mx*.08;
+    const rad=r*(.20+roll('ms'+i)*.32);
+    const a=.020+roll('ma'+i)*.038;
+    const col=i%2?'114,142,168':'78,94,114';
+    const mg=ctx.createRadialGradient(mx,my,0,mx,my,rad);
+    mg.addColorStop(0,`rgba(${col},${a.toFixed(4)})`);
+    mg.addColorStop(.55,`rgba(${col},${(a*.35).toFixed(4)})`);
+    mg.addColorStop(1,`rgba(${col},0)`);
+    disc(ctx,mx,my,rad,mg);
+  }
+
+  // Layer 2: Shimmering micro-shrapnel, paint flakes & gold thermal-foil specks.
+  const speckCount=rich?680:160;
+  for(let i=0;i<speckCount;i++){
+    const hub=hubs[i%hubs.length];
+    const sx=hub[0]+gauss('sx'+i)*r*.86;
+    const sy=hub[1]+gauss('sy'+i)*r*.48+sx*.08;
+    const sz=Math.max(.35,r*(.0024+roll('ss'+i)**4*.011));
+    const t=roll('sc'+i);
+    ctx.globalAlpha=.18+roll('sa'+i)*.66;
+    disc(ctx,sx,sy,sz,t<.14?'#e2bf76':t<.45?'#d8e6f4':t<.78?'#8094a8':'#495360');
+  }
+  ctx.globalAlpha=1;
+
+  // Layer 3: Depth-sorted diverse spacecraft/station wreckage archetypes grouped naturally around breakup hubs.
+  const count=rich?48:22;
+  const pieces=[];
+  for(let i=0;i<count;i++){
+    const hero=rich&&i<5;
+    const hub=hubs[i%hubs.length];
+    const px=hero?(hub[0]+(roll('hx'+i)-.5)*r*.34):(hub[0]+gauss('wx'+i)*r*.78);
+    const py=hero?(hub[1]+(roll('hy'+i)-.5)*r*.28):(hub[1]+gauss('wy'+i)*r*.46+px*.08);
+    const depth=hero?.72+i*.055:roll('wd'+i);
+    const size=hero?r*(.11+roll('hs'+i)*.07):r*(.018+roll('ws'+i)**2.2*.092)*(.70+.45*depth);
+    let kind;
+    if(hero){
+      kind=['bulkhead','array','truss','hull','bulkhead'][i%5];
+    }else{
+      const kRoll=roll('wk'+i);
+      kind=size<r*.038?'shard':kRoll<.30?'hull':kRoll<.56?'truss':kRoll<.76?'array':kRoll<.88?'bulkhead':'shard';
+    }
+    pieces.push({px,py,size,depth,kind,key:key+'/wreck/'+i,glint:roll('gl'+i)<.12&&size>r*.04});
+  }
+  pieces.sort((a,b)=>a.depth-b.depth);
+
+  for(const p of pieces){
+    ctx.save();
+    ctx.globalAlpha=.62+.38*p.depth;
+    paintWreckPiece(ctx,p.px,p.py,p.size,p.key,p.kind);
+    // Subtle crisp sunlight glint on occasional sunlit metallic corners.
+    if(rich&&p.glint){
+      const gx=p.px-p.size*.22,gy=p.py-p.size*.22,arm=Math.max(1.8,p.size*.34);
+      glow(ctx,gx,gy,arm*.9,'rgba(220,240,255,.28)');
+      ctx.strokeStyle='rgba(240,248,255,.58)';
+      ctx.lineWidth=.55;
+      ctx.beginPath();
+      ctx.moveTo(gx-arm,gy);ctx.lineTo(gx+arm,gy);
+      ctx.moveTo(gx,gy-arm);ctx.lineTo(gx,gy+arm);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
   ctx.restore();
 }
 
 function paintOrbitalFragments(ctx,x,y,r,type,key){
   const belt=type==='Asteroid / Proto-belt';
-  const roll=tag=>F.random(key+'/fragments/'+tag);
-  ctx.save();
-  ctx.translate(x,y);
-  ctx.rotate((roll('angle')-.5)*1.4);
-  const detailed=StellarPlasma.enabled&&!StellarPlasma.failed&&r>=15;
-  if(detailed){
-    for(let i=0;i<480;i++){
-      const a=(.12+roll(i+'a')*1.45)*Math.PI,d=r*(.68+roll(i+'d')*.76);
-      const px=belt?Math.cos(a)*d:(roll(i+'x')-.5)*r*2.9;
-      const py=belt?Math.sin(a)*d*.47:(roll(i+'y')-.5)*r*1.52;
-      disc(ctx,px,py,.18+r*.008*roll(i+'s')**4,belt?'#f7d8af86':'#a2c3dd86');
+  // Tiny system-map markers (r < 10): lightweight crisp mini-cluster with zero offscreen overhead.
+  if(r<10){
+    const roll=tag=>F.random(key+'/mini/'+tag);
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.rotate((roll('a')-.5)*.9);
+    const n=belt?16:12;
+    for(let i=0;i<n;i++){
+      const t=(roll('t'+i)-.5)*2;
+      const px=belt?Math.sin(t*1.2)*r*1.3:(roll('x'+i)-.5)*r*2.4;
+      const py=belt?(Math.cos(t*1.2)-.75)*r*.52+(roll('y'+i)-.5)*r*.38:(roll('y'+i)-.5)*r*1.2;
+      const sz=Math.max(.55,r*(.06+roll('s'+i)**2*.16));
+      disc(ctx,px,py,sz,belt?(i%2?'#c7a484':'#7c6960'):(i%3?'#9db4c4':'#4f6070'));
     }
+    ctx.restore();
+    return;
   }
-  for(let i=0;i<(belt?42:19+Math.floor(roll('amount')*15));i++){
-    const angle=(.12+roll(i+'/angle')*1.45)*Math.PI;
-    const orbit=.78+roll(i+'/orbit')*.55;
-    const px=belt?Math.cos(angle)*r*orbit:(roll(i+'/x')-.5)*r*2.7;
-    const py=belt?Math.sin(angle)*r*.47*orbit:(roll(i+'/y')-.5)*r*1.5;
-    const size=r*(.015+roll(i+'/size')**2*.14);
-    const points=Array.from({length:belt?7:4},(_,j)=>{
-      const theta=(j/(belt?7:4)+roll(i+'/rot'))*Math.PI*2;
-      const edge=size*(.55+roll(i+'/'+j)*.65);
-      return [px+Math.cos(theta)*edge,py+Math.sin(theta)*edge*(belt?1:.52)];
-    });
-    const color=planetTones[type][i%2];
-    sketch(ctx,points,color);
-    if(detailed&&size>1.3)fragmentRelief(ctx,px,py,size,belt,key+i);
-    if(!belt&&size>r*.043){
-      ctx.save();
-      ctx.translate(px,py);
-      ctx.rotate(roll(i+'/assembly')*Math.PI*2);
-      ctx.strokeStyle='#9fb5bca3';
-      ctx.lineWidth=Math.max(.35,size*.13);
-      ctx.beginPath();
-      if(roll(i+'/equipment')<.55){
-        ctx.moveTo(-size*.28,size*.24);
-        ctx.lineTo(-size*.28,-size*1.12);
-        ctx.lineTo(size*.43,-size*1.12);
-      }else{
-        ctx.moveTo(0,0);
-        ctx.lineTo(size*1.35,-size*.7);
-        ctx.moveTo(size*1.1,-size*.92);
-        ctx.lineTo(size*1.58,-size*.47);
-      }
-      ctx.stroke();
-      ctx.restore();
-    }
-    if(!belt&&i%5===0)glow(ctx,px,py,size*2.3,'#c7e9ffbd');
+  const transform=ctx.getTransform();
+  const scale=Math.min(2,Math.max(1,Math.hypot(transform.a,transform.b)||1));
+  const rBucket=Math.round(r*2)/2;
+  const cacheKey=[type,key,rBucket,Math.round(scale*2)].join('/');
+  let entry=fragmentFieldCache.get(cacheKey);
+  if(!entry){
+    const padX=Math.ceil(r*2.05),padY=Math.ceil(r*1.28);
+    const c=document.createElement('canvas');
+    c.width=Math.max(1,Math.ceil(padX*2*scale));
+    c.height=Math.max(1,Math.ceil(padY*2*scale));
+    const g=c.getContext('2d');
+    g.scale(scale,scale);
+    const rich=r>=22;
+    if(belt)renderProtoBeltLayer(g,padX,padY,r,key,rich);
+    else renderDebrisFieldLayer(g,padX,padY,r,key,rich);
+    entry={canvas:c,padX,padY};
+    if(fragmentFieldCache.size>=18)fragmentFieldCache.delete(fragmentFieldCache.keys().next().value);
+    fragmentFieldCache.set(cacheKey,entry);
   }
-  ctx.restore();
+  ctx.drawImage(entry.canvas,x-entry.padX,y-entry.padY,entry.padX*2,entry.padY*2);
 }
 
 const oceanPalettes=[
@@ -1685,15 +2175,50 @@ function anomalyLandform(key){
   return roll<.50?'hexagon':roll<.80?'circle':'missing chunk';
 }
 
-function anomalyBite(ctx,x,y,r,key){
+// Deterministic 3D fractured geometry for a missing-chunk anomalous world:
+// Broad concave sheared tectonic chasm with stepped rocky shelves (never a pointy chevron or saw-tooth).
+function anomalyCutSpec(x,y,r,key){
+  const roll=tag=>F.random(key+'/bite/'+tag);
   const angle=(F.random(key+'/bite-angle')-.5)*Math.PI*2;
-  const distance=r*.90,bite=r*.28;
-  const bx=x+Math.cos(angle)*distance,by=y+Math.sin(angle)*distance;
-  const outer=Math.acos((r*r+distance*distance-bite*bite)/(2*r*distance));
-  const inner=Math.acos((distance*distance+bite*bite-r*r)/(2*distance*bite));
+  const halfSpan=.55+roll('span')*.14;
+  const maxDepth=r*(.34+roll('depth')*.09);
+  const steps=32;
+  const p1=roll('p1')*Math.PI*2,p2=roll('p2')*Math.PI*2,p3=roll('p3')*Math.PI*2;
+  const asym=(roll('asym')-.5)*.28; // natural off-center fracture bias
+  const backRim=[],frontLip=[],midStrata=[],deepStrata=[];
+  for(let i=0;i<=steps;i++){
+    const f=i/steps; // 0..1 from +halfSpan to -halfSpan
+    const s=1-2*f;   // +1..-1
+    const th=angle+s*halfSpan;
+    // Broad concave bowl profile (sin^0.54) with subtle asymmetry so it looks like a cleaved planetary chunk, not a V-dent
+    const fSkew=Math.max(0,Math.min(1,f+asym*Math.sin(f*Math.PI)));
+    const arch=Math.pow(Math.max(0,Math.sin(fSkew*Math.PI)),.54);
+    const edgeFade=Math.sin(f*Math.PI);
+    // Broad geological fracture steps & ledges
+    const shelf=(.042*Math.sin(f*Math.PI*2.5+p1)+.022*Math.cos(f*Math.PI*6+p2)+.011*Math.sin(f*Math.PI*11+p3))*edgeFade;
+    const fShelf=(.038*Math.cos(f*Math.PI*3.2+p2)+.021*Math.sin(f*Math.PI*7.5+p1)+.010*Math.cos(f*Math.PI*13+p3)+(roll('f'+i)-.5)*.014)*edgeFade;
+    const rBack=r-maxDepth*.54*arch+r*shelf;
+    const rFront=Math.min(rBack-r*.030*edgeFade, r-maxDepth*1.12*arch+r*fShelf);
+    const rMid=rBack*.34+rFront*.66;
+    const rDeep=rBack*.68+rFront*.32;
+    const c=Math.cos(th),sn=Math.sin(th);
+    backRim.push([x+c*rBack,y+sn*rBack,th,rBack,arch]);
+    frontLip.push([x+c*rFront,y+sn*rFront,th,rFront,arch]);
+    midStrata.push([x+c*rMid,y+sn*rMid]);
+    deepStrata.push([x+c*rDeep,y+sn*rDeep]);
+  }
+  return {angle,halfSpan,maxDepth,backRim,frontLip,midStrata,deepStrata};
+}
+
+function anomalyBite(ctx,x,y,r,key){
+  const {angle,halfSpan,backRim}=anomalyCutSpec(x,y,r,key);
+  const outerR=r*1.36;
   ctx.beginPath();
-  ctx.arc(x,y,r,angle+outer,angle-outer+Math.PI*2);
-  ctx.arc(bx,by,bite,angle+Math.PI+inner,angle+Math.PI-inner,true);
+  ctx.moveTo(x+Math.cos(angle+halfSpan)*outerR,y+Math.sin(angle+halfSpan)*outerR);
+  // Wrap around the entire intact hemisphere + atmosphere halo without clipping limb glow.
+  ctx.arc(x,y,outerR,angle+halfSpan,angle-halfSpan+Math.PI*2);
+  ctx.lineTo(backRim[backRim.length-1][0],backRim[backRim.length-1][1]);
+  for(let i=backRim.length-2;i>=0;i--)ctx.lineTo(backRim[i][0],backRim[i][1]);
   ctx.closePath();
   ctx.clip();
 }
@@ -1836,38 +2361,241 @@ function paintAnomalyTraces(ctx,x,y,r,key,landform){
   ctx.restore();
 }
 
-// A missing chunk shows a glowing cut face with shards drifting out of the gap.
+// Realistic 3D fractured cross-section for a missing-chunk anomalous world:
+// exposed layered crust & basaltic mantle chasm, intact-clipped branching surface fractures, recessed geological magma pockets, and detached 3D crust slabs.
 function paintAnomalyCut(ctx,x,y,r,key){
-  const angle=(F.random(key+'/bite-angle')-.5)*Math.PI*2;
-  const distance=r*.90,bite=r*.28;
-  const bx=x+Math.cos(angle)*distance,by=y+Math.sin(angle)*distance;
-  const inner=Math.acos((distance*distance+bite*bite-r*r)/(2*distance*bite));
+  const spec=anomalyCutSpec(x,y,r,key);
+  const {angle,halfSpan,maxDepth,backRim,frontLip,midStrata,deepStrata}=spec;
+  const ux=Math.cos(angle),uy=Math.sin(angle);
+  const tx=-uy,ty=ux;
+  const roll=tag=>F.random(key+'/cut/'+tag);
+  const lx=-.58,ly=-.58; // Upper-left solar light matching planet shading
+
+  // 1. Subtle scorched regolith collar & organic branching stress fractures clipped STRICTLY to the intact crust (never bleeding into the empty void).
   ctx.save();
-  ctx.globalCompositeOperation='lighter';
   ctx.beginPath();
-  ctx.arc(bx,by,bite,angle+Math.PI+inner,angle+Math.PI-inner,true);
-  ctx.shadowColor='#ff8de9';ctx.shadowBlur=r*.12;
-  ctx.strokeStyle='#ff9ff0';ctx.globalAlpha=.55;ctx.lineWidth=r*.028;ctx.stroke();
-  ctx.shadowBlur=0;
-  ctx.strokeStyle='#fff1fd';ctx.globalAlpha=.85;ctx.lineWidth=r*.008;ctx.stroke();
-  ctx.restore();
-  ctx.save();
-  for(let i=0;i<9;i++){
-    const roll=tag=>F.random(key+'/shard/'+i+'/'+tag);
-    const spread=(roll('a')-.5)*1.1,out=bite*(.25+roll('d')*1.6);
-    const size=r*(.012+roll('s')*.035);
-    ctx.save();
-    ctx.translate(bx+Math.cos(angle+spread)*out,by+Math.sin(angle+spread)*out);
-    ctx.rotate(roll('r')*Math.PI*2);
-    ctx.fillStyle=roll('c')<.3?'#ffc6f4':'#7d6aa6';
-    ctx.globalAlpha=.9-.5*(out/(bite*1.85));
-    ctx.beginPath();
-    ctx.moveTo(-size,-size*.4);ctx.lineTo(size*.2,-size);ctx.lineTo(size,size*.3);ctx.lineTo(-size*.3,size*.8);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
+  ctx.moveTo(frontLip[0][0],frontLip[0][1]);
+  ctx.arc(x,y,r*.998,angle+halfSpan,angle-halfSpan+Math.PI*2);
+  for(let i=frontLip.length-1;i>=0;i--)ctx.lineTo(frontLip[i][0],frontLip[i][1]);
+  ctx.closePath();
+  ctx.clip();
+
+  const umbraX=x+ux*(r-maxDepth*.62),umbraY=y+uy*(r-maxDepth*.62);
+  const collar=ctx.createRadialGradient(umbraX,umbraY,maxDepth*.20,umbraX,umbraY,maxDepth*1.45);
+  collar.addColorStop(0,'rgba(10,6,20,.58)');
+  collar.addColorStop(.52,'rgba(16,10,28,.22)');
+  collar.addColorStop(1,'rgba(16,10,28,0)');
+  disc(ctx,umbraX,umbraY,maxDepth*1.45,collar);
+
+  const crackCount=r>=24?6:3;
+  ctx.lineCap='round';
+  for(let c=0;c<crackCount;c++){
+    const tPos=.14+roll('cp'+c)*.72;
+    const idx=Math.floor(tPos*(frontLip.length-1));
+    const [sx,sy,th]=frontLip[idx];
+    const len=r*(.06+roll('cl'+c)*.16);
+    let dir=th+Math.PI+(roll('ca'+c)-.5)*1.05;
+    let cx0=sx,cy0=sy;
+    const segs=5;
+    for(let s=1;s<=segs;s++){
+      const step=(len/segs)*(.72+roll('cs'+c+s)*.54);
+      dir+=(roll('cb'+c+s)-.5)*.68;
+      const nx=cx0+Math.cos(dir)*step,ny=cy0+Math.sin(dir)*step;
+      const taper=1-(s-1)/segs;
+      ctx.strokeStyle=`rgba(10,6,18,${(.64*taper).toFixed(3)})`;
+      ctx.lineWidth=Math.max(.35,r*.0072*taper);
+      ctx.beginPath();ctx.moveTo(cx0,cy0);ctx.lineTo(nx,ny);ctx.stroke();
+      if(s===2&&r>=24&&roll('cf'+c)<.65){
+        const bDir=dir+(roll('cfd'+c)<.5?.62:-.62);
+        const bx=nx+Math.cos(bDir)*len*.34,by=ny+Math.sin(bDir)*len*.34;
+        ctx.strokeStyle='rgba(12,8,22,.38)';
+        ctx.lineWidth=Math.max(.3,r*.0036);
+        ctx.beginPath();ctx.moveTo(nx,ny);ctx.lineTo(bx,by);ctx.stroke();
+      }
+      cx0=nx;cy0=ny;
+    }
   }
   ctx.restore();
+
+  // 2. Exposed 3D fractured interior cross-section (curved rocky cliff wall between backRim and frontLip).
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(backRim[0][0],backRim[0][1]);
+  for(let i=1;i<backRim.length;i++)ctx.lineTo(backRim[i][0],backRim[i][1]);
+  for(let i=frontLip.length-1;i>=0;i--)ctx.lineTo(frontLip[i][0],frontLip[i][1]);
+  ctx.closePath();
+
+  // Directional chasm lighting: sunlit rock face on the sun-facing side, deep abyssal shadow on the opposite cliff.
+  const wallStart=[backRim[0][0],backRim[0][1]];
+  const wallEnd=[backRim[backRim.length-1][0],backRim[backRim.length-1][1]];
+  const startDot=(wallStart[0]-x)*lx+(wallStart[1]-y)*ly;
+  const endDot=(wallEnd[0]-x)*lx+(wallEnd[1]-y)*ly;
+  const litEnd=startDot>endDot?wallStart:wallEnd;
+  const darkEnd=startDot>endDot?wallEnd:wallStart;
+  const wallGrad=ctx.createLinearGradient(litEnd[0],litEnd[1],darkEnd[0],darkEnd[1]);
+  wallGrad.addColorStop(0,'#5d4c7a');
+  wallGrad.addColorStop(.28,'#372950');
+  wallGrad.addColorStop(.60,'#1b132b');
+  wallGrad.addColorStop(1,'#090612');
+  ctx.fillStyle=wallGrad;
+  ctx.fill();
+
+  ctx.clip();
+  // Crust-to-mantle radial depth shading (upper fractured crust catches light; deep concave recess plunges into dark shadow).
+  const depthGrad=ctx.createLinearGradient(
+    x+ux*(r-maxDepth*1.16),y+uy*(r-maxDepth*1.16),
+    x+ux*(r-maxDepth*.28),y+uy*(r-maxDepth*.28)
+  );
+  depthGrad.addColorStop(0,'rgba(128,108,166,.32)');
+  depthGrad.addColorStop(.32,'rgba(38,27,58,.18)');
+  depthGrad.addColorStop(.68,'rgba(14,9,24,.58)');
+  depthGrad.addColorStop(1,'rgba(4,2,10,.88)');
+  ctx.fillStyle=depthGrad;
+  ctx.fillRect(x-r*1.2,y-r*1.2,r*2.4,r*2.4);
+
+  // Soft, deep-recessed anomalous thermal/mantle glow diffused inside the darkest fractured core (no sharp neon stripes).
+  const coreX=x+ux*(r-maxDepth*.76),coreY=y+uy*(r-maxDepth*.76);
+  for(let p=0;p<3;p++){
+    const pf=.26+p*.24+(roll('gp'+p)-.5)*.08;
+    const gi=Math.max(2,Math.min(deepStrata.length-3,Math.floor(pf*(deepStrata.length-1))));
+    const gx=deepStrata[gi][0]*.65+midStrata[gi][0]*.35;
+    const gy=deepStrata[gi][1]*.65+midStrata[gi][1]*.35;
+    const gr=maxDepth*(.34+roll('gr'+p)*.22);
+    const pg=ctx.createRadialGradient(gx,gy,0,gx,gy,gr);
+    pg.addColorStop(0,p===1?'rgba(232,124,228,.34)':'rgba(184,92,226,.24)');
+    pg.addColorStop(.45,'rgba(126,54,186,.12)');
+    pg.addColorStop(1,'rgba(80,32,140,0)');
+    disc(ctx,gx,gy,gr,pg);
+  }
+  const coreGlow=ctx.createRadialGradient(coreX,coreY,0,coreX,coreY,maxDepth*.92);
+  coreGlow.addColorStop(0,'rgba(218,118,236,.26)');
+  coreGlow.addColorStop(.44,'rgba(142,64,204,.12)');
+  coreGlow.addColorStop(1,'rgba(76,30,136,0)');
+  disc(ctx,coreX,coreY,maxDepth*.92,coreGlow);
+
+  // Layered stepped rock terraces & cliff facets (drawn OVER the deep glow so dark rocky ledges naturally partially occlude it).
+  for(let i=0;i<backRim.length-2;i+=2){
+    const n=Math.min(backRim.length-1,i+2);
+    const mp=midStrata[i+1];
+    const facetLit=((mp[0]-x)*lx+(mp[1]-y)*ly)>-r*.12;
+    sketch(ctx,[frontLip[i],frontLip[n],midStrata[n],midStrata[i]],
+      facetLit?(roll('uf'+i)>.42?'rgba(186,164,224,.22)':'rgba(24,17,40,.34)'):'rgba(8,5,15,.52)');
+    sketch(ctx,[midStrata[i],midStrata[n],deepStrata[n],deepStrata[i]],
+      facetLit?(roll('mf'+i)>.52?'rgba(104,84,142,.22)':'rgba(16,10,28,.48)'):'rgba(6,3,12,.68)');
+    sketch(ctx,[deepStrata[i],deepStrata[n],backRim[n],backRim[i]],'rgba(5,3,10,.70)');
+  }
+
+  // Subtle horizontal basaltic strata shelves catching oblique sunlight
+  ctx.strokeStyle='rgba(210,192,242,.18)';
+  ctx.lineWidth=Math.max(.5,r*.0065);
+  ctx.beginPath();
+  ctx.moveTo(midStrata[0][0],midStrata[0][1]);
+  for(let i=1;i<midStrata.length;i++)ctx.lineTo(midStrata[i][0],midStrata[i][1]);
+  ctx.stroke();
+
+  // Delicate, irregular molten/Fold hairline fissures glowing quietly between rocky shelves (broken & natural, never bright neon vectors).
+  ctx.save();
+  ctx.globalCompositeOperation='lighter';
+  ctx.lineCap='round';
+  for(let f=0;f<4;f++){
+    const aF=.18+f*.18+(roll('fa'+f)-.5)*.06;
+    const spanF=.10+roll('fs'+f)*.08;
+    const i0=Math.max(2,Math.floor(aF*(deepStrata.length-1)));
+    const i1=Math.min(deepStrata.length-3,Math.floor((aF+spanF)*(deepStrata.length-1)));
+    if(i1<=i0)continue;
+    const blend=.32+roll('fb'+f)*.45;
+    ctx.beginPath();
+    for(let i=i0;i<=i1;i++){
+      const bx=midStrata[i][0]*(1-blend)+deepStrata[i][0]*blend+(roll('fox'+f+i)-.5)*r*.018;
+      const by=midStrata[i][1]*(1-blend)+deepStrata[i][1]*blend+(roll('foy'+f+i)-.5)*r*.018;
+      if(i===i0)ctx.moveTo(bx,by);else ctx.lineTo(bx,by);
+    }
+    ctx.strokeStyle='rgba(218,118,244,.28)';
+    ctx.lineWidth=Math.max(.8,r*.012);
+    ctx.stroke();
+    ctx.strokeStyle='rgba(255,216,246,.34)';
+    ctx.lineWidth=Math.max(.35,r*.0032);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Dark overhanging lip shadow cast directly beneath the broken front crust edge
+  ctx.strokeStyle='rgba(6,3,12,.62)';
+  ctx.lineWidth=Math.max(1.0,r*.018);
+  ctx.beginPath();
+  ctx.moveTo(frontLip[0][0]+ux*r*.010,frontLip[0][1]+uy*r*.010);
+  for(let i=1;i<frontLip.length;i++)ctx.lineTo(frontLip[i][0]+ux*r*.010,frontLip[i][1]+uy*r*.010);
+  ctx.stroke();
+  ctx.restore();
+
+  // 3. Crisp beveled sunlit/shadowed crust lip edge tracing frontLip (physical broken crust rim).
+  ctx.save();
+  ctx.lineJoin='round';
+  ctx.lineCap='round';
+  for(let i=0;i<frontLip.length-1;i++){
+    const a=frontLip[i],b=frontLip[i+1];
+    const nx=(a[0]+b[0])*.5-x,ny=(a[1]+b[1])*.5-y;
+    const d=(nx*lx+ny*ly)/Math.max(1,r);
+    const alpha=Math.max(.14,Math.min(.72,.34+d*.46));
+    ctx.strokeStyle=d>-.15?`rgba(222,206,248,${alpha.toFixed(3)})`:`rgba(54,40,78,${(alpha+.24).toFixed(3)})`;
+    ctx.lineWidth=Math.max(.6,r*.010);
+    ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();
+  }
+  ctx.restore();
+
+  // 4. Irregular wispy rock-dust ejecta pockets + 3D tumbling detached crust slabs & boulders escaping the cavity.
+  for(let d=0;d<5;d++){
+    const sp=(roll('dp'+d)-.5)*halfSpan*1.55;
+    const dist=r*(.01+roll('dd'+d)*.30);
+    const dx=x+Math.cos(angle+sp)*(r-maxDepth*.28+dist);
+    const dy=y+Math.sin(angle+sp)*(r-maxDepth*.28+dist);
+    const dr=r*(.13+roll('ds'+d)*.16);
+    const dg=ctx.createRadialGradient(dx,dy,0,dx,dy,dr);
+    dg.addColorStop(0,'rgba(148,128,184,.055)');
+    dg.addColorStop(.55,'rgba(98,82,132,.020)');
+    dg.addColorStop(1,'rgba(86,68,120,0)');
+    disc(ctx,dx,dy,dr,dg);
+  }
+
+  const shardPalettes=[
+    {hi:'#ab98cc',mid:'#6d5b8e',dark:'#2d2342',facetHi:'rgba(218,200,248,.22)',rim:'rgba(232,216,255,.34)'},
+    {hi:'#84769d',mid:'#4f4369',dark:'#211a33',facetHi:'rgba(182,168,214,.18)',rim:'rgba(206,192,235,.28)'},
+    {hi:'#bfa6d6',mid:'#796094',dark:'#332445',facetHi:'rgba(244,212,255,.22)',rim:'rgba(252,226,255,.32)'},
+  ];
+
+  // Fine trailing pulverized crust grit drifting out of the gap
+  const gritN=r>=26?64:22;
+  for(let i=0;i<gritN;i++){
+    const spread=(roll('ga'+i)-.5)*halfSpan*2.1;
+    const dist=r*(.01+roll('gd'+i)**1.35*.64);
+    const gx=x+Math.cos(angle+spread)*(r-maxDepth*.36+dist)+tx*(roll('gt'+i)-.5)*r*.12;
+    const gy=y+Math.sin(angle+spread)*(r-maxDepth*.36+dist)+ty*(roll('gt'+i)-.5)*r*.12;
+    const sz=Math.max(.35,r*(.0028+roll('gs'+i)**3*.0092));
+    ctx.globalAlpha=Math.max(.12,.72-dist/(r*.76));
+    disc(ctx,gx,gy,sz,roll('gc'+i)<.12?'#e0b4f8':'#9c8cb8');
+  }
+  ctx.globalAlpha=1;
+
+  // Tumbling 3D faceted crust chunks & rock fragments escaping the fracture cavity
+  const shardN=r>=26?26:11;
+  for(let i=0;i<shardN;i++){
+    const hero=i<3,big=i<7;
+    const spread=(roll('sa'+i)-.5)*halfSpan*(hero?1.15:big?1.45:1.95);
+    const out=hero?r*(.04+roll('sd'+i)*.22):big?r*(.06+roll('sd'+i)*.32):r*(.06+roll('sd'+i)**1.15*.58);
+    const baseR=r-maxDepth*(hero?.40:big?.32:.24)+out;
+    const sx=x+Math.cos(angle+spread)*baseR;
+    const sy=y+Math.sin(angle+spread)*baseR;
+    const sz=hero?r*(.046+roll('ss'+i)*.038):big?r*(.026+roll('ss'+i)*.024):r*(.009+roll('ss'+i)**1.8*.022);
+    const pal=shardPalettes[i%shardPalettes.length];
+    ctx.save();
+    ctx.globalAlpha=Math.max(.42,.97-out/(r*.84));
+    paintAsteroidRock(ctx,sx,sy,sz,key+'/cutshard/'+i,pal,lx,ly);
+    // Subtle warm-violet reflected glow on the planet-facing underside of the closest inner slabs
+    if(big&&r>=20&&roll('sg'+i)<.55){
+      glow(ctx,sx-ux*sz*.38,sy-uy*sz*.38,sz*.62,'rgba(208,118,244,.20)');
+    }
+    ctx.restore();
+  }
 }
 
 // Material indices correspond to world() in stellar-plasma.js.
@@ -1991,17 +2719,11 @@ function paintBody(ctx, x, y, r, type, key, rings, hideRings=false,time=0) {
     haze.addColorStop(1,tint+'00');
     disc(ctx,x,y,r*1.036,haze);
   }
-  if (rings) paintRings(ctx,x,y,r,rings,true,key,type);
   if(bitten){
-    const angle=(F.random(key+'/bite-angle')-.5)*Math.PI*2;
-    const bx=x+Math.cos(angle)*r*.90,by=y+Math.sin(angle)*r*.90;
-    const edge=ctx.createRadialGradient(bx,by,r*.277,bx,by,r*.34);
-    edge.addColorStop(0,'#20162c79');
-    edge.addColorStop(1,'#20162c00');
-    disc(ctx,bx,by,r*.34,edge);
     ctx.restore();
-    if(r>=6)paintAnomalyCut(ctx,x,y,r,key);
+    if(r>=5)paintAnomalyCut(ctx,x,y,r,key);
   }
+  if (rings) paintRings(ctx,x,y,r,rings,true,key,type);
 }
 function paintSurface(ctx, w, h, body, key) {
   const [sky, haze, ground, highlight] = terrain[body.type];

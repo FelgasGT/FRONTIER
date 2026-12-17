@@ -323,115 +323,327 @@ const ShipCombat = (() => {
         for(let i=0;i<6;i++)hiss(v,'white','bandpass',2700,430,2,t+Math.random()*.55,.08,.19);
         for(const d of [.65,.89])osc(v,'sine',420,310,t+d,.2,.13);
       }},
-      // Pulse laser turret: a bright zap that drops fast, lower on the bigger grades.
-      laser: { gain: 3.2, fire: true, gap: .03, dur: .2, make(v, t, k) {
-        const p = jitter() * (1 - .08 * k), bp = ctx.createBiquadFilter();
-        bp.type = 'bandpass'; bp.frequency.value = 2200 * p; bp.Q.value = .8; bp.connect(v);
-        hiss(v,'pink','bandpass',3900,600,1.4,t,.09,.19);
-        osc(v,'sine',185,91,t,.18,.15);
-        osc(bp,'triangle',1700*p,710*p,t,.075,.39);
-        osc(bp, 'square', 1420 * p, 300 * p, t, .09, .22);
-        osc(v, 'sine', 3200 * p, 1200 * p, t, .05, .14);
-        hiss(v, 'white', 'highpass', 5000, 5000, .7, t, .02, .2);
+      // Pulse laser turret: crisp plasma snap, rich dual-harmonic chirp and tight capacitor punch scaled by grade.
+      laser: { gain: 3.0, fire: true, gap: .03, dur: .24, make(v, t, k = 0) {
+        const g = clamp(k, 0, 2), p = jitter() * (1 - .1 * g), bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass'; bp.frequency.value = 2350 * p; bp.Q.value = .95; bp.connect(v);
+        const gr = grit(v, 1.8 + g * .35);
+        hiss(v, 'white', 'highpass', 5400, 2600, .8, t, .024, .24);
+        osc(bp, 'sawtooth', 2450 * p, 540 * p, t, .085, .36, .002);
+        osc(bp, 'triangle', 1680 * p, 420 * p, t, .11, .34, .003);
+        osc(v, 'sine', 3480 * p, 1180 * p, t, .055, .16, .002);
+        osc(gr, 'sine', (215 - g * 24) * p, 74, t, .15 + g * .02, .26 + g * .05, .002);
+        hiss(v, 'pink', 'bandpass', 4100 * p, 680, 1.5, t + .008, .12, .2, .004);
       } },
-      // Autocannon turret: a punchy report with a breech click and a short rattle.
-      cannon: { fire: true, gap: .03, dur: .4, make(v, t) {
-        const p = jitter(), gr = grit(v, 3);
-        osc(gr, 'sine', 160 * p, 46, t, .2, .9, .002);
-        hiss(gr, 'brown', 'lowpass', 2400, 300, .7, t, .16, .9);
-        hiss(v, 'white', 'bandpass', 1800 * p, 700, 1.2, t, .07, .45);
-        osc(v,'triangle',460,135,t+.054,.11,.26);
-        hiss(v,'white','bandpass',1300,620,4,t+.085,.095,.33);
-        osc(v, 'square', 2600 * p, 2400, t, .012, .12);
-        hiss(v, 'pink', 'bandpass', 900, 500, 2, t + .05, .28, .1, .02);
+      // Autocannon turret: punchy propellant bark, chest thump, breech slam and crisp bolt rattle.
+      cannon: { fire: true, gap: .03, dur: .42, make(v, t) {
+        const p = jitter(), gr = grit(v, 3.4);
+        osc(gr, 'sine', 182 * p, 42, t, .21, .95, .002);
+        hiss(gr, 'brown', 'lowpass', 2700, 260, .8, t, .17, .95, .002);
+        hiss(v, 'white', 'bandpass', 2200 * p, 680, 1.1, t, .065, .52, .002);
+        osc(v, 'square', 2850 * p, 1950, t, .014, .14, .001);
+        osc(v, 'triangle', 510 * p, 145, t + .046, .1, .28, .002);
+        hiss(v, 'white', 'bandpass', 1650 * p, 720, 3.8, t + .078, .085, .34, .003);
+        osc(v, 'sine', 1320 * p, 980, t + .082, .035, .11, .002);
+        hiss(v, 'pink', 'bandpass', 920, 420, 1.8, t + .055, .28, .14, .018);
       } },
-      // Rail cannon: a supersonic crack, a heavy shove through the hull and the barrel ringing after.
-      rail: { fire: true, gap: .05, dur: 1.1, wet: .45, make(v, t) {
-        const p = jitter(), gr = grit(v, 4);
-        osc(v,'triangle',165,1480,t,.092,.29,.061);
-        t+=.062;
-        osc(v,'sine',396,373,t,1.32,.11);
-        osc(v, 'sawtooth', 5200 * p, 900, t, .06, .18);
-        hiss(v, 'white', 'highpass', 3200, 1800, .7, t, .07, .7);
-        osc(gr, 'sine', 120 * p, 30, t, .5, 1, .002);
-        hiss(gr, 'brown', 'lowpass', 1600, 120, .7, t, .7, .9, .004);
-        osc(v, 'sine', 1170 * p, 1150 * p, t + .01, .6, .05);
-        osc(v, 'sine', 1747 * p, 1730 * p, t + .01, .45, .035);
+      // Rail cannon: magnetic cap charge-up, instantaneous supersonic whip-crack, massive hull shove and rail ring.
+      rail: { fire: true, gap: .05, dur: 1.35, wet: .48, make(v, t) {
+        const p = jitter(), gr = grit(v, 4.6);
+        osc(v, 'triangle', 180, 1920, t, .058, .3, .042);
+        hiss(v, 'white', 'bandpass', 1400, 5600, 4, t, .056, .2, .03);
+        t += .056;
+        osc(v, 'sawtooth', 5800 * p, 520, t, .068, .24, .001);
+        hiss(v, 'white', 'highpass', 3600, 1600, .7, t, .085, .78, .001);
+        osc(gr, 'sine', 136 * p, 26, t, .58, 1.05, .002);
+        hiss(gr, 'brown', 'lowpass', 1900, 105, .8, t, .78, .95, .003);
+        osc(v, 'sine', 412 * p, 382 * p, t + .006, 1.15, .14, .004);
+        osc(v, 'sine', 1178 * p, 1152 * p, t + .01, .68, .065, .004);
+        osc(v, 'sine', 1865 * p, 1835 * p, t + .01, .48, .045, .004);
       } },
-      // Flak scattergun: a deep blast with pellets cracking off.
-      scatter: { fire: true, gap: .05, dur: .6, make(v, t) {
-        const p = jitter(), gr = grit(v, 3);
-        osc(gr, 'sine', 140 * p, 40, t, .25, .9);
-        hiss(gr, 'brown', 'lowpass', 3000, 250, .7, t, .3, 1);
-        hiss(v, 'white', 'bandpass', 2200, 800, .8, t, .1, .5);
-        for (let i = 0; i < 5; i++) hiss(v, 'white', 'highpass', 3500, 3500, .7, t + .02 + Math.random() * .16, .055, .27);
-      } },
-      // Disruptor: a warbling ion pulse.
-      disrupt: { gain: 2, fire: true, gap: .04, dur: .4, make(v, t) {
-        const p = jitter(), o = ctx.createOscillator(), m = ctx.createOscillator(), depth = ctx.createGain(), e = ctx.createGain();
-        o.type = 'sine'; o.frequency.setValueAtTime(880 * p, t); o.frequency.exponentialRampToValueAtTime(160, t + .28);
-        m.type = 'sine'; m.frequency.value = 43; depth.gain.setValueAtTime(420, t); depth.gain.exponentialRampToValueAtTime(30, t + .28);
-        m.connect(depth); depth.connect(o.frequency); env(e.gain, t, .004, .3, .45); o.connect(e); e.connect(v);
-        o.start(t); m.start(t); o.stop(t + .35); m.stop(t + .35);
-        hiss(v, 'white', 'bandpass', 2600, 900, 3, t, .18, .22);
-      } },
-      // Bile spitter: a wet spit and a pop.
-      acid: { gain: 4, fire: true, gap: .04, dur: .3, make(v, t) {
-        const p = jitter();
-        hiss(v, 'pink', 'bandpass', 380 * p, 1600 * p, 5, t, .2, .8, .01);
-        osc(v, 'sine', 240 * p, 110, t, .12, .3);
-        osc(v, 'sine', 520 * p, 900, t + .05, .07, .12);
-      } },
-      // Spore mortar: a hollow thump as the pod leaves.
-      spore: { fire: true, gap: .05, dur: .5, make(v, t) {
-        const p = jitter();
-        osc(grit(v, 2), 'sine', 180 * p, 55, t, .35, .8);
-        hiss(v, 'brown', 'lowpass', 700, 200, 1, t, .3, .6);
-        osc(v, 'triangle', 420 * p, 260, t + .04, .18, .12);
-      } },
-      // Chain Bumper: the ram's head slamming home, with a clang of plate.
-      ram: { fire: true, gap: .06, dur: 1, wet: .4, make(v, t) {
-        const p = jitter(), gr = grit(v, 3);
-        hiss(v,'pink','bandpass',480,1250,2,t+.28,.62,.47,.09);
-        osc(v,'triangle',292,84,t+.69,.21,.23);
-        osc(gr, 'sine', 110 * p, 38, t, .3, 1);
-        hiss(gr, 'brown', 'lowpass', 1800, 200, 1, t, .25, .9);
-        for (const [f, d, a] of [[318, .9, .12], [497, .7, .09], [811, .55, .07], [1263, .4, .05], [1977, .25, .035]]) osc(v, 'sine', f * p, f * p * .985, t, d, a);
-        hiss(v, 'white', 'bandpass', 3000, 1200, 2, t, .08, .35);
-      } },
-      // Mining laser.
-      mine: { gain: 6, fire: true, gap: .03, dur: .14, make(v, t) {
-        const p = jitter();
-        osc(v,'sine',1180*p,975,t,.18,.085);
-        osc(v,'sine',1776*p,1450,t+.018,.2,.05);
-        osc(v,'triangle',264,152,t,.12,.076);
-        hiss(v, 'white', 'highpass', 4200, 4200, .7, t, .05, .1);
-      } },
-      // Missile: the kick off the rail, then the motor lighting and pulling away.
-      missile: { gap: .06, dur: 1, wet: .35, make(v, t) {
-        const p = jitter();
-        hiss(v,'pink','bandpass',1830,570,3,t,.14,.6);
-        osc(v,'triangle',317,120,t,.11,.32);
-        t+=.068;
-        osc(grit(v, 2), 'sine', 90 * p, 40, t, .22, .8);
-        hiss(v, 'white', 'bandpass', 350, 2400, 1.1, t, .85, .55, .06);
-        hiss(v, 'brown', 'lowpass', 900, 300, .7, t, .6, .5, .02);
-      } },
-      // Barb swarm: a ripple of chirps as the barbs leave.
-      barbs: { gain: 2.5, gap: .08, dur: .5, make(v, t) {
-        for (let i = 0; i < 4; i++) {
-          const p = jitter();
-          osc(v, 'sine', 2000 * p, 3400 * p, t + i * .045, .07, .14);
-          hiss(v, 'white', 'highpass', 4500, 4500, .7, t + i * .045, .05, .1);
+      // Flak scattergun: heavy compressed breach boom with sharp staggered shrapnel bursts.
+      scatter: { fire: true, gap: .05, dur: .65, make(v, t) {
+        const p = jitter(), gr = grit(v, 3.5);
+        osc(gr, 'sine', 156 * p, 36, t, .28, .96, .002);
+        hiss(gr, 'brown', 'lowpass', 3300, 220, .8, t, .32, 1.0, .002);
+        hiss(v, 'white', 'bandpass', 2500 * p, 720, .9, t, .11, .56, .002);
+        osc(v, 'triangle', 340 * p, 110, t + .012, .12, .24, .003);
+        for (let i = 0; i < 6; i++) {
+          const dt = .018 + i * .026 + Math.random() * .018;
+          hiss(v, 'white', 'highpass', 3400 + i * 240, 2600, .8, t + dt, .05, .28);
+          if (i < 3) osc(v, 'sine', (2400 + i * 520) * p, 1150, t + dt, .042, .07, .002);
         }
       } },
-      // A beam lighting up.
-      beamOn: { gain: 3, gap: .05, dur: .3, make(v, t) {
-        osc(v, 'sawtooth', 220, 880, t, .16, .25, .01);
-        hiss(v, 'white', 'bandpass', 1200, 4200, 3, t, .18, .2, .01);
+      // Disruptor: warbling magnetic ion pulse with crisp electrostatic snap and phase sub-punch.
+      disrupt: { gain: 2.1, fire: true, gap: .04, dur: .42, make(v, t) {
+        const p = jitter(), o = ctx.createOscillator(), m = ctx.createOscillator(), depth = ctx.createGain(), e = ctx.createGain();
+        o.type = 'sine'; o.frequency.setValueAtTime(920 * p, t); o.frequency.exponentialRampToValueAtTime(145, t + .3);
+        m.type = 'sine'; m.frequency.value = 46; depth.gain.setValueAtTime(460, t); depth.gain.exponentialRampToValueAtTime(32, t + .3);
+        m.connect(depth); depth.connect(o.frequency); env(e.gain, t, .004, .32, .48); o.connect(e); e.connect(v);
+        o.start(t); m.start(t); o.stop(t + .36); m.stop(t + .36);
+        osc(v, 'triangle', 255 * p, 78, t, .22, .28, .003);
+        osc(v, 'sine', 1840 * p, 520 * p, t, .14, .12, .002);
+        hiss(v, 'white', 'bandpass', 3100 * p, 860, 3.6, t, .2, .28, .003);
+        for (let i = 0; i < 3; i++) hiss(v, 'white', 'highpass', 4200, 3200, .8, t + .02 + i * .045, .016, .18);
+      } },
+      // Bile spitter: pressurized wet organic squelch, double pop and corrosive sizzle.
+      acid: { gain: 3.8, fire: true, gap: .04, dur: .34, make(v, t) {
+        const p = jitter();
+        hiss(v, 'pink', 'bandpass', 340 * p, 1850 * p, 5.2, t, .22, .85, .008);
+        osc(v, 'sine', 260 * p, 105, t, .13, .32, .003);
+        osc(v, 'sine', 540 * p, 980 * p, t + .045, .075, .14, .003);
+        osc(v, 'sine', 780 * p, 420 * p, t + .11, .06, .09, .003);
+        hiss(v, 'white', 'highpass', 4600, 2800, .9, t + .04, .18, .18, .006);
+      } },
+      // Spore mortar: hollow pneumatic biological thump and echoing sac pop.
+      spore: { fire: true, gap: .05, dur: .55, make(v, t) {
+        const p = jitter();
+        osc(grit(v, 2.3), 'sine', 196 * p, 46, t, .38, .88, .004);
+        hiss(v, 'brown', 'lowpass', 780, 180, 1.2, t, .34, .65, .005);
+        osc(v, 'triangle', 460 * p, 240, t + .035, .2, .16, .006);
+        hiss(v, 'pink', 'bandpass', 920 * p, 380, 3.5, t + .03, .22, .22, .01);
+      } },
+      // Chain Bumper: hydraulic slam, massive iron gong resonance and grinding recoil.
+      ram: { fire: true, gap: .06, dur: 1.05, wet: .42, make(v, t) {
+        const p = jitter(), gr = grit(v, 3.6);
+        osc(gr, 'sine', 118 * p, 32, t, .34, 1.02, .002);
+        hiss(gr, 'brown', 'lowpass', 2100, 180, 1, t, .28, .92, .002);
+        for (const [f, d, a] of [[318, .95, .14], [497, .74, .1], [811, .56, .08], [1263, .42, .055], [1977, .26, .04]]) osc(v, 'sine', f * p, f * p * .985, t, d, a);
+        hiss(v, 'white', 'bandpass', 3200, 1100, 2.2, t, .09, .38, .002);
+        hiss(v, 'pink', 'bandpass', 480, 1280, 2, t + .26, .62, .45, .08);
+        osc(v, 'triangle', 292, 84, t + .66, .22, .24, .005);
+      } },
+      // Mining laser: focused industrial thermal pulse with warm emitter hum and crisp ablation crack.
+      mine: { gain: 3.4, fire: true, gap: .03, dur: .2, make(v, t) {
+        const p = jitter(), bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass'; bp.frequency.value = 1480 * p; bp.Q.value = 1.2; bp.connect(v);
+        osc(bp, 'triangle', 980 * p, 640 * p, t, .14, .24, .003);
+        osc(v, 'sine', 1470 * p, 960 * p, t + .01, .14, .11, .004);
+        osc(v, 'sine', 235 * p, 112, t, .13, .22, .002);
+        hiss(v, 'white', 'bandpass', 4600 * p, 2100, 1.8, t, .08, .22, .002);
+      } },
+      // Seismic Charge launcher: heavy pneumatic canister thoomp, magnetic rail release and gyro spin-up.
+      seismicLaunch: { gain: 1.5, fire: true, gap: .12, dur: .55, wet: .32, make(v, t) {
+        const p = jitter(), gr = grit(v, 2.4);
+        osc(gr, 'sine', 175 * p, 48, t, .26, .85, .003);
+        hiss(gr, 'brown', 'lowpass', 1400, 220, 1.1, t, .22, .72, .003);
+        osc(v, 'triangle', 360 * p, 165 * p, t + .015, .18, .28, .004);
+        hiss(v, 'white', 'bandpass', 2400 * p, 900, 3.2, t, .06, .35, .002);
+        osc(v, 'sine', 960 * p, 1480 * p, t + .06, .26, .09, .02);
+      } },
+      // Seismic Charge detonation: brief vacuum pressure pull, colossal sub-drop, iconic bending harmonic shockwave and rock avalanche.
+      seismicBoom: { gap: .04, dur: 2.8, wet: .65, level: k => clamp(.82 + .22 * k, .75, 1.3), make(v, t, k = 1) {
+        const s = clamp(k, .6, 1.6), p = jitter(), gr = grit(v, 4.4);
+        // 1. Brief tense vacuum pressure pull before rupture
+        hiss(v, 'pink', 'bandpass', 260, 1850, 2.6, t, .068, .36, .035);
+        osc(v, 'sine', 64, 145, t, .065, .38, .035);
+        const b = t + .072;
+        // 2. Colossal tectonic sub-bass drop
+        osc(gr, 'sine', 98 * p, 22, b, 1.35 * s, 1.15, .003);
+        hiss(gr, 'brown', 'lowpass', 2600, 75, .75, b, 1.65 * s, 1.05, .003);
+        // 3. Signature bending harmonic seismic shockwave ring
+        const sw = lowpass(v, 1650, 2.2);
+        osc(sw, 'sawtooth', 148 * p, 118 * p, b + .01, 1.15 * s, .42, .012);
+        osc(sw, 'sawtooth', 222 * p, 177 * p, b + .01, 1.0 * s, .24, .014);
+        osc(sw, 'triangle', 296 * p, 236 * p, b + .015, .85 * s, .18, .016);
+        osc(v, 'sine', 592 * p, 472 * p, b + .02, .65 * s, .09, .02);
+        // 4. Shattering rock crackle storm & deep asteroid avalanche tail
+        hiss(v, 'white', 'bandpass', 3600 * p, 520, 1.1, b, .18, .65, .002);
+        for (let i = 0; i < 10; i++) hiss(v, 'white', 'bandpass', 950 + Math.random() * 2600, 680, 3.6, b + .06 + Math.random() * .95, .035 + Math.random() * .055, .14 + Math.random() * .26);
+        hiss(v, 'pink', 'lowpass', 560, 110, .7, b + .14, 1.8 * s, .4, .18);
+      } },
+      // Missile: rail release clack, pneumatic kick, then roaring motor lighting and accelerating away.
+      missile: { gap: .06, dur: 1.08, wet: .36, make(v, t) {
+        const p = jitter();
+        osc(v, 'square', 2200 * p, 1400, t, .016, .12, .001);
+        hiss(v, 'pink', 'bandpass', 1920, 560, 2.8, t, .14, .62, .002);
+        osc(v, 'triangle', 325, 118, t, .11, .34, .003);
+        t += .064;
+        osc(grit(v, 2.3), 'sine', 96 * p, 38, t, .24, .85, .003);
+        hiss(v, 'white', 'bandpass', 360, 2700, 1.1, t, .9, .6, .055);
+        hiss(v, 'brown', 'lowpass', 980, 280, .75, t, .68, .55, .02);
+      } },
+      // Barb swarm: rapid ripple of chitinous darts whipping off.
+      barbs: { gain: 2.5, gap: .08, dur: .52, make(v, t) {
+        for (let i = 0; i < 5; i++) {
+          const p = jitter(), at = t + i * .04;
+          osc(v, 'sine', 2100 * p, 3650 * p, at, .065, .15, .002);
+          osc(v, 'triangle', 920 * p, 1550 * p, at, .05, .08, .002);
+          hiss(v, 'white', 'highpass', 4400, 3200, .8, at, .048, .12, .002);
+        }
+      } },
+      // Beam ignition: k=0 concentrated laser, k=1 heavy mining drill, k=2 alien leech tendril.
+      beamOn: { gain: 2.6, gap: .05, dur: .36, make(v, t, k = 0) {
+        const kind = Math.round(k);
+        if (kind === 1) {
+          osc(grit(v, 2.2), 'sawtooth', 48, 128, t, .24, .34, .02);
+          osc(v, 'triangle', 260, 620, t + .01, .2, .18, .015);
+          hiss(v, 'brown', 'bandpass', 320, 1450, 2, t, .26, .42, .015);
+          hiss(v, 'white', 'bandpass', 2400, 4800, 3, t + .03, .16, .22, .01);
+        } else if (kind === 2) {
+          osc(v, 'sine', 96, 185, t, .28, .28, .03);
+          osc(v, 'sawtooth', 142, 232, t, .26, .16, .03);
+          hiss(v, 'pink', 'bandpass', 420, 1750, 4.5, t, .28, .35, .02);
+        } else {
+          osc(v, 'sawtooth', 240, 1040, t, .18, .24, .008);
+          osc(v, 'sine', 880, 1760, t + .01, .16, .14, .008);
+          hiss(v, 'white', 'bandpass', 1400, 5200, 3.2, t, .2, .24, .008);
+        }
+      } },
+      // --- Mining & Ring Soundscape ---
+      // Material-aware rock impact: k=0 Rocky, k=1 Icy, k=2 Metallic, k=3 Dusty.
+      rockHit: { gain: 1.55, gap: .042, dur: .19, wet: .22, make(v, t, k = 0) {
+        const mat = clamp(Math.round(k), 0, 3), p = jitter();
+        if (mat === 1) {
+          // Icy: crystalline glass-ice snap and bright frost ping
+          hiss(v, 'white', 'highpass', 3600 * p, 2200, 1.2, t, .09, .32, .002);
+          osc(v, 'sine', 2480 * p, 1820 * p, t, .085, .13, .002);
+          osc(v, 'triangle', 3720 * p, 2940 * p, t + .006, .065, .07, .002);
+          osc(v, 'sine', 340 * p, 145, t, .07, .16, .002);
+        } else if (mat === 2) {
+          // Metallic: sharp iron clang, spark sizzle and resonant overtones
+          hiss(v, 'white', 'bandpass', 3900 * p, 1900, 2.4, t, .08, .36, .002);
+          osc(grit(v, 2), 'sine', 260 * p, 98, t, .09, .26, .002);
+          for (const [f, d, a] of [[940, .14, .11], [1510, .11, .075], [2340, .08, .045]]) osc(v, 'sine', f * p, f * p * .985, t, d, a, .002);
+        } else if (mat === 3) {
+          // Dusty: soft porous thud and dry chalky puff
+          hiss(v, 'brown', 'lowpass', 880 * p, 240, .8, t, .13, .42, .003);
+          hiss(v, 'pink', 'bandpass', 1200 * p, 480, 1.4, t, .1, .18, .003);
+          osc(v, 'sine', 165 * p, 64, t, .1, .22, .003);
+        } else {
+          // Rocky: stony chip crack, silicate grit and solid rock thud
+          hiss(v, 'pink', 'bandpass', 2100 * p, 620, 1.4, t, .1, .38, .002);
+          hiss(v, 'brown', 'lowpass', 1100, 260, .8, t, .11, .34, .002);
+          osc(v, 'triangle', 260 * p, 92, t, .085, .24, .002);
+          osc(v, 'sine', 1120 * p, 580, t, .035, .08, .002);
+        }
+      } },
+      // Material-aware chunk fracture: k=0 Rocky, k=1 Icy, k=2 Metallic, k=3 Dusty.
+      rockBreak: { gain: 1.5, gap: .05, dur: .55, wet: .38, make(v, t, k = 0) {
+        const mat = clamp(Math.round(k), 0, 3), p = jitter(), gr = grit(v, 2.5);
+        if (mat === 1) {
+          // Icy: glacier shear crack + sparkling icicle cascade
+          osc(gr, 'sine', 180 * p, 48, t, .26, .62, .003);
+          hiss(v, 'white', 'highpass', 3200 * p, 1400, 1.1, t, .26, .48, .002);
+          for (let i = 0; i < 4; i++) osc(v, 'sine', (1850 + i * 640) * p, (1480 + i * 520) * p, t + i * .036, .16, .09 - i * .012, .002);
+          hiss(v, 'pink', 'bandpass', 2400, 900, 2.2, t + .03, .32, .26, .006);
+        } else if (mat === 2) {
+          // Metallic: heavy sheared plate snap + anvil ring
+          osc(gr, 'sine', 165 * p, 44, t, .3, .75, .002);
+          hiss(gr, 'brown', 'lowpass', 2200, 240, .9, t, .24, .65, .002);
+          for (const [f, d, a] of [[680, .42, .12], [1120, .34, .09], [1840, .24, .06], [2890, .16, .035]]) osc(v, 'sine', f * p, f * p * .985, t, d, a, .002);
+          hiss(v, 'white', 'bandpass', 3400, 1200, 2, t, .15, .36, .002);
+        } else if (mat === 3) {
+          // Dusty: muffled porous collapse and billowing cloud whoosh
+          osc(gr, 'sine', 120 * p, 36, t, .32, .65, .004);
+          hiss(v, 'brown', 'lowpass', 920, 150, .7, t, .44, .75, .005);
+          hiss(v, 'pink', 'lowpass', 1400, 320, .8, t + .04, .38, .3, .012);
+        } else {
+          // Rocky: boulder shear crack + tumbling gravel cascade
+          osc(gr, 'sine', 155 * p, 40, t, .28, .75, .003);
+          hiss(gr, 'brown', 'lowpass', 1600, 180, .8, t, .3, .72, .003);
+          hiss(v, 'pink', 'bandpass', 2200 * p, 540, 1.3, t, .2, .42, .002);
+          for (let i = 0; i < 4; i++) hiss(v, 'white', 'bandpass', 1400 + Math.random() * 1400, 620, 3.2, t + .05 + i * .055, .05, .2);
+        }
+      } },
+      // Tectonic fault line clean split: deep bedrock rupture + triumphant mineral cascade chord.
+      faultSplit: { gain: 1.5, gap: .12, dur: 1.05, wet: .5, make(v, t) {
+        const p = jitter(), gr = grit(v, 3.2);
+        osc(gr, 'sine', 132 * p, 34, t, .45, .85, .003);
+        hiss(gr, 'brown', 'lowpass', 1900, 140, .8, t, .42, .78, .003);
+        hiss(v, 'white', 'bandpass', 3200, 780, 1.8, t, .18, .42, .002);
+        [[587, .06], [880, .14], [1175, .22], [1760, .3]].forEach(([f, d], i) => {
+          osc(v, 'triangle', f, f * 1.004, t + d, .45 - i * .04, .16, .005);
+          osc(v, 'sine', f * 2, f * 2, t + d, .32, .06, .005);
+        });
+      } },
+      // Cracking open a glowing geode: crystal-shell shatter + luminous chime arpeggio.
+      geodeCrack: { gain: 1.55, gap: .15, dur: 1.15, wet: .55, make(v, t) {
+        const p = jitter();
+        hiss(v, 'white', 'highpass', 3800 * p, 1800, 1.2, t, .18, .38, .002);
+        osc(v, 'sine', 220 * p, 68, t, .22, .45, .003);
+        [[784, .03], [1175, .1], [1568, .17], [2349, .24]].forEach(([f, d], i) => {
+          osc(v, 'sine', f, f * 1.005, t + d, .58 - i * .06, .16, .004);
+          osc(v, 'triangle', f * .5, f * .5, t + d, .42, .07, .006);
+        });
+      } },
+      // Ore collected by tractor beam: soft magnetic catch + musical crystalline chime climbing with combo k.
+      orePickup: { channel: 'ui', gain: 1.2, gap: .052, dur: .28, wet: .32, make(v, t, k = 1) {
+        const scale = [1, 1.122, 1.26, 1.498, 1.682, 2, 2.245, 2.52, 2.997];
+        const step = clamp(Math.floor((Math.max(1, k) - 1) / 3), 0, scale.length - 1);
+        const f = 660 * scale[step] * (1 + (Math.random() - .5) * .02);
+        osc(v, 'sine', 290, 440, t, .055, .11, .003);
+        osc(v, 'sine', f, f * 1.015, t + .008, .2, .16, .004);
+        osc(v, 'triangle', f * 2, f * 2.01, t + .01, .13, .055, .004);
+      } },
+      // Combo tier up / goal bonus / cargo lock popped: clean ascending harmonic fanfare.
+      comboTier: { channel: 'ui', gain: 1.35, gap: .15, dur: .65, wet: .4, make(v, t, k = 0) {
+        const notes = k >= 1 ? [[587, 0], [880, .09], [1175, .18]] : [[659, 0], [988, .08], [1319, .16]];
+        notes.forEach(([f, d], i) => {
+          osc(v, 'triangle', f, f, t + d, i === 2 ? .42 : .18, .17, .005);
+          osc(v, 'sine', f * 2, f * 2, t + d, i === 2 ? .36 : .14, .06, .005);
+        });
+      } },
+      // Scanner rock read complete: k=1 ore-bearing, k=0 barren, k=2 geode spotted.
+      scanLock: { channel: 'ui', gain: 1.3, gap: .12, dur: .5, wet: .35, make(v, t, k = 1) {
+        const kind = Math.round(k);
+        if (kind === 0) {
+          osc(v, 'sine', 520, 410, t, .18, .15, .006);
+          osc(v, 'triangle', 260, 220, t + .04, .16, .08, .006);
+        } else if (kind === 2) {
+          [[988, 0], [1480, .08], [1976, .16]].forEach(([f, d]) => osc(v, 'sine', f, f * 1.01, t + d, .3, .13, .005));
+        } else {
+          osc(v, 'sine', 740, 740, t, .11, .16, .004);
+          osc(v, 'sine', 1110, 1110, t + .08, .24, .18, .005);
+          osc(v, 'triangle', 1480, 1480, t + .08, .18, .05, .005);
+        }
+      } },
+      // Prospector sonar pulse radiating through the ring.
+      prospectorPing: { channel: 'ui', gain: 1.15, gap: .8, dur: .95, wet: .55, make(v, t) {
+        osc(v, 'sine', 540, 410, t, .68, .17, .018);
+        osc(v, 'sine', 1080, 820, t + .02, .52, .065, .02);
+        hiss(v, 'pink', 'bandpass', 1800, 620, 4.5, t, .48, .11, .03);
+      } },
+      // Seismic Charge anchoring onto an asteroid: mechanical clamp + dual confirmation arm tone.
+      chargePlant: { gain: 1.5, gap: .08, dur: .36, wet: .25, make(v, t) {
+        const p = jitter();
+        osc(grit(v, 2.2), 'sine', 210 * p, 68, t, .14, .58, .002);
+        hiss(v, 'white', 'bandpass', 2900, 1200, 3.2, t, .045, .36, .002);
+        osc(v, 'sine', 1046, 1046, t + .055, .07, .16, .003);
+        osc(v, 'sine', 1397, 1397, t + .135, .11, .18, .003);
+      } },
+      // Seismic Charge countdown pulse: k=0..1 urgency rises smoothly into the final second.
+      chargeTick: { gain: 1.35, gap: .08, dur: .16, wet: .25, make(v, t, k = 0) {
+        const u = clamp(k, 0, 1), f = 980 + u * 620;
+        osc(v, 'sine', f, f * .98, t, .09, .22 + u * .08, .002);
+        osc(v, 'triangle', f * 2, f * 1.96, t, .055, .07 + u * .05, .002);
+      } },
+      // Seismic Charge disarmed or missed rock.
+      chargeDisarm: { channel: 'ui', gain: 1.2, gap: .15, dur: .3, wet: .2, make(v, t) {
+        osc(v, 'triangle', 520, 310, t, .12, .15, .004);
+        osc(v, 'sine', 340, 180, t + .09, .18, .14, .004);
+      } },
+      // Ferrite Gnawer nest awakening: deep alien rumble + echoing chitinous swarm chitter.
+      nestWake: { gain: 1.45, gap: .3, dur: 1.15, wet: .45, make(v, t) {
+        const gr = grit(v, 2.8);
+        osc(gr, 'sawtooth', 124, 52, t, .75, .38, .04);
+        osc(gr, 'sine', 82, 34, t, .85, .58, .03);
+        hiss(v, 'brown', 'lowpass', 620, 140, 1.2, t, .7, .48, .04);
+        for (let i = 0; i < 6; i++) {
+          const at = t + .12 + i * .11 + Math.random() * .03;
+          osc(v, 'triangle', 1450 + i * 180, 920 + i * 110, at, .055, .11, .002);
+          hiss(v, 'white', 'bandpass', 3600, 1800, 4, at, .04, .16, .002);
+        }
+      } },
+      // Asteroid-on-asteroid or meteor knock: k = impact force 0.2..1.5.
+      rockKnock: { gain: 1.35, gap: .065, dur: .42, wet: .3, make(v, t, k = .6) {
+        const s = clamp(k, .2, 1.5), p = jitter();
+        osc(grit(v, 2.2), 'sine', (115 + s * 35) * p, 34, t, .18 + s * .14, .55 * Math.min(1.2, .5 + s * .6), .003);
+        hiss(v, 'brown', 'lowpass', 650 + s * 700, 140, .8, t, .16 + s * .18, .55 * Math.min(1.2, .45 + s * .55), .003);
+        if (s > .75) hiss(v, 'pink', 'bandpass', 1800 * p, 520, 1.6, t, .12, .25 * s, .002);
       } },
       // Energy shield taking a hit: a glassy ring across the bubble and a push felt through the emitters.
-      shield: { gain: 2, gap: .035, dur: .5, wet: .4, level: (k, own) => own ? 1 : .8, make(v, t, k, o) {
+      shield: { gain: 2, gap: .035, dur: .5, wet: .4, level: (k, own) => own ? 1 : .8, make(v, t, k, o = {}) {
         const p = jitter() * (o.own ? .8 : 1);
         osc(v, 'sine', 640 * p, 420 * p, t, .32, .4, .004);
         osc(v, 'sine', 1290 * p, 860 * p, t, .22, .14, .004);
@@ -440,7 +652,7 @@ const ShipCombat = (() => {
         osc(v, 'sine', 90, 60, t, .18, o.own ? .35 : .15);
       } },
       // Shield collapsing: the emitters arcing and dying.
-      overload: { gap: .2, dur: 1.4, wet: .5, make(v, t, k, o) {
+      overload: { gap: .2, dur: 1.4, wet: .5, make(v, t, k, o = {}) {
         if(o.own){
           osc(v,'sine',710,76,t,1.15,.59,.042);
           osc(v,'triangle',360,40,t+.08,1.25,.4,.06);
@@ -462,14 +674,14 @@ const ShipCombat = (() => {
         osc(v, 'triangle', 1240, 320, t, .3, .07, .01);
       } },
       // Armour plating hit: a metallic clank.
-      armor: { gain: 2.5, gap: .03, dur: .4, level: (k, own) => own ? 1 : .75, make(v, t, k, o) {
+      armor: { gain: 2.5, gap: .03, dur: .4, level: (k, own) => own ? 1 : .75, make(v, t, k, o = {}) {
         const p = jitter() * (o.own ? .75 : 1);
         hiss(v, 'white', 'bandpass', 2600 * p, 1500 * p, 2.5, t, .07, .55);
         for (const [f, d, a] of [[1430, .25, .07], [2210, .18, .05], [3170, .12, .03]]) osc(v, 'sine', f * p, f * p * .99, t, d, a);
         osc(grit(v, 2), 'sine', 200 * p, 80, t, .1, o.own ? .6 : .35);
       } },
       // Bare hull hit: a tearing crunch; on your own ship the frame groans too.
-      hull: { gap: .04, dur: .9, level: (k, own) => own ? 1 : .6, make(v, t, k, o) {
+      hull: { gap: .04, dur: .9, level: (k, own) => own ? 1 : .6, make(v, t, k, o = {}) {
         const p = jitter() * (o.own ? .8 : 1), gr = grit(v, 4);
         hiss(gr, 'brown', 'lowpass', 1400 * p, 160, .8, t, .35, 1);
         osc(gr, 'sine', 120 * p, 36, t, .35, .9);
@@ -504,7 +716,7 @@ const ShipCombat = (() => {
         for (const [f, d, a] of [[211, .8, .04], [347, .6, .03], [563, .45, .025]]) osc(v, 'sawtooth', f, f * .92, t, d, a);
       } },
       // An explosion, `k` its size: a pressure thump, the fireball, crackling debris and a rumble after.
-      boom: { gap: .02, dur: k => .6 + 1.6 * Math.min(2, k), wet: .55, level: k => clamp(.45 + .35 * k, .4, 1.1), make(v, t, k) {
+      boom: { gap: .02, dur: k => .6 + 1.6 * Math.min(2, k), wet: .55, level: k => clamp(.45 + .35 * k, .4, 1.1), make(v, t, k = 1) {
         const s = clamp(k, .2, 2.2), p = jitter() / Math.sqrt(s), d = .5 + .9 * s, gr = grit(v, 3);
         osc(gr, 'sine', 80 * p, 22, t, d * .9, 1, .004);
         hiss(gr, 'brown', 'lowpass', 2400 * p, 90, .7, t, d * 1.2, 1, .003);
@@ -524,7 +736,7 @@ const ShipCombat = (() => {
         osc(v, 'sawtooth', 220, 70, t, .35, .06);
       } },
       // A heavy hit on your own hull: a deep thud through the frame, metal groaning and debris rattling off the plating.
-      bigHit: { gap: .12, dur: 1.4, wet: .5, level: k => clamp(.7 + .3 * k, .7, 1.3), make(v, t, k) {
+      bigHit: { gap: .12, dur: 1.4, wet: .5, level: k => clamp(.7 + .3 * k, .7, 1.3), make(v, t, k = 1) {
         const gr = grit(v, 5), s = clamp(k, .5, 1.5);
         osc(gr, 'sine', 95, 28, t, .55 * s, 1, .002);
         hiss(gr, 'brown', 'lowpass', 1800, 120, .8, t, .45 * s, 1, .002);
@@ -548,7 +760,7 @@ const ShipCombat = (() => {
         for (const d of [0, .17]) { osc(v, 'square', 880, 1320, t + d, .12, .08, .005); osc(v, 'sine', 1760, 2640, t + d, .1, .06); }
       } },
       // An enemy ship destroyed: a crunch, a low boom swelling under it and a bright confirmation sting on top.
-      kill: { gap: .15, dur: 2.2, wet: .6, level: k => clamp(.6 + .3 * k, .6, 1.3), make(v, t, k) {
+      kill: { gap: .15, dur: 2.2, wet: .6, level: k => clamp(.6 + .3 * k, .6, 1.3), make(v, t, k = 1) {
         const gr = grit(v, 4);
         osc(gr, 'sine', 70, 24, t, 1.2, 1, .01);
         hiss(gr, 'brown', 'lowpass', 900, 70, .7, t, 1.6, .9, .02);
@@ -596,9 +808,9 @@ const ShipCombat = (() => {
       if(!o.own&&o.x!=null&&o.y!=null){
         const distance=Math.hypot(o.x-ear.x,o.y-ear.y)*ear.scale/ear.half;
         dest=lowpass(v,Math.max(350,15000/(1+distance*distance*4)));
-        if(name==='boom'&&distance<.65&&k>=1){
-          out.engine.gain.setTargetAtTime(.17,now,.018);
-          out.engine.gain.setTargetAtTime(.42,now+.19,.29);
+        if ((name === 'boom' || name === 'seismicBoom') && distance < (name === 'seismicBoom' ? .95 : .65) && k >= 1) {
+          out.engine.gain.setTargetAtTime(name === 'seismicBoom' ? .12 : .17, now, .018);
+          out.engine.gain.setTargetAtTime(.42, now + (name === 'seismicBoom' ? .42 : .19), .32);
         }
       }
       if(r.fire&&o.own){
@@ -703,21 +915,80 @@ const ShipCombat = (() => {
         stop(){bus.fade();walls.gain.setTargetAtTime(0,ctx.currentTime,.04);for(const s of srcs)s.stop(ctx.currentTime+.5)}
       };
     }
-    // A beam: a buzzing hum with a tremble in it, and a sizzle that comes up while it is burning something.
+    // Held beam voices:
+    // - drill: industrial rotary-thermal rock cutter with chattering stone-grinding rumble and molten slag sizzle
+    // - beam: focused crystal photonic hum with harmonic singing resonance when cutting
+    // - leech: undulating bio-organic siphon tendril with wet pulsing drone
     function beamVoice(kind) {
-      const bus = chain(.3), f = kind === 'drill' ? 43 : kind === 'leech' ? 78 : 81, srcs = [];
-      const trem = ctx.createGain(), lp = lowpass(trem, kind === 'drill' ? 900 : 2200, 2);
-      trem.gain.value = .7; trem.connect(bus.in);
-      for (const [type, m, a] of [['sawtooth', 1, .3], ['sawtooth', 1.007, .3], ['square', 2.003, .1], ['sine', 4.01, .12]]) {
+      const bus = chain(kind === 'leech' ? .4 : .32), srcs = [];
+      if (kind === 'drill') {
+        const drive = grit(bus.in, 2.2), trem = ctx.createGain(), lp = lowpass(trem, 820, 1.8);
+        trem.gain.value = .72; trem.connect(drive);
+        for (const [type, f, a] of [['sawtooth', 52, .34], ['sawtooth', 52.8, .3], ['triangle', 104.5, .2], ['sine', 312, .08], ['sine', 625, .045]]) {
+          const o = ctx.createOscillator(), og = ctx.createGain();
+          o.type = type; o.frequency.value = f; og.gain.value = a; o.connect(og); og.connect(lp); o.start(); srcs.push(o);
+        }
+        const lfo = ctx.createOscillator(), lg = ctx.createGain();
+        lfo.frequency.value = 11; lg.gain.value = .24; lfo.connect(lg); lg.connect(trem.gain); lfo.start(); srcs.push(lfo);
+        // Contact grinding rumble (chewing stone) + hot slag sizzle
+        const grind = loopNoise(bus.in, 'brown', 'bandpass', 310, 1.4);
+        const sizzle = loopNoise(bus.in, 'white', 'bandpass', 2400, 1.6);
+        srcs.push(grind.src, sizzle.src);
+        return {
+          set(level, pan, hit) {
+            const n = ctx.currentTime;
+            bus.level(level * (hit ? .44 : .25), pan);
+            lfo.frequency.setTargetAtTime(hit ? 16 : 9, n, .09);
+            lg.gain.setTargetAtTime(hit ? .34 : .18, n, .09);
+            lp.frequency.setTargetAtTime(hit ? 1280 : 680, n, .08);
+            grind.g.setTargetAtTime(hit ? .95 : .06, n, .045);
+            grind.f.setTargetAtTime(hit ? 380 : 240, n, .08);
+            sizzle.g.setTargetAtTime(hit ? .78 : .04, n, .045);
+          },
+          stop() { bus.fade(); for (const s of srcs) s.stop(ctx.currentTime + .5); },
+        };
+      }
+      if (kind === 'leech') {
+        const trem = ctx.createGain(), lp = lowpass(trem, 1500, 2.4);
+        trem.gain.value = .68; trem.connect(bus.in);
+        for (const [type, f, a] of [['sine', 68, .36], ['sawtooth', 96.2, .22], ['triangle', 144, .14], ['sine', 274, .09]]) {
+          const o = ctx.createOscillator(), og = ctx.createGain();
+          o.type = type; o.frequency.value = f; og.gain.value = a; o.connect(og); og.connect(lp); o.start(); srcs.push(o);
+        }
+        const lfo = ctx.createOscillator(), lg = ctx.createGain();
+        lfo.frequency.value = 5.5; lg.gain.value = .28; lfo.connect(lg); lg.connect(trem.gain); lfo.start(); srcs.push(lfo);
+        const wet = loopNoise(bus.in, 'pink', 'bandpass', 980, 3.2);
+        srcs.push(wet.src);
+        return {
+          set(level, pan, hit) {
+            const n = ctx.currentTime;
+            bus.level(level * (hit ? .38 : .24), pan);
+            lfo.frequency.setTargetAtTime(hit ? 8.5 : 4.5, n, .12);
+            wet.g.setTargetAtTime(hit ? .82 : .12, n, .05);
+            wet.f.setTargetAtTime(hit ? 1320 : 760, n, .1);
+          },
+          stop() { bus.fade(); for (const s of srcs) s.stop(ctx.currentTime + .5); },
+        };
+      }
+      // Concentrated Laser beam
+      const trem = ctx.createGain(), lp = lowpass(trem, 2600, 1.8);
+      trem.gain.value = .74; trem.connect(bus.in);
+      for (const [type, f, a] of [['sawtooth', 108, .24], ['sawtooth', 108.8, .22], ['triangle', 216.5, .15], ['sine', 434, .12], ['sine', 869, .06]]) {
         const o = ctx.createOscillator(), og = ctx.createGain();
-        o.type = type; o.frequency.value = f * m; og.gain.value = a; o.connect(og); og.connect(lp); o.start(); srcs.push(o);
+        o.type = type; o.frequency.value = f; og.gain.value = a; o.connect(og); og.connect(lp); o.start(); srcs.push(o);
       }
       const lfo = ctx.createOscillator(), lg = ctx.createGain();
-      lfo.frequency.value = kind === 'drill' ? 9 : 17; lg.gain.value = .3; lfo.connect(lg); lg.connect(trem.gain); lfo.start(); srcs.push(lfo);
-      const sizzle = loopNoise(bus.in, 'white', 'bandpass', kind === 'drill' ? 1400 : 3400, 1.5);
+      lfo.frequency.value = 18; lg.gain.value = .22; lfo.connect(lg); lg.connect(trem.gain); lfo.start(); srcs.push(lfo);
+      const sizzle = loopNoise(bus.in, 'white', 'bandpass', 3600, 1.8);
       srcs.push(sizzle.src);
       return {
-        set(level, pan, hit) { bus.level(level * (hit?.36:.24), pan);lfo.frequency.setTargetAtTime(kind==='drill'?(hit?6:11):(hit?24:15),ctx.currentTime,.12);sizzle.g.setTargetAtTime(hit ? 1 : .05, ctx.currentTime, .04); },
+        set(level, pan, hit) {
+          const n = ctx.currentTime;
+          bus.level(level * (hit ? .38 : .24), pan);
+          lfo.frequency.setTargetAtTime(hit ? 27 : 16, n, .1);
+          lp.frequency.setTargetAtTime(hit ? 3400 : 2100, n, .08);
+          sizzle.g.setTargetAtTime(hit ? .95 : .06, n, .04);
+        },
         stop() { bus.fade(); for (const s of srcs) s.stop(ctx.currentTime + .5); },
       };
     }
@@ -729,7 +1000,7 @@ const ShipCombat = (() => {
         if (held.size >= 12) return;
         h = kind === 'engine' ? engineVoice(info.engine,info.environment) : beamVoice(kind);
         held.set(key, h);
-        if (kind !== 'engine') play('beamOn', { at, v: .7 });
+        if (kind !== 'engine') play('beamOn', { at, v: .75, k: kind === 'drill' ? 1 : kind === 'leech' ? 2 : 0 });
       }
       h.seen = tick;
       h.set(at.level, at.pan, a, b, info);
@@ -910,8 +1181,7 @@ const ShipCombat = (() => {
         mount,angle:0,cooldown:rand(0,.2),flash:0,key:weaponKey(state,kind,point),...fireMode(prefs.fire[weaponKey(state,kind,point)]) };
     });
     // A Prospector survey bay scans every rock in a wide radius on its own.
-    const survey = (F.modules.layout(state).grid || []).find(item => item.kind === 'survey');
-    const prospector = Boolean(survey && F.modules.specs.survey[survey.tier]?.surveyLevel === 0);
+    const prospector = (F.modules.layout(state).grid || []).some(item => item.kind === 'survey' && F.modules.specs.survey[item.tier]?.surveyLevel === 0);
     return {
       side: 'player', engine: assembly.engine, name: logisticsName(state), L: art.length || 104, art, img: image(art.src),
       x: 0, y: 260, vx: 0, vy: 0, a: -Math.PI / 2, va: 0,
@@ -1399,62 +1669,182 @@ const ShipCombat = (() => {
       drawDrifter(ctx, d, sx, sy, scale, .42);
     }
   }
-  // Inside a ring the planet is far below the plane and out of view: what surrounds us is the ring itself. Faint dust
-  // clouds lie all round, thickening toward the edges of the view where we look along the ring, and grains too small
-  // to fly round speckle everything. Same palette as the ring scanner's view.
+  // Inside a ring the planet is far below the plane and out of view: sweeping backlit dust lanes, Cassini-like ringlets,
+  // warm upper-left solar scattering, and thousands of sparkling ice/silicate grains aligned with the ring's drift plane.
   function ringInterior(ctx, w, h) {
     const m = g.mining, pal = (typeof ringMaterials !== 'undefined' && ringMaterials[m.material]) || ROCK[m.material].colors;
-    const light = pal[0].slice(0, 7), dark = pal[1].slice(0, 7);
-    const thick = m.kind === 'faint' ? .35 : m.kind === 'broad' ? 1.25 : m.kind === 'debris' ? .8 : 1;
-    const rnd = seeded(hash01('ring-sky/' + (m.ringId || m.material))), cx = w / 2, cy = h / 2, reach = Math.hypot(w, h) / 2;
-    // How far out a point sits in the ring of dust round us: 0 at the centre of the view, 1 on the ring.
-    const ringness = (x, y) => clamp(1 - Math.abs(Math.hypot((x - cx) / w, (y - cy) / h) * 2 - .95) / .75, 0, 1);
+    const light = pal[0].slice(0, 7), mid = (pal[1] || ROCK[m.material].colors[1]).slice(0, 7), dark = (pal[2] || ROCK[m.material].colors[2] || mid).slice(0, 7);
+    const thick = m.kind === 'faint' ? .45 : m.kind === 'broad' ? 1.2 : m.kind === 'debris' ? .85 : 1;
+    const rnd = seeded(hash01('ring-sky/' + (m.ringId || m.material))), cx = w / 2, cy = h / 2, reach = Math.hypot(w, h) * .65;
+    const tilt = Math.atan2(FAR_DRIFT[1], FAR_DRIFT[0]);
+    const icy = m.material === 'Icy', metal = m.material === 'Metallic';
+
     ctx.save();
-    for (let i = 0; i < 150; i++) {
-      const a = rnd() * TAU, d = reach * (.15 + rnd() * 1.05), x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d;
-      const r = reach * (.1 + rnd() * .32), k = .25 + .75 * ringness(x, y), col = rnd() < .6 ? light : dark;
-      const gr = ctx.createRadialGradient(x, y, 0, x, y, r);
-      gr.addColorStop(0, col + '2e'); gr.addColorStop(.55, col + '12'); gr.addColorStop(1, col + '00');
-      ctx.globalAlpha = Math.min(1, (.35 + rnd() * .65) * k * thick);
-      ctx.fillStyle = gr; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    // Subtle dark-space depth veil so foreground rocks and mineral glints pop with cinema contrast.
+    const deep = ctx.createLinearGradient(0, 0, w, h);
+    deep.addColorStop(0, icy ? 'rgba(10,20,34,.34)' : metal ? 'rgba(12,14,24,.36)' : 'rgba(14,11,10,.36)');
+    deep.addColorStop(.55, 'rgba(4,6,12,.42)');
+    deep.addColorStop(1, 'rgba(2,4,8,.62)');
+    ctx.fillStyle = deep; ctx.fillRect(0, 0, w, h);
+
+    // Warm/cool directional solar Mie-scattering glow from the upper-left light source (-2.2 rad).
+    const sunX = w * .12, sunY = h * .10;
+    const sunWash = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, reach * 1.15);
+    sunWash.addColorStop(0, icy ? 'rgba(190,232,255,.15)' : metal ? 'rgba(205,220,248,.13)' : 'rgba(255,222,178,.14)');
+    sunWash.addColorStop(.38, light + '14');
+    sunWash.addColorStop(1, '#00000000');
+    ctx.fillStyle = sunWash; ctx.fillRect(0, 0, w, h);
+
+    // Sweeping diagonal ring-plane strata & wispy dust lanes aligned with the orbital drift angle.
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(tilt);
+    const bandCount = 11;
+    for (let b = 0; b < bandCount; b++) {
+      const f = (b / (bandCount - 1)) * 2 - 1; // -1..+1 across the ring plane
+      const by = f * reach * .88 + (rnd() - .5) * reach * .12;
+      const bh = reach * (.05 + rnd() * .11) * thick;
+      const bw = reach * (1.35 + rnd() * .55);
+      // Occasional crisp dark ringlet gap cuts contrast cleanly through the dust plane.
+      const isGap = b === 3 || b === 7;
+      const gBand = ctx.createLinearGradient(0, by - bh, 0, by + bh);
+      if (isGap) {
+        gBand.addColorStop(0, 'rgba(2,4,9,0)');
+        gBand.addColorStop(.5, 'rgba(2,4,9,.36)');
+        gBand.addColorStop(1, 'rgba(2,4,9,0)');
+      } else {
+        const col = rnd() < .52 ? light : rnd() < .75 ? mid : dark;
+        const a0 = Math.round(clamp((.055 + rnd() * .075) * thick * (1 - Math.abs(f) * .35), .02, .16) * 255).toString(16).padStart(2, '0');
+        const a1 = Math.round(clamp((.022 + rnd() * .035) * thick, .01, .08) * 255).toString(16).padStart(2, '0');
+        gBand.addColorStop(0, col + '00');
+        gBand.addColorStop(.35, col + a1);
+        gBand.addColorStop(.5, col + a0);
+        gBand.addColorStop(.68, col + a1);
+        gBand.addColorStop(1, col + '00');
+      }
+      ctx.fillStyle = gBand;
+      ctx.fillRect(-bw, by - bh, bw * 2, bh * 2);
     }
-    for (let i = 0, n = Math.round(w * h / 420 * thick); i < n; i++) {
-      const x = rand(0, w), y = rand(0, h), k = .2 + .8 * ringness(x, y);
-      ctx.globalAlpha = rand(.08, .45) * k; ctx.fillStyle = Math.random() < .7 ? light : dark;
-      const sz = rand(.5, 1.8); ctx.fillRect(x, y, sz, sz);
+
+    // Elongated soft dust cloud wisps drifting along the ring plane (no circular polka-dots).
+    for (let i = 0; i < 64; i++) {
+      const wx = (rnd() * 2 - 1) * reach * 1.15;
+      const wy = (rnd() * 2 - 1) * reach * .88;
+      const rx = reach * (.14 + rnd() * .34);
+      const ry = rx * (.14 + rnd() * .20);
+      const col = rnd() < .55 ? light : mid;
+      ctx.save();
+      ctx.translate(wx, wy);
+      ctx.scale(1, ry / rx);
+      const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+      gr.addColorStop(0, col + '1e');
+      gr.addColorStop(.55, col + '0a');
+      gr.addColorStop(1, col + '00');
+      ctx.globalAlpha = Math.min(1, (.32 + rnd() * .58) * thick);
+      ctx.fillStyle = gr;
+      ctx.fillRect(-rx, -rx, rx * 2, rx * 2);
+      ctx.restore();
+    }
+
+    // Fine sunlit dust-stream micro-grains & distant sparkling ice/silicate motes concentrated in the ring plane.
+    const grainN = Math.round(clamp(w * h / 480 * thick, 600, 3200));
+    for (let i = 0; i < grainN; i++) {
+      const gx = (rnd() * 2 - 1) * reach * 1.15;
+      const gy = (rnd() - .5) * reach * (rnd() < .72 ? .92 : 1.75);
+      const sparkle = rnd() < (icy ? .14 : metal ? .11 : .06);
+      const sz = sparkle ? (.9 + rnd() * 1.4) : (.45 + rnd() * 1.15);
+      ctx.globalAlpha = sparkle ? (.32 + rnd() * .48) : (.07 + rnd() * .24);
+      ctx.fillStyle = sparkle ? '#ffffff' : (rnd() < .62 ? light : mid);
+      ctx.fillRect(gx, gy, sz * (sparkle ? 1 : 1.4), sz);
     }
     ctx.restore();
+
+    // Soft backlit horizon curve of the host planet far below the ring plane (gives true planetary scale!).
+    const pR = Math.max(w, h) * 1.18, px = w * .72, py = h + pR * .84;
+    const limb = ctx.createRadialGradient(px, py, pR * .92, px, py, pR * 1.07);
+    limb.addColorStop(0, 'rgba(3,5,11,.78)');
+    limb.addColorStop(.58, icy ? 'rgba(110,175,230,.12)' : metal ? 'rgba(130,152,198,.10)' : 'rgba(196,158,120,.10)');
+    limb.addColorStop(.78, light + '0b');
+    limb.addColorStop(1, '#00000000');
+    ctx.fillStyle = limb; ctx.fillRect(0, 0, w, h);
+    ctx.restore();
   }
-  // Distant rock of the ring drifts past at two depths. The whole field moves together as the ring turns, faster the
-  // nearer the layer, and the farther rock fades into the dust.
+  // Distant rock of the ring drifts past at two depths, slowly tumbling in sunlit silhouette and atmospheric veil.
   const FAR_DRIFT = [.86, -.5];
   function farRockSprites(material, layer) {
-    const key = 'far/' + material + '/' + layer;
+    const key = 'far2/' + material + '/' + layer;
     if (TEX[key]) return TEX[key];
-    const veil = '#070a12', fade = layer ? .38 : .58, [light, mid, dark] = ROCK[material].colors.map(c => mix(c, veil, fade)), list = [];
-    for (let n = 0; n < 10; n++) {
-      const c = document.createElement('canvas'); c.width = c.height = 64;
-      const x = c.getContext('2d'), rnd = seeded(hash01('far-rock/' + material + '/' + layer + '/' + n));
-      const sides = 7 + Math.floor(rnd() * 5), stretch = .1 + rnd() * .35, phi = rnd() * TAU;
-      x.beginPath();
+    const veil = material === 'Icy' ? '#07101c' : '#06080f';
+    const fade = layer ? .30 : .56;
+    const [light, mid, dark] = ROCK[material].colors.map(c => mix(c, veil, fade));
+    const rimCol = mix('#ffffff', light, layer ? .45 : .72);
+    const icy = material === 'Icy', metal = material === 'Metallic', S = 96, H = S / 2, list = [];
+    const lx = Math.cos(-2.2), ly = Math.sin(-2.2);
+    for (let n = 0; n < 14; n++) {
+      const c = document.createElement('canvas'); c.width = c.height = S;
+      const x = c.getContext('2d'), rnd = seeded(hash01('far-rock2/' + material + '/' + layer + '/' + n));
+      const sides = 12 + Math.floor(rnd() * 6), stretch = .08 + rnd() * .34, phi = rnd() * TAU;
+      const p1 = rnd() * TAU, p2 = rnd() * TAU, pts = [];
       for (let i = 0; i < sides; i++) {
-        const a = (i + rnd() * .4) / sides * TAU, r = 27 * (.66 + rnd() * .34) * (1 + stretch * Math.cos(2 * (a - phi))) / (1 + stretch);
-        if (i) x.lineTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r); else x.moveTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r);
+        const a = (i + (rnd() - .5) * .28) / sides * TAU;
+        const bump = 1 + .16 * Math.sin(2 * a + p1) + .10 * Math.cos(3 * a + p2) + (rnd() - .5) * .12;
+        const r = (H - 7) * clamp(bump, .56, 1.04) * (1 + stretch * Math.cos(2 * (a - phi))) / (1 + stretch);
+        pts.push([H + Math.cos(a) * r, H + Math.sin(a) * r]);
       }
-      x.closePath();
-      // Lit from the same side as the near rock.
-      const gr = x.createLinearGradient(32 + Math.cos(-2.2) * 26, 32 + Math.sin(-2.2) * 26, 32 - Math.cos(-2.2) * 26, 32 - Math.sin(-2.2) * 26);
-      gr.addColorStop(0, light); gr.addColorStop(.5, mid); gr.addColorStop(1, dark);
+      const trace = () => { x.beginPath(); pts.forEach(([px, py], i) => i ? x.lineTo(px, py) : x.moveTo(px, py)); x.closePath(); };
+
+      // 3D spherical terminator lighting matching world sun (-2.2 rad).
+      trace();
+      const gr = x.createRadialGradient(H + lx * 14, H + ly * 14, 3, H - lx * 6, H - ly * 6, H * 1.08);
+      gr.addColorStop(0, light);
+      gr.addColorStop(.46, mid);
+      gr.addColorStop(.86, dark);
+      gr.addColorStop(1, mix(dark, '#020308', .55));
       x.fillStyle = gr; x.fill();
-      x.save(); x.clip();
-      for (let i = 0; i < 6; i++) { x.globalAlpha = .1 + rnd() * .14; x.fillStyle = rnd() < .55 ? '#000' : '#fff'; x.beginPath(); x.arc(8 + rnd() * 48, 8 + rnd() * 48, 3 + rnd() * 8, 0, TAU); x.fill(); }
+
+      x.save(); trace(); x.clip();
+      // Faceted geological planes catching oblique sunlight.
+      const cx = H + (rnd() - .5) * 14, cy = H + (rnd() - .5) * 14;
+      for (let i = 0; i < pts.length; i++) {
+        const pA = pts[i], pB = pts[(i + 1) % pts.length];
+        const mx = (cx + pA[0] + pB[0]) / 3 - H, my = (cy + pA[1] + pB[1]) / 3 - H;
+        const d = (mx * lx + my * ly) / H;
+        x.fillStyle = d > .06 ? (icy ? 'rgba(225,246,255,' : metal ? 'rgba(235,244,255,' : 'rgba(255,242,222,') + (Math.min(.24, d * .36)).toFixed(3) + ')'
+          : 'rgba(2,4,10,' + (Math.min(.36, Math.abs(d) * .45)).toFixed(3) + ')';
+        x.beginPath(); x.moveTo(cx, cy); x.lineTo(pA[0], pA[1]); x.lineTo(pB[0], pB[1]); x.closePath(); x.fill();
+      }
+      // Subtle craters (Rocky/Dusty) or fracture glints (Icy/Metallic).
+      if (icy || metal) {
+        for (let i = 0; i < 5; i++) {
+          const sx = 16 + rnd() * 64, sy = 16 + rnd() * 64, len = 10 + rnd() * 20, ang = rnd() * TAU;
+          x.strokeStyle = icy ? 'rgba(225,248,255,.22)' : 'rgba(240,246,255,.18)';
+          x.lineWidth = .9;
+          x.beginPath(); x.moveTo(sx, sy); x.lineTo(sx + Math.cos(ang) * len, sy + Math.sin(ang) * len); x.stroke();
+        }
+      } else {
+        for (let i = 0; i < 4; i++) {
+          const crx = 20 + rnd() * 56, cry = 20 + rnd() * 56, crr = 3.5 + rnd() * 8;
+          const cg = x.createRadialGradient(crx - lx * crr * .25, cry - ly * crr * .25, 0, crx, cry, crr);
+          cg.addColorStop(0, 'rgba(4,5,10,.36)'); cg.addColorStop(.72, 'rgba(4,5,10,.14)'); cg.addColorStop(1, 'rgba(4,5,10,0)');
+          x.fillStyle = cg; x.beginPath(); x.arc(crx, cry, crr, 0, TAU); x.fill();
+          const rl = x.createRadialGradient(crx - lx * crr * .55, cry - ly * crr * .55, 0, crx - lx * crr * .55, cry - ly * crr * .55, crr * .6);
+          rl.addColorStop(0, 'rgba(255,244,228,.18)'); rl.addColorStop(1, 'rgba(255,244,228,0)');
+          x.fillStyle = rl; x.beginPath(); x.arc(crx - lx * crr * .55, cry - ly * crr * .55, crr * .6, 0, TAU); x.fill();
+        }
+      }
+      // Crisp sunlit edge rim highlight on the sun-facing limb.
+      const rimGrad = x.createLinearGradient(H + lx * H, H + ly * H, H - lx * H, H - ly * H);
+      rimGrad.addColorStop(0, rimCol + '5c');
+      rimGrad.addColorStop(.34, rimCol + '00');
+      rimGrad.addColorStop(1, '#00000000');
+      trace(); x.strokeStyle = rimGrad; x.lineWidth = 2.2; x.stroke();
       x.restore();
       list.push(c);
     }
     return TEX[key] = list;
   }
   function farRocks(ctx, cam, layer) {
-    const depth = layer ? .24 : .1, span = layer ? 460 : 320, size = layer ? 40 : 24, alpha = layer ? .92 : .75;
+    const depth = layer ? .24 : .10, span = layer ? 470 : 330, size = layer ? 44 : 26, alpha = layer ? .94 : .78;
     const sprites = farRockSprites(g.mining.material, layer), scale = cam.scale * (.5 + depth), t = reducedMotion() ? 0 : g.t;
     const v = layer ? 22 : 9, ox = cam.x * depth - t * v * FAR_DRIFT[0], oy = cam.y * depth - t * v * FAR_DRIFT[1];
     const x0 = Math.floor((ox - g.w / 2 / scale) / span) - 1, x1 = Math.ceil((ox + g.w / 2 / scale) / span) + 1;
@@ -1462,12 +1852,19 @@ const ShipCombat = (() => {
     for (let i = x0; i <= x1; i++) for (let j = y0; j <= y1; j++) {
       let sd = (i * 73856093 ^ j * 19349663 ^ (layer ? 7919 : 104729)) >>> 0;
       const next = () => (sd = (sd * 1103515245 + 12345) >>> 0) % 1000 / 1000;
-      if (next() > (layer ? .5 : .65)) continue;
-      const fx = next(), fy = next(), fs = next(), r = Math.max(1.5, size * (.45 + fs * fs * 1.6) * scale);
+      if (next() > (layer ? .48 : .64)) continue;
+      const fx = next(), fy = next(), fs = next(), r = Math.max(1.8, size * (.44 + fs * fs * 1.65) * scale);
       const sx = g.w / 2 + ((i + fx) * span - ox) * scale, sy = g.h / 2 + ((j + fy) * span - oy) * scale;
       if (sx < -r || sx > g.w + r || sy < -r || sy > g.h + r) continue;
-      ctx.globalAlpha = alpha * (.7 + .3 * next());
-      ctx.drawImage(sprites[Math.floor(next() * sprites.length)], sx - r, sy - r, r * 2, r * 2);
+      const al = alpha * (.68 + .32 * next());
+      const sp = sprites[Math.floor(next() * sprites.length)];
+      const rot = (next() - .5) * .6 + t * (next() - .5) * (layer ? .09 : .04);
+      ctx.save();
+      ctx.globalAlpha = al;
+      ctx.translate(sx, sy);
+      ctx.rotate(rot);
+      ctx.drawImage(sp, -r, -r, r * 2, r * 2);
+      ctx.restore();
     }
     ctx.globalAlpha = 1;
   }
@@ -1572,6 +1969,7 @@ const ShipCombat = (() => {
   }
   const fireSound = w => {
     const gun = w.gun;
+    if (gun.seismic) return 'seismicLaunch';
     if (gun.ram) return 'ram';
     if (gun.burst) return 'spore';
     if (w.mining) return 'mine';
@@ -2609,42 +3007,74 @@ const ShipCombat = (() => {
   // ---------- Rock textures ----------
   // Each material gets a small tiling texture, painted once: grain, pits and craters for rock, cracks and frost for ice,
   // brushed streaks and pits for metal, soft mottling for dust. It is laid over each chunk's own shading.
-  const TEX = {}, TEX_SIZE = 256;
+  const TEX = {}, TEX_SIZE = 384;
   function rockTexture(material) {
     if (TEX[material]) return TEX[material];
     const S = TEX_SIZE, c = document.createElement('canvas'); c.width = c.height = S;
-    const x = c.getContext('2d'), rnd = seeded(hash01('rock-texture/' + material)), R = (a, b) => a + rnd() * (b - a);
+    const x = c.getContext('2d'), rnd = seeded(hash01('rock-texture-v2/' + material)), R = (a, b) => a + rnd() * (b - a);
+    const lx = Math.cos(-2.2), ly = Math.sin(-2.2);
     // Anything that crosses an edge is drawn again on the far side, so the tile repeats without seams.
     const wrap = (px, py, r, fn) => { for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) if (px + ox > -r && px + ox < S + r && py + oy > -r && py + oy < S + r) fn(px + ox, py + oy); };
     const dot = (px, py, r, col, a) => wrap(px, py, r, (X, Y) => { x.globalAlpha = a; x.fillStyle = col; x.beginPath(); x.arc(X, Y, r, 0, TAU); x.fill(); });
     const blob = (px, py, r, rgb, a) => wrap(px, py, r, (X, Y) => { const gr = x.createRadialGradient(X, Y, 0, X, Y, r); gr.addColorStop(0, 'rgba(' + rgb + ',' + a + ')'); gr.addColorStop(1, 'rgba(' + rgb + ',0)'); x.globalAlpha = 1; x.fillStyle = gr; x.beginPath(); x.arc(X, Y, r, 0, TAU); x.fill(); });
     const line = (pts, col, a, lw) => { const minx = Math.min(...pts.map(p => p[0])), miny = Math.min(...pts.map(p => p[1]));
-      wrap(minx, miny, S, (X, Y) => { x.globalAlpha = a; x.strokeStyle = col; x.lineWidth = lw; x.beginPath(); pts.forEach(([px, py], i) => i ? x.lineTo(px - minx + X, py - miny + Y) : x.moveTo(px - minx + X, py - miny + Y)); x.stroke(); }); };
+      wrap(minx, miny, S, (X, Y) => { x.globalAlpha = a; x.strokeStyle = col; x.lineWidth = lw; x.lineCap = 'round'; x.lineJoin = 'round'; x.beginPath(); pts.forEach(([px, py], i) => i ? x.lineTo(px - minx + X, py - miny + Y) : x.moveTo(px - minx + X, py - miny + Y)); x.stroke(); }); };
     const walk = (n, step, turn) => { let px = R(0, S), py = R(0, S), a = R(0, TAU); const pts = [[px, py]]; for (let i = 0; i < n; i++) { a += R(-turn, turn); px += Math.cos(a) * step; py += Math.sin(a) * step; pts.push([px, py]); } return pts; };
+    const crater = (px, py, r, depth) => wrap(px, py, r * 1.6, (X, Y) => {
+      // Soft radial impact bowl with inner shadow and gentle sunlit far rim (no harsh chalky outline).
+      const bowl = x.createRadialGradient(X - lx * r * .22, Y - ly * r * .22, r * .08, X, Y, r);
+      bowl.addColorStop(0, 'rgba(8,6,10,' + (.34 * depth).toFixed(3) + ')');
+      bowl.addColorStop(.68, 'rgba(12,9,14,' + (.20 * depth).toFixed(3) + ')');
+      bowl.addColorStop(.92, 'rgba(18,14,18,' + (.06 * depth).toFixed(3) + ')');
+      bowl.addColorStop(1, 'rgba(0,0,0,0)');
+      x.globalAlpha = 1; x.fillStyle = bowl; x.beginPath(); x.arc(X, Y, r, 0, TAU); x.fill();
+      const rimX = X - lx * r * .52, rimY = Y - ly * r * .52;
+      const rim = x.createRadialGradient(rimX, rimY, 0, rimX, rimY, r * .62);
+      rim.addColorStop(0, 'rgba(255,244,226,' + (.22 * depth).toFixed(3) + ')');
+      rim.addColorStop(.55, 'rgba(255,240,220,' + (.09 * depth).toFixed(3) + ')');
+      rim.addColorStop(1, 'rgba(255,240,220,0)');
+      x.fillStyle = rim; x.beginPath(); x.arc(rimX, rimY, r * .62, 0, TAU); x.fill();
+    });
     if (material === 'Rocky') {
-      for (let i = 0; i < 70; i++) blob(R(0, S), R(0, S), R(14, 40), rnd() < .6 ? '0,0,0' : '255,240,220', R(.08, .16));
-      for (let i = 0; i < 2600; i++) dot(R(0, S), R(0, S), R(.6, 1.6), rnd() < .6 ? '#000' : '#fff', R(.08, .26));
-      for (let i = 0; i < 90; i++) { const px = R(0, S), py = R(0, S), r = R(1.2, 3); dot(px, py, r, '#000', .22); dot(px - r * .3, py - r * .3, r * .55, '#fff', .16); }
-      // Craters: a shadowed bowl with a lit rim on the far side.
-      for (let i = 0; i < 16; i++) { const px = R(0, S), py = R(0, S), r = R(2.5, 9);
-        wrap(px, py, r * 1.4, (X, Y) => { x.globalAlpha = .26; x.fillStyle = '#000'; x.beginPath(); x.arc(X, Y, r, 0, TAU); x.fill();
-          x.globalAlpha = .3; x.strokeStyle = '#fff'; x.lineWidth = Math.max(.8, r * .28); x.beginPath(); x.arc(X, Y, r, .15 * Math.PI, .95 * Math.PI); x.stroke(); }); }
-      for (let i = 0; i < 6; i++) line(walk(10, 4, .8), '#000', .22, .9);
+      // Layered basalt/silicate mineral mottling & broad strata streaks
+      for (let i = 0; i < 110; i++) blob(R(0, S), R(0, S), R(18, 56), rnd() < .58 ? '12,8,6' : '255,234,205', R(.06, .14));
+      for (let i = 0; i < 48; i++) { const pts = walk(7, R(9, 16), .42); line(pts, rnd() < .5 ? '#1c1410' : '#ffe8cc', R(.04, .09), R(3, 8)); }
+      // Realistic multi-scale impact craters
+      for (let i = 0; i < 28; i++) crater(R(0, S), R(0, S), R(4, 17), R(.55, 1.0));
+      for (let i = 0; i < 110; i++) crater(R(0, S), R(0, S), R(1.4, 3.8), R(.45, .85));
+      // Organic tectonic micro-fractures with faint sunlit bevel
+      for (let i = 0; i < 11; i++) { const pts = walk(12, R(4, 7), .82); line(pts, '#140e0a', .24, 1.0); line(pts.map(([a, b]) => [a - lx * .9, b - ly * .9]), '#ffe8cc', .10, .6); }
+      // Fine regolith mineral speckle
+      for (let i = 0; i < 3600; i++) dot(R(0, S), R(0, S), R(.5, 1.5), rnd() < .56 ? '#0e0a08' : '#fff2dc', R(.05, .19));
     } else if (material === 'Icy') {
-      for (let i = 0; i < 10; i++) line(walk(14, R(5, 9), .5).map(([a, b]) => [a, b]), '#ffffff', .18, R(6, 14));
-      for (let i = 0; i < 18; i++) { const pts = walk(9, R(4, 8), .9); line(pts, '#1d4f7a', .3, 1.1); line(pts.map(([a, b]) => [a + .8, b + .8]), '#ffffff', .45, .7); }
-      for (let i = 0; i < 260; i++) dot(R(0, S), R(0, S), R(.3, 1.1), '#ffffff', R(.2, .7));
-      for (let i = 0; i < 40; i++) blob(R(0, S), R(0, S), R(10, 34), rnd() < .5 ? '190,230,255' : '20,60,110', R(.1, .2));
+      // Translucent glacial refraction clouds & frost sheets
+      for (let i = 0; i < 72; i++) blob(R(0, S), R(0, S), R(16, 52), rnd() < .52 ? '210,242,255' : '16,58,108', R(.08, .18));
+      for (let i = 0; i < 16; i++) line(walk(14, R(6, 12), .48), '#e8f8ff', .14, R(5, 13));
+      // Deep sapphire internal stress fractures paired with bright specular frost edges
+      for (let i = 0; i < 28; i++) {
+        const pts = walk(10, R(5, 9.5), .88);
+        line(pts, '#144472', .30, 1.25);
+        line(pts.map(([a, b]) => [a + .9, b + .9]), '#ffffff', .42, .75);
+      }
+      for (let i = 0; i < 18; i++) crater(R(0, S), R(0, S), R(3, 11), .42);
+      // Crystalline ice sparkle motes
+      for (let i = 0; i < 520; i++) dot(R(0, S), R(0, S), R(.35, 1.2), rnd() < .82 ? '#ffffff' : '#9ad8ff', R(.16, .62));
     } else if (material === 'Metallic') {
-      for (let i = 0; i < 420; i++) { const px = R(0, S), py = R(0, S), len = R(6, 26), a = -.45 + R(-.08, .08);
-        line([[px, py], [px + Math.cos(a) * len, py + Math.sin(a) * len]], rnd() < .45 ? '#ffffff' : '#000000', R(.08, .24), R(.6, 1.5)); }
-      for (let i = 0; i < 26; i++) blob(R(0, S), R(0, S), R(16, 44), '10,14,30', R(.12, .22));
-      for (let i = 0; i < 30; i++) blob(R(0, S), R(0, S), R(14, 40), rnd() < .5 ? '0,0,0' : '255,255,255', R(.08, .15));
-      for (let i = 0; i < 60; i++) { const px = R(0, S), py = R(0, S), r = R(.8, 2.6); dot(px, py, r, '#000', .45); dot(px + r * .35, py + r * .35, r * .4, '#fff', .12); }
-      for (let i = 0; i < 30; i++) dot(R(0, S), R(0, S), R(.4, .8), '#ffffff', R(.25, .45));
+      // Hammered nickel-iron crystalline luster bands (Widmanstätten-style interlocking planes)
+      for (let i = 0; i < 42; i++) blob(R(0, S), R(0, S), R(20, 56), rnd() < .55 ? '10,14,28' : '228,236,255', R(.08, .16));
+      for (let i = 0; i < 260; i++) {
+        const px = R(0, S), py = R(0, S), len = R(10, 34), a = (rnd() < .5 ? -.45 : .68) + R(-.10, .10);
+        line([[px, py], [px + Math.cos(a) * len, py + Math.sin(a) * len]], rnd() < .48 ? '#edf4ff' : '#080b14', R(.06, .18), R(.7, 2.2));
+      }
+      // Oxidized iron-sulfide slag pockets & micrometeorite pits
+      for (let i = 0; i < 18; i++) crater(R(0, S), R(0, S), R(3.5, 11), .72);
+      for (let i = 0; i < 90; i++) { const px = R(0, S), py = R(0, S), r = R(.9, 2.8); dot(px, py, r, '#070912', .40); dot(px - lx * r * .38, py - ly * r * .38, r * .45, '#f0f6ff', .18); }
+      for (let i = 0; i < 140; i++) dot(R(0, S), R(0, S), R(.4, 1.0), '#ffffff', R(.18, .44));
     } else {
-      for (let i = 0; i < 90; i++) blob(R(0, S), R(0, S), R(12, 36), rnd() < .5 ? '0,0,0' : '255,235,210', R(.08, .16));
-      for (let i = 0; i < 3200; i++) dot(R(0, S), R(0, S), R(.5, 1.3), rnd() < .5 ? '#000' : '#fff', R(.1, .26));
+      // Porous chondritic rubble, dark carbonaceous pockets & dusty craters
+      for (let i = 0; i < 130; i++) blob(R(0, S), R(0, S), R(14, 48), rnd() < .52 ? '16,12,10' : '255,232,202', R(.07, .15));
+      for (let i = 0; i < 24; i++) crater(R(0, S), R(0, S), R(3, 12), .55);
+      for (let i = 0; i < 4400; i++) dot(R(0, S), R(0, S), R(.5, 1.4), rnd() < .52 ? '#120d0a' : '#fff0d6', R(.06, .21));
     }
     return TEX[material] = c;
   }
@@ -2874,6 +3304,7 @@ const ShipCombat = (() => {
   }
   // Each point of damage wears a chunk down faster with a mining tool than with a gun, and hard rock gives way slowly.
   // The hit knocks a small rock about and throws grit back at the shooter.
+  const matIndex = m => m === 'Icy' ? 1 : m === 'Metallic' ? 2 : m === 'Dusty' ? 3 : 0;
   function biteRock(rock, x, y, damage, src = {}) {
     if (rock.gone || damage <= 0 || !rock.chunks.length) return;
     const tool = src.mining ? 1.25 : src.blast ? .6 : .22;
@@ -2900,11 +3331,9 @@ const ShipCombat = (() => {
     cutFx(rock, x, y, out);
     // Guns smash most of the ore to dust; mining tools keep it, the drill and laser a little extra.
     ore(rock, removed, src.mining ? 1 + (src.yieldBonus || 0) * .08 : src.blast ? .3 : .35, x, y);
-    if (g.t - (g.biteTick || 0) > .045) {
+    if (g.t - (g.biteTick || 0) > .048) {
       g.biteTick = g.t;
-      const pitch = rock.material === 'Metallic' ? 3400 : rock.material === 'Icy' ? 2600 : rock.material === 'Dusty' ? 700 : 1400;
-      Sound.noise(.07, pitch, src.mining ? .07 : .05);
-      Sound.tone(rock.material === 'Metallic' ? 900 : 260, 120, .05, 'triangle', .025);
+      Sound.play('rockHit', { x, y, k: matIndex(rock.material), v: src.mining ? 1 : .75 });
     }
     if (ch.hp <= 0) breakChunk(rock, ch, src);
     else measure(rock);
@@ -2913,7 +3342,8 @@ const ShipCombat = (() => {
     if (!rock.minerals.length || !rock.richness) return;
     if (rock.geode && !rock.cracked) {
       rock.cracked = true; runStats().geodes++;
-      say('Geode cracked: ' + rock.minerals[0].mineral + ' is pouring out!'); Sound.tone(880, 1760, .4, 'triangle', .06);
+      say('Geode cracked: ' + rock.minerals[0].mineral + ' is pouring out!');
+      Sound.play('geodeCrack', { x, y });
     }
     rock.oreAcc += area * ORE_PER_AREA * rock.density * rock.richness * keep * (rock.geode ? GEODE_YIELD : 1);
     while (rock.oreAcc >= 1) {
@@ -2940,10 +3370,10 @@ const ShipCombat = (() => {
     }
   }
   function breakChunk(rock, ch, src = {}) {
+    const w = worldOf(rock, ch);
     rock.chunks = rock.chunks.filter(c => c !== ch);
     fling(rock, ch, src.blast ? 2 : 1);
-    Sound.noise(.22, rock.material === 'Metallic' ? 1600 : 650, .12);
-    Sound.tone(150, 55, .18, 'sine', .07);
+    Sound.play('rockBreak', { x: w.x, y: w.y, k: matIndex(rock.material) });
     if (ch.seam != null) seamCheck(rock, ch);
     if (!rock.chunks.length) { remove(rock); return; }
     split(rock);
@@ -3033,16 +3463,16 @@ const ShipCombat = (() => {
   function chargeLost() {
     if (g.t - (g.chargeLostT ?? -9) > 2) say('Seismic Charge out of sight: disarmed.');
     g.chargeLostT = g.t;
-    Sound.tone(500, 180, .2, 'sine', .04);
+    Sound.play('chargeDisarm', { own: true });
   }
   function chargeFizzled() {
     if (g.t - (g.fizzleT ?? -9) > 2) say('Seismic Charge missed: no rock in reach.');
     g.fizzleT = g.t;
-    Sound.tone(420, 260, .18, 'sine', .035);
+    Sound.play('chargeDisarm', { own: true });
   }
   function plant(s, rock) {
     g.charges.push({ from: s.from, rock, a: Math.atan2(s.y - rock.y, s.x - rock.x) - rock.a, d: Math.hypot(s.x - rock.x, s.y - rock.y), fuse: CHARGE_FUSE, beep: CHARGE_FUSE, x: s.x, y: s.y });
-    Sound.tone(1200, 1200, .05, 'square', .035);
+    sfx('chargePlant', s.x, s.y, 1);
     say('Charge planted. ' + CHARGE_FUSE + ' seconds: back off.');
   }
   // A blast throws up a cloud of the ring's dust that spreads and thins out over several seconds.
@@ -3060,7 +3490,8 @@ const ShipCombat = (() => {
     noise(VIS.blast);
     dustCloud(x, y, 1);
     if (g.net?.host) g.net.ev.push(['d', r1(x), r1(y)]);
-    boom(x, y, 2.2); boom(x, y, 1.2);
+    boom(x, y, 2.2, true); boom(x, y, 1.2, true);
+    sfx('seismicBoom', x, y, 1.25);
     (g.waves ||= []).push({ x, y, t: 0 });
     g.shake = Math.max(g.shake, 1);
     const pieces = planted && !planted.gone ? shatter(planted, x, y) : [];
@@ -3109,7 +3540,7 @@ const ShipCombat = (() => {
       g.hostiles.push(c);
     }
     say('The nest is awake: ' + nest.nest + ' Ferrite Gnawers!');
-    Sound.tone(160, 90, .7, 'sawtooth', .1);
+    sfx('nestWake', nest.x, nest.y, 1);
   }
   function describe(rock) {
     if (!rock.minerals.length) return rock.kind + ': barren, nothing worth mining.';
@@ -3118,7 +3549,7 @@ const ShipCombat = (() => {
   function reveal(rock, quiet) {
     rock.scanned = true; rock.touched = true; rock.revealT = g.t;
     paintRock(rock);
-    if (!quiet) { say(describe(rock)); Sound.tone(700, 1100, .15, 'sine', .05); }
+    if (!quiet) { say(describe(rock)); Sound.play('scanLock', { own: true, k: rock.minerals.length ? 1 : 0 }); }
     if (!guest() && !rock.seam && !rock.meteor && rock.minerals.length && rock.chunks.length >= 8 && Math.random() < .35) faultLine(rock);
   }
   // Ships bump off rock. A heavy rock barely moves; a fast hit scrapes the plating on the side that struck it.
@@ -3176,7 +3607,10 @@ const ShipCombat = (() => {
       }
       if (!onScreen(c.x, c.y, 30)) { c.disarmed = true; continue; }
       c.fuse -= dt;
-      if (c.fuse > 0 && c.fuse <= c.beep) { c.beep = c.fuse > 1 ? Math.ceil(c.fuse) - 1 : c.fuse - .25; Sound.tone(c.fuse > 1 ? 1100 : 1500, c.fuse > 1 ? 1100 : 1500, .06, 'square', .04); }
+      if (c.fuse > 0 && c.fuse <= c.beep) {
+        c.beep = c.fuse > 1 ? Math.ceil(c.fuse) - 1 : c.fuse - .25;
+        Sound.play('chargeTick', { x: c.x, y: c.y, k: clamp(1 - c.fuse / CHARGE_FUSE, 0, 1) });
+      }
     }
     if (g.charges.some(c => c.disarmed)) { g.charges = g.charges.filter(c => !c.disarmed); chargeLost(); }
     const due = g.charges.filter(c => c.fuse <= 0);
@@ -3238,13 +3672,13 @@ const ShipCombat = (() => {
     if (bonus) return;
     // An explorer aboard spots the richer seams: now and then a second unit comes with the first.
     if (g.bonus?.ore && Math.random() < g.bonus.ore) creditOre(mineral, color, true);
-    if (g.autoMine) { if (g.t - (g.oreTick || 0) > .06) { g.oreTick = g.t; Sound.tone(1500, 1900, .05, 'sine', .025); } return; }
+    if (g.autoMine) { if (g.t - (g.oreTick || 0) > .06) { g.oreTick = g.t; Sound.play('orePickup', { own: true, k: 1 }); } return; }
     const r = runStats(), k = r.combo = g.t - r.comboT < COMBO_WINDOW ? r.combo + 1 : 1, mult = comboMult(k);
     r.comboT = g.t; r.best = Math.max(r.best, k);
-    if (mult > r.mult) { say('Combo ' + k + ': ×' + mult + ' ore!'); Sound.tone(880, 1760, .22, 'triangle', .05); }
+    if (mult > r.mult) { say('Combo ' + k + ': ×' + mult + ' ore!'); Sound.play('comboTier', { own: true, k: 0 }); }
     r.mult = mult;
-    // The pickup tick climbs in pitch as the combo grows.
-    if (g.t - (g.oreTick || 0) > .06) { g.oreTick = g.t; const up = 1 + Math.min(k, 60) * .015; Sound.tone(1500 * up, 1900 * up, .05, 'sine', .025); }
+    // The pickup chime climbs musically as the combo grows.
+    if (g.t - (g.oreTick || 0) > .055) { g.oreTick = g.t; Sound.play('orePickup', { own: true, k }); }
     r.bonusAcc += mult - 1;
     while (r.bonusAcc >= 1 && holdTakes(mineral)) { r.bonusAcc -= 1; r.bonus++; creditOre(mineral, color, true); }
   }
@@ -3274,12 +3708,12 @@ const ShipCombat = (() => {
       goal.done = true;
       const top = mainMineral();
       say('Goal done: ' + goal.text + (top ? '. +' + GOAL_BONUS + ' ' + top + '.' : '.'));
-      Sound.tone(660, 1320, .3, 'triangle', .05);
+      Sound.play('comboTier', { own: true, k: 1 });
       for (let i = 0; i < GOAL_BONUS && top; i++) creditOre(top, null, true);
     }
     for (const rock of g.rocks) if (rock.geode && !rock.seen && onScreen(rock.x, rock.y, -40)) {
       rock.seen = true;
-      if (g.t - (g.geodeSaid ?? -9) > 8) { g.geodeSaid = g.t; say('A geode is glowing nearby: rich ' + rock.minerals[0].mineral + '!'); Sound.tone(990, 1480, .35, 'sine', .04); }
+      if (g.t - (g.geodeSaid ?? -9) > 8) { g.geodeSaid = g.t; say('A geode is glowing nearby: rich ' + rock.minerals[0].mineral + '!'); Sound.play('scanLock', { own: true, k: 2 }); }
     }
   }
   // ---------- Auto mining ----------
@@ -3392,13 +3826,13 @@ const ShipCombat = (() => {
       if (!e.looted) {
         if (close && g.keys.has(g.binds.scan)) {
           e.cut += dt;
-          if ((e.tick -= dt) <= 0) { e.tick = .18; spark(c.x, c.y, '#ffcf7a', 3); Sound.tone(900, 700, .05, 'square', .02); }
+          if ((e.tick -= dt) <= 0) { e.tick = .18; spark(c.x, c.y, '#ffcf7a', 3); Sound.play('sizzle', { x: c.x, y: c.y, k: .5 }); }
           if (e.cut >= DERELICT_CUT) {
             e.looted = true; e.lootT = e.t;
             const n = 16 + Math.floor(Math.random() * 9);
             for (let i = 0; i < n; i++) { const a = rand(0, TAU), v = rand(40, 130); looseOre(c.x, c.y, c.vx + Math.cos(a) * v, c.vy + Math.sin(a) * v, bandMineral(), 60); }
             dustCloud(c.x, c.y, .35); boom(c.x, c.y, .5);
-            say('Cargo lock cut: the hold spills ' + n + ' units of ore!'); Sound.tone(500, 1500, .4, 'triangle', .06);
+            say('Cargo lock cut: the hold spills ' + n + ' units of ore!'); Sound.play('comboTier', { own: true, k: 1 });
           }
         } else e.cut = Math.max(0, e.cut - dt * .5);
       }
@@ -3491,7 +3925,7 @@ const ShipCombat = (() => {
     if (hit > 30 && onScreen(c.cx, c.cy, 120)) {
       if (hit > 60 && (g.clouds?.length || 0) < (g.lowFx ? 60 : 160)) dustCloud(c.cx, c.cy, clamp(hit / 600, .05, .25));
       if (hit > 140) spark(c.cx, c.cy, meteor ? '#ffe2b0' : '#e8dccb', meteor ? 10 : 5, (a.vx + b.vx) * .1, (a.vy + b.vy) * .1);
-      if (g.t - (g.knockT || 0) > .07) { g.knockT = g.t; Sound.noise(clamp(hit / 900, .05, .3), meteor ? 900 : 380, .09); if (hit > 200) g.shake = Math.max(g.shake, .15); }
+      if (g.t - (g.knockT || 0) > .07) { g.knockT = g.t; Sound.play('rockKnock', { x: c.cx, y: c.cy, k: clamp(hit / (meteor ? 220 : 320), .25, 1.5) }); if (hit > 200) g.shake = Math.max(g.shake, .15); }
     }
   }
   function startEvent() {
@@ -3512,23 +3946,44 @@ const ShipCombat = (() => {
       say('A derelict is drifting through. Fly up close and hold ' + keyLabel(g.binds.scan) + ' to cut open its cargo lock.'); Sound.tone(220, 330, .6, 'triangle', .05);
     }
   }
-  // A fault reads as one jagged fissure running through its chunks: a dark split with a faint warm lip.
+  // A fault reads as a deep jagged tectonic fissure with branching stress cracks and a subtle pulsing mineral core seam.
   function drawFissure(ctx, rock, px) {
     const on = rock.chunks.filter(c => c.seam != null);
     if (!on.length) return;
     const a = on[0].seam, dx = Math.cos(a), dy = Math.sin(a), nx = -dy, ny = dx;
     const ts = on.map(c => c.x * dx + c.y * dy), off = on.reduce((s, c) => s + c.x * nx + c.y * ny, 0) / on.length;
-    const R = on.reduce((s, c) => s + chunkR(c), 0) / on.length, t0 = Math.min(...ts) - R * .8, t1 = Math.max(...ts) + R * .8;
-    const steps = Math.max(3, Math.round((t1 - t0) / (R * .45))), pts = [];
+    const R = on.reduce((s, c) => s + chunkR(c), 0) / on.length, t0 = Math.min(...ts) - R * .82, t1 = Math.max(...ts) + R * .82;
+    const steps = Math.max(5, Math.round((t1 - t0) / (R * .34))), pts = [];
     for (let i = 0; i <= steps; i++) {
-      const s = t0 + (t1 - t0) * i / steps, j = (i && i < steps ? Math.sin(i * 7.31 + a * 13.7) : 0) * R * .16;
+      const s = t0 + (t1 - t0) * i / steps, j = (i && i < steps ? Math.sin(i * 7.31 + a * 13.7) * .65 + Math.cos(i * 15.1 + a * 5.3) * .35 : 0) * R * .22;
       pts.push([dx * s + nx * (off + j), dy * s + ny * (off + j)]);
     }
     const path = (ox, oy) => { ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x + ox, y + oy) : ctx.moveTo(x + ox, y + oy)); };
+    const seamCol = rock.material === 'Icy' ? '#7ce8ff' : '#ffbf5e';
+    const pulse = .55 + .45 * Math.sin(g.t * 3.4 + rock.seed * 19);
+    ctx.save();
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    ctx.globalAlpha = .5; ctx.strokeStyle = '#1a120b'; ctx.lineWidth = 2.4 * px; path(0, 0); ctx.stroke();
-    ctx.globalAlpha = .16; ctx.strokeStyle = '#ffcf80'; ctx.lineWidth = 1 * px; path(nx * 1.4 * px, ny * 1.4 * px); ctx.stroke();
-    ctx.globalAlpha = 1;
+    // Outer crushed rock collar
+    ctx.globalAlpha = .34; ctx.strokeStyle = '#090604'; ctx.lineWidth = 5.2 * px; path(0, 0); ctx.stroke();
+    // Deep abyssal split
+    ctx.globalAlpha = .78; ctx.strokeStyle = '#120b06'; ctx.lineWidth = 2.6 * px; path(0, 0); ctx.stroke();
+    // Branching micro-stress cracks radiating off the main fault
+    ctx.globalAlpha = .42; ctx.strokeStyle = '#120b06'; ctx.lineWidth = 1.1 * px;
+    for (let i = 1; i < pts.length - 1; i += 2) {
+      const side = (i & 2) ? 1 : -1, [bx, by] = pts[i];
+      const len = R * (.22 + .18 * Math.abs(Math.sin(i * 4.7 + a)));
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.lineTo(bx + (nx * side * .75 + dx * .35) * len, by + (ny * side * .75 + dy * .35) * len);
+      ctx.stroke();
+    }
+    // Sunlit beveled rock lip along one side of the chasm
+    ctx.globalAlpha = .24; ctx.strokeStyle = '#fff0d2'; ctx.lineWidth = 1.0 * px; path(nx * 1.5 * px, ny * 1.5 * px); ctx.stroke();
+    // Subtle glowing mineral vein inside the fault line so players immediately spot weak fault seams
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = .22 * pulse; ctx.strokeStyle = seamCol; ctx.lineWidth = 3.2 * px; path(0, 0); ctx.stroke();
+    ctx.globalAlpha = .58 * pulse; ctx.strokeStyle = '#fff5dc'; ctx.lineWidth = .85 * px; path(0, 0); ctx.stroke();
+    ctx.restore();
   }
   // ---------- Fault lines ----------
   // A scan can show a fault running through the rock. Its chunks are weak; cut all of them and the rock splits
@@ -3555,7 +4010,8 @@ const ShipCombat = (() => {
       const m = rock.minerals.find(v => (roll -= v.share) < 0) || rock.minerals[0], a = rand(0, TAU), v = rand(30, 90);
       looseOre(w.x, w.y, rock.vx + Math.cos(a) * v, rock.vy + Math.sin(a) * v, m.mineral);
     }
-    say('Clean split along the fault line! +' + n + ' ore.'); Sound.tone(600, 1500, .35, 'triangle', .06);
+    say('Clean split along the fault line! +' + n + ' ore.');
+    Sound.play('faultSplit', { x: w.x, y: w.y });
     if (!g.autoMine) { const r = runStats(); r.combo += 5; r.comboT = g.t; r.best = Math.max(r.best, r.combo); }
   }
   function mineOrders() {
@@ -3605,7 +4061,7 @@ const ShipCombat = (() => {
     // The Prospector pings on its own and reads every rock the wave passes.
     if (p.prospector && p.hull > 0) {
       g.pulseCd = (g.pulseCd ?? .6) - dt;
-      if (g.pulseCd <= 0) { g.pulseCd = 6.5; g.pulses.push({ x: p.x, y: p.y, r: 0, found: 0, ore: 0 }); }
+      if (g.pulseCd <= 0) { g.pulseCd = 6.5; g.pulses.push({ x: p.x, y: p.y, r: 0, found: 0, ore: 0 }); Sound.play('prospectorPing', { own: true }); }
     }
     for (const q of g.pulses) {
       q.r += 420 * dt;
@@ -3849,8 +4305,8 @@ const ShipCombat = (() => {
       if (hull && s > 1.2) P.push({ x, y, vx: cvx + n.x * 30, vy: cvy + n.y * 30, life: 1.2, max: 1.2, r: 6 * s, color: '#4a4440', smoke: true, drag: .8 });
     }
   }
-  function boom(x, y, size = 1) {
-    if (g?.net?.host) g.net.ev.push(['b', r1(x), r1(y), r3(size)]);
+  function boom(x, y, size = 1, silent = false) {
+    if (g?.net?.host) g.net.ev.push(['b', r1(x), r1(y), r3(size), silent ? 1 : 0]);
     for (let i = 0; i < 26 * size; i++) {
       const a = rand(0, TAU), v = rand(20, 240) * size;
       g.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(.3, 1.1), max: 1.1, r: rand(2, 6) * size, color: Math.random() < .5 ? '#ffb257' : '#fff0c8', glow: true, drag: 2 });
@@ -3860,7 +4316,7 @@ const ShipCombat = (() => {
       g.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(.8, 2), max: 2, r: rand(5, 12) * size, color: '#4a4440', smoke: true, drag: 1 });
     }
     g.flash = Math.max(g.flash || 0, .4 * size);
-    Sound.play('boom', { x, y, k: size });
+    if (!silent) Sound.play('boom', { x, y, k: size });
   }
   // A ship coming apart: a flash, a shock ring, burning pieces cut from the hull's own art, sparks and a smoke pall.
   // It keeps its own particles, so the landing practice can use it too.
@@ -4772,16 +5228,32 @@ const ShipCombat = (() => {
     rock.flash = 1;
     cutFx(rock, x, y, Math.atan2(-vy, -vx));
   }
-  // What cutting looks like on each kind of rock: metal glows and drips, ice and dust puff off in clouds.
+  // What cutting looks like on each kind of rock: metal sprays molten slag streaks, ice vents glittering frost & vapor, rock/dust billow grit plumes.
   function cutFx(rock, x, y, out) {
-    if (g.t - (rock.fxT || 0) < .07) return;
+    if (g.t - (rock.fxT || 0) < .065) return;
     rock.fxT = g.t;
-    if (rock.material === 'Metallic') for (let i = 0; i < 3; i++) {
-      const a = out + rand(-.7, .7), v = rand(25, 85);
-      g.particles.push({ x, y, vx: Math.cos(a) * v + rock.vx, vy: Math.sin(a) * v + rock.vy, life: rand(.7, 1.4), max: 1.4, r: rand(1.2, 2.4), color: i ? '#ffb347' : '#fff1b8', glow: true, drag: 2.4 });
-    } else if (rock.material === 'Icy' || rock.material === 'Dusty') {
-      const a = out + rand(-.5, .5), v = rand(15, 45);
-      (g.clouds ||= []).push({ x, y, vx: Math.cos(a) * v + rock.vx, vy: Math.sin(a) * v + rock.vy, r: rand(8, 16), grow: rand(18, 34), life: rand(1.3, 2.4), max: 2.4, color: rock.material === 'Icy' ? '#e8f7ff' : rock.cols[0] });
+    if (rock.material === 'Metallic') {
+      for (let i = 0; i < 4; i++) {
+        const a = out + rand(-.85, .85), v = rand(55, 190);
+        g.particles.push({ x, y, vx: Math.cos(a) * v + rock.vx, vy: Math.sin(a) * v + rock.vy, life: rand(.45, 1.1), max: 1.1, r: rand(1.0, 2.0), color: i ? '#ffaa44' : '#fff6cc', glow: true, streak: rand(5, 11), drag: 2.2 });
+      }
+      g.particles.push({ x, y, vx: rock.vx, vy: rock.vy, life: .18, max: .18, r: rand(4, 7), color: '#ffd98a', glow: true, drag: 0 });
+    } else if (rock.material === 'Icy') {
+      const a = out + rand(-.5, .5), v = rand(18, 52);
+      (g.clouds ||= []).push({ x, y, vx: Math.cos(a) * v + rock.vx, vy: Math.sin(a) * v + rock.vy, r: rand(9, 17), grow: rand(20, 38), life: rand(1.4, 2.6), max: 2.6, color: '#e4f7ff' });
+      for (let i = 0; i < 3; i++) {
+        const sa = out + rand(-.95, .95), sv = rand(45, 145);
+        g.particles.push({ x, y, vx: Math.cos(sa) * sv + rock.vx, vy: Math.sin(sa) * sv + rock.vy, life: rand(.35, .8), max: .8, r: rand(.9, 1.9), color: i ? '#b2e8ff' : '#ffffff', glow: true, streak: 4, drag: 2.0 });
+      }
+    } else {
+      const a = out + rand(-.55, .55), v = rand(14, 48);
+      if (rock.material === 'Dusty' || Math.random() < .55) {
+        (g.clouds ||= []).push({ x, y, vx: Math.cos(a) * v + rock.vx, vy: Math.sin(a) * v + rock.vy, r: rand(8, 15), grow: rand(16, 30), life: rand(1.2, 2.2), max: 2.2, color: rock.cols[0] });
+      }
+      for (let i = 0; i < 2; i++) {
+        const sa = out + rand(-.8, .8), sv = rand(50, 150);
+        g.particles.push({ x, y, vx: Math.cos(sa) * sv + rock.vx, vy: Math.sin(sa) * sv + rock.vy, life: rand(.28, .65), max: .65, r: rand(.9, 1.8), color: '#ffc978', glow: true, streak: 5, drag: 2.6 });
+      }
     }
   }
   // What our own hit looks and sounds like straight away; the host's damage numbers follow.
@@ -4887,7 +5359,7 @@ const ShipCombat = (() => {
       netState(c, rec);
     }
     for (const e of m.ev || []) {
-      if (e[0] === 'b') boom(e[1], e[2], e[3]);
+      if (e[0] === 'b') boom(e[1], e[2], e[3], Boolean(e[4]));
       else if (e[0] === 's') { if (!e[7] || e[7] !== g.player.nid) spark(e[1], e[2], e[3], e[4], e[5], e[6]); }
       else if (e[0] === 'a') { if (!e[6] || e[6] !== g.player.nid) Sound.play(e[1], { x: e[2], y: e[3], k: e[4], own: e[5] > 0 && e[5] === g.player.nid }); }
       else if (e[0] === 'f') float(e[1], e[2], e[3], e[4]);
@@ -5373,12 +5845,13 @@ const ShipCombat = (() => {
     }
     return c;
   }
-  const HAZE_STOPS = [[0, '48'], [.6, '1c'], [1, '00']], DUST_STOPS = [[0, 'aa'], [.55, '55'], [1, '00']];
-  // Ring dust: soft drifting haze, thick where the rock is thick, so the band reads as a cloud of grit and not bare space.
+  const HAZE_STOPS = [[0, '38'], [.52, '14'], [1, '00']], DUST_STOPS = [[0, '9c'], [.52, '46'], [1, '00']];
+  // Ring dust: elongated wispy dust lanes drifting along the ring's orbital plane rather than round blobs.
   function ringHaze(ctx, cam) { fogLayer('hazeFog', ctx, cam, c => paintHaze(c, cam), g.lowFx ? .5 : .25); }
   function paintHaze(ctx, cam) {
     const m = g.mining, S = 520, half = Math.max(g.w, g.h) * .65 / cam.scale + S;
     const [light, mid] = ROCK[m.material].colors;
+    const tilt = Math.atan2(FAR_DRIFT[1], FAR_DRIFT[0]);
     const x0 = Math.floor((cam.x - half) / S), x1 = Math.floor((cam.x + half) / S), y0 = Math.floor((cam.y - half) / S), y1 = Math.floor((cam.y + half) / S);
     let drawn = 0;
     for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) {
@@ -5393,13 +5866,19 @@ const ShipCombat = (() => {
       const { r1, x, y, d } = cell;
       if (d < .12) continue;
       drawn++;
-      const drift = g.t * (6 + r1 * 8), px = x + Math.sin(drift * .05 + r1 * 9) * 40, py = y + Math.cos(drift * .04 + r1 * 7) * 30, r = S * (.7 + r1 * .7);
-      ctx.globalAlpha = Math.min(1, .25 + d * .6); ctx.drawImage(blob(r1 < .5 ? light : mid, HAZE_STOPS), px - r, py - r, r * 2, r * 2);
+      const drift = g.t * (6 + r1 * 8), px = x + Math.sin(drift * .05 + r1 * 9) * 44, py = y + Math.cos(drift * .04 + r1 * 7) * 32;
+      const rx = S * (.85 + r1 * .85), ry = rx * (.34 + (r1 * 7 % 1) * .18);
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(tilt + (r1 - .5) * .22);
+      ctx.globalAlpha = Math.min(.85, .20 + d * .48);
+      ctx.drawImage(blob(r1 < .5 ? light : mid, HAZE_STOPS), -rx, -ry, rx * 2, ry * 2);
+      ctx.restore();
     }
     ctx.globalAlpha = 1;
   }
   function drawRock(ctx, rock, cam) {
-    const sx = (rock.x - cam.x) * cam.scale, sy = (rock.y - cam.y) * cam.scale, R = rock.r, pad = R * cam.scale + 20;
+    const sx = (rock.x - cam.x) * cam.scale, sy = (rock.y - cam.y) * cam.scale, R = rock.r, pad = R * cam.scale + 24;
     if (Math.abs(sx) > g.w / 2 + pad || Math.abs(sy) > g.h / 2 + pad) return;
     const sp = rockSprite(rock, cam.scale * (g.dpr || 1)), px = 1 / cam.scale;
     ctx.save();
@@ -5407,45 +5886,119 @@ const ShipCombat = (() => {
     ctx.rotate(rock.a);
     if (sp) { sp.used = g.t; ctx.drawImage(sp.c, -sp.ext, -sp.ext, sp.ext * 2, sp.ext * 2); }
     else paintRockBody(ctx, rock, px, -2.2 - rock.a);
-    // Live touches over the picture: ore glitter once scanned, hit flashes and glints.
+    // Live touches over the cached sprite: sparkling mineral crystal glints, molten/cryo hit ablation glow, and metallic star-glints.
     const tint = rock.scanned && rock.minerals[0] && MINERAL_TINT[rock.minerals[0].mineral];
+    const icy = rock.material === 'Icy';
     for (const ch of rock.chunks) {
       if (tint) fleckSpots(rock, ch, (fx, fy, fr, i) => {
-        const a = .22 * Math.sin(g.t * .9 + ch.spin * 11 + i);
-        if (a > .05) { ctx.globalAlpha = a; disc(ctx, fx - fr * .3, fy - fr * .5, fr * .45, '#ffffff'); }
+        const tw = Math.sin(g.t * 1.4 + ch.spin * 13 + i * 2.1);
+        if (tw > .25) {
+          const a = (tw - .25) * .48;
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = a;
+          disc(ctx, fx, fy, fr * .9, tint);
+          ctx.globalAlpha = a * 1.4;
+          const arm = fr * 1.5;
+          ctx.strokeStyle = '#ffffff'; ctx.lineWidth = Math.max(.45, fr * .28);
+          ctx.beginPath();
+          ctx.moveTo(fx - arm, fy); ctx.lineTo(fx + arm, fy);
+          ctx.moveTo(fx, fy - arm); ctx.lineTo(fx, fy + arm);
+          ctx.stroke();
+          ctx.restore();
+        }
       });
-      if (ch.flash > 0) { ctx.globalAlpha = ch.flash * .16; ctx.fillStyle = '#fff4dc'; ctx.beginPath(); chunkPath(ctx, ch, .97); ctx.fill(); }
+      if (ch.flash > 0) {
+        // Superheated orange-white ablation flash (or cryo-blue flash on ice) cooling rapidly after a beam/shot strikes.
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = ch.flash * .32;
+        ctx.fillStyle = icy ? '#9eeeff' : '#ff9838';
+        ctx.beginPath(); chunkPath(ctx, ch, .96); ctx.fill();
+        ctx.globalAlpha = ch.flash * .24;
+        ctx.fillStyle = icy ? '#ffffff' : '#fff2c8';
+        ctx.beginPath(); chunkPath(ctx, ch, .62); ctx.fill();
+        ctx.restore();
+      }
       if (ch.glint) {
-        ctx.globalAlpha = .08 + .17 * Math.max(0, Math.sin(g.t * .7 + ch.spin * 9));
-        disc(ctx, ch.x + chunkR(ch) * .2, ch.y - chunkR(ch) * .2, Math.max(1, chunkR(ch) * .12), '#ffffff');
+        const gPow = Math.max(0, Math.sin(g.t * .9 + ch.spin * 9) - .25) * 1.33;
+        if (gPow > .02) {
+          const gx = ch.x + chunkR(ch) * .22, gy = ch.y - chunkR(ch) * .22, gs = Math.max(1.4, chunkR(ch) * .16);
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = gPow * .42;
+          ctx.strokeStyle = '#eef6ff'; ctx.lineWidth = Math.max(.6, gs * .3);
+          ctx.beginPath();
+          ctx.moveTo(gx - gs * 2, gy); ctx.lineTo(gx + gs * 2, gy);
+          ctx.moveTo(gx, gy - gs * 2); ctx.lineTo(gx, gy + gs * 2);
+          ctx.stroke();
+          disc(ctx, gx, gy, gs * .55, '#ffffff');
+          ctx.restore();
+        }
       }
     }
     ctx.globalAlpha = 1;
+    // Geode inner crystalline cavity pulsing softly from deep inside the rock.
+    if (rock.geode) {
+      const gTint = MINERAL_TINT[rock.minerals[0]?.mineral] || '#ffd27a';
+      const pulse = .55 + .45 * Math.sin(g.t * 2.4 + rock.seed * 11);
+      const cx = Math.cos(rock.seed * 5.1) * rock.r * .12, cy = Math.sin(rock.seed * 3.7) * rock.r * .12;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      // Warm subsurface crystal heart glow
+      const glow = ctx.createRadialGradient(cx, cy, rock.r * .04, cx, cy, rock.r * .62);
+      glow.addColorStop(0, gTint); glow.addColorStop(.42, gTint + '44'); glow.addColorStop(1, gTint + '00');
+      ctx.globalAlpha = .34 * pulse;
+      ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(cx, cy, rock.r * .62, 0, TAU); ctx.fill();
+      // Irregular organic micro-fissures radiating asymmetrically from the crystal pocket
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      const arms = [0, 1.18, 2.55, 4.1, 5.25];
+      for (let i = 0; i < arms.length; i++) {
+        const a = rock.seed * 7.3 + arms[i] + Math.sin(i * 3.7 + rock.seed) * .25;
+        const len = rock.r * (.20 + .22 * ((i * 37 + Math.floor(rock.seed * 97)) % 10) / 10);
+        const mx = cx + Math.cos(a + .08 * (i % 2 ? 1 : -1)) * len * .55;
+        const my = cy + Math.sin(a + .08 * (i % 2 ? 1 : -1)) * len * .55;
+        const ex = cx + Math.cos(a - .06 * (i % 2 ? 1 : -1)) * len;
+        const ey = cy + Math.sin(a - .06 * (i % 2 ? 1 : -1)) * len;
+        ctx.globalAlpha = .32 * pulse; ctx.strokeStyle = gTint; ctx.lineWidth = 2.6 * px;
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(mx, my); ctx.lineTo(ex, ey); ctx.stroke();
+        ctx.globalAlpha = .55 * pulse; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = .75 * px; ctx.stroke();
+      }
+      // Sparkling crystal facets nestled inside the cavity
+      for (let i = 0; i < 6; i++) {
+        const a = rock.seed * 13 + i * 1.07, d = rock.r * (.04 + (i % 3) * .065);
+        const fx = cx + Math.cos(a) * d, fy = cy + Math.sin(a) * d, fr = Math.max(1.8 * px, rock.r * (.055 - (i % 2) * .018));
+        ctx.save(); ctx.translate(fx, fy); ctx.rotate(a + .4);
+        ctx.globalAlpha = (.55 + .35 * Math.sin(g.t * 3.1 + i * 1.9)) * pulse;
+        ctx.fillStyle = i % 2 ? '#ffffff' : gTint;
+        ctx.beginPath(); ctx.moveTo(0, -fr); ctx.lineTo(fr * .65, 0); ctx.lineTo(0, fr); ctx.lineTo(-fr * .65, 0); ctx.closePath(); ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
     if (rock.seam && !rock.seam.done) drawFissure(ctx, rock, px);
-    // A gnawer nest glows through its bore holes.
+    // A gnawer nest glows warmly through its gnawed bore holes with organic pulsing heat.
     if (rock.nest && !rock.woke) {
+      ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       rock.chunks.forEach((ch, i) => {
         if (i % 3) return;
-        ctx.globalAlpha = .35 + .3 * Math.sin(g.t * 3 + i);
-        disc(ctx, ch.x, ch.y, Math.max(2, ch.r * .18), '#ffa640');
+        const p = .35 + .35 * Math.sin(g.t * 3.2 + i * 1.7);
+        ctx.globalAlpha = p * .45; disc(ctx, ch.x, ch.y, Math.max(3, ch.r * .34), '#ff7828');
+        ctx.globalAlpha = p; disc(ctx, ch.x, ch.y, Math.max(1.6, ch.r * .14), '#ffe29a');
       });
-      ctx.globalCompositeOperation = 'source-over';
+      ctx.restore();
     }
     ctx.globalAlpha = 1;
     ctx.restore();
   }
-  // The rock itself in its own frame: rim, textured body, each chunk shaded as a lump, ore flecks, wear.
-  // Facet lighting: each chunk splits into faces around an off-centre peak and each face is lit by the way it points,
-  // while the whole rock domes, so its lit shoulder and shadowed flank read at a glance. No outlines anywhere.
-  const FACET = { Rocky: [.6, .55, .5, '#fff4e2'], Metallic: [.85, .8, .45, '#eef4ff'], Icy: [.7, .62, .5, '#ffffff'], Dusty: [.32, .48, .6, '#fff1dc'] };
+  // The rock itself in its own frame: sculpted 3D terminator, ambient occlusion crevices, faceted lighting, crisp sunlit rim,
+  // crystalline mineral veins, and multi-branching fracture damage.
+  const FACET = { Rocky: [.62, .60, .54, '#fff4e2'], Metallic: [.88, .86, .48, '#eef6ff'], Icy: [.72, .66, .52, '#ffffff'], Dusty: [.38, .52, .62, '#fff1dc'] };
   // Where a rock's big faces sit and which way each one points: the rock's dome plus a tilt of its own.
   function facetSeeds(rock, R, slope, dome) {
     const f = rock.facets;
     if (f && f.n === rock.chunks.length) return f.list;
-    // A chunk broke off, the rock split or re-centred, or a guest got a fresh copy: keep the faces where they were on
-    // the rock (found from a chunk that is still there), so breaking one chunk does not relight everything that is left.
-    // The list is replaced, not changed in place, since the pieces of a split share it.
     if (f?.at) {
       let dx = 0, dy = 0, found = false;
       for (const ch of rock.chunks) { const p = f.at.get(ch.spin); if (p) { dx = ch.x - p[0]; dy = ch.y - p[1]; found = true; break; } }
@@ -5455,7 +6008,7 @@ const ShipCombat = (() => {
         return list;
       }
     }
-    const order = [...rock.chunks].sort((a, b) => a.spin - b.spin), count = clamp(Math.round(rock.chunks.length / 3), 3, 11), list = [];
+    const order = [...rock.chunks].sort((a, b) => a.spin - b.spin), count = clamp(Math.round(rock.chunks.length / 3), 3, 12), list = [];
     for (let i = 0; i < count && i < order.length; i++) {
       const ch = order[Math.floor(i * order.length / count)], tilt = slope * (.55 + .45 * Math.abs(Math.sin(ch.spin * 3.1)));
       const x = ch.x + Math.cos(ch.spin * 7) * ch.r * .4, y = ch.y + Math.sin(ch.spin * 7) * ch.r * .4;
@@ -5476,20 +6029,32 @@ const ShipCombat = (() => {
     const [light, mid, dark] = rock.cols, R = rock.r, mat = rock.material;
     const icy = mat === 'Icy', metal = mat === 'Metallic', dusty = mat === 'Dusty';
     const hx = Math.cos(la), hy = Math.sin(la), [slope, gain, dome, lit] = FACET[mat] || FACET.Rocky;
-    const ln = Math.hypot(hx, hy, .75), Lx = hx / ln, Ly = hy / ln, Lz = .75 / ln;
-    if (dusty) { ctx.globalAlpha = .16; ctx.fillStyle = mid; ctx.beginPath(); for (const ch of rock.chunks) chunkPath(ctx, ch, 1.34); ctx.fill(); ctx.globalAlpha = 1; }
-    // The far side's thickness: the silhouette shifted away from the light, in deep shadow.
-    const sh = Math.max(1.5 * px, R * .045);
-    ctx.save(); ctx.translate(-hx * sh, -hy * sh); ctx.globalAlpha = dusty ? .55 : .92; ctx.fillStyle = dark; ctx.beginPath(); solidPath(ctx, rock, 1.1); ctx.fill(); ctx.restore();
+    const ln = Math.hypot(hx, hy, .72), Lx = hx / ln, Ly = hy / ln, Lz = .72 / ln;
+    if (dusty) { ctx.globalAlpha = .14; ctx.fillStyle = mid; ctx.beginPath(); for (const ch of rock.chunks) chunkPath(ctx, ch, 1.32); ctx.fill(); ctx.globalAlpha = 1; }
+    // Deep extruded shadow silhouette on the far side gives 3D thickness against dark space.
+    const sh = Math.max(1.8 * px, R * .055);
+    ctx.save(); ctx.translate(-hx * sh, -hy * sh); ctx.globalAlpha = dusty ? .62 : .94; ctx.fillStyle = mix(dark, '#03040a', .55); ctx.beginPath(); solidPath(ctx, rock, 1.1); ctx.fill(); ctx.restore();
+    // Crisp sunlit outer-silhouette rim bevel (shifted toward the sun, filled cleanly with zero interior chunk seams).
+    const rimOff = Math.max(1.1 * px, R * .026);
+    ctx.save(); ctx.translate(hx * rimOff, hy * rimOff); ctx.globalAlpha = icy ? .72 : metal ? .64 : dusty ? .32 : .48; ctx.fillStyle = mix(light, lit, icy ? .58 : metal ? .55 : .38); ctx.beginPath(); solidPath(ctx, rock, 1.1); ctx.fill(); ctx.restore();
     ctx.globalAlpha = 1;
-    // Body colour from lit shoulder to shadowed flank, then the material's grain.
-    const fill = ctx.createLinearGradient(hx * R, hy * R, -hx * R, -hy * R);
-    fill.addColorStop(0, light); fill.addColorStop(.55, mid); fill.addColorStop(1, dark);
-    ctx.fillStyle = fill; ctx.beginPath(); solidPath(ctx, rock, 1.1); ctx.fill();
+
+    // 3D curved spherical body shading: bright sunlit shoulder rolling cleanly across a deep terminator.
+    ctx.save();
+    ctx.beginPath(); solidPath(ctx, rock, 1.1); ctx.clip();
+    const fill = ctx.createRadialGradient(hx * R * .42, hy * R * .42, R * .06, -hx * R * .12, -hy * R * .12, R * 1.24);
+    fill.addColorStop(0, mix(light, lit, icy ? .24 : metal ? .22 : .10));
+    fill.addColorStop(.42, light);
+    fill.addColorStop(.72, mid);
+    fill.addColorStop(.93, dark);
+    fill.addColorStop(1, mix(dark, '#04050c', .52));
+    ctx.fillStyle = fill; ctx.fillRect(-R * 1.5, -R * 1.5, R * 3, R * 3);
+
+    // High-resolution seamless geological grain texture.
     facetSeeds(rock, R, slope, dome);
-    ctx.fillStyle = rockPattern(ctx, rock); ctx.beginPath(); solidPath(ctx, rock, 1.1); ctx.fill();
-    // A few big faces span the whole rock: every chunk triangle takes the face whose seed is nearest. The shading goes
-    // into its own layer opaque, so overlapping chunks never stack up, then blends over the rock.
+    ctx.fillStyle = rockPattern(ctx, rock); ctx.fillRect(-R * 1.5, -R * 1.5, R * 3, R * 3);
+
+    // Big geological facets spanning the rock: crisp rocky planes catching directional sunlight.
     const seeds = facetSeeds(rock, R, slope, dome), layer = facetLayer(ctx), lc = layer.getContext('2d'), spec = [];
     const lw = ctx.canvas.width, lh = ctx.canvas.height;
     lc.setTransform(1, 0, 0, 1, 0, 0); lc.clearRect(0, 0, lw, lh); lc.setTransform(ctx.getTransform());
@@ -5500,148 +6065,309 @@ const ShipCombat = (() => {
         const x1 = vx(i), y1 = vy(i), x2 = vx(i + 1), y2 = vy(i + 1), mx = (ax + x1 + x2) / 3, my = (ay + y1 + y2) / 3;
         let face = seeds[0], bd = Infinity;
         for (const sd of seeds) { const d = (sd.x - mx) ** 2 + (sd.y - my) ** 2; if (d < bd) { bd = d; face = sd; } }
-        const b = ((face.nx * Lx + face.ny * Ly + Lz) / face.nl - Lz) * gain + Math.sin(ch.spin * 9 + i * 2.7) * .01;
-        // Shadowed faces keep some light bounced off the ring; a hairline of the same shade hides the seams between triangles.
-        const v = clamp(Math.round(128 + b * 240), 62, 214);
+        const b = ((face.nx * Lx + face.ny * Ly + Lz) / face.nl - Lz) * gain + Math.sin(ch.spin * 9 + i * 2.7) * .014;
+        const v = clamp(Math.round(128 + b * 245), 52, 224);
         lc.fillStyle = lc.strokeStyle = 'rgb(' + v + ',' + v + ',' + v + ')'; lc.lineWidth = px * 1.3; lc.lineJoin = 'round';
         lc.beginPath(); lc.moveTo(ax, ay); lc.lineTo(x1, y1); lc.lineTo(x2, y2); lc.closePath(); lc.fill(); lc.stroke();
-        if ((icy || metal) && b > .17) spec.push([ax, ay, x1, y1, x2, y2, Math.min(.4, (b - .17) * 2)]);
+        if ((icy || metal) && b > .14) spec.push([ax, ay, x1, y1, x2, y2, Math.min(.46, (b - .14) * 2.1)]);
       }
     }
-    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'overlay'; ctx.globalAlpha = dusty ? .75 : .85;
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'overlay'; ctx.globalAlpha = dusty ? .76 : .88;
     ctx.drawImage(layer, 0, 0, lw, lh, 0, 0, lw, lh); ctx.restore();
-    // Glossy faces catch the light outright.
+
+    // Glossy specular facets on ice and nickel-iron metal.
     ctx.fillStyle = lit;
     for (const [ax, ay, x1, y1, x2, y2, a] of spec) { ctx.globalAlpha = a; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); ctx.closePath(); ctx.fill(); }
     ctx.globalAlpha = 1;
-    // Ice glows a little from within; every rock falls off into shadow at its rim.
+
+    // Material-specific subsurface scattering (Icy) or anisotropic specular sheen (Metallic).
     if (icy) {
-      const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, R);
-      glow.addColorStop(0, 'rgba(205,238,255,.24)'); glow.addColorStop(1, 'rgba(205,238,255,0)');
-      ctx.fillStyle = glow; ctx.beginPath(); solidPath(ctx, rock, 1.1); ctx.fill();
+      const sub = ctx.createRadialGradient(hx * R * .25, hy * R * .25, 0, 0, 0, R * 1.05);
+      sub.addColorStop(0, 'rgba(215,244,255,.28)'); sub.addColorStop(.55, 'rgba(90,185,240,.10)'); sub.addColorStop(1, 'rgba(40,120,190,0)');
+      ctx.fillStyle = sub; ctx.fillRect(-R * 1.5, -R * 1.5, R * 3, R * 3);
+    } else if (metal) {
+      const sheen = ctx.createLinearGradient(hx * R * .9, hy * R * .9, -hx * R * .7, -hy * R * .7);
+      sheen.addColorStop(0, 'rgba(235,245,255,.22)'); sheen.addColorStop(.26, 'rgba(220,235,255,.06)'); sheen.addColorStop(.55, 'rgba(0,0,0,0)'); sheen.addColorStop(1, 'rgba(5,8,18,.26)');
+      ctx.fillStyle = sheen; ctx.fillRect(-R * 1.5, -R * 1.5, R * 3, R * 3);
     }
-    const rim = ctx.createRadialGradient(hx * R * .2, hy * R * .2, R * .45, 0, 0, R * 1.1);
-    rim.addColorStop(0, 'rgba(0,0,0,0)'); rim.addColorStop(1, metal ? 'rgba(0,0,12,.42)' : 'rgba(0,0,0,.32)');
-    ctx.fillStyle = rim; ctx.beginPath(); solidPath(ctx, rock, 1.1); ctx.fill();
+
+    // Spherical edge vignette + subtle cool ambient ring-bounce rim on the dark side so dark asteroids stay legible against space.
+    const rim = ctx.createRadialGradient(hx * R * .24, hy * R * .24, R * .42, 0, 0, R * 1.12);
+    rim.addColorStop(0, 'rgba(0,0,0,0)');
+    rim.addColorStop(.82, metal ? 'rgba(0,4,14,.32)' : 'rgba(0,0,0,.28)');
+    rim.addColorStop(1, metal ? 'rgba(0,6,18,.52)' : 'rgba(0,0,0,.44)');
+    ctx.fillStyle = rim; ctx.fillRect(-R * 1.5, -R * 1.5, R * 3, R * 3);
+
+    // Organic mineral veins & faceted crystal clusters (subtle before scan, luminous crystalline seams after scan).
     const tint = rock.minerals[0] && MINERAL_TINT[rock.minerals[0].mineral];
-    ctx.strokeStyle = dark;
+    const tintLight = tint ? mix(tint, '#ffffff', .45) : '#ffffff';
     for (const ch of rock.chunks) {
-      // Ore shows as flecks in the mineral's colour: faint until a scan, bright after.
       if (tint) {
-        ctx.globalAlpha = rock.scanned ? .95 : .45; ctx.fillStyle = tint;
-        fleckSpots(rock, ch, (fx, fy, fr) => { ctx.beginPath(); ctx.moveTo(fx, fy - fr * 1.6); ctx.lineTo(fx + fr, fy); ctx.lineTo(fx, fy + fr * 1.6); ctx.lineTo(fx - fr, fy); ctx.closePath(); ctx.fill(); });
-        ctx.globalAlpha = 1;
+        const r = chunkR(ch);
+        // Subtle mineral vein threading across rich chunks
+        if (rock.richness > .28 && (ch.spin * 5.7 % 1) < .35 + rock.richness * .35) {
+          const va = ch.spin * 4.3, vLen = r * (.45 + rock.richness * .32);
+          ctx.save();
+          ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+          ctx.globalAlpha = rock.scanned ? .55 : .22;
+          ctx.strokeStyle = tint; ctx.lineWidth = Math.max(1.0 * px, r * .07);
+          ctx.beginPath();
+          ctx.moveTo(ch.x - Math.cos(va) * vLen * .6, ch.y - Math.sin(va) * vLen * .6);
+          ctx.lineTo(ch.x + Math.cos(va + .45) * vLen * .2, ch.y + Math.sin(va + .45) * vLen * .2);
+          ctx.lineTo(ch.x + Math.cos(va - .25) * vLen * .7, ch.y + Math.sin(va - .25) * vLen * .7);
+          ctx.stroke();
+          if (rock.scanned) {
+            ctx.globalAlpha = .45; ctx.strokeStyle = tintLight; ctx.lineWidth = Math.max(.45 * px, r * .025); ctx.stroke();
+          }
+          ctx.restore();
+        }
+        // Faceted crystalline ore pockets
+        fleckSpots(rock, ch, (fx, fy, fr, idx) => {
+          const ang = ch.spin * 3 + idx * 1.4;
+          ctx.save();
+          ctx.translate(fx, fy); ctx.rotate(ang);
+          ctx.globalAlpha = rock.scanned ? .92 : .38;
+          ctx.fillStyle = tint;
+          ctx.beginPath();
+          ctx.moveTo(0, -fr * 1.7); ctx.lineTo(fr * 1.05, -fr * .3); ctx.lineTo(fr * .7, fr * 1.4); ctx.lineTo(-fr * .85, fr * .9); ctx.lineTo(-fr * 1.05, -fr * .5);
+          ctx.closePath(); ctx.fill();
+          ctx.globalAlpha = rock.scanned ? .68 : .22;
+          ctx.fillStyle = tintLight;
+          ctx.beginPath();
+          ctx.moveTo(0, -fr * 1.7); ctx.lineTo(fr * 1.05, -fr * .3); ctx.lineTo(0, fr * .2); ctx.lineTo(-fr * 1.05, -fr * .5);
+          ctx.closePath(); ctx.fill();
+          ctx.restore();
+        });
       }
       const worn = 1 - ch.hp / ch.hp0;
       if (worn > .04) {
-        // Wear darkens the chunk softly from its middle and splits it with fine cracks; no hard outline.
-        const r = chunkR(ch), shade = ctx.createRadialGradient(ch.x, ch.y, 0, ch.x, ch.y, r);
-        shade.addColorStop(0, 'rgba(0,0,0,' + (worn * .3).toFixed(3) + ')'); shade.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.globalAlpha = 1; ctx.fillStyle = shade; ctx.beginPath(); ctx.arc(ch.x, ch.y, r, 0, TAU); ctx.fill();
+        // Scorched ablation bowl + organic multi-branching fracture cracks with beveled edges & hot inner fissures.
+        const r = chunkR(ch), shade = ctx.createRadialGradient(ch.x, ch.y, 0, ch.x, ch.y, r * 1.05);
+        shade.addColorStop(0, 'rgba(6,4,8,' + (worn * .42).toFixed(3) + ')'); shade.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.globalAlpha = 1; ctx.fillStyle = shade; ctx.beginPath(); ctx.arc(ch.x, ch.y, r * 1.05, 0, TAU); ctx.fill();
         ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-        const crack = ox => {
+        const branches = 2 + Math.round(worn * 3.5);
+        const drawCracks = (ox, oy, col, al, lw) => {
+          ctx.strokeStyle = col; ctx.globalAlpha = al; ctx.lineWidth = lw;
           ctx.beginPath();
-          for (let i = 0; i < 1 + Math.round(worn * 3); i++) {
-            const a = ch.spin * 3 + i * 2.3;
-            ctx.moveTo(ch.x + Math.cos(a) * r * .1 + ox, ch.y + Math.sin(a) * r * .1 + ox);
-            ctx.lineTo(ch.x + Math.cos(a + .5) * r * .5 + ox, ch.y + Math.sin(a + .5) * r * .5 + ox);
-            ctx.lineTo(ch.x + Math.cos(a + .2) * r * .85 + ox, ch.y + Math.sin(a + .2) * r * .85 + ox);
+          for (let i = 0; i < branches; i++) {
+            const a = ch.spin * 3 + i * (TAU / branches) + Math.sin(i * 4.1) * .35;
+            const len = r * (.42 + worn * .52);
+            const x1 = ch.x + Math.cos(a) * len * .42 + ox, y1 = ch.y + Math.sin(a) * len * .42 + oy;
+            const x2 = ch.x + Math.cos(a + .36) * len * .78 + ox, y2 = ch.y + Math.sin(a + .36) * len * .78 + oy;
+            const x3 = ch.x + Math.cos(a + .14) * len + ox, y3 = ch.y + Math.sin(a + .14) * len + oy;
+            ctx.moveTo(ch.x + ox, ch.y + oy); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x3, y3);
+            if (worn > .35) {
+              const fa = a - .52;
+              ctx.moveTo(x1, y1); ctx.lineTo(x1 + Math.cos(fa) * len * .38, y1 + Math.sin(fa) * len * .38);
+            }
           }
           ctx.stroke();
         };
-        ctx.lineWidth = .8 * px; ctx.strokeStyle = dark; ctx.globalAlpha = .25 + worn * .35; crack(0);
-        ctx.strokeStyle = 'rgba(255,245,225,1)'; ctx.globalAlpha = .08 + worn * .08; crack(.8 * px);
-        ctx.strokeStyle = dark;
+        drawCracks(0, 0, '#0a0706', .38 + worn * .48, Math.max(.9 * px, r * .045 * (.6 + worn)));
+        drawCracks(hx * .9 * px, hy * .9 * px, icy ? '#e4f8ff' : '#fff0d8', .14 + worn * .14, .75 * px);
+        // Deep heat-reddened fissure glow inside heavily cut non-icy rock
+        if (worn > .42 && !icy) {
+          drawCracks(0, 0, '#ff8a34', (worn - .42) * .62, Math.max(.6 * px, r * .025));
+        }
       }
       ctx.globalAlpha = 1;
     }
+    ctx.restore();
   }
-  // Broken-off chunks tumbling away.
+  // Broken-off chunks tumbling away with true world-aligned sunlight shading & specular bevels.
   function drawFrags(ctx) {
     for (const f of g.frags) {
       const k = clamp(f.life / f.max, 0, 1), n = f.verts.length;
+      const la = -2.2 - f.a, hx = Math.cos(la), hy = Math.sin(la);
       ctx.save(); ctx.translate(f.x, f.y); ctx.rotate(f.a);
       ctx.globalAlpha = Math.min(1, k * 1.6);
+      const R = f.r * (.55 + .45 * k);
       ctx.beginPath();
-      for (let i = 0; i < n; i++) { const a = i / n * TAU, r = f.r * (.5 + .5 * k) * f.verts[i]; if (i) ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); else ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r); }
-      ctx.closePath(); ctx.fillStyle = f.col; ctx.fill();
+      for (let i = 0; i < n; i++) { const a = i / n * TAU, r = R * f.verts[i]; if (i) ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); else ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r); }
+      ctx.closePath();
+      const grad = ctx.createRadialGradient(hx * R * .38, hy * R * .38, 0, -hx * R * .15, -hy * R * .15, R * 1.25);
+      grad.addColorStop(0, mix(f.col, '#ffffff', .22));
+      grad.addColorStop(.55, f.col);
+      grad.addColorStop(1, f.dark);
+      ctx.fillStyle = grad; ctx.fill();
       if (f.rock) { ctx.fillStyle = rockPattern(ctx, f.rock); ctx.fill(); }
-      const sh = ctx.createRadialGradient(-f.r * .3, -f.r * .3, 0, 0, 0, f.r * 1.1); sh.addColorStop(0, 'rgba(255,255,255,.25)'); sh.addColorStop(.6, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,.4)');
-      ctx.fillStyle = sh; ctx.fill(); ctx.strokeStyle = f.dark; ctx.lineWidth = 1; ctx.stroke();
+      const rim = ctx.createLinearGradient(hx * R, hy * R, -hx * R, -hy * R);
+      rim.addColorStop(0, 'rgba(255,246,230,.38)'); rim.addColorStop(.45, 'rgba(0,0,0,0)'); rim.addColorStop(1, 'rgba(0,0,0,.45)');
+      ctx.strokeStyle = rim; ctx.lineWidth = 1.1; ctx.stroke();
       ctx.restore();
     }
     ctx.globalAlpha = 1;
   }
-  // Scanner readouts, the Prospector wave, planted charges and loose ore, in world space.
+  // Scanner readouts, feathered Prospector wave, tactical target brackets, volumetric scan cone, seismic charge pods & faceted ore crystals.
   function miningOverlay(ctx, cam) {
     const p = g.player, px = 1 / cam.scale;
     ctx.save();
+    // Feathered Prospector radar waves
     for (const q of g.pulses) {
-      ctx.globalAlpha = clamp(1 - q.r / PROSPECTOR_RANGE, 0, 1) * .14;
-      ctx.strokeStyle = '#8fe3ff'; ctx.lineWidth = 1.2 * px;
-      ctx.beginPath(); ctx.arc(q.x, q.y, Math.min(q.r, PROSPECTOR_RANGE), 0, TAU); ctx.stroke();
+      const k = clamp(1 - q.r / PROSPECTOR_RANGE, 0, 1), r = Math.min(q.r, PROSPECTOR_RANGE);
+      if (r > 6) {
+        const band = Math.min(r * .35, 95);
+        const rg = ctx.createRadialGradient(q.x, q.y, Math.max(0, r - band), q.x, q.y, r);
+        rg.addColorStop(0, 'rgba(120,224,255,0)');
+        rg.addColorStop(.78, 'rgba(130,228,255,' + (k * .08).toFixed(3) + ')');
+        rg.addColorStop(1, 'rgba(190,246,255,' + (k * .24).toFixed(3) + ')');
+        ctx.fillStyle = rg;
+        ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, TAU); ctx.fill();
+      }
+      ctx.globalAlpha = k * .26;
+      ctx.strokeStyle = '#9eeeff'; ctx.lineWidth = 1.5 * px;
+      ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, TAU); ctx.stroke();
     }
     ctx.globalAlpha = 1;
+
+    // Sleek rotating tactical corner bracket reticle around the targeted rock
     const rock = g.lock;
     if (rock && !g.ended) {
-      ctx.strokeStyle = rock.scanned ? (rock.minerals.length ? '#9be7a4' : '#9aa8bd') : '#cfe0ff'; ctx.lineWidth = 1.5 * px;
-      ctx.setLineDash([8 * px, 6 * px]);
-      ctx.beginPath(); ctx.arc(rock.x, rock.y, rock.r + 10 * px, 0, TAU); ctx.stroke();
-      ctx.setLineDash([]);
+      const col = rock.scanned ? (rock.minerals.length ? '#8ef2a6' : '#96a6bc') : '#b8dcff';
+      const br = rock.r + 12 * px, spin = g.t * .22;
+      ctx.save();
+      ctx.translate(rock.x, rock.y);
+      ctx.rotate(spin);
+      ctx.strokeStyle = col; ctx.lineWidth = 1.8 * px; ctx.globalAlpha = .72;
+      for (let i = 0; i < 4; i++) {
+        const a = i * Math.PI / 2;
+        ctx.beginPath(); ctx.arc(0, 0, br, a - .24, a + .24); ctx.stroke();
+        // Small outward tick marks at cardinal corners
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * (br + 1 * px), Math.sin(a) * (br + 1 * px));
+        ctx.lineTo(Math.cos(a) * (br + 6 * px), Math.sin(a) * (br + 6 * px));
+        ctx.stroke();
+      }
+      ctx.restore();
     }
+
+    // Active volumetric scanner cone + sweeping holographic scan-line across the asteroid
     if (g.scan && !g.scan.done && !g.scan.far && !g.scan.rock.gone) {
       const r = g.scan.rock, k = clamp(g.scan.t / SCAN_TIME, 0, 1);
-      ctx.strokeStyle = '#8fe3ff'; ctx.globalAlpha = .4 + .3 * Math.sin(g.t * 30); ctx.lineWidth = 1.5 * px;
-      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(r.x, r.y); ctx.stroke();
-      ctx.globalAlpha = 1; ctx.lineWidth = 3 * px;
-      ctx.beginPath(); ctx.arc(r.x, r.y, r.r + 18 * px, -Math.PI / 2, -Math.PI / 2 + k * TAU); ctx.stroke();
+      const dx = r.x - p.x, dy = r.y - p.y, dist = Math.hypot(dx, dy) || 1, nx = -dy / dist, ny = dx / dist;
+      const spread = r.r * .85;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const cone = ctx.createLinearGradient(p.x, p.y, r.x, r.y);
+      cone.addColorStop(0, 'rgba(130,234,255,.32)');
+      cone.addColorStop(.55, 'rgba(95,212,255,.14)');
+      cone.addColorStop(1, 'rgba(140,240,255,.04)');
+      ctx.fillStyle = cone;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(r.x + nx * spread, r.y + ny * spread);
+      ctx.lineTo(r.x - nx * spread, r.y - ny * spread);
+      ctx.closePath(); ctx.fill();
+      // Sweeping holographic scan line moving across the rock face
+      const sweep = Math.sin(g.t * 8.5) * r.r * .88;
+      const halfChord = Math.sqrt(Math.max(0, r.r * r.r - sweep * sweep));
+      const sx0 = r.x + dx / dist * sweep - nx * halfChord, sy0 = r.y + dy / dist * sweep - ny * halfChord;
+      const sx1 = r.x + dx / dist * sweep + nx * halfChord, sy1 = r.y + dy / dist * sweep + ny * halfChord;
+      ctx.strokeStyle = '#9ef2ff'; ctx.globalAlpha = .72; ctx.lineWidth = 2.2 * px;
+      ctx.beginPath(); ctx.moveTo(sx0, sy0); ctx.lineTo(sx1, sy1); ctx.stroke();
+      ctx.strokeStyle = '#ffffff'; ctx.globalAlpha = .95; ctx.lineWidth = .9 * px; ctx.stroke();
+      // Clean circular progress gauge around the scanned rock
+      ctx.globalAlpha = .25; ctx.strokeStyle = '#7edcff'; ctx.lineWidth = 2.4 * px;
+      ctx.beginPath(); ctx.arc(r.x, r.y, r.r + 19 * px, 0, TAU); ctx.stroke();
+      ctx.globalAlpha = .95; ctx.strokeStyle = '#b4f4ff'; ctx.lineWidth = 3 * px;
+      ctx.beginPath(); ctx.arc(r.x, r.y, r.r + 19 * px, -Math.PI / 2, -Math.PI / 2 + k * TAU); ctx.stroke();
+      ctx.restore();
     }
+
+    // Seismic detonation shockwaves (layered pressure ring + hot core flash + shimmering secondary wavefront)
     ctx.globalCompositeOperation = 'lighter';
     for (const w of g.waves || []) {
       const k = clamp(w.t / WAVE_TIME, 0, 1), r = WAVE_REACH * (.08 + .92 * (1 - (1 - k) ** 2.2)), fade = (1 - k) ** 1.3;
-      // A hot flash fills the middle for the first instant.
-      if (k < .25) {
+      if (k < .28) {
         const glow = ctx.createRadialGradient(w.x, w.y, 0, w.x, w.y, r);
-        glow.addColorStop(0, 'rgba(255,240,200,' + (.55 * (1 - k / .25)) + ')'); glow.addColorStop(1, 'rgba(255,150,60,0)');
+        glow.addColorStop(0, 'rgba(255,248,225,' + (.62 * (1 - k / .28)) + ')');
+        glow.addColorStop(.45, 'rgba(255,168,72,' + (.28 * (1 - k / .28)) + ')');
+        glow.addColorStop(1, 'rgba(255,120,40,0)');
         ctx.globalAlpha = 1; ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(w.x, w.y, r, 0, TAU); ctx.fill();
       }
-      // A broad orange halo, then a bright core line on the wavefront.
-      ctx.strokeStyle = '#ff9a3a'; ctx.globalAlpha = .35 * fade; ctx.lineWidth = (34 - 18 * k) * px + 4;
+      ctx.strokeStyle = '#ff9234'; ctx.globalAlpha = .38 * fade; ctx.lineWidth = (38 - 20 * k) * px + 4;
       ctx.beginPath(); ctx.arc(w.x, w.y, r, 0, TAU); ctx.stroke();
-      ctx.strokeStyle = '#ffe2a8'; ctx.globalAlpha = .95 * fade; ctx.lineWidth = (9 - 5 * k) * px + 2;
+      ctx.strokeStyle = '#ffe6b0'; ctx.globalAlpha = .96 * fade; ctx.lineWidth = (9.5 - 5.5 * k) * px + 2;
       ctx.beginPath(); ctx.arc(w.x, w.y, r, 0, TAU); ctx.stroke();
-      ctx.strokeStyle = '#fff6e0'; ctx.globalAlpha = .5 * fade; ctx.lineWidth = 2.5 * px;
-      ctx.beginPath(); ctx.arc(w.x, w.y, r * .86, 0, TAU); ctx.stroke();
+      ctx.strokeStyle = '#9fe8ff'; ctx.globalAlpha = .36 * fade; ctx.lineWidth = 2.6 * px;
+      ctx.beginPath(); ctx.arc(w.x, w.y, r * .84, 0, TAU); ctx.stroke();
     }
     ctx.globalCompositeOperation = 'source-over';
+
+    // Detailed anchored Seismic Charge pods with countdown ring & escalating beacon pulse
     for (const c of g.charges) {
-      ctx.globalAlpha = Math.sin(g.t * (8 + (CHARGE_FUSE - c.fuse) * 12)) > 0 ? 1 : .35;
-      disc(ctx, c.x, c.y, 5 * px + 2, '#ff6a3a');
+      const urg = clamp(1 - c.fuse / CHARGE_FUSE, 0, 1);
+      const flash = Math.sin(g.t * (9 + urg * 22)) > 0;
+      const cr = 5.5 * px + 2.5;
+      // Expanding warning pulse ring
+      const pPhase = (g.t * (1.2 + urg * 2.4)) % 1;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = (1 - pPhase) * (.28 + urg * .28);
+      ctx.strokeStyle = urg > .66 ? '#ff4a2a' : '#ff9c38';
+      ctx.lineWidth = 1.6 * px;
+      ctx.beginPath(); ctx.arc(c.x, c.y, cr + pPhase * (22 + urg * 18) * px, 0, TAU); ctx.stroke();
+      ctx.restore();
+      // Metallic canister housing
+      disc(ctx, c.x, c.y, cr * 1.15, '#1d222c');
+      ctx.strokeStyle = '#8b96a8'; ctx.lineWidth = 1.2 * px;
+      ctx.beginPath(); ctx.arc(c.x, c.y, cr * 1.15, 0, TAU); ctx.stroke();
+      // Countdown arc
+      ctx.strokeStyle = urg > .66 ? '#ff462a' : '#ffb248'; ctx.lineWidth = 2.0 * px;
+      ctx.beginPath(); ctx.arc(c.x, c.y, cr * 1.8, -Math.PI / 2, -Math.PI / 2 + (1 - urg) * TAU); ctx.stroke();
+      // Strobe beacon core
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = flash ? 1 : .28;
+      disc(ctx, c.x, c.y, cr * (flash ? 1.5 : .8), urg > .66 ? '#ff3a20' : '#ff8c34');
+      disc(ctx, c.x, c.y, cr * .52, flash ? '#fff6dc' : '#ffae5a');
+      ctx.restore();
     }
-    ctx.globalAlpha = 1;
+
+    // Faceted 3D ore crystals/nuggets + delicate tractor-beam filaments when being pulled into the ship's hold
+    const tractorReach = p.L * .9 + 160;
     ctx.globalCompositeOperation = 'lighter';
     for (const o of g.ore) {
-      ctx.globalAlpha = .28 + .12 * Math.sin(g.t * 6 + o.x); disc(ctx, o.x, o.y, 7, o.color);
-      const a = g.t * 2.4 + o.y * .05, s = 3.6;
-      ctx.globalAlpha = 1; ctx.fillStyle = o.color; ctx.beginPath();
-      for (let i = 0; i < 4; i++) { const k = a + i * Math.PI / 2, r = i % 2 ? s * .6 : s; ctx.lineTo(o.x + Math.cos(k) * r, o.y + Math.sin(k) * r); }
+      const dist = Math.hypot(p.x - o.x, p.y - o.y);
+      if (o.t > .35 && dist < tractorReach && p.hull > 0 && holdTakes(o.mineral)) {
+        const pullK = clamp(1 - dist / tractorReach, 0, 1);
+        ctx.strokeStyle = '#8fe8ff';
+        ctx.globalAlpha = .10 + pullK * .24;
+        ctx.lineWidth = (.8 + pullK * 1.1) * px;
+        ctx.beginPath(); ctx.moveTo(o.x, o.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+      }
+      const shimmer = .30 + .16 * Math.sin(g.t * 6.5 + o.x * .3);
+      ctx.globalAlpha = shimmer;
+      ctx.drawImage(blob(o.color, GLOW_STOPS), o.x - 11, o.y - 11, 22, 22);
+      const a = g.t * 2.2 + o.y * .05, s = 4.4;
+      ctx.save();
+      ctx.translate(o.x, o.y); ctx.rotate(a);
+      ctx.globalAlpha = .95; ctx.fillStyle = o.color;
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 1.25); ctx.lineTo(s * .85, -s * .35); ctx.lineTo(s * .65, s * 1.05); ctx.lineTo(-s * .2, s * 1.2); ctx.lineTo(-s * .9, s * .3); ctx.lineTo(-s * .6, -s * .75);
       ctx.closePath(); ctx.fill();
-      ctx.globalAlpha = .9; disc(ctx, o.x - Math.cos(a) * .8, o.y - Math.sin(a) * .8, 1.1, '#ffffff');
+      // Bright sunlit top facet
+      ctx.globalAlpha = .78; ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 1.25); ctx.lineTo(s * .85, -s * .35); ctx.lineTo(0, s * .1); ctx.lineTo(-s * .6, -s * .75);
+      ctx.closePath(); ctx.fill();
+      ctx.restore();
     }
     ctx.globalCompositeOperation = 'source-over';
-    // Scanned rocks carry a tag: the main mineral and how rich, or barren.
+    // Scanned rocks carry a clean mineral readout tag.
     ctx.font = '600 ' + 11 * px + 'px system-ui,sans-serif'; ctx.textAlign = 'center';
     for (const r of g.rocks) {
       if (!r.scanned) continue;
       const sx = (r.x - cam.x) * cam.scale, sy = (r.y - cam.y) * cam.scale;
       if (Math.abs(sx) > g.w / 2 + 60 || Math.abs(sy) > g.h / 2 + 60) continue;
       const fresh = clamp((g.t - (r.revealT ?? -9)) * 2, 0, 1);
-      ctx.globalAlpha = (r === rock ? 1 : .75) * fresh;
+      ctx.globalAlpha = (r === rock ? 1 : .78) * fresh;
       const tag = r.minerals.length ? r.minerals[0].mineral + ' ' + Math.round(r.richness * 100) + '%' : 'Barren';
       const shift = r.minerals.length ? 8 * px : 0;
-      ctx.fillStyle = '#000a'; ctx.fillText(tag, r.x + shift + px, r.y + r.r + 16 * px + px);
-      ctx.fillStyle = r.minerals.length ? '#bff5c6' : '#9aa8bd'; ctx.fillText(tag, r.x + shift, r.y + r.r + 16 * px);
-      if (r.minerals.length) mineralIcon(ctx, r.x + shift - ctx.measureText(tag).width / 2 - 8 * px, r.y + r.r + 12 * px, 5.5 * px, r.minerals[0].mineral);
+      ctx.fillStyle = '#000c'; ctx.fillText(tag, r.x + shift + px, r.y + r.r + 17 * px + px);
+      ctx.fillStyle = r.minerals.length ? '#bff5c6' : '#9aa8bd'; ctx.fillText(tag, r.x + shift, r.y + r.r + 17 * px);
+      if (r.minerals.length) mineralIcon(ctx, r.x + shift - ctx.measureText(tag).width / 2 - 8 * px, r.y + r.r + 13 * px, 5.5 * px, r.minerals[0].mineral);
     }
     ctx.restore();
   }
@@ -5821,21 +6547,59 @@ const ShipCombat = (() => {
   }
   function drawBeam(ctx, c, weapon) {
     const b = weapon.beam, color = weapon.gun.color, x0 = b.x0 - c.x, y0 = b.y0 - c.y, x1 = b.x1 - c.x, y1 = b.y1 - c.y;
-    const flicker = .85 + .15 * Math.sin(g.t * 60);
+    const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len, nx = -uy, ny = ux;
+    const drill = Boolean(weapon.gun.drill), leech = Boolean(weapon.gun.leech);
+    const flicker = .86 + .14 * Math.sin(g.t * (drill ? 48 : 65));
+    const w = weapon.gun.width;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
+    // Outer volumetric bloom sheath
     ctx.strokeStyle = color;
-    ctx.globalAlpha = .22 * flicker; ctx.lineWidth = weapon.gun.width * 3.2;
+    ctx.globalAlpha = (drill ? .26 : .22) * flicker; ctx.lineWidth = w * (drill ? 4.0 : 3.4);
     ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
-    ctx.globalAlpha = .7 * flicker; ctx.lineWidth = weapon.gun.width;
+    // Mid beam body
+    ctx.globalAlpha = .75 * flicker; ctx.lineWidth = w * 1.1;
     ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
-    ctx.globalAlpha = 1; ctx.strokeStyle = '#f2ffff'; ctx.lineWidth = weapon.gun.width * .35;
+    // Helical plasma oscillation for the heavy Mining Drill or organic writhing filament for the Leech Tendril
+    if (drill || leech) {
+      const segs = clamp(Math.round(len / 14), 6, 26), amp = drill ? w * .52 : w * .95, freq = drill ? .14 : .09, spd = drill ? 26 : 14;
+      ctx.strokeStyle = drill ? '#ffe9a8' : '#e4b8ff';
+      ctx.globalAlpha = .68 * flicker; ctx.lineWidth = Math.max(1.1, w * .28);
+      ctx.beginPath();
+      for (let i = 0; i <= segs; i++) {
+        const f = i / segs, fade = Math.sin(f * Math.PI);
+        const off = Math.sin(f * len * freq - g.t * spd) * amp * fade;
+        const px = x0 + dx * f + nx * off, py = y0 + dy * f + ny * off;
+        if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+      }
+      ctx.stroke();
+    }
+    // White-hot coherent inner core
+    ctx.globalAlpha = .98; ctx.strokeStyle = drill ? '#fff9e6' : '#f4ffff'; ctx.lineWidth = w * .36;
     ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
-    disc(ctx, x0, y0, weapon.gun.width * 1.4 * flicker, color);
+    // Muzzle emitter flare + focusing ring
+    ctx.globalAlpha = .45 * flicker;
+    ctx.drawImage(blob(color, GLOW_STOPS), x0 - w * 3.8, y0 - w * 3.8, w * 7.6, w * 7.6);
+    ctx.globalAlpha = .92; disc(ctx, x0, y0, w * 1.25 * flicker, '#fff8e8');
+    if (drill && len > 24) {
+      const rx = x0 + ux * 12, ry = y0 + uy * 12;
+      ctx.strokeStyle = '#ffdf96'; ctx.globalAlpha = .55 * flicker; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(rx - nx * w * 1.4, ry - ny * w * 1.4); ctx.lineTo(rx + nx * w * 1.4, ry + ny * w * 1.4); ctx.stroke();
+    }
+    // High-energy molten impact pool + radial starburst ablation spikes when striking a target or asteroid
     if (b.hit) {
-      ctx.globalAlpha = .9; disc(ctx, x1, y1, weapon.gun.width * (1.8 + Math.sin(g.t * 40)), '#f2ffff');
-      ctx.globalAlpha = .35; disc(ctx, x1, y1, weapon.gun.width * 5, color);
-      if (Math.random() < .5) spark(b.x1, b.y1, color, 1, -(b.x1 - b.x0), -(b.y1 - b.y0));
+      const pulse = 1.6 + .65 * Math.sin(g.t * 44);
+      ctx.globalAlpha = .52;
+      ctx.drawImage(blob(color, GLOW_STOPS), x1 - w * 6.2, y1 - w * 6.2, w * 12.4, w * 12.4);
+      ctx.globalAlpha = .96; disc(ctx, x1, y1, w * pulse, '#fffdf2');
+      // Crisp 4-ray impact glare cross
+      const flare = w * (drill ? 4.2 : 3.2) * flicker;
+      ctx.strokeStyle = '#fff5dc'; ctx.globalAlpha = .62; ctx.lineWidth = Math.max(1, w * .22);
+      ctx.beginPath();
+      ctx.moveTo(x1 - nx * flare, y1 - ny * flare); ctx.lineTo(x1 + nx * flare, y1 + ny * flare);
+      ctx.moveTo(x1 - ux * flare * .7, y1 - uy * flare * .7); ctx.lineTo(x1 + ux * flare * .5, y1 + uy * flare * .5);
+      ctx.stroke();
+      if (Math.random() < (drill ? .68 : .5)) spark(b.x1, b.y1, drill ? '#ffcf74' : color, drill ? 2 : 1, -(b.x1 - b.x0), -(b.y1 - b.y0));
     }
     ctx.restore();
   }
@@ -6451,14 +7215,21 @@ const ShipCombat = (() => {
   // baked into BAKED for every player.
   const LAB_GROUPS = [
     ['Weapons', [['laser', 'Pulse laser'], ['cannon', 'Autocannon'], ['rail', 'Rail cannon'], ['scatter', 'Flak scattergun'], ['disrupt', 'Disruptor'],
-      ['missile', 'Missile launch'], ['ram', 'Chain Bumper'], ['beamOn', 'Beam ignition'], ['mine', 'Mining laser']]],
+      ['missile', 'Missile launch'], ['ram', 'Chain Bumper'], ['beamOn', 'Beam ignition'], ['mine', 'Mining laser'], ['seismicLaunch', 'Seismic launcher']]],
+    ['Mining', [['seismicBoom', 'Seismic detonation'], ['rockHit', 'Rock impact'], ['rockBreak', 'Chunk fracture'], ['faultSplit', 'Fault clean split'],
+      ['geodeCrack', 'Geode cracked'], ['orePickup', 'Ore pickup'], ['comboTier', 'Combo / goal chime'], ['scanLock', 'Scanner lock'],
+      ['prospectorPing', 'Prospector wave'], ['chargePlant', 'Charge anchor'], ['chargeTick', 'Charge countdown'], ['rockKnock', 'Rock collision'], ['nestWake', 'Gnawer nest']]],
     ['Alien weapons', [['acid', 'Bile spitter'], ['spore', 'Spore mortar'], ['barbs', 'Barb swarm']]],
     ['Hits', [['shield', 'Shield hit'], ['armor', 'Armor hit'], ['hull', 'Hull hit'], ['crunch', 'Ramming'], ['overload', 'Shield collapse'],
       ['shieldUp', 'Shields up'], ['shieldDown', 'Shields down']]],
     ['Explosions & drive', [['boom', 'Explosion'], ['boost', 'Boost'], ['boostOut', 'Boost sputter']]],
     ['Comms', [['radio', 'Radio blip'], ['fault', 'System fault']]],
   ];
-  const LAB_SIZE = { laser: [0, 2, 1, 'Grade'], boom: [.2, 2.2, .1, 'Size'] };
+  const LAB_SIZE = {
+    laser: [0, 2, 1, 'Grade'], beamOn: [0, 2, 1, 'Kind'], boom: [.2, 2.2, .1, 'Size'], seismicBoom: [.6, 1.6, .1, 'Power'],
+    rockHit: [0, 3, 1, 'Material'], rockBreak: [0, 3, 1, 'Material'], orePickup: [1, 30, 1, 'Combo'], scanLock: [0, 2, 1, 'Result'],
+    chargeTick: [0, 1, .2, 'Urgency'], rockKnock: [.2, 1.5, .1, 'Force'],
+  };
   const LAB_SLIDERS = [
     ['vol', 'Volume', 0, 3, .05, 1, v => Math.round(v * 100) + '%'],
     ['pitch', 'Pitch', -24, 24, .5, 0, v => (v > 0 ? '+' : '') + v + ' st'],
