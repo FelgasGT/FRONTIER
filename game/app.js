@@ -2859,7 +2859,7 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
       ? (star.disk==='asteroid-belt'?'Asteroid belt':star.type==='Protostar'?'Protoplanetary disk':'Extended debris disk')+' · Diameter '+(star.diskRadiusAu*2).toLocaleString('en-US')+' AU'
       : isStar&&object.disk?'Circumstellar debris disk':'';
     const ringDetails=object.rings?ringBandLayout(object.rings,object.name,object.type):[];
-    const cometDetails=object.key==='comet'?'<p>'+ (object.active?'Near perihelion · Gas and dust tails':'Outer system · Dormant nucleus')+'</p>'+
+    const cometDetails=object.key==='comet'?'<p data-comet-status></p>'+
       '<label>Prospecting frequency <input id="comet-frequency" type="range" min="0" max="100" step=".1" value="'+(orbitalFocus?.frequency??0)+'"></label>'+
       '<canvas id="comet-spectrum" style="display:block;width:100%;height:34px"></canvas><p id="comet-result" aria-live="polite"></p>'+
       (star.id===state.location&&!state.cometSamples?.includes(star.id)?'<button id="sample-comet" type="button" disabled>Collect sample</button>':''):'';
@@ -2880,7 +2880,7 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
     const detail='<div class="orbital-object-detail orbital-body-details'+(cometDetails?' comet-readout':'')+'">'+
       '<h3 tabindex="-1">'+(corePair?'Heart of Morrow':shared?(binaryHole?'Binary black hole':'Close binary'):object.name)+'</h3>'+
       (corePair?'<p>At the center of the Morrow galaxy, the supermassive black hole is feeding on its neutron star companion. Stripped matter spirals into the accretion disk.</p>':'')+
-      (!shared&&object.name!==object.type?'<p>'+stellarDisplayType(oceanDisplayType(object.type,object.name))+'</p>':'')+
+      (!shared&&object.name!==object.type?'<p>'+stellarDisplayType(oceanDisplayType(cometDetails?'Comet':object.type,object.name))+'</p>':'')+
       (planetaryDetails?orbitalBodyMeasurements(object,ringDetails):measurements?'<div>'+measurements+'</div>':'')+
       (object.note?'<p>'+object.note+'</p>':'')+
       (diskDetails?'<small>'+diskDetails+'</small>':'')+cometDetails+'</div>';
@@ -2900,7 +2900,7 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
         (parent?'<button type="button" data-orbital="'+parent+'">Back to planet</button>':'')+'</div>'+
         (planetOps.get(object.name)?'<div class="cockpit-planet-ops">'+planetOps.get(object.name)+'</div>':'');
     const readout=flight?'':cockpitConsole(systemName(star),(starSelector||'<h3 tabindex="-1">'+object.name+'</h3>')+'<small>'+
-      stellarDisplayType(oceanDisplayType(readoutStar.type,readoutStar.name))+'</small>'+
+      stellarDisplayType(oceanDisplayType(cometDetails?'Comet':readoutStar.type,readoutStar.name))+'</small>'+
       (planetaryDetails?orbitalBodyMeasurements(object,ringDetails):measurements)+
       (diskDetails?'<small>'+diskDetails+'</small>':'')+screenControls,cockpitControls);
     if(collection)return collectionView(readout);
@@ -3261,7 +3261,14 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
       if(sample)sample.onclick=()=>change({type:'sample-comet',frequency:Number(slider.value)});
       tune(false);
     }
-    const draw=time=>paintComet(ctx,width*.43,height*.46,Math.min(width,height)*.06,object,star.id,-.28,time);
+    const track=cometTrack(object,star.id);
+    const status=ctx.canvas.parentElement.querySelector('[data-comet-status]');
+    const draw=time=>{
+      const {activity}=track(time);
+      const label=activity>.5?'Near perihelion · Gas and dust tails':activity>.02?'Developing coma':'Outer system · Dormant nucleus';
+      if(status&&status.textContent!==label)status.textContent=label;
+      paintComet(ctx,width*.43,height*.46,Math.min(width,height)*.06,object,star.id,-.28,time,activity);
+    };
     if(stellarMotionPreference.matches)draw(0);
     else animate(art,draw);
     return;
@@ -3458,10 +3465,35 @@ function moonSurface(type){
 }
 
 // Both views use the same clock. Compress orbital periods so distant moons still move visibly.
+// Orbital time is shared by the system view and focused views.
+const orbitalSpeed=.5;
+function cometTrack(comet,id){
+  const roll=tag=>F.random(id+'/comet-track/'+tag);
+  const eccentricity=.65+.11*roll('eccentricity');
+  const angle=(roll('side')<.5?0:Math.PI)+(roll('angle')-.5)*.42;
+  const period=(270+160*roll('period'))/orbitalSpeed;
+  const phase=comet.active?(comet.phase-Math.PI)*.035:comet.phase;
+  const cos=Math.cos(angle),sin=Math.sin(angle),minor=Math.sqrt(1-eccentricity**2);
+  const position=time=>{
+    const mean=(phase+time*2*Math.PI/period)%(2*Math.PI);
+    // Solve Kepler's equation, with the primary at one focus.
+    let E=mean;
+    for(let i=0;i<7;i++)E-=(E-eccentricity*Math.sin(E)-mean)/(1-eccentricity*Math.cos(E));
+    const u=Math.cos(E)-eccentricity,v=minor*Math.sin(E);
+    const distance=1-eccentricity*Math.cos(E);
+    const heat=(1-eccentricity)/distance;
+    return {x:(u*cos-v*sin)/(1+eccentricity),y:.38*(u*sin+v*cos)/(1+eccentricity),
+      activity:Math.max(0,(heat-.13)/.87)};
+  };
+  // Allow the nucleus to clear the stellar limb even on compact system maps.
+  position.distanceRatio=(1+eccentricity)/(1-eccentricity);
+  return position;
+}
+
 function moonPhase(planet,moon,index,time){
   const distance=moon.orbitKm&&planet.diameterKm?moon.orbitKm/planet.diameterKm:3.5+index*2;
   const period=114*Math.pow(Math.max(1,distance)/3.5,.65);
-  return index*2.39996323+F.random(planet.name+'/moon-view')*Math.PI*2+time*2*Math.PI/period;
+  return index*2.39996323+F.random(planet.name+'/moon-view')*Math.PI*2+time*orbitalSpeed*2*Math.PI/period;
 }
 
 function paintFocusedMoons(art,star,planet,x,y,r,outer,time,bind,hits,farthest){
@@ -3699,10 +3731,12 @@ function systemArt(star, surveyed) {
     return;
   }
   const stations=objects?.bodies.filter(object=>object.site)??[];
-  const movingOrbits=surveyed&&(star.planets.length>0||stations.length>0)&&!approach&&!stellarMotionPreference.matches;
+  const comet=surveyed?FrontierComet(F,state.seed,star):null;
+  const track=comet&&cometTrack(comet,star.id);
+  const movingOrbits=surveyed&&(star.planets.length>0||stations.length>0||!!comet)&&!approach&&!stellarMotionPreference.matches;
   const binaryHole=star.type==='Binary black hole';
   const movingTargets=movingOrbits||(binaryHole&&surveyed&&!approach&&!stellarMotionPreference.matches);
-  const movesWithOrbit=key=>(binaryHole&&(key==='primary'||key==='companion-0'))||key?.startsWith('body-')||key?.startsWith('moon-')||key?.startsWith('station-');
+  const movesWithOrbit=key=>key==='comet'||(binaryHole&&(key==='primary'||key==='companion-0'))||key?.startsWith('body-')||key?.startsWith('moon-')||key?.startsWith('station-');
   const hits=new Map();
   const mark=(key,x,y,r,transform=ctx.getTransform())=>{
     if(!surveyed||(hits.has(key)&&!(movingTargets&&movesWithOrbit(key))))return;
@@ -3749,8 +3783,9 @@ function systemArt(star, surveyed) {
   const outerOrbit = diskRadius || (star.planets.length ? orbitStart+(star.planets.length-1)*orbitStep+10 : 0);
   const companionOffset = Math.max(26,outerOrbit*.46,starRadius+12);
   const companionRise = Math.max(30,outerOrbit*projectedHeight+26);
-  const halfWidth = Math.max(outerOrbit,starRadius*1.9,star.companions.length ? companionOffset+12 : 0);
-  const halfHeight = Math.max(outerOrbit*projectedHeight,starRadius*1.9,star.companions.length && star.systemKind!=='close_binary' ? companionRise+18 : 0);
+  const aphelion=comet?Math.max(outerOrbit*.96,starRadius*1.12*track.distanceRatio):0;
+  const halfWidth = Math.max(aphelion,outerOrbit,starRadius*1.9,star.companions.length ? companionOffset+12 : 0);
+  const halfHeight = Math.max(aphelion*(Math.abs(Math.sin(planeAngle))+.22),outerOrbit*projectedHeight,starRadius*1.9,star.companions.length && star.systemKind!=='close_binary' ? companionRise+18 : 0);
   const framing = Math.min(5,width*.44/halfWidth,height*.37/halfHeight);
   const visualSize=size*camera.scale;
   const orbitalScale = framing*visualSize;
@@ -3798,7 +3833,7 @@ function systemArt(star, surveyed) {
       : neutronFamily ? Math.min(orbit*.22,Math.max(3.5,Math.min(14,8*Math.sqrt((planet.diameterKm??12742)/12742)))/framing)
       : Math.min(Math.max(referenceRadius,orbitStart*.65),referenceRadius*displayRatio);
     const surface=objects?.bodies.find(body=>body.key==='body-'+i);
-    return {planet,surface,index:i,orbit,radius,phase:planet.phase,rate:2*Math.PI/(260+i*35),px:0,py:0};
+    return {planet,surface,index:i,orbit,radius,phase:planet.phase,rate:orbitalSpeed*2*Math.PI/(260+i*35),px:0,py:0};
   });
   // Bind to stable body references before depth sorting changes the array order.
   const stationTracks=new Map(stations.map(({site,key},i)=>{
@@ -3807,7 +3842,7 @@ function systemArt(star, surveyed) {
     const period=(parent?60:150)*(1+F.random(seed+'/period')*.4);
     const phase=(i?2.45:.61)+F.random(star.id+'/station-view')*.17;
     const radius=parent?Math.max(14,(parent.radius+5)/.68):Math.max(32,starRadius*1.7);
-    return [key,{parent,radius,phase,rate:2*Math.PI/period}];
+    return [key,{parent,radius,phase,rate:orbitalSpeed*2*Math.PI/period}];
   }));
   const positionBodies=time=>{
     for(const body of bodies){
@@ -3818,7 +3853,6 @@ function systemArt(star, surveyed) {
     bodies.sort((a,b)=>a.py-b.py);
   };
   positionBodies(stellarMotionPreference.matches?0:(performance.now()-stellarMotionEpoch)/1000);
-  const comet=surveyed?FrontierComet(F,state.seed,star):null;
   const updateOrbitLabels=orbitalLabelTracker(art,hits,movingTargets,movesWithOrbit);
   const hasDyson=objects?.bodies.some(body=>body.key==='oddity-dyson')??false;
   const guideArcs=foreground=>{
@@ -3881,17 +3915,19 @@ function systemArt(star, surveyed) {
       });
     }
     ctx.restore();
-    if(comet&&foreground){
-      const orbit=comet.active?Math.max(33,orbitStart*.78):Math.max(60,(outerOrbit||orbitStart)*.94);
-      const px=Math.cos(comet.phase)*orbit,py=Math.sin(comet.phase)*orbit*.38;
-      ctx.save();
-      ctx.translate(x,y);
-      ctx.rotate(planeAngle);
-      ctx.scale(orbitalScale,orbitalScale);
-      const nucleus=(comet.active?3.5:3.1)/framing;
-      paintOrbitalComet(ctx,px,py,nucleus,comet,star.id,Math.atan2(py,px));
-      mark('comet',px,py,nucleus*1.6);
-      ctx.restore();
+    if(track){
+      const orbit=track(time??0);
+      if((orbit.y>=0)===foreground){
+        const px=orbit.x*aphelion,py=orbit.y*aphelion;
+        ctx.save();
+        ctx.translate(x,y);
+        ctx.rotate(planeAngle);
+        ctx.scale(orbitalScale,orbitalScale);
+        const nucleus=(.85+.65*Math.sqrt(comet.diameterKm/28))/framing;
+        paintOrbitalComet(ctx,px,py,nucleus,star.id,Math.atan2(py,px),orbit.activity);
+        mark('comet',px,py,6/framing);
+        ctx.restore();
+      }
     }
     if(foreground&&objects){
       for(const object of objects.bodies){
