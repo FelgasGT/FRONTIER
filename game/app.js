@@ -1584,6 +1584,7 @@ function animateJump(now){
   if(view!=='chart'||(phase==='arrival'&&progress>=1)){finishJumpCamera();return;}
   if(phase==='transit'&&progress>=1){
     flight.phase='arrival';
+    flight.orbitalPhase='arrival';
     updateJumpCockpit('arrival');
     flight.start=now;
     flight.duration=flight.arrivalDuration;
@@ -2432,12 +2433,8 @@ function startCompactMotion(art, type, id, active, scale, paintForeground = () =
     ctx.restore();
     paintForeground(time);
   };
-  if (scale < 1) {
-    draw(0);
-    return;
-  }
   if (stellarMotionPreference.matches || (compactMotionType(type) === 'disk' && !active && !animateForeground)) {
-    draw(0);
+    draw(art.frameTime??0);
     return;
   }
   animateOrbitalLayer(art,draw);
@@ -2451,7 +2448,9 @@ function orbitalLayer(ctx){
   return layer;
 }
 
-function animateOrbitalLayer({ctx,width,height},draw) {
+function animateOrbitalLayer({ctx,width,height,frameTime},draw) {
+  // During camera motion the jump loop owns the canvas, including the warp pass.
+  if(frameTime!=null){draw(frameTime);return;}
   const element = ctx.canvas;
   const background = document.createElement('canvas');
   background.width=element.width; background.height=element.height;
@@ -3613,8 +3612,11 @@ function systemArt(star, surveyed) {
   stellarCanvasObserver = null;
   const approach = flight?.system.id===star.id ? flight : null;
   const tuning=!surveyed&&puzzle?.mode==='scan'&&puzzle.system===star.id?puzzle:null;
-  const art=orbitalFrameCanvas(star,approach??tuning);
-  if(!art)return;
+  const frame=orbitalFrameCanvas(star,approach??tuning);
+  if(!frame)return;
+  const zooming=approach?.phase==='approach'||approach?.phase==='transit';
+  const frameTime=stellarMotionPreference.matches?0:(performance.now()-stellarMotionEpoch)/1000;
+  const art=zooming?{...frame,frameTime}:frame;
   const { ctx, width, height }=art;
   if((approach?.mirror||approach?.interstice)&&approach.phase==='arrival'){
     ctx.fillStyle='#020307';ctx.fillRect(0,0,width,height);
@@ -3733,7 +3735,9 @@ function systemArt(star, surveyed) {
   const stations=objects?.bodies.filter(object=>object.site)??[];
   const comet=surveyed?FrontierComet(F,state.seed,star):null;
   const track=comet&&cometTrack(comet,star.id);
-  const movingOrbits=surveyed&&(star.planets.length>0||stations.length>0||!!comet)&&!approach&&!stellarMotionPreference.matches;
+  // A zoom frame is already rebuilt each tick. Only steady views need cached layers.
+  const orbitMotion=(surveyed||!!approach||star.id===state.location)&&!stellarMotionPreference.matches;
+  const movingOrbits=orbitMotion&&!zooming&&(star.planets.length>0||stations.length>0||!!comet);
   const binaryHole=star.type==='Binary black hole';
   const movingTargets=movingOrbits||(binaryHole&&surveyed&&!approach&&!stellarMotionPreference.matches);
   const movesWithOrbit=key=>key==='comet'||(binaryHole&&(key==='primary'||key==='companion-0'))||key?.startsWith('body-')||key?.startsWith('moon-')||key?.startsWith('station-');
@@ -3794,8 +3798,6 @@ function systemArt(star, surveyed) {
   const companionPlaneRadius=5;
   const companionRadius=companionPlaneRadius*companionScale;
   const planetClarity=approach?.phase==='transit'?.62+.38*easeJump(Math.max(0,(approach.progress-.68)/.32)):1;
-  // Planets stay dark until the system's own spectrum tuning, including after a remote Spectral Survey.
-  const bodyReveal=surveyed?1:tuning?.bodyReveal??0;
   const supermassive=star.type==='Supermassive black hole';
   const compactFraming=(supermassive ? 1 : Math.min(1,framing/2.5))*(star.compactScale ?? 1);
   if (size===1 && compactMode==='disk'&&!binaryHole) {
@@ -3852,7 +3854,7 @@ function systemArt(star, surveyed) {
     }
     bodies.sort((a,b)=>a.py-b.py);
   };
-  positionBodies(stellarMotionPreference.matches?0:(performance.now()-stellarMotionEpoch)/1000);
+  positionBodies(frameTime);
   const updateOrbitLabels=orbitalLabelTracker(art,hits,movingTargets,movesWithOrbit);
   const hasDyson=objects?.bodies.some(body=>body.key==='oddity-dyson')??false;
   const guideArcs=foreground=>{
@@ -3893,7 +3895,10 @@ function systemArt(star, surveyed) {
       ctx.lineWidth=width;ctx.stroke(arcs);
     }
     if(guidesOnly){ctx.restore();return;}
-    const bodyReveals = !surveyed && tuning?.bodyReveals ? tuning.bodyReveals : null;
+    // Read the live scan even if tuning began after the first frame.
+    const scan=!surveyed&&puzzle?.mode==='scan'&&puzzle.system===star.id?puzzle:null;
+    const bodyReveal=surveyed?1:scan?.bodyReveal??0;
+    const bodyReveals=scan?.bodyReveals;
     if (!bodyReveals && bodyReveal < 1) ctx.filter = 'grayscale(' + (1 - bodyReveal) + ') brightness(' + (.115 + .885 * bodyReveal) + ')';
     for (const {planet,surface,index,px,py,radius} of bodies) {
       if ((py>=0)!==foreground) continue;
@@ -3943,7 +3948,7 @@ function systemArt(star, surveyed) {
         if(object.site){
           const track=stationTracks.get(object.key);
           const {parent,radius}=track;
-          const phase=track.phase+(movingOrbits?time:0)*track.rate;
+          const phase=track.phase+(orbitMotion?time:0)*track.rate;
           const sx=(parent?.px??0)+Math.cos(phase)*radius;
           const sy=(parent?.py??0)+Math.sin(phase)*radius*.68;
           FrontierOddities.station(ctx,sx,sy,StellarPlasma.enabled&&!StellarPlasma.failed?2.1:1.6,object.site.subtype,time);
@@ -3981,7 +3986,7 @@ function systemArt(star, surveyed) {
     mark('disk',x+diskRadius*orbitalScale*.81,y+diskRadius*orbitalScale*.81*Math.tan(planeAngle),12);
   }
   // Composite moving lensing before orbit guides and bodies on both sides.
-  if(!pairLens)paintOrbitalLayer(false,0,movingOrbits);
+  if(!pairLens)paintOrbitalLayer(false,frameTime,movingOrbits);
   const paintOrbitBackground=time=>{
     pairLens?.(time);
     if(!movingOrbits&&!pairLens)return;
@@ -3998,7 +4003,7 @@ function systemArt(star, surveyed) {
       activity(time);
       paintOrbitalLayer(true,time);
     };
-    if(size<1||stellarMotionPreference.matches)draw(null);
+    if(stellarMotionPreference.matches)draw(null);
     else animateOrbitalLayer(art,draw);
     return;
   }
@@ -4012,7 +4017,7 @@ function systemArt(star, surveyed) {
       paintNeutronPair(ctx,star,x,y,scale,time,beamSpan);
       paintOrbitalLayer(true,time);
     };
-    if(size<1||stellarMotionPreference.matches)draw(0);
+    if(stellarMotionPreference.matches)draw(0);
     else animateOrbitalLayer(art,draw);
     return;
   }
@@ -4021,7 +4026,7 @@ function systemArt(star, surveyed) {
   if(showCoreCompanion){
     const span=diskSpan*compactFraming*visualSize;
     const phase=F.random(star.id+'/compact-motion')*Math.PI*2;
-    const animated=size>=1&&!stellarMotionPreference.matches;
+    const animated=!stellarMotionPreference.matches;
     const position=()=>coreInfallPosition(span,animated?(performance.now()-stellarMotionEpoch)/1000:0,phase);
     ctx.save();
     ctx.translate(x,y);
@@ -4036,11 +4041,7 @@ function systemArt(star, surveyed) {
     ctx.restore();
   }
   const companionCoronas=[],companionShedders=[],plasmaLayers=[];
-  // Jump previews draw immediately. Full views reuse the orbital animation clock.
-  const queuePlasma=draw=>{
-    if(size===1)plasmaLayers.push(draw);
-    else draw(stellarMotionPreference.matches?0:(performance.now()-stellarMotionEpoch)/1000);
-  };
+  const queuePlasma=draw=>plasmaLayers.push(draw);
   const stellarLayer=movingOrbits?orbitalLayer(ctx):null;
   const paintCompanions=ctx=>star.companions.forEach((companion, index) => {
     if(showCoreCompanion)return;
@@ -4119,7 +4120,7 @@ function systemArt(star, surveyed) {
       paintThorneZytkow(ctx,x,y,radius,F.classes[star.type],time,surface);
       paintForeground(time);
     };
-    if(size<1||stellarMotionPreference.matches)draw(0);
+    if(stellarMotionPreference.matches)draw(0);
     else animateOrbitalLayer(art,draw);
     return;
   }
@@ -4170,9 +4171,8 @@ function systemArt(star, surveyed) {
         paintProtostarJets(ctx,x,y,radius,planeAngle,time??0,-1);
       }
     };
-    if(size!==1)paintProtostarForeground(0);
     const flares = diskRadius&&!plasma?[]:solarFlares(state.seed,star);
-    if ((plasmaLayers.length||movingOrbits||hasDyson||star.jetProtostar||flares.length||(surface&&!diskRadius)||companionCoronas.length||shedding||companionShedders.length) && size===1) {
+    if (plasmaLayers.length||movingOrbits||hasDyson||star.jetProtostar||flares.length||(surface&&!diskRadius)||companionCoronas.length||shedding||companionShedders.length) {
       const draw = time => {
         paintBackground(time);
         paintProtostarForeground(time);
@@ -4188,7 +4188,7 @@ function systemArt(star, surveyed) {
   }
   if(plasmaLayers.length&&stellarMotionPreference.matches){paintBackground(0);paintForeground(0);}
   else if(movingOrbits||plasmaLayers.length)animateOrbitalLayer(art,time=>{paintBackground(time);paintForeground(time);});
-  else paintOrbitalLayer(true);
+  else paintOrbitalLayer(true,frameTime);
 }
 
 stellarMotionPreference.addEventListener('change', () => {
@@ -4432,7 +4432,8 @@ function wireSpectrum(star) {
         changed = true;
       }
     }
-    if (changed) systemArt(star, false);
+    // The live orbital layers read the current reveals on every frame.
+    if (changed && stellarMotionPreference.matches) systemArt(star, false);
   };
 
   const withAlpha = (color, alpha) => {
