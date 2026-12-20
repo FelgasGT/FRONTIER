@@ -1742,7 +1742,7 @@ function moveMap(center){
 // Sensors chart what the deep scanner can reach: the fog opens to the scan range around every system you've visited.
 // Systems you already know (visited, surveyed or deep-scanned) stay charted wherever they are.
 function chartSight(){
-  return F.debugMode(state)?F.revealRange:Math.min(F.revealRange,F.deepScanRange(state));
+  return F.debugMode(state)?Math.max(F.revealRange,F.deepScanRange(state)):F.deepScanRange(state);
 }
 function chartKnown(){
   const known=new Set([...(state.visited||[]),...F.surveys(state),...Object.keys(state.deepScans||{})]);
@@ -7438,7 +7438,7 @@ function renderShip() {
       slot==='cargo'?[item.size+'×1',item.mass+' t','+'+item.itemSlots+' item slots','+'+Math.round(item.materialBonus*100)+'% base material capacity',...(debug?[]:['1 ship component'])] :
       slot==='passenger'?[item.size+'×1',item.mass+' t',item.draw+' power','+'+item.seats+' seats']:
       slot==='shield'?[item.size+'×1',item.arc?'120° forward arc':'360° full coverage',item.draw+' power',item.shield+' shield',item.recharge+' recharge']:
-      slot==='survey'?['1×1',item.draw+' power',...(item.surveyLevel===0?['Mining survey']:['+'+(item.surveyRange??0)+' ly scan and chart range','Stacks with a second array','Less nebula interference'])]:
+      slot==='survey'?['1×1',item.draw+' power',...(item.surveyLevel===0?['Mining survey']:['+'+(item.surveyRange??0)+' ly scan and chart range beyond jump range','Stacks with a second array','Less nebula interference'])]:
       slot==='countermeasure'?['1×1',item.draw+' power','−'+Math.round(item.reduction*100)+'% '+item.counters.toLowerCase()+' damage']:
       [item.footprint.join('×'),item.draw+' power',...Object.entries(item.harvestRates).map(([kind,rate])=>F.harvestProfiles[kind].name+' '+(F.harvestProfiles[kind].fuelPerMinute*rate)+' fuel/min baseline')];
     return '<div class="module'+(fitted?' installed':'')+'">'+fittingModuleArt(slot,tier)+'<div class="module-description"><h3>'+item.name+'</h3><p>'+fields.join(' · ')+'</p>'+
@@ -8047,7 +8047,7 @@ function renderLibrary() {
       ['Probe triangulation', 'Drop three orbital range buoys on the sector chart, drag to refine their arcs, and click where all three rings intersect.'],
       ['Echo tracking', 'Watch the automatic sonar pings reveal the echo bounce, slide the compass beam onto it, and hold steady to scan two bearings.'],
       ['Signal reconstruction', 'Tune Frequency, Amplitude, and Phase on the dual-trace oscilloscope until your live waveform locks onto the dashed reference trace.'],
-      ['Spectral Survey', 'Drag across the precision tracking scope to ride a remote star’s drifting emission beam across 3 lock checkpoints up to ' + F.deepScanner.range + ' ly away. Holding dead-center engages up to 2× lock boost.'],
+      ['Spectral Survey', 'Drag across the precision tracking scope to ride a remote star’s drifting emission beam across 3 lock checkpoints out to ' + F.deepScanner.margin + ' ly past your jump range, more with survey arrays. Holding dead-center engages up to 2× lock boost.'],
     ]);
   const fuel = entries('Fuel collection', 'Survey the system before collecting fuel. Fitted modules determine available methods and speed.', [
       ['Gas skimming', 'Collect hydrogen from gas and ice giants.', '15 / 30 / 45 fuel/min with Field Skimmer / Corona Siphon / Abyssal Tap'],

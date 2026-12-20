@@ -1293,8 +1293,13 @@
     const strips = [0, 1, 2].map(index => symbols.slice(index * 2, index * 2 + 3));
     return { mode, strips, order: scramble([0, 1, 2], 'strip'), answer: '0,1,2' };
   }
-  const deepScanner = { range: 26, testAccess: true, requiredTier: 2 };
-  const deepScanRange = state => Math.round((deepScanner.range + (api.modules.stats(state).surveyRange ?? 0)) * (perk(state,'long-eyes') ? 1.15 : 1));
+  // The scanner always reaches past the jump drive: a bare scanner sees `margin` ly beyond jump range, and every
+  // survey array in the bay adds its own range on top.
+  const deepScanner = { margin: 10, testAccess: true, requiredTier: 2 };
+  const deepScanRange = state => {
+    const stats = api.modules.stats(state);
+    return Math.round((stats.range + deepScanner.margin + (stats.surveyRange ?? 0)) * (perk(state,'long-eyes') ? 1.15 : 1));
+  };
   const patrolSignal = star => ({ id: star.id + '/patrol', kind: 'bio', life: 'Patrol' });
   function deepQuote(state, target) {
     const here = originFor(state);
