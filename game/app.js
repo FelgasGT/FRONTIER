@@ -1532,7 +1532,8 @@ function chartScale(width,height){return baseChartScale(width,height)*mapZoom;}
 function chartZoomFloor(){
   const {clientWidth:width,clientHeight:height}=mapSurface;
   if (!width || !height) return .28;
-  return Math.min(width,height)/(2*(F.revealRange+5)*baseChartScale(width,height));
+  // Zoomed all the way out the map shows the whole sensor circle with a little room around it.
+  return Math.min(.28,Math.min(width,height)/(2*(chartSight()*1.12+6)*baseChartScale(width,height)));
 }
 function setChartZoom(zoom){
   mapZoom=Math.max(chartZoomFloor(),Math.min(2.5,zoom));
@@ -1722,14 +1723,14 @@ function chartExploredOrigins(){
   return chartOrigins;
 }
 function clampMapToExplored(center,origins){
-  let nearest=center,best=Infinity;
+  let nearest=center,best=Infinity;const sight=chartSight();
   for(const origin of origins){
     const dx=center.x-origin.x,dy=center.y-origin.y;
     const distance=Math.hypot(dx,dy);
-    if(distance<=F.revealRange)return center;
+    if(distance<=sight)return center;
     if(distance>=best)continue;
     best=distance;
-    const ratio=F.revealRange/distance;
+    const ratio=sight/distance;
     nearest={x:origin.x+dx*ratio,y:origin.y+dy*ratio};
   }
   return nearest;
@@ -1741,8 +1742,14 @@ function moveMap(center){
 }
 // Sensors chart what the deep scanner can reach: the fog opens to the scan range around every system you've visited.
 // Systems you already know (visited, surveyed or deep-scanned) stay charted wherever they are.
+let chartSightMemo=null;
 function chartSight(){
-  return F.debugMode(state)?Math.max(F.revealRange,F.deepScanRange(state)):F.deepScanRange(state);
+  const m=chartSightMemo;
+  if(m?.state!==state||m.layout!==state.layout||m.hull!==state.hull||m.career!==state.career){
+    const scan=F.deepScanRange(state);
+    chartSightMemo={state,layout:state.layout,hull:state.hull,career:state.career,sight:F.debugMode(state)?Math.max(F.revealRange,scan):scan};
+  }
+  return chartSightMemo.sight;
 }
 function chartKnown(){
   const known=new Set([...(state.visited||[]),...F.surveys(state),...Object.keys(state.deepScans||{})]);
@@ -1875,10 +1882,16 @@ function renderMap(){
   ctx.restore();
   const rescueStops = new Set(passengerNavigation(state).map(stop=>stop.id));
   const visible=new Set();
+  // Zoomed far out over a wide sensor field, unscanned stars are dots on the canvas; zoom in to pick one.
+  const crowded=viewport.length>320;
   for(const {star:node,point} of viewport){
-    visible.add(node.id);
     const seen=surveyedAt(node.id),classified=state.deepScans?.[node.id];
     const selectedNode=node.id===selected,isHere=!midpoint&&!flight&&node.id===here.id,isHome=state.home?.system===node.id;
+    if(crowded&&!seen&&!classified&&!selectedNode&&!isHere&&!isHome&&!rescueStops.has(node.id)&&!(state.visited||[]).includes(node.id)){
+      disc(ctx,x(point),y(point),1.1,'#9faecc');
+      continue;
+    }
+    visible.add(node.id);
     const distant=F.distance(origin,point)>32;
     const disk=seen&&F.stellarDisk(state.seed,node);
     const flags=(rescueStops.has(node.id)?'rescue-stop ':'')+(seen?'seen ':classified?'classified ':'')+(isHere?'here ':'')+(distant?'distant ':'')+(selectedNode?'selected ':'')+((node.coolRemnant||['Brown dwarf','Rogue system'].includes(node.type))?'dim-primary':(['Red supergiant','Blue supergiant','Pulsar','Quasar'].includes(node.type)?'bright-primary':''));
@@ -7798,7 +7811,7 @@ function galaxyArt(){
   ctx.drawImage(distantGalaxies(),0,0,width,height);
   ctx.restore();
   ctx.drawImage(morrowTexture(),center.x-rx,center.y-ry,rx*2,ry*2);
-  const margin=Math.max(4,F.revealRange*scale);
+  const margin=Math.max(4,chartSight()*scale);
   const known=atlasKnownSystems().map(entry=>({...entry,...project(entry.point)}))
     .filter(({x,y})=>x>=-margin&&x<=width+margin&&y>=-margin&&y<=height+margin);
   paintAtlasFog(ctx,width,height,known,scale);
