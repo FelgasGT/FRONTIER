@@ -60,7 +60,7 @@ const FrontierParty = (() => {
     const shown = data.state;
     if (!shown?.battle || ShipCombat.active) return;
     ShipCombat.partyFight({ role: kind === 'crew' ? 'gun' : 'wing', kind, code: room, leader, state: shown, ownState: data.ownState || shown,
-      enemy: shown.battle.enemy, ambush: shown.battle.ambush || null, scene: hooks.scene(), status: say,
+      enemy: shown.battle.enemy, enemyClass: shown.battle.fauna, ambush: shown.battle.ambush || null, scene: hooks.scene(), status: say,
       onEnd: result => { if (kind === 'squad') report(result); else hooks.refresh(); } });
   }
   // A wingman's own ship comes out of the fight with its own damage.

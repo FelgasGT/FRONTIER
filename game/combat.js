@@ -2869,6 +2869,8 @@ const ShipCombat = (() => {
     }
     const facing = facingOf(c, x, y), plate = c.armor[facing];
     plate.flash = 1;
+    // Bioships regrow plating every frame, so a stripped side is only called out again once it has grown back properly.
+    if (plate.hp > plate.max * .35) plate.stripped = false;
     if (plate.hp > 0) {
       // A kinetic round that meets plating at a shallow angle skips off it and keeps less than half its punch.
       const deflect = Boolean(shot) && type === 'Kinetic' && !shot.ram && glancing(c, x, y, vx, vy, plate.mult);
@@ -2879,14 +2881,17 @@ const ShipCombat = (() => {
         float(x, y, cost, deflect ? '#d8c9a8' : '#ffc46b');
         impactFx(c, x, y, vx, vy, type, deflect ? 'deflect' : 'armor', cost / 14);
         if (plate.hp <= 0.01 || plate.hp < plate.max * .02) plate.hp = 0;
-        if (plate.hp === 0 && !c.quiet) say(FACING_NAMES[facing] + ' plating stripped on ' + (player ? 'your ship' : c.name) + '.', player ? c : undefined);
+        if (plate.hp === 0 && !c.quiet && !plate.stripped) say(FACING_NAMES[facing] + ' plating stripped on ' + (player ? 'your ship' : c.name) + '.', player ? c : undefined);
+        if (plate.hp === 0) plate.stripped = true;
         sfx('armor', x, y, 1, c);
         return true;
       }
       raw *= 1 - plate.hp / cost;
       plate.hp = 0;
-      if (!c.quiet) say(FACING_NAMES[facing] + ' plating stripped on ' + (player ? 'your ship' : c.name) + '.', player ? c : undefined);
-      if (!g.net && !c.quiet) { label(x, y - 14, 'PLATING STRIPPED', '#ffc46b'); g.hitstop = Math.max(g.hitstop || 0, .05); }
+      const fresh = !plate.stripped;
+      plate.stripped = true;
+      if (fresh && !c.quiet) say(FACING_NAMES[facing] + ' plating stripped on ' + (player ? 'your ship' : c.name) + '.', player ? c : undefined);
+      if (fresh && !g.net && !c.quiet) { label(x, y - 14, 'PLATING STRIPPED', '#ffc46b'); g.hitstop = Math.max(g.hitstop || 0, .05); }
     }
     const loss = raw * T.hull;
     c.hull -= loss;
@@ -4785,7 +4790,7 @@ const ShipCombat = (() => {
   function partyFight(o) {
     if (g) return false;
     const status = text => o.status?.(text);
-    const base = { state: o.state, enemy: o.enemy, ambush: o.ambush || null, scene: o.scene, onEnd: o.onEnd, propState: o.state };
+    const base = { state: o.state, enemy: o.enemy, enemyClass: o.enemyClass, ambush: o.ambush || null, scene: o.scene, onEnd: o.onEnd, propState: o.state };
     const ship = o.role === 'wing' ? o.ownState : o.state, lo = loadoutFrom(ship);
     let ws, done = false, room = null;
     const giveUp = text => {

@@ -957,6 +957,8 @@ async function change(command,retryConflict=true,stopJob=null) {
   saveFlight();
   render();
   if ((command.type === 'engage' || command.type === 'clan-base-sortie' || command.type === 'investigate') && state.battle) openCockpitCombat();
+  // The World-Maw strikes on arrival; after a jump the fight opens once the ship has dropped out of transit.
+  if (isJump && state.battle?.fauna && !flight) openCockpitCombat();
   return true;
 }
 // The fight's backdrop is the object where it started: the system's star (or black hole) at the ship's location.
@@ -1023,9 +1025,9 @@ function openCockpitCombat(){
       ...(result.captainId?{captainId:result.captainId,captain:result.captain}:{})});
   };
   // In a crew or squadron the helm hosts the fight online and the others join it.
-  if(globalThis.FrontierParty?.fight({state,enemy:state.battle.enemy,ambush:state.battle.ambush||null,scene:combatScene(),onEnd}))return;
+  if(globalThis.FrontierParty?.fight({state,enemy:state.battle.enemy,enemyClass:state.battle.fauna,ambush:state.battle.ambush||null,scene:combatScene(),onEnd}))return;
   const captain=globalThis.FrontierCrew?.captainFor(state)||null;
-  ShipCombat.open({state,enemy:state.battle.enemy,ambush:state.battle.ambush||null,scene:combatScene(),onEnd,captain,hail:pirateHail(captain)});
+  ShipCombat.open({state,enemy:state.battle.enemy,enemyClass:state.battle.fauna,ambush:state.battle.ambush||null,scene:combatScene(),onEnd,captain,hail:pirateHail(captain)});
 }
 // Some pirate patrols open a channel before they attack. The answers were rolled on the server's terms (see crew.js).
 const WANTED_LINES=[
@@ -1569,6 +1571,7 @@ function finishJumpCamera(){
   $('jump-art').hidden=true;
   $('chart').classList.remove('jump-orbital-preview');
   if(view==='chart')renderChart();
+  if(state.battle?.fauna&&!ShipCombat.active)openCockpitCombat();
 }
 const easeJump = t => t*t*(3-2*t);
 function jumpCockpitPhase(phase){
@@ -7299,7 +7302,13 @@ function renderChart() {
         (offer ? rescueDecision(offer) : '') + '</article>';
   })();
   let combat = '';
-  if (surveyed && star.encounter) {
+  if (atTarget && state.battle?.fauna === 'maw') {
+    const battle = state.battle, hullMax = F.modules.stats(state).hull;
+    combat = '<div class="combat"><h3>The World-Maw</h3><p class="detail-note">A living planetoid · weak to Kinetic · its rear plating is thinnest</p>' +
+      '<div class="battle-meter"><label>Hull <strong>' + battle.hull + '/' + hullMax + '</strong><progress max="' + hullMax + '" value="' + battle.hull +
+      '"></progress></label></div><p class="detail-note">Stay out of its gullet and burn hard if it pulls. Jump out if it gets hold of you.</p><div class="actions">' +
+      button('Launch into combat', 'combat-open', star.id, '', 'class="primary"') + button('Disengage', 'retreat', '') + '</div></div>';
+  } else if (surveyed && star.encounter) {
     const cleared = (state.victories || []).includes(star.id);
     if (cleared) combat = '<div class="combat"><strong>Patrol cleared</strong></div>';
     else {
