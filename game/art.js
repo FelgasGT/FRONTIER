@@ -3900,7 +3900,7 @@ function paintOrbitalComet(ctx,x,y,r,id,angle,activity){
     {
       g.globalCompositeOperation='lighter';
       // A straight ion tail and a softer, swept-back fan of dust.
-      for(const [length,bend,spread,color] of [[295,46,52,'#ffd7a3'],[400,0,15,'#84cbff']]){
+      for(const [length,bend,spread,color] of [[295,-46,52,'#ffd7a3'],[400,0,15,'#84cbff']]){
         const fade=g.createLinearGradient(0,0,length,0);
         fade.addColorStop(0,color+'24');fade.addColorStop(.38,color+'0b');fade.addColorStop(1,color+'00');
         g.strokeStyle=fade;
@@ -3952,7 +3952,7 @@ function paintComet(ctx,x,y,r,comet,id,angle,time,activity=comet.active?1:0) {
     if(detailed){
       ctx.save();
       ctx.globalCompositeOperation='lighter';
-      for(const [length,width,color,bend] of [[8,1.5,'#ffcc91',.87],[11,.53,'#79bbff',0]]){
+      for(const [length,width,color,bend] of [[8,1.5,'#ffcc91',-.87],[11,.53,'#79bbff',0]]){
         const gradient=ctx.createLinearGradient(0,0,r*length,0);
         gradient.addColorStop(0,color+'2a');gradient.addColorStop(.23,color+'18');gradient.addColorStop(1,color+'00');
         ctx.strokeStyle=gradient;

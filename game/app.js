@@ -12,6 +12,8 @@ let mirrorArrival=null;
 let orbitalFocus = null;
 let orbitalPhoto = null;
 let orbitalMenu=null,planetListObserver=null;
+let showOrbitLines=false;
+try { showOrbitLines=localStorage.getItem('frontier.orbit-lines')==='1'; } catch {}
 let cockpitStarIndex=0;
 let scoopCamera=false;
 let scoopDescent=null;
@@ -2703,6 +2705,7 @@ function orbitalMenusMarkup(star,sites,signals,hasFaint){
   const panel=(kind,title,contents)=>'<aside class="orbit-planet-list" id="orbital-menu-'+kind+'" aria-label="'+title+
     '"'+(orbitalMenu?.system===star.id&&orbitalMenu.kind===kind?'':' hidden')+'><header><h3>'+title+
     '</h3><button type="button" data-orbital-menu-close="'+kind+'" aria-label="Close '+title+'">×</button></header>'+
+    (kind==='orbit'?'<label style="display:flex;align-items:center;gap:.45rem;padding:.35rem .65rem;font-size:.8rem;cursor:pointer"><input type="checkbox" style="width:auto;margin:0;accent-color:var(--pan-ink)" data-orbit-lines'+(showOrbitLines?' checked':'')+'>Show orbit lines</label>':'')+
     (contents?'<ol>'+contents+'</ol>':'<p class="orbit-menu-empty">'+(kind==='ports'?'No known stations or settlements.':'No known planets, events or settlements.')+'</p>')+'</aside>';
   const siteRows=sites.map((site,index)=>{
     const label=site.orbit?(site.orbit==='primary'?'Primary star orbit':site.orbit+' orbit'):(site.body??F.siteDefinitions[site.subtype][0]);
@@ -3485,6 +3488,7 @@ function cometTrack(comet,id){
       activity:Math.max(0,(heat-.13)/.87)};
   };
   // Allow the nucleus to clear the stellar limb even on compact system maps.
+  position.period=period;
   position.distanceRatio=(1+eccentricity)/(1-eccentricity);
   return position;
 }
@@ -3510,7 +3514,7 @@ function paintFocusedMoons(art,star,planet,x,y,r,outer,time,bind,hits,farthest){
     return {moon,index,orbit,radius,dy,x:x+dx*cos-dy*sin,y:y+dx*sin+dy*cos};
   });
   const canvas=ctx.canvas,scale=canvas.width/width;
-  if(!photo){
+  if(showOrbitLines&&!photo){
     ctx.strokeStyle='#7d9bb340';
     ctx.lineWidth=.85;
     for(const {orbit} of moons){
@@ -3732,6 +3736,27 @@ function systemArt(star, surveyed) {
     paintFocusedOrbitalObject(art,star,focused);
     return;
   }
+  // Unscanned records have no planet list until the preview is generated.
+  const camera=surveyed&&!approach?orbitalCameraFor(star.id):{scale:1,x:0,y:0};
+  const x=width/2+camera.x*width,y=height*.44+camera.y*height;
+  const local = star.id===state.location;
+  const classified=classifiedAt(star.id);
+  const size = approach
+    ? orbitalJumpScale(approach)
+    : surveyed||local||photo?1:jumpPreviewScale(F.navigationDistance(F.originFor(state),star),classified);
+  if (!surveyed && !approach && !local && !classified) {
+    ctx.strokeStyle = '#a6b7ed88';
+    ctx.setLineDash([3, 6]);
+    ctx.beginPath(); ctx.arc(x, y, 28, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = '#a6b7ed';
+    ctx.font = '22px system-ui'; ctx.textAlign = 'center'; ctx.fillText('?', x, y + 8);
+    return;
+  }
+  if (!surveyed) {
+    const preview=approach?.system??tuning?.previewSystem??worldStore.surveyed(state.seed,star);
+    if(tuning)tuning.previewSystem=preview;
+    star=withRareStellarDisk(preview);
+  }
   const stations=objects?.bodies.filter(object=>object.site)??[];
   const comet=surveyed?FrontierComet(F,state.seed,star):null;
   const track=comet&&cometTrack(comet,star.id);
@@ -3756,26 +3781,6 @@ function systemArt(star, surveyed) {
     const target=candidates.filter(hit=>hit.distance<=hit.radius).sort((a,b)=>a.distance-b.distance)[0];
     if(target)selectOrbitalObject(star,target.key);
   }:null;
-  const camera=surveyed&&!approach?orbitalCameraFor(star.id):{scale:1,x:0,y:0};
-  const x=width/2+camera.x*width,y=height*.44+camera.y*height;
-  const local = star.id===state.location;
-  const classified=classifiedAt(star.id);
-  const size = approach
-    ? orbitalJumpScale(approach)
-    : surveyed||local||photo?1:jumpPreviewScale(F.navigationDistance(F.originFor(state),star),classified);
-  if (!surveyed && !approach && !local && !classified) {
-    ctx.strokeStyle = '#a6b7ed88';
-    ctx.setLineDash([3, 6]);
-    ctx.beginPath(); ctx.arc(x, y, 28, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = '#a6b7ed';
-    ctx.font = '22px system-ui'; ctx.textAlign = 'center'; ctx.fillText('?', x, y + 8);
-    return;
-  }
-  if (!surveyed) {
-    const preview=approach?.system??tuning?.previewSystem??worldStore.surveyed(state.seed,star);
-    if(tuning)tuning.previewSystem=preview;
-    star=withRareStellarDisk(preview);
-  }
   const color = F.classes[star.type];
   const solarDiameters=(star.diameterKm??1391410)/1391410;
   const diskRadius=star.diskRadiusAu?156:0;
@@ -3858,11 +3863,21 @@ function systemArt(star, surveyed) {
   const updateOrbitLabels=orbitalLabelTracker(art,hits,movingTargets,movesWithOrbit);
   const hasDyson=objects?.bodies.some(body=>body.key==='oddity-dyson')??false;
   const guideArcs=foreground=>{
-    if(diskRadius||photo||!bodies.length)return null;
+    if(!showOrbitLines||photo||(!bodies.length&&!track))return null;
     const arcs=new Path2D();
     for(const {orbit} of bodies){
       arcs.moveTo(foreground?orbit:-orbit,0);
       arcs.ellipse(0,0,orbit,orbit*.31,0,foreground?0:Math.PI,foreground?Math.PI:Math.PI*2);
+    }
+    if(track){
+      let drawing=false;
+      for(let i=0;i<=360;i++){
+        const point=track(i*track.period/360);
+        if((point.y>=0)!==foreground){drawing=false;continue;}
+        if(drawing)arcs.lineTo(point.x*aphelion,point.y*aphelion);
+        else arcs.moveTo(point.x*aphelion,point.y*aphelion);
+        drawing=true;
+      }
     }
     return arcs;
   };
@@ -3878,7 +3893,7 @@ function systemArt(star, surveyed) {
     const arcs=foreground?nearGuides:farGuides;
     if(arcs&&(foreground||!movingOrbits||guidesOnly||pairLens)){
       const width=Math.min(1,1/orbitalScale);
-      const guide='#8297c72c';
+      const guide='#8297c746';
       ctx.strokeStyle=guide;
       // Preserve the faint guides in space, increase contrast only on the luminous surface.
       if(foreground&&!compactMode&&star.type!=='Rogue system'){
@@ -3899,16 +3914,30 @@ function systemArt(star, surveyed) {
     const scan=!surveyed&&puzzle?.mode==='scan'&&puzzle.system===star.id?puzzle:null;
     const bodyReveal=surveyed?1:scan?.bodyReveal??0;
     const bodyReveals=scan?.bodyReveals;
-    if (!bodyReveals && bodyReveal < 1) ctx.filter = 'grayscale(' + (1 - bodyReveal) + ') brightness(' + (.115 + .885 * bodyReveal) + ')';
     for (const {planet,surface,index,px,py,radius} of bodies) {
       if ((py>=0)!==foreground) continue;
-      if (bodyReveals) {
-        const r = Math.max(bodyReveal, bodyReveals[index] ?? 0);
-        ctx.filter = r < 1 ? 'grayscale(' + (1 - r) + ') brightness(' + (.115 + .885 * r) + ')' : 'none';
+      const reveal=Math.max(bodyReveal,bodyReveals?.[index]??0);
+      // Crossfade a softly lit silhouette without filtering every draw on the system canvas.
+      if(reveal<1){
+        ctx.save();
+        const fragments=planet.type==='Debris field'||planet.type==='Asteroid / Proto-belt';
+        if(!fragments){
+          const alpha=ctx.globalAlpha;
+          ctx.globalAlpha*=1-reveal;
+          disc(ctx,px,py,radius,'#101623');
+          ctx.beginPath();ctx.arc(px,py,radius,0,Math.PI*2);
+          ctx.lineWidth=Math.min(radius*.35,1/orbitalScale);
+          ctx.strokeStyle='#9fb7dba6';ctx.stroke();
+          ctx.globalAlpha=alpha;
+        }
+        ctx.globalAlpha*=fragments ? .45+.55*reveal : reveal;
       }
-      paintBody(ctx,px,py,radius,planet.type,planet.name,planet.rings);
-      if(typeof paintColonyOrbitalOverlay==='function')paintColonyOrbitalOverlay(ctx,star.id,planet.name,px,py,radius);
-      if(surface?.settlements)paintSettlements(ctx,surface,px,py,radius);
+      if(ctx.globalAlpha>0){
+        paintBody(ctx,px,py,radius,planet.type,planet.name,planet.rings);
+        if(typeof paintColonyOrbitalOverlay==='function')paintColonyOrbitalOverlay(ctx,star.id,planet.name,px,py,radius);
+        if(surface?.settlements)paintSettlements(ctx,surface,px,py,radius);
+      }
+      if(reveal<1)ctx.restore();
       mark('body-'+index,px,py,radius);
       const moons=planet.moons??[];
       moons.forEach((moon,i)=>{
@@ -7323,6 +7352,12 @@ function renderChart() {
   syncCockpitMap();
   renderMap();
   $('inspect').onclick=event=>{
+    if(event.target.matches('[data-orbit-lines]')){
+      showOrbitLines=event.target.checked;
+      try { localStorage.setItem('frontier.orbit-lines',showOrbitLines?'1':'0'); } catch {}
+      systemArt(star,surveyed);
+      return;
+    }
     const camera=event.target.closest('[data-scoop-camera]');
     if(camera&&(scoopScene(star.id)||state.scoop?.location===star.id)){
       scoopCamera=camera.dataset.scoopCamera==='on';
