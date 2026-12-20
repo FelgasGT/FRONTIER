@@ -1235,7 +1235,7 @@ const ShipCombat = (() => {
       armor: maw ? { front: shell(260, .5), right: shell(180, .7), left: shell(180, .7), rear: shell(70, 1) }
         : Object.fromEntries(FACINGS.map(f => [f, shell(def.chitin, 1)])),
       shield: null, weapons: [], cap: { max: 1, hp: 1, regen: 0, flash: 0 }, ammo: {}, ammoMax: {},
-      biteCd: rand(0, 1), swarmAngle: rand(-1, 1), latched: null, lashCd: 0, gulp: 0, intro: maw
+      biteCd: rand(0, 1), swarmAngle: rand(-1, 1), latched: null, lashCd: 0, gulp: 0, mawPhase: rand(0, TAU), mawJaw: .42, mawBend: 0, intro: maw
         ? 'A rogue planetoid is moving. It is the World-Maw. Stay out of its gullet and burn hard if it pulls.'
         : count > 1 ? 'Ferrite Gnawers: ' + count + ' of them. They latch on and chew. Raise shields to throw them off.' : 'Ferrite Gnawer.' };
   }
@@ -5068,7 +5068,7 @@ const ShipCombat = (() => {
       w: c.weapons.map(w => [r3(w.angle), r1(w.flash), w.beam ? [r1(w.beam.x0), r1(w.beam.y0), r1(w.beam.x1), r1(w.beam.y1), w.beam.hit ? 1 : 0] : 0, r1(Math.max(0, w.cooldown)), w.starved ? 1 : 0, w.dry ? 1 : 0]) };
     if (c.shield) rec.sh = [r1(c.shield.hp), c.shield.up ? 1 : 0, r3(c.shield.dir), r1(c.shield.flash), r1(c.shield.overload), c.shield.charging ? 1 : 0];
     if (c.side === 'player') Object.assign(rec, { p: 1, name: c.name, lo: c.lo, cap: r1(c.cap.hp), am: c.ammo, sc: [c.score?.kills || 0, c.score?.deaths || 0] });
-    else Object.assign(rec, { k: c.kind, c: c.cls || c.fauna, lat: c.latched ? 1 : 0, su: c.sucking ? 1 : 0 });
+    else Object.assign(rec, { k: c.kind, c: c.cls || c.fauna, lat: c.latched ? 1 : 0, su: c.sucking ? 1 : 0, ...(c.gulp > 0 ? { gu: r1(c.gulp) } : {}) });
     return rec;
   }
   function hostMessage(m) {
@@ -5452,7 +5452,7 @@ const ShipCombat = (() => {
       w.beam = wr[2] ? { x0: wr[2][0], y0: wr[2][1], x1: wr[2][2], y1: wr[2][3], hit: Boolean(wr[2][4]) } : null;
     });
     if (rec.p) { if (!own || gunner) c.cap.hp = rec.cap; if (rec.am) c.ammo = rec.am; c.score = { kills: rec.sc?.[0] || 0, deaths: rec.sc?.[1] || 0 }; c.name = rec.name || c.name; }
-    else { c.latched = rec.lat ? c.latched || {} : null; c.sucking = Boolean(rec.su); }
+    else { c.latched = rec.lat ? c.latched || {} : null; c.sucking = Boolean(rec.su); c.gulp = rec.gu || 0; }
   }
 
   // ---------- Endings ----------
@@ -6419,6 +6419,152 @@ const ShipCombat = (() => {
     ctx.setLineDash([24, 18]); ctx.lineWidth = 3;
     ctx.beginPath(); ctx.arc(0, 0, 2600, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
   }
+  // The World-Maw's sprite is split once into hinged left/right mandibles, an expandable furnace gullet, and an
+  // armored body/tail so the creature can undulate smoothly through space and open or clamp its jaws cleanly.
+  let mawRig = null;
+  function smoothstep(e0, e1, x) { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); }
+  function mawArt(img) {
+    if (mawRig && mawRig.src === img) return mawRig;
+    const W = 512, H = 768;
+    const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
+    const srcC = mk(), sctx = srcC.getContext('2d');
+    sctx.drawImage(img, 0, 0, W, H);
+    const sd = sctx.getImageData(0, 0, W, H).data;
+    const gulC = mk(), jLC = mk(), jRC = mk(), bodC = mk();
+    const gId = gulC.getContext('2d').createImageData(W, H), lId = jLC.getContext('2d').createImageData(W, H),
+      rId = jRC.getContext('2d').createImageData(W, H), bId = bodC.getContext('2d').createImageData(W, H);
+    const gd = gId.data, ld = lId.data, rd = rId.data, bd = bId.data;
+    for (let y = 0; y < H; y++) {
+      const yf = (y + .5) / H;
+      for (let x = 0; x < W; x++) {
+        const i = (y * W + x) * 4, a = sd[i + 3];
+        if (!a) continue;
+        const xf = (x + .5) / W;
+        const r = sd[i], g0 = sd[i + 1], b = sd[i + 2];
+        const yCollar = .246 + .028 * Math.exp(-(((xf - .5) / .115) ** 2));
+        const gx = (xf - .5) / .098, gy = (yf - .224) / .070, gr = Math.hypot(gx, gy);
+        const mGul = (1 - smoothstep(.78, 1.08, gr)) * smoothstep(.138, .162, yf) * (1 - smoothstep(.268, .292, yf));
+        if (mGul > .005) { gd[i] = r; gd[i + 1] = g0; gd[i + 2] = b; gd[i + 3] = Math.round(a * mGul); }
+        if (yf < .282) {
+          const jgx = (xf - .5) / .088, jgy = (yf - .228) / .068, jgr = Math.hypot(jgx, jgy);
+          const notGul = yf < .148 ? 1 : smoothstep(.84, 1.12, jgr);
+          const botFade = 1 - smoothstep(.246, .276, yf);
+          const mL = (1 - smoothstep(.494, .504, xf)) * notGul * botFade;
+          const mR = smoothstep(.496, .506, xf) * notGul * botFade;
+          if (mL > .005) { ld[i] = r; ld[i + 1] = g0; ld[i + 2] = b; ld[i + 3] = Math.round(a * mL); }
+          if (mR > .005) { rd[i] = r; rd[i + 1] = g0; rd[i + 2] = b; rd[i + 3] = Math.round(a * mR); }
+        }
+        const mBod = smoothstep(yCollar - .008, yCollar + .008, yf);
+        if (mBod > .005) { bd[i] = r; bd[i + 1] = g0; bd[i + 2] = b; bd[i + 3] = Math.round(a * mBod); }
+      }
+    }
+    gulC.getContext('2d').putImageData(gId, 0, 0);
+    jLC.getContext('2d').putImageData(lId, 0, 0);
+    jRC.getContext('2d').putImageData(rId, 0, 0);
+    bodC.getContext('2d').putImageData(bId, 0, 0);
+    return mawRig = { src: img, w: W, h: H, gullet: gulC, jawL: jLC, jawR: jRC, body: bodC };
+  }
+  function stepMawAnim(c) {
+    if (c.mawPhase == null) c.mawPhase = rand(0, TAU);
+    if (c.mawJaw == null) c.mawJaw = .42;
+    if (c.mawBend == null) c.mawBend = 0;
+    const dt = c._mawT == null ? 0 : clamp(g.t - c._mawT, 0, .1);
+    c._mawT = g.t;
+    const da = c._mawA == null ? 0 : wrap(c.a - c._mawA);
+    c._mawA = c.a;
+    if (dt <= 0) return;
+    const spd = Math.hypot(c.vx, c.vy) / (c.top || 135);
+    c.mawPhase = (c.mawPhase + dt * (1.55 + spd * 1.35 + (c.sucking ? .55 : 0))) % (TAU * 100);
+    const turnWant = clamp(-(da / dt) / (c.turn || .32), -1, 1);
+    c.mawBend += (turnWant - c.mawBend) * (1 - Math.exp(-3.2 * dt));
+    let wantJaw;
+    if (c.gulp > 1.15) wantJaw = .02;
+    else if (c.gulp > 0) wantJaw = .06 + (1 - c.gulp / 1.15) * .36;
+    else if (c.sucking) wantJaw = .88 + .12 * Math.sin(g.t * 5.2);
+    else wantJaw = .36 + .26 * Math.sin(c.mawPhase * .62) + .07 * Math.sin(c.mawPhase * 1.35);
+    const rate = c.gulp > 1.15 ? 14 : c.sucking ? 4.5 : 2.6;
+    c.mawJaw += (wantJaw - c.mawJaw) * (1 - Math.exp(-rate * dt));
+  }
+  function renderMawLayers(ctx, art, L, w, jaw, phase, bend, lowFx) {
+    const W = art.w, H = art.h, sy0 = .238, bodySpan = 1 - sy0;
+    const spineX = s => Math.sin(phase + .45 - s * 3.75) * w * (.016 + .115 * s * s) + bend * w * .20 * s * s;
+    const hx0 = spineX(0);
+    const headTilt = clamp(-(spineX(.06) - hx0) / (.06 * bodySpan * L), -.22, .22) * .85;
+    const neckY = (sy0 - .5) * L;
+    ctx.save();
+    ctx.translate(hx0, neckY);
+    ctx.rotate(headTilt);
+    ctx.translate(0, -neckY);
+    const gyC = (.226 - .5) * L, gsx = .84 + .24 * jaw, gsy = .95 + .08 * jaw;
+    if (jaw > .28) {
+      const thR = w * (.074 + .020 * jaw);
+      const thG = ctx.createRadialGradient(0, gyC + L * .012, thR * .1, 0, gyC, thR * 1.15);
+      thG.addColorStop(0, 'rgba(72,22,78,' + clamp((jaw - .25) * 1.1, 0, .92) + ')');
+      thG.addColorStop(.65, 'rgba(30,10,36,' + clamp((jaw - .25) * .95, 0, .88) + ')');
+      thG.addColorStop(1, 'rgba(18,8,22,0)');
+      ctx.fillStyle = thG;
+      ctx.beginPath();
+      ctx.ellipse(0, gyC, thR * 1.12, L * (.058 + .014 * jaw), 0, 0, TAU);
+      ctx.fill();
+    }
+    ctx.save();
+    ctx.translate(0, gyC);
+    ctx.scale(gsx, gsy);
+    ctx.drawImage(art.gullet, -w / 2, -L / 2 - gyC, w, L);
+    ctx.restore();
+    const jawAng = (jaw - .42) * .48, hxL = -.112 * w, hxR = .112 * w, hy = (.256 - .5) * L;
+    ctx.save();
+    ctx.translate(hxL, hy); ctx.rotate(-jawAng);
+    ctx.drawImage(art.jawL, -w / 2 - hxL, -L / 2 - hy, w, L);
+    ctx.restore();
+    ctx.save();
+    ctx.translate(hxR, hy); ctx.rotate(jawAng);
+    ctx.drawImage(art.jawR, -w / 2 - hxR, -L / 2 - hy, w, L);
+    ctx.restore();
+    ctx.restore();
+    const n = lowFx ? 18 : 32;
+    for (let i = 0; i < n; i++) {
+      const s0 = i / n, sm = (i + .5) / n;
+      const ySrc = (sy0 + s0 * bodySpan) * H, hSrc = (bodySpan / n) * H;
+      const yDst = (sy0 + s0 * bodySpan - .5) * L, hDst = (bodySpan / n) * L;
+      const ox = spineX(sm);
+      const slope = (spineX(Math.min(1, sm + .04)) - spineX(Math.max(0, sm - .04))) / (.08 * bodySpan * L);
+      const ang = clamp(-slope, -.35, .35) * .52;
+      const bw = w * (1 + .014 * Math.sin(phase * .65 - sm * 1.4) * (1 - sm * .6));
+      ctx.save();
+      ctx.translate(ox, yDst + hDst / 2);
+      ctx.rotate(ang);
+      ctx.drawImage(art.body, 0, ySrc, W, Math.min(H - ySrc, hSrc + 1.5), -bw / 2, -hDst / 2 - .9, bw, hDst + 2.2);
+      ctx.restore();
+    }
+    return { hx0, headTilt, neckY };
+  }
+  function drawMaw(ctx, c, w) {
+    stepMawAnim(c);
+    const art = mawArt(c.img), jaw = clamp(c.mawJaw ?? .42, 0, 1), phase = c.mawPhase || 0, bend = c.mawBend || 0;
+    const head = renderMawLayers(ctx, art, c.L, w, jaw, phase, bend, g.lowFx);
+    if (c.hitFlash > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = c.hitFlash * .55;
+      renderMawLayers(ctx, art, c.L, w, jaw, phase, bend, g.lowFx);
+      ctx.restore();
+    }
+    const k = (.14 + .52 * jaw + (c.sucking ? .24 : 0)) + .10 * Math.sin(g.t * (c.sucking ? 6.5 : 3.5));
+    const r = c.L * (.08 + .065 * jaw);
+    ctx.save();
+    ctx.translate(head.hx0, head.neckY);
+    ctx.rotate(head.headTilt);
+    ctx.translate(0, -head.neckY);
+    const glow = ctx.createRadialGradient(0, -c.L * .265, 0, 0, -c.L * .265, r);
+    glow.addColorStop(0, 'rgba(255,175,120,' + clamp(k, 0, .95) + ')');
+    glow.addColorStop(.5, 'rgba(200,110,255,' + clamp(k * .6, 0, .8) + ')');
+    glow.addColorStop(1, 'rgba(120,60,200,0)');
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = glow;
+    ctx.fillRect(-r, -c.L * .265 - r, r * 2, r * 2);
+    ctx.restore();
+  }
   function drawCraft(ctx, c, landing = false) {
     const w = widthOf(c);
     ctx.save();
@@ -6438,18 +6584,14 @@ const ShipCombat = (() => {
         const col=weapon.mining?1:weapon.tier%2,row=weapon.mining?0:Math.floor(weapon.tier/2);
         ctx.drawImage(atlas,col*cw,row*ch,cw,ch,x-size/2,y-size*.66,size,size);
       }
-      if (ready(c.img)) {
+      if (c.fauna === 'maw' && ready(c.img)) {
+        drawMaw(ctx, c, w);
+      } else if (ready(c.img)) {
         ctx.drawImage(c.img, -w / 2, -c.L / 2, w, c.L);
         // A fresh hull hit flashes the whole ship white-hot for a moment.
         if (c.hitFlash > 0) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = c.hitFlash * .55; ctx.drawImage(c.img, -w / 2, -c.L / 2, w, c.L); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; }
       }
       else { ctx.globalAlpha = .7; ctx.fillStyle = '#5a5f6b'; ctx.beginPath(); ctx.moveTo(0, -c.L * .5); ctx.lineTo(w * .3, c.L * .35); ctx.lineTo(0, c.L * .22); ctx.lineTo(-w * .3, c.L * .35); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1; }
-      // The World-Maw's gullet burns inside its jaws, brightest while it is drawing a ship in.
-      if (c.fauna === 'maw' && ready(c.img)) {
-        const k = (c.sucking ? .55 : .2) + .12 * Math.sin(g.t * 4), glow = ctx.createRadialGradient(0, -c.L * .26, 0, 0, -c.L * .26, c.L * .12);
-        glow.addColorStop(0, 'rgba(255,170,120,' + k + ')'); glow.addColorStop(.5, 'rgba(200,110,255,' + k * .6 + ')'); glow.addColorStop(1, 'rgba(120,60,200,0)');
-        ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = glow; ctx.fillRect(-c.L * .12, -c.L * .38, c.L * .24, c.L * .24); ctx.globalCompositeOperation = 'source-over';
-      }
     } else {
       if (c.input.thrust > 0) { ctx.globalCompositeOperation = 'lighter'; disc(ctx, 0, c.L * .5, w * .16 * rand(.8, 1.1), c.kind === 'Alien' ? '#b6ff7a88' : '#ffb36b88'); ctx.globalCompositeOperation = 'source-over'; }
       ctx.drawImage(c.sprite, -w / 2, -c.L / 2, w, c.L);
