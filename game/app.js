@@ -972,7 +972,10 @@ function combatScene(){
 }
 // The bands of a ring the ship can drop into: one per band, so a two-band ring offers two.
 function ringDropBands(object){
-  if(object.parentKey==='disk')return [{material:'Rocky',label:'Drop down to the asteroid belt'}];
+  // A star's disk is one band: an asteroid belt of rock, or a dusty debris or protoplanetary disk.
+  if(object.parentKey==='disk')return object.material==='Rocky'
+    ?[{material:'Rocky',kind:'broad',label:'Drop down to the asteroid belt'}]
+    :[{material:'Dusty',kind:'debris',label:'Drop down into the '+(object.name.startsWith('Protoplanetary')?'protoplanetary':'debris')+' disk'}];
   const planet=object.planet,kind=planet&&visiblePlanetRings(planet.rings,planet.name,planet.type);
   if(!kind)return [];
   const bands=ringBandLayout(kind,planet.name,planet.type);
@@ -1005,7 +1008,7 @@ function dropToRing(star,object,bandIndex){
   const belt=object.parentKey==='disk',index=belt?null:Number(object.parentKey.split('-')[1]);
   const ringId=star.id+'/'+(belt?'ring-disk':'ring-body-'+index);
   const nest=band.material==='Metallic'&&F.random(ringId+'/'+bandIndex+'/gnawer-nest/'+Math.floor(Date.now()/3600000))<.3;
-  ShipCombat.open({state,scene:combatScene(),mining:{material:band.material,kind:belt?'broad':band.kind,ringId,band:bandIndex,nest,belt,
+  ShipCombat.open({state,scene:combatScene(),mining:{material:band.material,kind:band.kind,ringId,band:bandIndex,nest,belt,
     pirates:ringPirateOdds(star),planetType:object.planet?.type||'Gas giant'},again:true,onEnd:result=>{
     const unloaded=change({type:'ring-mine',...(belt?{target:'belt'}:{index}),band:bandIndex,outcome:result.outcome,hull:result.hull,ammo:result.ammo,
       haul:result.haul,raidKills:result.raidKills,raiders:result.raiders});
@@ -2829,8 +2832,7 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
   if(collection&&(!object||object.material))return collectionView(systemReadout(!object));
   if(object?.material){
     const local=star.id===state.location;
-    const mineableBelt=object.parentKey==='disk'&&star.disk==='asteroid-belt';
-    const extract=(object.planet||mineableBelt)&&local;
+    const extract=(object.planet||object.parentKey==='disk')&&local;
     const scan='<div class="orbital-picture-controls"><button type="button" data-orbital="'+(orbitalFocus.returnKey??object.parentKey)+'">Back</button></div>'+
       '<div class="orbital-object-detail ring-scanner spectrum-drag">'+
       '<div class="ring-scanner-heading"><h3 tabindex="-1">'+object.name+'</h3>'+

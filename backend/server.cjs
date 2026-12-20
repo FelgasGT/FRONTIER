@@ -493,8 +493,9 @@ function ringMining(state,star,command,now){
   return {error:'Survey the system and return to flight before mining a ring.'};
  let id,materials;
  if(command.target==='belt'){
-  if(Rings.withRareStellarDisk(star).disk!=='asteroid-belt')return {error:'This system has no asteroid belt.'};
-  id=star.id+'/ring-disk';materials=['Rocky'];
+  const disk=Rings.withRareStellarDisk(star).disk;
+  if(!disk)return {error:'This system has no disk to mine.'};
+  id=star.id+'/ring-disk';materials=[disk==='asteroid-belt'?'Rocky':'Dusty'];
  }else{
   const index=Number(command.index);
   if(!Number.isInteger(index)||index<0||index>=star.planets.length)return {error:'Select a planetary ring.'};
