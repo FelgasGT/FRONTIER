@@ -104,8 +104,22 @@ function ambushSpoils(next,ambush){
    title:variant.title,description:'With the ambush broken, your crew went over the site. '+variant.describe(signal.site),...rewards}};
 }
 // Cockpit combat runs in the client; the server applies its single outcome.
-// The World-Maw hunts rogue systems: a living planetoid that rises on a ship's arrival until someone kills it there.
-const WORLD_MAW={chance:60,hp:1100,reward:[26,18,9],bounty:[650,1300]};
+// The World-Maw lairs in rogue systems. A surveyed rogue system shows an odd biological reading; investigating it
+// wakes the Maw. It stays there for that pilot until they kill it.
+const WORLD_MAW={hp:1100,reward:[26,18,9],bounty:[650,1300]};
+function mawInvestigate(state){
+ const record=F.recordAt(state.seed,state.location);
+ if(record?.type!=='Rogue system')return {error:'Nothing out here reads as alive.'};
+ if(!F.surveys(state).includes(state.location))return {error:'Survey this system first.'};
+ if(state.battle||state.scoop||state.interstice||F.logistics.docked(state))return {error:'Return to flight before investigating.'};
+ if((state.mawSlain||[]).includes(state.location))return {error:'The reading has gone quiet.'};
+ const next=structuredClone(state);
+ F.logistics.init(next);F.logistics.advance(next,Date.now());F.modules.sync(next);
+ next.battle={enemy:'Fauna',fauna:'maw',hp:WORLD_MAW.hp,hull:next.hullHP,shield:F.modules.stats(next).shield,turn:1,focused:false};
+ const text='The reading at '+record.name+' was alive. The World-Maw uncoils out of the dark.';
+ next.log=[{kind:'combat',text},...(next.log||[])].slice(0,60);
+ return {state:next,message:text};
+}
 function combatResolve(state,command){
  if(!state.battle)return {error:'No active engagement.'};
  const outcome=command.outcome;
@@ -972,7 +986,7 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
   if(planet&&F.surveys(s).includes(star.id))s.ruinMission={system:star.id,planet:planet.name,logged:false};
  }
  result=surveyRuin(s,star);
- }else if(data.command.type.startsWith('port-')&&data.command.type!=='port-service'){result=await portCommand(c,p,s,data.command);}else if(data.command.type==='port-service'){result={error:'Contact the port and dock before requesting service.'};}else if(data.command.type==='name-home-system'){result=await nameHomeSystem(c,p,s,data.command);}else if(data.command.type==='bookmark-name'){result=nameBookmark(s,data.command);}else if(data.command.type==='sample-comet'){result=sampleComet(s,data.command);}else if(data.command.type==='squad-hull'){result=Party.hull(s,data.command);}else if(data.command.type==='combat-resolve'){result=combatResolve(s,data.command);if(!result.error&&s.battle?.raid){result.state.victories=s.victories;if(data.command.outcome==='victory'&&await clanRaidKill(c,user,s.battle.raid,Career.has(s,'raid-veteran')))result.message='Raider down. The clan defense counts your kill. '+result.message;}}else if(data.command.type.startsWith('clan-')){result=await clanCommand(c,p,s,user,data.command);}else if(data.command.type.startsWith('crew-')){result=await crewCommand(c,p,s,user,data.command);}else if(data.command.type==='base-found'&&!s.home){
+ }else if(data.command.type.startsWith('port-')&&data.command.type!=='port-service'){result=await portCommand(c,p,s,data.command);}else if(data.command.type==='port-service'){result={error:'Contact the port and dock before requesting service.'};}else if(data.command.type==='name-home-system'){result=await nameHomeSystem(c,p,s,data.command);}else if(data.command.type==='bookmark-name'){result=nameBookmark(s,data.command);}else if(data.command.type==='sample-comet'){result=sampleComet(s,data.command);}else if(data.command.type==='maw-investigate'){result=mawInvestigate(s);}else if(data.command.type==='squad-hull'){result=Party.hull(s,data.command);}else if(data.command.type==='combat-resolve'){result=combatResolve(s,data.command);if(!result.error&&s.battle?.raid){result.state.victories=s.victories;if(data.command.outcome==='victory'&&await clanRaidKill(c,user,s.battle.raid,Career.has(s,'raid-veteran')))result.message='Raider down. The clan defense counts your kill. '+result.message;}}else if(data.command.type.startsWith('clan-')){result=await clanCommand(c,p,s,user,data.command);}else if(data.command.type.startsWith('crew-')){result=await crewCommand(c,p,s,user,data.command);}else if(data.command.type==='base-found'&&!s.home){
  const claimErr=await foundingCheck(c,p,s);
  if(claimErr)result={error:claimErr};
  else{
@@ -1012,12 +1026,6 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
    next.mirrorMission??={system:next.location,stage:0,seenAt};
    next.log=[{kind:'discovery',text:'Mirror-Flare sighting at '+destination.name+'. Investigation logged.'},...next.log].slice(0,60);
    result.message='Mirror-Flare sighting · Investigation added to Missions.';
-  }else if(destination?.type==='Rogue system'&&!next.battle&&!(next.mawSlain||[]).includes(destination.id)&&crypto.randomInt(100)<WORLD_MAW.chance){
-   if(next.home)next.home.docked=false;
-   next.battle={enemy:'Fauna',fauna:'maw',hp:WORLD_MAW.hp,hull:next.hullHP,shield:F.modules.stats(next).shield,turn:1,focused:false};
-   const text='The World-Maw rises out of the dark at '+destination.name+'. Fight it or burn clear.';
-   next.log=[{kind:'combat',text},...(next.log||[])].slice(0,60);
-   result.message=text;
   }
  }if(data.command.type==='bookmark-remove')delete next.bookmarkNames?.[data.command.target];Career.award(s,next,data.command,Ports.wallet);Crew.award(s,next);await Party.after(c,WORLD,ctx,s,next,data.command,PartyHelp);validateSave(next);if(data.command.type==='mine')await c.query('INSERT INTO world_salvage(world_id,system_id,mined_at,player_id) VALUES($1,$2,$3,$4) ON CONFLICT(world_id,system_id) DO UPDATE SET mined_at=excluded.mined_at,player_id=excluded.player_id',[WORLD,next.location,Date.now(),p.id]);if(data.command.type==='base-barter'){const ready=next.home?.beaconTrades?.[data.command.target];if(ready)await c.query('INSERT INTO world_market(world_id,offer_id,ready_at) VALUES($1,$2,$3) ON CONFLICT(world_id,offer_id) DO UPDATE SET ready_at=excluded.ready_at',[WORLD,data.command.target,ready]);}await system(c,p,next.location,s.location!==next.location);if(result.scanned)await system(c,p,result.scanned.id);await persist(c,p,next,data.command.type,before);p.started=true;await c.query('UPDATE players SET started=true WHERE id=$1',[p.id]);const response={...await payload(c,p,await hydrate(c,p),user),message:result.message,scanned:result.scanned,...(result.encounter?{encounter:result.encounter}:{}),...(result.eventOutcome?{eventOutcome:result.eventOutcome}:{})};await c.query('INSERT INTO commands(player_id,request_id,command,response) VALUES($1,$2,$3,$4)',[p.id,data.requestId,data.command,response]);return Party.dress(c,WORLD,ctx,response);}));}
  throw error(404,'Not found');

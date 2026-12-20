@@ -956,9 +956,7 @@ async function change(command,retryConflict=true,stopJob=null) {
   if (command.type === 'clan-base-found'){discoveryCredits.delete(state.location);view='homebase';baseView='clan';}
   saveFlight();
   render();
-  if ((command.type === 'engage' || command.type === 'clan-base-sortie' || command.type === 'investigate') && state.battle) openCockpitCombat();
-  // The World-Maw strikes on arrival; after a jump the fight opens once the ship has dropped out of transit.
-  if (isJump && state.battle?.fauna && !flight) openCockpitCombat();
+  if ((command.type === 'engage' || command.type === 'clan-base-sortie' || command.type === 'investigate' || command.type === 'maw-investigate') && state.battle) openCockpitCombat();
   return true;
 }
 // The fight's backdrop is the object where it started: the system's star (or black hole) at the ship's location.
@@ -1571,7 +1569,6 @@ function finishJumpCamera(){
   $('jump-art').hidden=true;
   $('chart').classList.remove('jump-orbital-preview');
   if(view==='chart')renderChart();
-  if(state.battle?.fauna&&!ShipCombat.active)openCockpitCombat();
 }
 const easeJump = t => t*t*(3-2*t);
 function jumpCockpitPhase(phase){
@@ -7308,6 +7305,11 @@ function renderChart() {
       '<div class="battle-meter"><label>Hull <strong>' + battle.hull + '/' + hullMax + '</strong><progress max="' + hullMax + '" value="' + battle.hull +
       '"></progress></label></div><p class="detail-note">Stay out of its gullet and burn hard if it pulls. Jump out if it gets hold of you.</p><div class="actions">' +
       button('Launch into combat', 'combat-open', star.id, '', 'class="primary"') + button('Disengage', 'retreat', '') + '</div></div>';
+  } else if (atTarget && surveyed && star.type === 'Rogue system' && !state.battle && !(state.mawSlain || []).includes(star.id)) {
+    // The World-Maw's lair: an odd biological reading out past the free-floating world. Checking it out wakes the Maw.
+    combat = '<article class="contact-card"><figure class="contact-figure"><img class="contact-photo maw-reading" src="fauna-world-maw.webp" alt="Odd biological reading: a vast shape in the dark"><figcaption>Deep dark · ' + portEscape(star.name) + '</figcaption></figure>' +
+      '<div class="signal-row"><div><strong>Odd biological reading</strong><p>Something vast and warm is drifting out past the free-floating world. It reads as alive, and it is slowly turning.</p></div>' +
+      button('Investigate', 'maw-investigate', star.id, state.scoop ? 'Fuel collection in progress.' : '', 'class="primary"') + '</div></article>';
   } else if (surveyed && star.encounter) {
     const cleared = (state.victories || []).includes(star.id);
     if (cleared) combat = '<div class="combat"><strong>Patrol cleared</strong></div>';

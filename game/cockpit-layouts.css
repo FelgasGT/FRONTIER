@@ -1584,3 +1584,8 @@ html[data-cockpit][data-cockpit-layout] .ship-combat .sc-spawn .sc-tally {color:
 .strip-icon {flex:none;width:1.45em;height:1.45em;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;overflow:visible}
 .claude-strip .strip-icon {color:var(--strip);filter:drop-shadow(0 0 3px color-mix(in srgb,var(--strip) 45%,transparent))}
 .pan-wallet .strip-icon {color:var(--pan-accent);filter:drop-shadow(0 0 3px var(--pan-accent-glow))}
+/* The World-Maw's lair reading: its own art, almost lost in the dark, until the pilot investigates. */
+.contact-photo.maw-reading{object-fit:contain;background:radial-gradient(ellipse at 50% 40%,#1a1220 0%,#05040a 70%);filter:brightness(.22) blur(5px) saturate(.35);transform:rotate(-24deg) scale(1.35);animation:maw-reading-drift 9s ease-in-out infinite alternate}
+.contact-figure:has(.maw-reading){background:#05040a;overflow:hidden}
+@keyframes maw-reading-drift{from{transform:rotate(-24deg) scale(1.35) translateY(-3%)}to{transform:rotate(-18deg) scale(1.42) translateY(3%)}}
+@media (prefers-reduced-motion:reduce){.contact-photo.maw-reading{animation:none}}
