@@ -3353,10 +3353,10 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
     const radius=diskRadius*.09;
     if(star.disk==='asteroid-belt')paintCircumstellarBelt(ctx,x,y,diskRadius,diskAngle,star.id);
     const dust=star.disk!=='asteroid-belt'&&!star.jetProtostar
-      ? time=>paintProtoplanetaryDisk(ctx,x,y,diskRadius,diskAngle,star.id,radius,false,time) : null;
+      ? time=>paintProtoplanetaryDisk(ctx,x,y,diskRadius,diskAngle,star.id,radius,false,time,star.type==='Protostar') : null;
     const jets=star.jetProtostar?time=>{
       paintProtostarJets(ctx,x,y,radius,diskAngle,time,1);
-      paintProtoplanetaryDisk(ctx,x,y,diskRadius,diskAngle,star.id,radius,true,time);
+      paintProtoplanetaryDisk(ctx,x,y,diskRadius,diskAngle,star.id,radius,true,time,star.type==='Protostar');
       paintProtostarJets(ctx,x,y,radius,diskAngle,time,-1);
     }:null;
     if(focusedPlasma(art,x,y,radius,star,star.id,animate,null,jets,dust))return;
@@ -4013,7 +4013,7 @@ function systemArt(star, surveyed) {
     marker.style.left=(moving?px:Math.max(16,Math.min(width-16,px)))+'px';
     marker.style.top=(moving?py:Math.max(height*.23,Math.min(height-26,py)))+'px';
   }
-  const paintDust=time=>paintProtoplanetaryDisk(ctx,x,y,diskRadius*orbitalScale,planeAngle,star.id,starRadius*orbitalScale,false,time);
+  const paintDust=time=>paintProtoplanetaryDisk(ctx,x,y,diskRadius*orbitalScale,planeAngle,star.id,starRadius*orbitalScale,false,time,star.type==='Protostar');
   if(diskRadius){
     if(star.disk==='asteroid-belt')paintCircumstellarBelt(ctx,x,y,diskRadius*orbitalScale,planeAngle,star.id);
     else if(dustDisk&&!movingOrbits)paintDust(frameTime);
@@ -4193,7 +4193,7 @@ function systemArt(star, surveyed) {
       if(!star.jetProtostar)return;
       paintProtostarJets(ctx,x,y,radius,planeAngle,time??0,diskRadius?1:0);
       if(diskRadius){
-        paintProtoplanetaryDisk(ctx,x,y,diskRadius*orbitalScale,planeAngle,star.id,radius,true,time);
+        paintProtoplanetaryDisk(ctx,x,y,diskRadius*orbitalScale,planeAngle,star.id,radius,true,time,star.type==='Protostar');
         // Far-side planets orbit inside the disk, not under it: repaint them over the
         // dust, still hidden where the star stands in front of them.
         ctx.save();

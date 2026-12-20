@@ -631,7 +631,50 @@ function sketch(ctx, points, fill, stroke) {
   if (fill) { ctx.fillStyle = fill; ctx.fill(); }
   if (stroke) { ctx.strokeStyle = stroke; ctx.stroke(); }
 }
-function paintProtoplanetaryDisk(ctx,x,y,r,angle,systemId,starRadius,dense=false,time=0) {
+let infallBrush;
+function paintProtostarInfall(ctx,inner,r,id,time){
+  if(r<3)return;
+  if(!infallBrush){
+    infallBrush=document.createElement('canvas');
+    infallBrush.width=infallBrush.height=64;
+    const g=infallBrush.getContext('2d');
+    const falloff=g.createRadialGradient(32,32,0,32,32,32);
+    falloff.addColorStop(0,'#ffeddc');
+    falloff.addColorStop(.18,'#ffc39785');
+    falloff.addColorStop(.54,'#fc86532d');
+    falloff.addColorStop(1,'#ff784600');
+    g.fillStyle=falloff;
+    g.fillRect(0,0,64,64);
+  }
+  ctx.save();
+  ctx.globalCompositeOperation='lighter';
+  const base=ctx.globalAlpha*Math.min(1,(r-3)/10);
+  const phase=F.random(id+'/infall')*Math.PI*2;
+  // Follow the inner dust rim. Density ripples travel down each winding stream.
+  for(let i=0;i<3;i++){
+    const start=phase+i*2.08+.31*Math.sin(i*4.4)+time*.015;
+    const twist=(1.34+.42*Math.cos(i*3.8))*Math.log(inner/r);
+    const fall=Math.log(inner*1.10/(.86*r));
+    const samples=144;
+    for(let j=0;j<=samples;j++){
+      const u=j/samples;
+      const flow=16*u-time*1.35+i*4;
+      const a=start+twist*u*(.7+.3*u)+.026*Math.sin(flow*.56);
+      const d=inner*1.10*Math.exp(-fall*u);
+      const x=d*Math.cos(a),y=d*.31*Math.sin(a)+r*.058*Math.sin(flow*.64)*Math.sin(Math.PI*u);
+      const limb=Math.min(1,Math.max(0,(Math.hypot(x,y)/r-.90)*6));
+      const w=r*(.26-.16*u)*(1+.16*Math.sin(flow));
+      // Compensate for overlapping samples on the foreshortened sides.
+      const turn=twist*(.7+.6*u);
+      const step=d/samples*Math.hypot(fall*Math.cos(a)+turn*Math.sin(a),.31*(fall*Math.sin(a)-turn*Math.cos(a)));
+      ctx.globalAlpha=base*limb*Math.min(1,u*7)*Math.min(.52,step/w)*(.32+.12*Math.sin(flow)+.06*Math.cos(flow*2.47))*(1-i*.15);
+      ctx.drawImage(infallBrush,x-w,y-w,2*w,2*w);
+    }
+  }
+  ctx.restore();
+}
+
+function paintProtoplanetaryDisk(ctx,x,y,r,angle,systemId,starRadius,dense=false,time=0,infall=false) {
   const inner=(starRadius*(dense?.40:1)+r*(dense?.009:.012))/.31;
   ctx.save();
   ctx.translate(x,y);
@@ -646,6 +689,7 @@ function paintProtoplanetaryDisk(ctx,x,y,r,angle,systemId,starRadius,dense=false
     ctx.closePath();
     ctx.clip('evenodd');
   }
+  if(infall)paintProtostarInfall(ctx,inner,starRadius,systemId,time??0);
   ctx.scale(1,.31);
   // Rotate in the disk plane, after setting up the fixed sky projection.
   ctx.rotate((time??0)*.010);
