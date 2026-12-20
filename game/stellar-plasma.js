@@ -102,13 +102,21 @@ vec4 voidStar(vec2 p,float t){
   float fade=1.-smoothstep(1.02,1.60,r);
   return vec4(c*fade,fade*max(1.-smoothstep(-.02,.16,edge),clamp(c.r+.22+n*.44,0.,1.)));
 }
+float dustDensity(vec2 p,float r,float phase){
+  vec2 axis=rot(phase+1.6*log(r))*p/r;
+  float billows=fb(vec3(axis*5.,r*19.+seed));
+  float lanes=fb(vec3(axis*12.,r*69.+seed)+billows*.78);
+  return .56+.62*billows+.31*lanes+.12*sin(144.*r+billows*3.);
+}
 vec4 gasDisk(vec2 p,float t){
   float r=length(p);
   if(r>1.||r<orientation-.04)return vec4(0.);
-  vec2 axis=rot(t*.043+1.6*log(r))*p/r;
-  float billows=fb(vec3(axis*5.,r*19.+seed));
-  float lanes=fb(vec3(axis*12.,r*69.+seed)+billows*.78);
-  float v=.56+.62*billows+.31*lanes+.12*sin(144.*r+billows*3.);
+  // Add up to 50% to the shared rotation. Blend between staggered
+  // flows so the spiral never winds into fine threads on long flights.
+  float rate=.005*(1.-smoothstep(orientation,.93,r));
+  float age=mod(t,120.);
+  float v=dustDensity(p,r,age*rate);
+  if(age>80.) v=mix(v,dustDensity(p,r,(age-120.)*rate),smoothstep(80.,120.,age));
   float haze=smoothstep(orientation-.024,orientation+.04,r)*(1.-smoothstep(.68,1.,r));
   vec3 c=mix(vec3(.13,.047,.046),vec3(.83,.372,.16),smoothstep(.14,1.19,v));
   c+=vec3(.43,.285,.12)*smoothstep(.55,1.22,v)*(1.-r);
@@ -674,7 +682,7 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       image.height=type.startsWith('Jet:')?size/4:size;
       const ctx=image.getContext('2d');
       ctx.globalCompositeOperation='copy';
-      const minimum=image.height!==size?1/32:size<=128?.12:.05;
+      const minimum=kind===17?.20:image.height!==size?1/32:size<=128?.12:.05;
       const rgb=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255);
       sprite={image,ctx,style,base:world?.paint(size),coverage:world?.coverage,tilt:world?.tilt,kind,shedding,rgb,orientation,seed:Frontier.random(id+'/texture')*26,last:-Infinity,minimum,interval:kind===16?0:minimum};
     }

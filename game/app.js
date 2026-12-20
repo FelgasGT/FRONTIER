@@ -3183,13 +3183,14 @@ function wireRingScanner(slider,populations,ringId,stellarDisk,logScan=null) {
   tune(false);
 }
 
-function focusedPlasma(art,x,y,r,body,key,animate,ring=null,extra=null){
+function focusedPlasma(art,x,y,r,body,key,animate,ring=null,extra=null,behind=null){
   const plasma=StellarPlasma.prepare(r,body.type,key,body.shedding??sheddingGiant(body.type,key));
   if(!plasma)return false;
   const {ctx}=art;
   const flares=solarFlares(state.seed,{...body,id:key});
   if(ring)paintRings(ctx,x,y,r,ring,false,key,body.type);
   const draw=time=>{
+    behind?.(time??0);
     if(body.type==='Wolf–Rayet')paintWolfRayetLayers(ctx,x,y,r,stellarSurface(key,body.type),time);
     if(flares.length)paintSolarFlares(ctx,x,y,r,flares,time,F.classes[body.type]);
     plasma(ctx,x,y,time);
@@ -3351,13 +3352,15 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
   if(wideDisk){
     const radius=diskRadius*.09;
     if(star.disk==='asteroid-belt')paintCircumstellarBelt(ctx,x,y,diskRadius,diskAngle,star.id);
-    else if(!star.jetProtostar)paintProtoplanetaryDisk(ctx,x,y,diskRadius,diskAngle,star.id,radius);
+    const dust=star.disk!=='asteroid-belt'&&!star.jetProtostar
+      ? time=>paintProtoplanetaryDisk(ctx,x,y,diskRadius,diskAngle,star.id,radius,false,time) : null;
     const jets=star.jetProtostar?time=>{
       paintProtostarJets(ctx,x,y,radius,diskAngle,time,1);
-      paintProtoplanetaryDisk(ctx,x,y,diskRadius,diskAngle,star.id,radius,true);
+      paintProtoplanetaryDisk(ctx,x,y,diskRadius,diskAngle,star.id,radius,true,time);
       paintProtostarJets(ctx,x,y,radius,diskAngle,time,-1);
     }:null;
-    if(focusedPlasma(art,x,y,radius,star,star.id,animate,null,jets))return;
+    if(focusedPlasma(art,x,y,radius,star,star.id,animate,null,jets,dust))return;
+    dust?.(0);
     const surface=stellarSurface(star.id,star.type);
     paintStellarCorona(ctx,x,y,radius,star.type);
     if(surface)paintStellarStreamers(ctx,x,y,radius,F.classes[star.type],surface);
@@ -3763,7 +3766,8 @@ function systemArt(star, surveyed) {
   const track=comet&&cometTrack(comet,star.id);
   // A zoom frame is already rebuilt each tick. Only steady views need cached layers.
   const orbitMotion=(surveyed||!!approach||star.id===state.location)&&!stellarMotionPreference.matches;
-  const movingOrbits=orbitMotion&&!zooming&&(star.planets.length>0||stations.length>0||!!comet);
+  const dustDisk=star.diskRadiusAu&&star.disk!=='asteroid-belt'&&!star.jetProtostar;
+  const movingOrbits=orbitMotion&&!zooming&&(star.planets.length>0||stations.length>0||!!comet||!!dustDisk);
   const binaryHole=star.type==='Binary black hole';
   const movingTargets=movingOrbits||(binaryHole&&surveyed&&!approach&&!stellarMotionPreference.matches);
   const movesWithOrbit=key=>key==='comet'||(binaryHole&&(key==='primary'||key==='companion-0'))||key?.startsWith('body-')||key?.startsWith('moon-')||key?.startsWith('station-');
@@ -3892,7 +3896,7 @@ function systemArt(star, surveyed) {
     // Cache the far half with the sky. The near half passes over the star
     // but underneath the planets on this side of the orbital plane.
     const arcs=foreground?nearGuides:farGuides;
-    if(arcs&&(foreground||!movingOrbits||guidesOnly||pairLens)){
+    if(arcs&&(foreground||!movingOrbits||guidesOnly||pairLens||dustDisk)){
       const width=Math.min(1,1/orbitalScale);
       const guide='#8297c746';
       ctx.strokeStyle=guide;
@@ -4009,16 +4013,18 @@ function systemArt(star, surveyed) {
     marker.style.left=(moving?px:Math.max(16,Math.min(width-16,px)))+'px';
     marker.style.top=(moving?py:Math.max(height*.23,Math.min(height-26,py)))+'px';
   }
+  const paintDust=time=>paintProtoplanetaryDisk(ctx,x,y,diskRadius*orbitalScale,planeAngle,star.id,starRadius*orbitalScale,false,time);
   if(diskRadius){
     if(star.disk==='asteroid-belt')paintCircumstellarBelt(ctx,x,y,diskRadius*orbitalScale,planeAngle,star.id);
-    else if(!star.jetProtostar)paintProtoplanetaryDisk(ctx,x,y,diskRadius*orbitalScale,planeAngle,star.id,starRadius*orbitalScale);
+    else if(dustDisk&&!movingOrbits)paintDust(frameTime);
     mark('disk',x+diskRadius*orbitalScale*.81,y+diskRadius*orbitalScale*.81*Math.tan(planeAngle),12);
   }
   // Composite moving lensing before orbit guides and bodies on both sides.
-  if(!pairLens)paintOrbitalLayer(false,frameTime,movingOrbits);
+  if(!pairLens&&!(dustDisk&&movingOrbits))paintOrbitalLayer(false,frameTime,movingOrbits);
   const paintOrbitBackground=time=>{
     pairLens?.(time);
     if(!movingOrbits&&!pairLens)return;
+    if(dustDisk&&movingOrbits)paintDust(time);
     positionBodies(time??0);
     paintOrbitalLayer(false,time);
   };
@@ -4187,7 +4193,7 @@ function systemArt(star, surveyed) {
       if(!star.jetProtostar)return;
       paintProtostarJets(ctx,x,y,radius,planeAngle,time??0,diskRadius?1:0);
       if(diskRadius){
-        paintProtoplanetaryDisk(ctx,x,y,diskRadius*orbitalScale,planeAngle,star.id,radius,true);
+        paintProtoplanetaryDisk(ctx,x,y,diskRadius*orbitalScale,planeAngle,star.id,radius,true,time);
         // Far-side planets orbit inside the disk, not under it: repaint them over the
         // dust, still hidden where the star stands in front of them.
         ctx.save();

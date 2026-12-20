@@ -631,7 +631,7 @@ function sketch(ctx, points, fill, stroke) {
   if (fill) { ctx.fillStyle = fill; ctx.fill(); }
   if (stroke) { ctx.strokeStyle = stroke; ctx.stroke(); }
 }
-function paintProtoplanetaryDisk(ctx,x,y,r,angle,systemId,starRadius,dense=false) {
+function paintProtoplanetaryDisk(ctx,x,y,r,angle,systemId,starRadius,dense=false,time=0) {
   const inner=(starRadius*(dense?.40:1)+r*(dense?.009:.012))/.31;
   ctx.save();
   ctx.translate(x,y);
@@ -647,13 +647,15 @@ function paintProtoplanetaryDisk(ctx,x,y,r,angle,systemId,starRadius,dense=false
     ctx.clip('evenodd');
   }
   ctx.scale(1,.31);
+  // Rotate in the disk plane, after setting up the fixed sky projection.
+  ctx.rotate((time??0)*.010);
   // Keep the same full-resolution dust field through the entire jump. Only the
   // destination rectangle scales, even when the star itself is subpixel.
   const texture=StellarPlasma.prepare(192,'Disk dust','disk/'+systemId,dense,'#ffffff',Math.round(inner/r*1e4)/1e4);
   if(texture){
     ctx.imageSmoothingEnabled=true;
     ctx.imageSmoothingQuality='medium';
-    texture(ctx,0,0,0,r/1.77);
+    texture(ctx,0,0,time,r/1.77);
     ctx.restore();
     return;
   }
