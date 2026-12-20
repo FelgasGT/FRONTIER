@@ -45,6 +45,9 @@ ALTER TABLE worlds ADD COLUMN IF NOT EXISTS ammonia_catalog_preserved text[] NOT
 
 ALTER TABLE worlds ADD COLUMN IF NOT EXISTS earthlike_catalog_preserved text[] NOT NULL DEFAULT ARRAY[]::text[];
 
+-- NULL until filled once with the systems a world knew before rogue systems joined generation.
+ALTER TABLE worlds ADD COLUMN IF NOT EXISTS rogue_catalog_preserved text[];
+
 CREATE TABLE IF NOT EXISTS port_markets (
   world_id text NOT NULL REFERENCES worlds(id),
   system_id text NOT NULL,

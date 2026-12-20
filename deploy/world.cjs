@@ -14,7 +14,7 @@ function configure(F,world){
   const preserved={
     preserveCatalogSystems:'catalog_preserved',preserveHumanSignals:'human_signal_preserved',
     preserveBodyCatalog:'body_catalog_preserved',preserveAmmoniaCatalog:'ammonia_catalog_preserved',
-    preserveEarthlikeCatalog:'earthlike_catalog_preserved',
+    preserveEarthlikeCatalog:'earthlike_catalog_preserved',preserveRogueCatalog:'rogue_catalog_preserved',
   };
   for(const [method,column] of Object.entries(preserved))F[method]?.(world[column]??[]);
 }
@@ -25,7 +25,14 @@ async function run(){
   try{
     await c.query('BEGIN');
     await c.query('SELECT pg_advisory_xact_lock(7659001)');
-    const {rows:[world]}=await c.query("SELECT * FROM worlds WHERE id='frontier-main' FOR UPDATE");
+    let {rows:[world]}=await c.query("SELECT * FROM worlds WHERE id='frontier-main' FOR UPDATE");
+    // Rogue systems join generation: before checking, every system the world knows keeps the star it had (once).
+    if(mode==='migrate'&&typeof require(game+'/engine.js').preserveRogueCatalog==='function'){
+      await c.query('ALTER TABLE worlds ADD COLUMN IF NOT EXISTS rogue_catalog_preserved text[]');
+      const filled=await c.query("UPDATE worlds w SET rogue_catalog_preserved=ARRAY(SELECT x FROM (SELECT system_id AS x FROM systems WHERE world_id=w.id UNION SELECT unnest(w.catalog_preserved)) q ORDER BY x) WHERE w.id='frontier-main' AND w.rogue_catalog_preserved IS NULL RETURNING cardinality(rogue_catalog_preserved) AS n");
+      if(filled.rowCount)console.log('Kept '+filled.rows[0].n+' known systems out of rogue generation');
+      ({rows:[world]}=await c.query("SELECT * FROM worlds WHERE id='frontier-main' FOR UPDATE"));
+    }
     const from=mode==='rollback'?nextHash:oldHash,to=mode==='rollback'?oldHash:nextHash;
     if(!world||world.engine_hash!==from)throw Error('Stored engine hash does not match the previous deployment');
     if(mode==='migrate'){

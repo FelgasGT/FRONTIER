@@ -594,6 +594,7 @@ function acceptServer(data) {
   F.preserveBodyCatalog(data.world?.preservedBodySystems ?? []);
   F.preserveAmmoniaCatalog(data.world?.preservedAmmoniaSystems ?? []);
   F.preserveEarthlikeCatalog(data.world?.preservedEarthlikeSystems ?? []);
+  F.preserveRogueCatalog(data.world?.preservedRogueSystems ?? []);
   systemNames=new Map((data.systemNames||[]).map(entry=>[entry.id,entry]));
   if (serverReady) announceRescue(state, data.state);
   const wasActive=serverPollingActive(state);

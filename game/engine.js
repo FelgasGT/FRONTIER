@@ -32,7 +32,12 @@
   const legacyBodyTiles = new Set([0,5999,6000,11999,23998,41996,47994,59994,71992,83990,95989,107988,125986]);
   const giantBody = type => type==='Gas giant'||type==='Ice giant';
   const landableBody = type => !giantBody(type)&&type!=='Debris field'&&type!=='Asteroid / Proto-belt';
-  const preservedBodyCatalog=new Set(), preservedAmmoniaCatalog=new Set(), preservedEarthlikeCatalog=new Set();
+  const preservedBodyCatalog=new Set(), preservedAmmoniaCatalog=new Set(), preservedEarthlikeCatalog=new Set(), preservedRogueCatalog=new Set();
+  // Systems the world had already charted when rogue systems joined generation keep the stars they had.
+  function preserveRogueCatalog(ids){
+    preservedRogueCatalog.clear();
+    for(const id of ids)preservedRogueCatalog.add(id);
+  }
   function preserveEarthlikeCatalog(ids){
     preservedEarthlikeCatalog.clear();
     for(const id of ids)preservedEarthlikeCatalog.add(id);
@@ -312,6 +317,18 @@
     }
     return companions;
   }
+  // Rogue systems: out past the bright core some dim brown-dwarf readings turn out to be a free-floating gas giant
+  // with frozen worlds in tow and no star at all. The further out, the more of them there are.
+  const rogueOdds = { 'Core & Inner Reach':.005, Fringes:.02, 'Deep Dark':.05, 'Outer Void':.08 };
+  function classifyRogue(seed,record) {
+    if(record.type!=='Brown dwarf'||record.depot||preservedRogueCatalog.has(record.id)||preservedSystems.has(record.id))return record;
+    const {galaxy,sector,cell}=address(record.id);
+    if(!isMorrow(galaxy,sector)||legacyMorrowTiles.has(cell))return record;
+    const odds=rogueOdds[regionName(worldPoint(record))]??0;
+    if(!odds||random(seed+'/'+record.id+'/rogue-system-v1')>=odds)return record;
+    const mass=Number((primaryMasses['Rogue system']*(.8+random(seed+'/'+record.id+'/rogue-mass-v1')*.5)).toFixed(4));
+    return {...record,type:'Rogue system',primaryMass:mass,mass,companions:[]};
+  }
   function classifyBinary(seed,record) {
     if(preservedSystems.has(record.id)||record.depot)return record;
     const roll=random(seed+'/'+record.id+'/binary-kind-v1');
@@ -432,7 +449,7 @@
             diameterKm:155837920,binarySeparationAu:1.08,
             companions:[{type:'Blue supergiant',mass:43,diameterKm:122444080}]};
         }
-        return special ? record : classifyBinary(seed,classifyCoolRemnant(record));
+        return special ? record : classifyBinary(seed,classifyRogue(seed,classifyCoolRemnant(record)));
       });
     }
     return anchors.slice(0, sector === 3 ? 14 : 12).map(([x, y, name, type], i) => {
@@ -1876,7 +1893,7 @@
     const mission=missions.find(entry=>entry.id===id);
     return state.missionClaims?.includes(id)||mission.progress(state)>=mission.goal;
   });
-  const api = { drives, tanks, weapons, opponents, planetTypes, bodyTypes, bodyFamilies, bodyRegionWeights, bodyWeights, giantBody, landableBody, preserveBodyCatalog, preserveAmmoniaCatalog, preserveEarthlikeCatalog, lifeChance, lifeTypes, signalTypes, nebulaTypes, nebulaEdge, regionalStarTypes, regionalStarOdds, surveys,missions,tutorial,campaignComplete,
+  const api = { drives, tanks, weapons, opponents, planetTypes, bodyTypes, bodyFamilies, bodyRegionWeights, bodyWeights, giantBody, landableBody, preserveBodyCatalog, preserveAmmoniaCatalog, preserveEarthlikeCatalog, preserveRogueCatalog, lifeChance, lifeTypes, signalTypes, nebulaTypes, nebulaEdge, regionalStarTypes, regionalStarOdds, surveys,missions,tutorial,campaignComplete,
     jumpFuel, spectrum, signalMode, signalPuzzle, faintSignal, patrolSignal, deepQuote, deepPuzzle, deepScanner, deepScanRange, catalog,stateCatalog,
     generateSystem,address,frontierSide,frontierHeight,originFor,recordAt,worldPoint,
     compass,jumpHeading,navigationDistance,exploredOrigins,visibleCatalog,revealRange,primaryGalaxy,isMorrow,regionName,galacticStructure,
