@@ -3769,8 +3769,9 @@ function systemArt(star, surveyed) {
     : compactMode==='disk' ? horizonRadius
     : star.systemKind==='double_neutron_star' ? 4.9/framing
     : compactMode ? (compactMode==='polar'?4.9:8.85)*compactFraming/framing : starRadius;
-  // Compact objects are enlarged for visibility. Compare planets to at least
-  // one solar diameter, preserving larger physical horizons and the 1:10 floor.
+  // Neutron remnants are only tens of km across. Scale their planets by
+  // Earth diameters instead, in unzoomed screen space like the stellar core.
+  const neutronFamily=compactMode==='polar'||compactMode==='magnetar';
   const referenceDiameter=compactMode?Math.max(1391410,star.diameterKm??0):(star.diameterKm??1391410);
   const bodies = star.planets.map((planet, i) => {
     const orbit = diskRadius ? diskRadius*cradleOrbit(planet,star,i) : orbitStart + i * orbitStep;
@@ -3779,7 +3780,9 @@ function systemArt(star, surveyed) {
     // Compress bodies larger than their primary where necessary to leave room for their orbit.
     const displayRatio=ratio<=1?Math.max(.1,ratio):1+Math.log10(ratio);
     const isFragment=planet.type==='Debris field'||planet.type==='Asteroid / Proto-belt';
-    const radius=star.type==='Rogue system'||isFragment ? normalRadius
+    const radius=isFragment ? Math.min(20/framing,orbit*.25)
+      : star.type==='Rogue system' ? normalRadius
+      : neutronFamily ? Math.min(orbit*.22,Math.max(3.5,Math.min(14,8*Math.sqrt((planet.diameterKm??12742)/12742)))/framing)
       : Math.min(Math.max(referenceRadius,orbitStart*.65),referenceRadius*displayRatio);
     const surface=objects?.bodies.find(body=>body.key==='body-'+i);
     return {planet,surface,index:i,orbit,radius,phase:planet.phase,rate:2*Math.PI/(260+i*35),px:0,py:0};
@@ -3872,8 +3875,9 @@ function systemArt(star, surveyed) {
       ctx.translate(x,y);
       ctx.rotate(planeAngle);
       ctx.scale(orbitalScale,orbitalScale);
-      paintComet(ctx,px,py,comet.active?1.95:1.55,comet,star.id,Math.atan2(py,px),0);
-      mark('comet',px,py,5);
+      const nucleus=(comet.active?3.5:3.1)/framing;
+      paintOrbitalComet(ctx,px,py,nucleus,comet,star.id,Math.atan2(py,px));
+      mark('comet',px,py,nucleus*1.6);
       ctx.restore();
     }
     if(foreground&&objects){

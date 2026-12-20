@@ -1765,20 +1765,12 @@ function renderDebrisFieldLayer(ctx,cx,cy,r,key,rich){
 
 function paintOrbitalFragments(ctx,x,y,r,type,key){
   const belt=type==='Asteroid / Proto-belt';
-  // Tiny system-map markers (r < 10): lightweight crisp mini-cluster with zero offscreen overhead.
-  if(r<10){
-    const roll=tag=>F.random(key+'/mini/'+tag);
+  // Reuse the detailed wreckage and rock sprites at a readable scale.
+  if(r<22){
     ctx.save();
     ctx.translate(x,y);
-    ctx.rotate((roll('a')-.5)*.9);
-    const n=belt?16:12;
-    for(let i=0;i<n;i++){
-      const t=(roll('t'+i)-.5)*2;
-      const px=belt?Math.sin(t*1.2)*r*1.3:(roll('x'+i)-.5)*r*2.4;
-      const py=belt?(Math.cos(t*1.2)-.75)*r*.52+(roll('y'+i)-.5)*r*.38:(roll('y'+i)-.5)*r*1.2;
-      const sz=Math.max(.55,r*(.06+roll('s'+i)**2*.16));
-      disc(ctx,px,py,sz,belt?(i%2?'#c7a484':'#7c6960'):(i%3?'#9db4c4':'#4f6070'));
-    }
+    ctx.scale(r/32,r/32);
+    paintOrbitalFragments(ctx,0,0,32,type,key);
     ctx.restore();
     return;
   }
@@ -3896,6 +3888,41 @@ function paintCompactMotion(ctx, x, y, type, id, time, maxRadius, active = true,
   }
   ctx.restore();
 }
+const cometIce={hi:'#f3fcff',mid:'#9caeba',dark:'#374052',facetHi:'#deefff48',rim:'#d6faff90'};
+function paintOrbitalComet(ctx,x,y,r,comet,id,angle){
+  const key='comet/'+id+'/'+comet.active;
+  let entry=fragmentFieldCache.get(key);
+  if(!entry){
+    const canvas=document.createElement('canvas');
+    canvas.width=480;canvas.height=192;
+    const g=canvas.getContext('2d');
+    g.translate(72,96);
+    if(comet.active){
+      g.globalCompositeOperation='lighter';
+      // A straight ion tail and a softer, swept-back fan of dust.
+      for(const [length,bend,spread,color] of [[295,46,52,'#ffd7a3'],[400,0,15,'#84cbff']]){
+        const fade=g.createLinearGradient(0,0,length,0);
+        fade.addColorStop(0,color+'24');fade.addColorStop(.38,color+'0b');fade.addColorStop(1,color+'00');
+        g.strokeStyle=fade;
+        for(let i=0;i<80;i++){
+          const dy=(F.random(key+i)+F.random(key+'dust'+i)-1)*spread;
+          g.lineWidth=1+F.random(key+'width'+i)*3;
+          g.beginPath();g.moveTo(0,0);
+          g.quadraticCurveTo(length*.36,dy*.36,length,bend+dy);g.stroke();
+        }
+      }
+      glow(g,0,0,70,'#6dbfffbc');
+      g.globalCompositeOperation='source-over';
+    }
+    paintAsteroidRock(g,0,0,comet.active?19:28,id,cometIce,-.86,-.25);
+    if(comet.active)glow(g,-10,0,32,'#e1fbffe0');else glow(g,-14,-4,23,'#c6ebffac');
+    entry={canvas};
+    if(fragmentFieldCache.size>=18)fragmentFieldCache.delete(fragmentFieldCache.keys().next().value);
+    fragmentFieldCache.set(key,entry);
+  }
+  ctx.save();ctx.translate(x,y);ctx.rotate(angle);
+  ctx.drawImage(entry.canvas,-3*r,-4*r,20*r,8*r);ctx.restore();
+}
 function paintComet(ctx,x,y,r,comet,id,angle,time) {
   const roll=tag=>F.random(id+'/comet-art/'+tag);
   ctx.save();
@@ -3947,7 +3974,7 @@ function paintComet(ctx,x,y,r,comet,id,angle,time) {
     else ctx.lineTo(px,py);
   }
   ctx.closePath();
-  if(detailed){fragmentRelief(ctx,0,0,r,true,id);ctx.restore();return;}
+  if(detailed){paintAsteroidRock(ctx,0,0,r,id,cometIce,-.86,-.25);ctx.restore();return;}
   const rock=ctx.createLinearGradient(-r,-r,r,r);
   rock.addColorStop(0,'#a5afb0');
   rock.addColorStop(.42,'#646771');
