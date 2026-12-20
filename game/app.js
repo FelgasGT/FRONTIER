@@ -3349,13 +3349,12 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
     fuelCallouts.style.top=Math.max(height*.19,y-(wideDisk?diskRadius*.09:r)-8)+'px';
   }
   if(wideDisk){
-    const gaps=star.planets.map((planet,index)=>diskRadius*cradleOrbit(planet,star,index));
     const radius=diskRadius*.09;
     if(star.disk==='asteroid-belt')paintCircumstellarBelt(ctx,x,y,diskRadius,diskAngle,star.id);
-    else if(!star.jetProtostar)paintProtoplanetaryDisk(ctx,x,y,diskRadius,diskAngle,gaps,radius);
+    else if(!star.jetProtostar)paintProtoplanetaryDisk(ctx,x,y,diskRadius,diskAngle,star.id,radius);
     const jets=star.jetProtostar?time=>{
       paintProtostarJets(ctx,x,y,radius,diskAngle,time,1);
-      paintProtoplanetaryDisk(ctx,x,y,diskRadius,diskAngle,gaps,radius,true);
+      paintProtoplanetaryDisk(ctx,x,y,diskRadius,diskAngle,star.id,radius,true);
       paintProtostarJets(ctx,x,y,radius,diskAngle,time,-1);
     }:null;
     if(focusedPlasma(art,x,y,radius,star,star.id,animate,null,jets))return;
@@ -4010,10 +4009,9 @@ function systemArt(star, surveyed) {
     marker.style.left=(moving?px:Math.max(16,Math.min(width-16,px)))+'px';
     marker.style.top=(moving?py:Math.max(height*.23,Math.min(height-26,py)))+'px';
   }
-  const diskOrbits=diskRadius?bodies.map(body=>body.orbit*orbitalScale):[];
   if(diskRadius){
     if(star.disk==='asteroid-belt')paintCircumstellarBelt(ctx,x,y,diskRadius*orbitalScale,planeAngle,star.id);
-    else if(!star.jetProtostar)paintProtoplanetaryDisk(ctx,x,y,diskRadius*orbitalScale,planeAngle,diskOrbits,starRadius*orbitalScale);
+    else if(!star.jetProtostar)paintProtoplanetaryDisk(ctx,x,y,diskRadius*orbitalScale,planeAngle,star.id,starRadius*orbitalScale);
     mark('disk',x+diskRadius*orbitalScale*.81,y+diskRadius*orbitalScale*.81*Math.tan(planeAngle),12);
   }
   // Composite moving lensing before orbit guides and bodies on both sides.
@@ -4189,7 +4187,7 @@ function systemArt(star, surveyed) {
       if(!star.jetProtostar)return;
       paintProtostarJets(ctx,x,y,radius,planeAngle,time??0,diskRadius?1:0);
       if(diskRadius){
-        paintProtoplanetaryDisk(ctx,x,y,diskRadius*orbitalScale,planeAngle,diskOrbits,radius,true);
+        paintProtoplanetaryDisk(ctx,x,y,diskRadius*orbitalScale,planeAngle,star.id,radius,true);
         // Far-side planets orbit inside the disk, not under it: repaint them over the
         // dust, still hidden where the star stands in front of them.
         ctx.save();

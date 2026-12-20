@@ -1426,7 +1426,10 @@ html[data-cockpit-layout] :is(.heading .tabs,.practice-head,#practice-fleet) but
 }
 @media(min-width:960px){
   #chart .system-inspection .system-art:not(.orbital-photo) > #system-art {height:calc(100dvh - 2px)}
-  main:has(#chart:not([hidden])) #feedback {position:fixed;bottom:0;pointer-events:none}
+}
+/* The cockpit already displays flight messages. Keep the live region for screen readers. */
+main:has(#chart:not([hidden])) #feedback {
+  position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; margin:0; padding:0;
 }
 
 @media(min-width:960px){

@@ -631,7 +631,7 @@ function sketch(ctx, points, fill, stroke) {
   if (fill) { ctx.fillStyle = fill; ctx.fill(); }
   if (stroke) { ctx.strokeStyle = stroke; ctx.stroke(); }
 }
-function paintProtoplanetaryDisk(ctx,x,y,r,angle,orbits,starRadius,dense=false) {
+function paintProtoplanetaryDisk(ctx,x,y,r,angle,systemId,starRadius,dense=false) {
   const inner=(starRadius*(dense?.40:1)+r*(dense?.009:.012))/.31;
   ctx.save();
   ctx.translate(x,y);
@@ -647,12 +647,13 @@ function paintProtoplanetaryDisk(ctx,x,y,r,angle,orbits,starRadius,dense=false) 
     ctx.clip('evenodd');
   }
   ctx.scale(1,.31);
-  // Key the dust by the gaps' place in the disk, not their size on screen: a zooming camera
-  // would otherwise reseed the dust every frame and make the disk appear to spin.
-  const texture=StellarPlasma.prepare(r/1.77,'Disk dust','disk/'+orbits.map(orbit=>(orbit/r).toFixed(3)).join('/'),dense,'#ffffff',Math.round(inner/r*1e4)/1e4);
+  // Keep the same full-resolution dust field through the entire jump. Only the
+  // destination rectangle scales, even when the star itself is subpixel.
+  const texture=StellarPlasma.prepare(192,'Disk dust','disk/'+systemId,dense,'#ffffff',Math.round(inner/r*1e4)/1e4);
   if(texture){
-    // Keep the dust continuous across planetary orbits.
-    texture(ctx,0,0,0);
+    ctx.imageSmoothingEnabled=true;
+    ctx.imageSmoothingQuality='medium';
+    texture(ctx,0,0,0,r/1.77);
     ctx.restore();
     return;
   }
