@@ -557,22 +557,6 @@ function ringMining(state,star,command,now){
  next.log=[{text:message,kind:defeat?'combat':'discovery'},...(next.log||[])].slice(0,60);
  return {state:next,message};
 }
-function investigateMirror(state){
- const mission=state.mirrorMission;
- if(!mission||mission.stage>=2)return {error:'There is no active Mirror-Flare investigation.'};
- const local=F.recordAt(state.seed,state.location);
- if(!local||!F.surveys(state).includes(local.id))return {error:'Complete the system survey first.'};
- if(mission.stage===0&&local.id!==mission.system)return {error:'Return to the sighting system to recover the trace.'};
- if(mission.stage===1&&(local.id===mission.system||!['Pulsar','Neutron star'].includes(local.type)))
-  return {error:'Find and survey a different neutron star or pulsar for comparison.'};
- const next=structuredClone(state);
- next.mirrorMission.stage++;
- if(next.mirrorMission.stage===2)next.mirrorMission.comparison=local.id;
- const message=next.mirrorMission.stage===1?'Recovered the inverted trace. Compare it at another neutron star or pulsar.':
-  'Comparison logged. The second star pulses normally. The inversion may belong to a different sky.';
- next.log=[{text:message,kind:'discovery'},...next.log].slice(0,60);
- return {state:next,message};
-}
 async function portLedger(c,location){
  const result=await c.query('SELECT inventory FROM port_markets WHERE world_id=$1 AND system_id=$2',[WORLD,location]);
  return result.rows[0]?.inventory??{};
@@ -719,6 +703,7 @@ async function portCommand(c,p,state,command){
  return result;
 }
 // ---------- Clan bases and system ownership ----------
+const Discoveries=require('./game/discoveries.js')(F,Ports,require('./game/comets.js'));
 const Colony=require('./game/homebase-v2.js')(F);
 const Clan=require('./game/clanbase.js')(F);
 async function clanMembership(c,user,lock=false){
@@ -979,7 +964,7 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
  }else if(data.command.type==='base-place'&&s.home){
   result=Colony.act(s,{...data.command,type:'base-v2-place'},Date.now());
  }else if(s.clanOrigin&&(data.command.type==='base-select'||data.command.type==='hull')){result={error:'Return your clan vessel to the Clan Base berth before switching hulls or boarding a personal ship.'};}else if((s.freightRuns??[]).some(run=>(data.command.type==='base-select'&&run.ship===data.command.target)||
- (data.command.type==='base-route-ship'&&typeof data.command.target==='string'&&data.command.target.endsWith('/'+run.ship)))){result={error:'That ship is currently dispatched on a freight run.'};}else if(data.command.type==='ring-scan'){result=ringScan(s,await system(c,p,s.location),data.command);}else if(data.command.type==='ring-mine'){result=ringMining(s,await system(c,p,s.location),data.command,Date.now());}else if(data.command.type==='mirror-investigate'){result=investigateMirror(s);}else if(data.command.type==='ruin-investigate'){
+ (data.command.type==='base-route-ship'&&typeof data.command.target==='string'&&data.command.target.endsWith('/'+run.ship)))){result={error:'That ship is currently dispatched on a freight run.'};}else if(data.command.type==='ring-scan'){result=ringScan(s,await system(c,p,s.location),data.command);}else if(data.command.type==='ring-mine'){result=ringMining(s,await system(c,p,s.location),data.command,Date.now());}else if(data.command.type==='discovery'){result=Discoveries.act(s,data.command);}else if(data.command.type==='mirror-investigate'){result={error:'Continue in Missions → Exploration → Through the Mirror.'};}else if(data.command.type==='ruin-investigate'){
  const star=await system(c,p,s.location);
  if(!s.ruinMission){
   const planet=firstRuin(star);
@@ -1027,7 +1012,9 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
    next.log=[{kind:'discovery',text:'Mirror-Flare sighting at '+destination.name+'. Investigation logged.'},...next.log].slice(0,60);
    result.message='Mirror-Flare sighting · Investigation added to Missions.';
   }
- }if(data.command.type==='bookmark-remove')delete next.bookmarkNames?.[data.command.target];Career.award(s,next,data.command,Ports.wallet);Crew.award(s,next);await Party.after(c,WORLD,ctx,s,next,data.command,PartyHelp);validateSave(next);if(data.command.type==='mine')await c.query('INSERT INTO world_salvage(world_id,system_id,mined_at,player_id) VALUES($1,$2,$3,$4) ON CONFLICT(world_id,system_id) DO UPDATE SET mined_at=excluded.mined_at,player_id=excluded.player_id',[WORLD,next.location,Date.now(),p.id]);if(data.command.type==='base-barter'){const ready=next.home?.beaconTrades?.[data.command.target];if(ready)await c.query('INSERT INTO world_market(world_id,offer_id,ready_at) VALUES($1,$2,$3) ON CONFLICT(world_id,offer_id) DO UPDATE SET ready_at=excluded.ready_at',[WORLD,data.command.target,ready]);}await system(c,p,next.location,s.location!==next.location);if(result.scanned)await system(c,p,result.scanned.id);await persist(c,p,next,data.command.type,before);p.started=true;await c.query('UPDATE players SET started=true WHERE id=$1',[p.id]);const response={...await payload(c,p,await hydrate(c,p),user),message:result.message,scanned:result.scanned,...(result.encounter?{encounter:result.encounter}:{}),...(result.eventOutcome?{eventOutcome:result.eventOutcome}:{})};await c.query('INSERT INTO commands(player_id,request_id,command,response) VALUES($1,$2,$3,$4)',[p.id,data.requestId,data.command,response]);return Party.dress(c,WORLD,ctx,response);}));}
+ }
+ Discoveries.observe(s,next,data.command,result);
+ if(data.command.type==='bookmark-remove')delete next.bookmarkNames?.[data.command.target];Career.award(s,next,data.command,Ports.wallet);Crew.award(s,next);await Party.after(c,WORLD,ctx,s,next,data.command,PartyHelp);validateSave(next);if(data.command.type==='mine')await c.query('INSERT INTO world_salvage(world_id,system_id,mined_at,player_id) VALUES($1,$2,$3,$4) ON CONFLICT(world_id,system_id) DO UPDATE SET mined_at=excluded.mined_at,player_id=excluded.player_id',[WORLD,next.location,Date.now(),p.id]);if(data.command.type==='base-barter'){const ready=next.home?.beaconTrades?.[data.command.target];if(ready)await c.query('INSERT INTO world_market(world_id,offer_id,ready_at) VALUES($1,$2,$3) ON CONFLICT(world_id,offer_id) DO UPDATE SET ready_at=excluded.ready_at',[WORLD,data.command.target,ready]);}await system(c,p,next.location,s.location!==next.location);if(result.scanned)await system(c,p,result.scanned.id);await persist(c,p,next,data.command.type,before);p.started=true;await c.query('UPDATE players SET started=true WHERE id=$1',[p.id]);const response={...await payload(c,p,await hydrate(c,p),user),message:result.message,scanned:result.scanned,...(result.encounter?{encounter:result.encounter}:{}),...(result.eventOutcome?{eventOutcome:result.eventOutcome}:{})};await c.query('INSERT INTO commands(player_id,request_id,command,response) VALUES($1,$2,$3,$4)',[p.id,data.requestId,data.command,response]);return Party.dress(c,WORLD,ctx,response);}));}
  throw error(404,'Not found');
 }
 // Once, before rogue systems first generate in a world: every system it already knows keeps the star it had.

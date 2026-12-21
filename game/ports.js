@@ -67,7 +67,7 @@
   const wallet=state=>Number.isSafeInteger(state.credits)&&state.credits>=0?state.credits:250;
   const FREIGHT_SCALE=50;
   const freightLimit=state=>Math.floor(F.modules.stats(state).limits[0]/4*FREIGHT_SCALE*(F.career?.has(state,'bigger-manifests')?1.25:1));
-  const freightUsed=state=>goods.reduce((n,g)=>n+g.volume*(state.cargo?.goods?.[g.id]??0),0);
+  const freightUsed=state=>Object.values(state.cargo?.evidence||{}).reduce((a,b)=>a+b,0)+goods.reduce((n,g)=>n+g.volume*(state.cargo?.goods?.[g.id]??0),0);
   const materialIndex=id=>Number(id)<3?Number(id):-1;
   const priceBook=(overrides={})=>goods.map(g=>({...g,base:overrides[g.id]??g.base,original:g.base}));
   const refitLabor=state=>F.debugMode(state)?0:12;

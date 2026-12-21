@@ -4,6 +4,8 @@ FRONTIER is a persistent industrial sci-fi exploration game set in the Morrow Ga
 
 ## Pilot guides
 
+- [[Discovery Chains]] covers encounters, the debug lab and upcoming work.
+
 - [[Flight and Exploration]] explains navigation, surveys, and the Expedition Catalogue.
 - [[Morrow Galaxy]] describes the Bubble, spiral arms, and outer regions.
 - [[Ships and Economy]] covers fitting, markets, and automated freight.

@@ -4067,3 +4067,21 @@ html[data-cockpit=claude] {
 .crew-card.wanted.claimed{opacity:.55}
 .crew-card.wanted.claimed .crew-face{filter:grayscale(1)}
 .ship-combat .sc-wanted{display:inline-block;margin-left:.3rem;padding:.05rem .4rem;border-radius:4px;background:#ff5a3a22;border:1px solid #ff7a5c;color:#ff9a7a;font:700 .68rem ui-monospace,monospace;letter-spacing:.06em}
+
+/* Exploration receiver */
+dialog.discovery-terminal {
+  width:min(680px,94vw); max-height:90dvh; overflow:auto;
+  padding:22px; background:radial-gradient(ellipse at top left,#1a3039,#080f17 75%);
+  border:1px solid #5b807e; color:#e4eeef; box-shadow:0 20px 70px #000b;
+}
+.discovery-terminal::backdrop {background:#020811ad;backdrop-filter:blur(4px)}
+.discovery-terminal header {display:flex;align-items:center;justify-content:space-between}
+.discovery-terminal small {color:#96ded1;letter-spacing:.14em;text-transform:uppercase}
+.discovery-terminal h2 {margin:8px 0;color:#ffdc95}
+.discovery-terminal ol {padding-left:22px;color:#a6bbc8;font-size:.92em;line-height:1.55}
+.discovery-terminal li:last-child {color:#e1ded1}
+.discovery-terminal canvas {width:100%;display:block;touch-action:none;border:1px solid #355561;cursor:crosshair}
+.discovery-terminal [role=status] {color:#ffd595;font-variant-numeric:tabular-nums}
+.discovery-terminal .actions {display:flex;gap:8px;flex-wrap:wrap}
+.discovery-terminal button {min-height:36px}
+#discovery-lab {width:100%}

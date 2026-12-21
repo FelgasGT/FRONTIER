@@ -855,7 +855,7 @@
   const currentChart = state => stateCatalog(state).map(record=>generateSystem(state.seed,record));
   const surveys = state => state.surveyed ?? state.visited;
   const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-  const peopleAboard = state => 1+(state.passengerGroups||[]).reduce((sum,group)=>sum+group.people,0);
+  const peopleAboard = state => 1+(state.cargo?.rescued||0)+(state.passengerGroups||[]).reduce((sum,group)=>sum+group.people,0);
   const factionNames = Object.freeze({vane_krupp:'Vane-Krupp',freehold:'Freehold Compact',iron_reavers:'Iron Reavers',
     meridian_drift:'Meridian Drift',fold:'The Fold',independent:'Independent',pirates:'Independent Pirates'});
   const siteDefinitions = Object.freeze({

@@ -278,6 +278,7 @@
       if(!ship||ship.id===state.activeShip)return 'Choose an inactive ship.';
       const assigned=state.home.routes.find(other=>other.ships.includes(ship.id));
       if(assigned&&assigned.id!==route.id)return 'Recall that ship from its current route first.';
+      if(ship.cargo?.rescued||Object.keys(ship.cargo?.evidence||{}).length)return "Complete the discovery aboard that ship first.";
       if(ship.cargo&&(hasCargo(state,ship.cargo)||Object.keys(ship.cargo.goods??{}).length))return 'Board and unload that ship before assigning it to trade.';
       if(ship.passengerGroups?.length)return 'Drop off the passengers before assigning this ship.';
       const fit=F.modules.calculateShipStats(ship);
@@ -574,7 +575,7 @@
           state.resources = state.resources.map((amount,i) => amount + state.cargo.materials[i]);
           for (const id of Object.keys(items).filter(id=>id!=='parcel')) home.stock[id] = (home.stock[id] || 0) + (state.cargo.items[id] || 0);
           const parcel=state.cargo.items.parcel;
-          state.cargo = { materials: [0,0,0], items: parcel?{parcel}:{}, ...(state.cargo.goods?{goods:state.cargo.goods}:{}) };
+          state.cargo = { materials: [0,0,0], items: parcel?{parcel}:{},evidence:state.cargo.evidence,rescued:state.cargo.rescued, ...(state.cargo.goods?{goods:state.cargo.goods}:{}) };
           return done('Unloaded ship cargo into homebase storage.');
         case 'base-load':
           if (!Object.hasOwn(items,target) || !availableItem(state,target)) return fail('That item is unavailable.');

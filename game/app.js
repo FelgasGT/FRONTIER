@@ -931,7 +931,9 @@ async function change(command,retryConflict=true,stopJob=null) {
   else FlightAudio.play(command.type==='scan'?'survey-honk':commandSounds[command.type]);
   const collection=state.scoop;
   const beforeArrival={location:state.location,interstice:state.interstice,sighting:state.mirrorSighting};
+  const oldDiscoveries=state.discoveries;
   acceptServer(result);
+  DiscoveryUI.arrive(oldDiscoveries);
   if(command.type==='scoop-start'){
     scoopCamera=true;
     scoopExit=null;
@@ -4071,7 +4073,7 @@ function systemArt(star, surveyed) {
       continue;
     }
     const signal=star.signals?.find(entry=>entry.id===id);
-    const site=signal?.site??(id==='patrol'?'Patrol':'Faint interference');
+    const site=signal?.site??(id.startsWith('clue-')?id:id==='patrol'?'Patrol':'Faint interference');
     const index=stacked.get(site)??0;
     stacked.set(site,index+1);
     const angle=F.random(star.id+'/signal-position/'+site)*2*Math.PI;
@@ -7285,6 +7287,7 @@ function renderChart() {
   debugToggle.setAttribute('aria-pressed',String(debug));
   orbitalDebugControls.querySelector('#orbital-debug-target').innerHTML=(quote?debugTeleportButton(star):'')+
     (canPreviewMirrorFlare(star)?button('Mirror-Flare','debug-mirror-flare',''):'');
+  $('discovery-lab').hidden=!debug;
   orbitalDebugControls.querySelector('#debug-name-jump').hidden=!debug;
   $('routes').innerHTML = [-1, 1].map(direction => {
     const route = F.route(state, direction);
@@ -7322,6 +7325,7 @@ function renderChart() {
   const hasFaint=pendingSignals.length>revealed.length;
   // Keep the marker and ORBIT list in sync without adding synthetic contacts to survey puzzles.
   const events=[...revealed];
+  if(showContacts&&!state.battle)events.push(...DiscoveryUI.contacts());
   const battle=showContacts&&state.battle;
   const maw=battle?.fauna==='maw';
   const reading=showContacts&&star.type==='Rogue system'&&!state.battle&&!state.mawSlain?.includes(star.id);
@@ -7479,6 +7483,7 @@ function renderChart() {
     if(marker||event.target.closest('[data-orbital-dismiss]')){
       if(marker){orbitalMenu=null;orbitalFocus=null;}
       const id=marker?.dataset.orbitalContact;
+      if(id?.startsWith('clue-')){DiscoveryUI.open(id.slice(5));return;}
       orbitalSignal=id&&id!=='faint'?{system:star.id,id}:null;
       puzzle=id==='faint'?{mode:'faint'}:null;
       renderChart();
@@ -7672,7 +7677,7 @@ function renderShip() {
     '<h3>Equipment</h3><div class="ship-equipment-panel">'+equipment+'</div>'+hullArmorControls()+
     (fixedEngine?'':button('Engine · '+M.shipParts.engine[M.assemblyOf(state).engine].name,'ship-part-select','engine'))+
     '<h3>Hardpoints</h3><div class="hardpoint-row">'+hardpoints()+hardpoints(false,'largeWeapon')+'</div>';
-  const manifest=cargo+'<h3>People aboard · '+F.peopleAboard(state)+'/'+stats.people+
+  const manifest=cargo+DiscoveryUI.manifest()+'<h3>People aboard · '+F.peopleAboard(state)+'/'+stats.people+
     '</h3><p class="subtle">1 pilot</p>'+state.passengerGroups.map(group=>'<p class="detail-note">'+group.people+
       (group.people===1?' survivor':' survivors')+' · Drop off at '+portEscape(group.name)+' · '+group.ly.toFixed(1)+' ly from pickup</p>').join('')+
     '<h3>Cargo bays</h3><div class="fit-rows">'+grid+'</div>';
@@ -8272,14 +8277,7 @@ function renderMissions() {
   const claimed=state.missionClaims||[];
   const complete=F.campaignComplete(state);
   const coreSurveyed=surveyedAt(anchorageCoreId);
-  const mystery=state.mirrorMission;
-  const mirrorGoal=mystery?'<article class="panel mission-card"><h3>The Mirror-Flare Pulsar</h3>'+
-    '<p>Sighting recorded at '+portEscape(passengerStop(state,mystery.system))+'.</p>'+
-    '<blockquote>'+FrontierOddities.mirrorClue+'</blockquote><p>'+
-    ['Survey the sighting system and recover its inverted trace.','Survey a different neutron star or pulsar and compare its rhythm with the echo.',
-      'Comparison recorded. The other star pulses normally. The origin of the inverted echo remains open.'][mystery.stage]+
-    '</p><div class="actions">'+button('Locate sighting','locate-exploration-goal',mystery.system)+
-      (mystery.stage<2?button(mystery.stage?'Compare scan':'Recover trace','mirror-investigate',''):'')+'</div></article>':'';
+  const discoveryGoals=DiscoveryUI.cards();
   const eater=state.lightEaterMission;
   const eaterGoal=eater?'<article class="panel mission-card"><h3>The Light-Eater</h3><p>An inverted void star intercepted your jump toward '+
     portEscape(passengerStop(state,eater.destination))+'.</p><p>'+
@@ -8350,7 +8348,7 @@ function renderMissions() {
     '<h2>Learn the ropes</h2><p class="subtle">A short guided run through the basics. Steps tick off as you play, in any order.</p>'+checklist+
     '<div class="tutorial-reward"><span class="detail-note">Graduation reward · '+materials(school.mission.reward)+' to homebase</span>'+
     button('Claim reward','mission-claim','tutorial',school.reason,school.ready?'class="primary"':'')+'</div></section>';
-  const anomalies=mirrorGoal||eaterGoal||ruinsGoal;
+  const anomalies=discoveryGoals||eaterGoal||ruinsGoal;
   const contractReady=contract&&contract.progress>=(F.contracts.offers.find(o=>o.id===contract.id)?.goal??Infinity);
   const readyEntries=all.filter(entry=>entry.ready&&entry.mission.id!=='tutorial');
   const ready=readyEntries.length+(school.ready?1:0)+(contractReady?1:0);
@@ -8375,7 +8373,7 @@ function renderMissions() {
     contracts:()=>group('Local work','Contracts','Pick up contracts at homebase. Claim general rewards here or collect delivery and rescue rewards at the turn-in.',board),
     exploration:()=>group('Far reaches','Exploration','Long-range goals and anomalies you have logged.',
       '<h3 class="mission-theme-title">Goals</h3><div class="mission-grid">'+coreGoal+'</div>'+
-      '<h3 class="mission-theme-title">Anomalies</h3>'+(anomalies?'<div class="mission-grid">'+mirrorGoal+eaterGoal+ruinsGoal+'</div>':
+      '<h3 class="mission-theme-title">Anomalies</h3>'+(anomalies?'<div class="mission-grid">'+discoveryGoals+eaterGoal+ruinsGoal+'</div>':
         '<p class="subtle">No anomaly investigations logged yet. Strange readings will appear here.</p>')),
     story:()=>'<section class="mission-group">'+FrontierDossiers.render(state,F.surveys(state).map(id=>worldStore.surveyed(state.seed,F.recordAt(state.seed,id))))+'</section>',
   };

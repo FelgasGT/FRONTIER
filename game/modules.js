@@ -384,7 +384,7 @@
       const shape=hullSpec(subject);
       const bayMass=[...cargo,...passengerBays].reduce((sum,item)=>sum+item.mass,0);
       const hold=subject.cargo;
-      const cargoMass=[...(hold?.materials??[]),...Object.values(hold?.items??{}),...Object.values(hold?.goods??{})]
+      const cargoMass=[...Object.values(hold?.evidence??{}),...(hold?.materials??[]),...Object.values(hold?.items??{}),...Object.values(hold?.goods??{})]
         .reduce((sum,quantity)=>sum+(Number.isFinite(quantity)?Math.max(0,quantity):0),0);
       const mass=shape.mass+bayMass+cargoMass+hardware.reduce((sum,item)=>sum+(item.mass??0),0);
       const hullSlots=shape.slots;

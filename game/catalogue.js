@@ -186,6 +186,13 @@ function renderCatalogue(){
     '<a href="https://science.nasa.gov/exoplanets/planet-types/" target="_blank" rel="noopener">NASA planet types</a></p></header>';
   catalogueDebugResize.disconnect();
   debugCatalogue(root);
+  const family=state.discoveries?.garden;
+  if(family?.family){
+    const row=document.createElement('p');
+    row.className='catalogue-summary';
+    row.textContent='First Garden · '+family.family+' · '+family.body+' · First recorded by you';
+    root.append(row);
+  }
   const entries=catalogueEntries();
   if(catalogueExploration){
     const summary=document.createElement('p');
