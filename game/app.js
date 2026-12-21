@@ -1627,13 +1627,48 @@ function animateJump(now){
   }
   requestAnimationFrame(animateJump);
 }
+// Soft narrow tails with a white-hot leading edge, shared between jumps.
+let warpSprites;
+function jumpParticles(id){
+  warpSprites??=['#83caff','#b499ff','#d6f8ff'].map(color=>{
+    const sprite=document.createElement('canvas');
+    sprite.width=128;sprite.height=24;
+    const g=sprite.getContext('2d');
+    const tail=g.createLinearGradient(0,0,128,0);
+    tail.addColorStop(0,color+'00');
+    tail.addColorStop(.62,color+'88');
+    tail.addColorStop(.90,color);
+    tail.addColorStop(.94,'#ffffff');
+    tail.addColorStop(1,color+'00');
+    g.fillStyle=tail;
+    g.fillRect(0,0,128,24);
+    const glow=g.createLinearGradient(0,0,0,24);
+    for(const [at,alpha] of [[0,0],[.35,.2],[.46,.92],[.5,1],[.54,.92],[.65,.2],[1,0]])
+      glow.addColorStop(at,'rgba(255,255,255,'+alpha+')');
+    g.globalCompositeOperation='destination-in';
+    g.fillStyle=glow;
+    g.fillRect(0,0,128,24);
+    return sprite;
+  });
+  return Array.from({length:540},(_,i)=>{
+    const roll=tag=>F.random(id+'/warp/'+i+'/'+tag);
+    const a=roll('angle')*Math.PI*2;
+    const depth=i<300 ? .24 : i<470 ? .58 : 1;
+    return {x:Math.cos(a),y:Math.sin(a),phase:roll('phase'),
+      speed:(.58+depth*1.18)*(.78+.46*roll('speed')),
+      size:(.87+depth*1.04)*(.72+.62*roll('width')),
+      light:(.66+.34*depth)*(.55+.45*roll('light')),
+      trail:depth**2*(.25+.32*roll('length')),
+      sprite:warpSprites[Math.floor(roll('color')*3)]};
+  });
+}
+
 function paintOrbitalWarp(approach) {
   const art=$('system-art');
   if(!art)return;
   const ctx=art.getContext('2d');
   const width=art.clientWidth,height=art.clientHeight;
   const strength=Math.sin(Math.PI*approach.progress)**.8;
-  const travel=approach.progress*4;
   ctx.save();
   ctx.globalCompositeOperation='screen';
   const flash=Math.min(1,approach.progress*approach.duration/310);
@@ -1654,19 +1689,42 @@ function paintOrbitalWarp(approach) {
     ctx.ellipse(x,y,radius,radius*.78,0,0,Math.PI*2);
     ctx.stroke();
   }
-  for(let i=0;i<60;i++){
-    const angle=i*2.399963;
-    const orbit=(F.random(approach.system.id+'/warp/'+i)+travel)%1;
-    const dx=Math.cos(angle)*width*.65,dy=Math.sin(angle)*height*.65;
-    const tail=Math.max(.2,orbit-(.07+orbit*.18)*strength);
-    if(orbit<=tail)continue;
-    ctx.globalAlpha=strength*orbit*(.18+i%4*.09);
-    ctx.strokeStyle=i%4===0?'#c2a8ff':'#a9d8fa';
-    ctx.lineWidth=.6+orbit;
-    ctx.beginPath();
-    ctx.moveTo(width/2+dx*tail,height*.44+dy*tail);
-    ctx.lineTo(width/2+dx*orbit,height*.44+dy*orbit);
-    ctx.stroke();
+  if(strength>0&&!stellarMotionPreference.matches){
+    const x=width/2,y=height*.44;
+    const field=approach.warpField??=jumpParticles(approach.system.id);
+    // Integrate the speed envelope in seconds to avoid frantic motion on short hops.
+    const t=approach.progress;
+    const travel=approach.duration*.001*(.82*t-.28*Math.sin(2*Math.PI*t)/(2*Math.PI));
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.scale(width*.5,height*.48);
+    const veil=ctx.createRadialGradient(0,0,.18,0,0,1.44);
+    veil.addColorStop(0,'#26235b00');
+    veil.addColorStop(.42,'#224c9330');
+    veil.addColorStop(.78,'#5963cb58');
+    veil.addColorStop(1,'#9475ed40');
+    ctx.globalAlpha=strength*.7;
+    ctx.fillStyle=veil;
+    ctx.fillRect(-1,-1,2,2.2);
+    ctx.restore();
+    ctx.translate(x,y);
+    const scale=Math.min(width,height)/900;
+    for(const ray of field){
+      const phase=(ray.phase+travel*ray.speed)%1;
+      // Perspective acceleration and a soft birth outside the destination.
+      const distance=.14+2.03*phase*phase;
+      const dx=ray.x*width*.5,dy=ray.y*height*.48;
+      const px=dx*distance,py=dy*distance;
+      if(Math.abs(px)>x*1.5||py < -y*1.5||py>height*.84)continue;
+      const length=2+Math.hypot(dx,dy)*ray.trail*strength*phase*phase;
+      const thick=ray.size*(.4+phase)*Math.max(.7,scale);
+      ctx.globalAlpha=strength*ray.light*Math.min(1,phase*phase*4.2);
+      ctx.save();
+      ctx.translate(px,py);
+      ctx.rotate(Math.atan2(dy,dx));
+      ctx.drawImage(ray.sprite,-length*.94,-thick*3,length,thick*6);
+      ctx.restore();
+    }
   }
   ctx.restore();
   if(approach.mirror||approach.interstice){
