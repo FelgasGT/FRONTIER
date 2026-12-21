@@ -8,7 +8,8 @@ const FlightAudio = (() => {
   const buses={};
   let context, output, noiseBuffer, pulsarSource, cabin, cabinTrack;
   let blackHoleTrack, blackHolePlayback, skimTrack, skimPlayback;
-  let nextTuningCue = 0, surveyHonkBus;
+  let nextTuningCue = 0;
+  const spaceReturns=new WeakMap();
   try {
     enabled = localStorage.getItem(preference) !== 'false';
     cabinEnabled = localStorage.getItem(cabinPreference) === 'true';
@@ -254,7 +255,37 @@ const FlightAudio = (() => {
         [[0,0],[.48,.012],[.89,.054],[1,0]],-side*.78);
     }
     voice(output,time,d,[[0,36],[.66,57],[1,88]],[[0,0],[.23,.21],[.87,.32],[1,0]]);
-    air(time,d,115,2700,.32,.94);
+    air(time,d,115,2300,.28,.90);
+    // Stagger the drive contacts, then leave a short pocket before ignition.
+    for(const beat of [0,.38,.66,.82]){
+      const at=time+d*beat;
+      tone(at,.16,158,47,.12,'triangle',.005);
+      air(at,.09,2200,320,.24,.055);
+    }
+  }
+
+  function warpPass(time,d){
+    const bus=output;
+    // The low wake lasts exactly as long as transit. Short flybys cross the stereo field.
+    for(const side of [-1,1]){
+      voice(bus,time,d,[[0,62],[.35,76+side*2],[.8,66],[1,38]],
+        [[0,0],[.18,.084],[.75,.073],[1,0]],side*.55,'triangle');
+    }
+    const count=Math.ceil(d*2.7);
+    for(let i=0;i<count;i++){
+      const side=i%2?1:-1,span=Math.min(.52,d*.26);
+      const at=time+.06*d+(d*.88-span)*(i+.35*Math.random())/count;
+      const pan=context.createStereoPanner();
+      pan.pan.setValueAtTime(side*.82,at);
+      pan.pan.linearRampToValueAtTime(-side*.95,at+span);
+      pan.connect(bus);
+      air(at,span,3600+Math.random()*1800,190,.25,.23,pan);
+      voice(pan,at,span,[[0,420+i%4*80],[.27,300],[1,71]],[[0,0],[.21,.033],[1,0]]);
+    }
+    const arrival=time+d;
+    air(arrival-.22,.68,1500,100,.42,.33);
+    tone(arrival,.64,119,38,.23,'sine',.009);
+    tone(arrival+.065,.26,226,79,.064,'triangle',.012);
   }
 
   function breakThrough(time){
@@ -272,8 +303,10 @@ const FlightAudio = (() => {
   }
 
   function spaceBus(){
-    if(!surveyHonkBus){
-      surveyHonkBus=context.createGain();
+    // Each wet return follows its own mixer slider, regardless of cue order.
+    if(!spaceReturns.has(output)){
+      const surveyHonkBus=context.createGain();
+      spaceReturns.set(output,surveyHonkBus);
       const dry=context.createGain(),wet=context.createGain(),reverb=context.createConvolver();
       const length=Math.round(context.sampleRate*4.8);
       const impulse=context.createBuffer(2,length,context.sampleRate);
@@ -296,7 +329,7 @@ const FlightAudio = (() => {
       surveyHonkBus.connect(dry).connect(output);
       surveyHonkBus.connect(reverb).connect(wet).connect(output);
     }
-    return surveyHonkBus;
+    return spaceReturns.get(output);
   }
 
   function surveyHonk(time){
@@ -354,6 +387,7 @@ const FlightAudio = (() => {
         break;
       case 'jump-burst':
         breakThrough(time);
+        if(coherence>0)warpPass(time,coherence);
         break;
       case 'tune':
         if (time < nextTuningCue) return;

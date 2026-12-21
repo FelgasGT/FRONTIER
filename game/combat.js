@@ -213,14 +213,19 @@ const ShipCombat = (() => {
       if (!A) return;
       try { ctx = new A(); } catch { ctx = null; return; }
       out = {};
-      for(const id of ['combat','engine','radio','ui','world']){
+      for(const id of ['combat','mining','engine','radio','ui','world']){
         const gain=ctx.createGain();gain.gain.value=.42;gain.connect(FlightMix.channel(ctx,id));
         out[id]=gain;
       }
       for (const kind of ['white', 'pink', 'brown']) buf[kind] = noiseBuffer(kind, 2);
       shaper = new Float32Array(1024).map((_, i) => Math.tanh(2.5 * (i / 1023 * 2 - 1)) / Math.tanh(2.5));
-      verb = ctx.createConvolver(); verb.buffer = room(1.7);
-      const wet = ctx.createGain(); wet.gain.value = .35; verb.connect(wet); wet.connect(out.combat);
+      verb = {};
+      for(const [id,length,level] of [['combat',1.25,.25],['mining',.62,.19]]){
+        const roomNode=verb[id]=ctx.createConvolver();
+        roomNode.buffer=room(length);
+        const wet=ctx.createGain();wet.gain.value=level;
+        roomNode.connect(wet).connect(out[id]);
+      }
       // A tab out of sight goes quiet rather than droning on.
       if (!listening && typeof document !== 'undefined') {
         listening = true;
@@ -299,20 +304,31 @@ const ShipCombat = (() => {
     // already crowded.
     function voice(o, dur, wet = .25) {
       const at = o.at || place(o.x, o.y), level = (o.v ?? 1) * at.level;
-      if (level < .015 || voices >= 40) return null;
+      // Leave space for the pilot's weapons, damage cues and safety alerts.
+      const limit=o.priority?44:o.own?36:28;
+      if (level < .015 || voices >= limit) return null;
       const g = ctx.createGain(); g.gain.value = level;
       let tail = g;
       if (ctx.createStereoPanner) { tail = ctx.createStereoPanner(); tail.pan.value = at.pan; g.connect(tail); }
       tail.connect(out[o.channel || 'combat']);
-      if(!o.channel || o.channel==='combat'){
-        const send = ctx.createGain(); send.gain.value = wet; tail.connect(send); send.connect(verb);
+      const reverb=verb[o.channel||'combat'];
+      if(wet&&reverb){
+        const send = ctx.createGain(); send.gain.value = wet; tail.connect(send); send.connect(reverb);
       }
-      voices++; setTimeout(() => { voices = Math.max(0, voices - 1); }, (dur + .2) * 1000);
+      const session=ctx;
+      voices++; setTimeout(() => { if(ctx===session)voices = Math.max(0, voices - 1); }, (dur + .2) * 1000);
       return g;
     }
 
     // The sounds. `k` is a size or grade where one matters; `o.own` marks a sound on the listener's own ship.
+    const miningCues=new Set(['mine','seismicLaunch','seismicBoom','rockHit','rockBreak','rockKnock','faultSplit','geodeCrack','orePickup','comboTier','scanLock','prospectorPing','chargePlant','chargeTick','chargeDisarm']);
     const RECIPES = {
+      jumpRelease:{channel:'engine',gap:.5,dur:1.1,make(v,t){
+        osc(v,'sine',154,39,t,.74,.72,.012);
+        hiss(v,'pink','bandpass',380,2900,.8,t,.62,.56,.42);
+        osc(v,'triangle',290,78,t+.44,.48,.18,.012);
+        hiss(v,'white','bandpass',4100,130,.72,t+.52,.53,.58,.008);
+      }},
       radio:{channel:'radio',gain:2.6,gap:.22,dur:.42,make(v,t){
         hiss(v,'white','bandpass',2100,840,3,t,.33,.14);
         osc(v,'sine',760,940,t,.12,.08);
@@ -568,11 +584,11 @@ const ShipCombat = (() => {
         });
       } },
       // Ore collected by tractor beam: soft magnetic catch + musical crystalline chime climbing with combo k.
-      orePickup: { channel: 'ui', gain: 1.2, gap: .052, dur: .28, wet: .32, make(v, t, k = 1) {
+      orePickup: { channel: 'mining', gain: 1, gap: .115, dur: .28, wet: .32, make(v, t, k = 1) {
         const scale = [1, 1.122, 1.26, 1.498, 1.682, 2, 2.245, 2.52, 2.997];
         const step = clamp(Math.floor((Math.max(1, k) - 1) / 3), 0, scale.length - 1);
-        const f = 660 * scale[step] * (1 + (Math.random() - .5) * .02);
-        osc(v, 'sine', 290, 440, t, .055, .11, .003);
+        const f = 392 * scale[step] * (1 + (Math.random() - .5) * .02);
+        osc(v, 'triangle', 194, 73, t, .092, .19, .004);
         osc(v, 'sine', f, f * 1.015, t + .008, .2, .16, .004);
         osc(v, 'triangle', f * 2, f * 2.01, t + .01, .13, .055, .004);
       } },
@@ -790,7 +806,7 @@ const ShipCombat = (() => {
       // The same sound twice within a few milliseconds adds nothing but noise.
       const now = ctx.currentTime, key = name + (o.own ? '*' : '');
       if (now - (gate.get(key) ?? -9) < r.gap) return;
-      gate.set(key, now);
+
       const tw = o.raw ? null : tweakOf(name);
       const k = o.k ?? 1, dur = (typeof r.dur === 'function' ? r.dur(k) : r.dur) * (tw?.stretch || 1);
       const hit=o.own&&['shield','armor','hull','crunch'].includes(name);
@@ -799,10 +815,13 @@ const ShipCombat = (() => {
         o.at={level:1,pan:clamp(side/(p.L*.27),-.84,.84)};
       }
       if(r.channel)o.channel=r.channel;
+      if(miningCues.has(name))o.channel='mining';
+      o.priority=hit||['siren','shieldAlarm','overload','jumpRelease','victory','kill'].includes(name);
       if(name==='boost'||name==='boostOut')o.channel='engine';
       const v = voice({ ...o, v: (o.v ?? 1) * (r.gain || 1) * (r.level ? r.level(k, o.own) : 1) * (r.fire && !o.own ? .6 : 1) * (tw?.vol ?? 1) }, dur,
         tw ? (r.wet ?? .25) * (tw.wet ?? 1) : r.wet);
       if(!v)return;
+      gate.set(key,now);
       const t=now+.004;
       let dest=v;
       if(!o.own&&o.x!=null&&o.y!=null){
@@ -820,7 +839,19 @@ const ShipCombat = (() => {
         dest=lowpass(v,15000-heat*10800);
         hiss(v,'pink','bandpass',3300,740,2,t+.035,.24,heat*.13);
       }
-      if(hit)osc(v,'sine',name==='shield'?126:93,39,t,.45,.25,.012);
+      if(hit){
+        osc(v,'sine',name==='shield'?126:93,39,t,.45,.25,.012);
+        if(name==='shield')osc(v,'sine',826,405,t+.02,.32,.094,.007);
+        else {
+          hiss(v,'brown','bandpass',295,88,1.3,t+.018,.38,.50);
+          osc(v,'triangle',147,76,t+.058,.18,.16,.005);
+        }
+      }
+      if(o.own&&['cannon','rail','scatter','missile'].includes(name)){
+        const heavy=name==='rail'||name==='scatter';
+        osc(v,'sine',heavy?113:142,heavy?38:61,t,.22,heavy ? .36 : .18);
+        hiss(v,'pink','bandpass',1480,430,2.1,t+(heavy?.19:.084),.095,.34);
+      }
       if (!tw) { r.make(dest, t, k, o); return; }
       mod = modFor(tw, t, null);
       try { r.make(colour(dest, tw), t, k, o); } finally { mod = null; }
@@ -854,7 +885,7 @@ const ShipCombat = (() => {
       let tail = g;
       if (ctx.createStereoPanner) { tail = ctx.createStereoPanner(); g.connect(tail); }
       tail.connect(out[channel]);
-      const send = ctx.createGain(); send.gain.value = wet; if(wet){tail.connect(send); send.connect(verb);}
+      if(wet&&verb[channel]){const send=ctx.createGain();send.gain.value=wet;tail.connect(send);send.connect(verb[channel]);}
       return {
         in: inp,
         level(v, pan) { const n = ctx.currentTime; g.gain.setTargetAtTime(v, n, .06); if (tail.pan) tail.pan.setTargetAtTime(pan, n, .06); },
@@ -915,12 +946,32 @@ const ShipCombat = (() => {
         stop(){bus.fade();walls.gain.setTargetAtTime(0,ctx.currentTime,.04);for(const s of srcs)s.stop(ctx.currentTime+.5)}
       };
     }
+    function spoolVoice(){
+      const bus=chain(0,'engine'),srcs=[];
+      for(const ratio of [1,1.018,2.99]){
+        const source=ctx.createOscillator(),gain=ctx.createGain();
+        source.type=ratio>2?'sine':'triangle';source.frequency.value=47*ratio;
+        gain.gain.value=ratio>2?.054:.16;
+        source.connect(gain).connect(bus.in);source.start();srcs.push(source);
+      }
+      const rush=loopNoise(bus.in,'pink','bandpass',180,.9);
+      return {
+        set(level,pan,q){
+          const n=ctx.currentTime;
+          bus.level(level*(.28+q*.72),pan);
+          srcs.forEach((s,i)=>s.frequency.setTargetAtTime((47+q*q*107)*[1,1.018,2.99][i],n,.04));
+          rush.g.setTargetAtTime(.14+q*.39,n,.05);
+          rush.f.setTargetAtTime(170+q*q*1760,n,.05);
+        },
+        stop(){bus.fade();for(const s of [...srcs,rush.src])s.stop(ctx.currentTime+.4);}
+      };
+    }
     // Held beam voices:
     // - drill: industrial rotary-thermal rock cutter with chattering stone-grinding rumble and molten slag sizzle
     // - beam: focused crystal photonic hum with harmonic singing resonance when cutting
     // - leech: undulating bio-organic siphon tendril with wet pulsing drone
     function beamVoice(kind) {
-      const bus = chain(kind === 'leech' ? .4 : .32), srcs = [];
+      const bus = chain(kind === 'leech' ? .4 : .20, kind==='drill'?'mining':'combat'), srcs = [];
       if (kind === 'drill') {
         const drive = grit(bus.in, 2.2), trem = ctx.createGain(), lp = lowpass(trem, 820, 1.8);
         trem.gain.value = .72; trem.connect(drive);
@@ -935,15 +986,17 @@ const ShipCombat = (() => {
         const sizzle = loopNoise(bus.in, 'white', 'bandpass', 2400, 1.6);
         srcs.push(grind.src, sizzle.src);
         return {
-          set(level, pan, hit) {
+          set(level, pan, hit, unused, info) {
             const n = ctx.currentTime;
-            bus.level(level * (hit ? .44 : .25), pan);
-            lfo.frequency.setTargetAtTime(hit ? 16 : 9, n, .09);
+            const material=matIndex(info.material || 'Rocky');
+            bus.level(level * (hit ? .39 : .21), pan);
+            lfo.frequency.setTargetAtTime(hit ? [14,21,11,8][material] : 9, n, .09);
             lg.gain.setTargetAtTime(hit ? .34 : .18, n, .09);
             lp.frequency.setTargetAtTime(hit ? 1280 : 680, n, .08);
             grind.g.setTargetAtTime(hit ? .95 : .06, n, .045);
-            grind.f.setTargetAtTime(hit ? 380 : 240, n, .08);
-            sizzle.g.setTargetAtTime(hit ? .78 : .04, n, .045);
+            grind.f.setTargetAtTime(hit ? [340,780,530,155][material] : 240, n, .08);
+            sizzle.f.setTargetAtTime([1800,3800,2700,920][material],n,.08);
+            sizzle.g.setTargetAtTime(hit ? [.5,.42,.58,.19][material] : .04, n, .045);
           },
           stop() { bus.fade(); for (const s of srcs) s.stop(ctx.currentTime + .5); },
         };
@@ -998,9 +1051,9 @@ const ShipCombat = (() => {
       let h = held.get(key);
       if (!h) {
         if (held.size >= 12) return;
-        h = kind === 'engine' ? engineVoice(info.engine,info.environment) : beamVoice(kind);
+        h = kind === 'engine' ? engineVoice(info.engine,info.environment) : kind==='spool'?spoolVoice():beamVoice(kind);
         held.set(key, h);
-        if (kind !== 'engine') play('beamOn', { at, v: .75, k: kind === 'drill' ? 1 : kind === 'leech' ? 2 : 0 });
+        if (kind !== 'engine'&&kind!=='spool') play('beamOn', { at, channel:kind==='drill'?'mining':'combat', v: .75, k: kind === 'drill' ? 1 : kind === 'leech' ? 2 : 0 });
       }
       h.seen = tick;
       h.set(at.level, at.pan, a, b, info);
@@ -2030,10 +2083,10 @@ const ShipCombat = (() => {
     // Online there is no jump to charge: the key opens the menu, where the pilot can leave.
     if (g.net && !g.party) { togglePause(true); return; }
     g.spooling = !g.spooling;
-    g.spool = 0; g.spoolTick = 0;
+    g.spool = 0;
     const secs = spoolTime();
     say(g.spooling ? 'Charging the jump drive. Hold on for ' + (secs === 4 ? 'four' : 'five') + ' seconds.' : 'Jump cancelled.');
-    if (g.spooling) Sound.tone(70, 140, .5, 'sawtooth', .05); else Sound.tone(300, 90, .3, 'sine', .05);
+    if (!g.spooling) Sound.tone(245, 76, .28, 'sine', .046);
     syncButtons();
   }
   // Mining craft keep the drive warm: a jump out of a ring charges a little faster than one out of a fight.
@@ -2108,7 +2161,8 @@ const ShipCombat = (() => {
     Sound.listen(cam.x, cam.y, cam.scale, Math.max(g.w, g.h) / 2);
     if (!g.paused && !(g.ended && g.ending > 1)) {
       const p = g.player, at = (x, y, v) => { const a = Sound.place(x, y); a.level *= v; return a; };
-      if (p.hull > 0 && p.input) Sound.hold('engine', 'engine', {level:.45,pan:0}, Math.max(Math.max(0, p.input.thrust), Math.abs(p.input.thrust) * .5, Math.abs(p.input.strafe) * .6), p.boosting ? 1 : 0,{engine:p.engine,reverse:p.input.thrust<0,strafe:p.input.strafe});
+      if(g.spooling&&!g.ended)Sound.hold('drive','spool',{level:1,pan:0},g.spool);
+      if (p.hull > 0 && p.input && !g.jumpExit) Sound.hold('engine', 'engine', {level:.45,pan:0}, Math.max(Math.max(0, p.input.thrust), Math.abs(p.input.thrust) * .5, Math.abs(p.input.strafe) * .6), p.boosting ? 1 : 0,{engine:p.engine,reverse:p.input.thrust<0,strafe:p.input.strafe});
       const nearby=[];
       for(const c of [...(g.crew||[]), ...g.hostiles]){
         if(c.hull<=0||c.fauna||!c.art?.nozzles?.length)continue;
@@ -2125,7 +2179,7 @@ const ShipCombat = (() => {
       }
       for (const c of [p, ...(g.crew || []), ...g.hostiles]) {
         if (c.hull <= 0) continue;
-        for (const w of c.weapons || []) if (w.beam) Sound.hold(w, w.gun.drill ? 'drill' : w.gun.leech ? 'leech' : 'beam', at(w.beam.x0, w.beam.y0, c === p ? 1 : .7), w.beam.hit);
+        for (const w of c.weapons || []) if (w.beam) Sound.hold(w, w.gun.drill ? 'drill' : w.gun.leech ? 'leech' : 'beam', at(w.beam.x0, w.beam.y0, c === p ? 1 : .7), w.beam.hit,0,{material:w.beam.material});
       }
     }
     Sound.sweep();
@@ -2196,8 +2250,7 @@ const ShipCombat = (() => {
     fxStep(dt);
     if (g.spooling && !g.ended) {
       g.spool += dt / spoolTime();
-      // The drive whines higher as it charges.
-      if ((g.spoolTick -= dt) <= 0) { g.spoolTick = .3; Sound.tone(120 + g.spool * 700, 160 + g.spool * 900, .25, 'triangle', .035); }
+
       if (g.spool >= 1) endGame('retreat');
     }
     if (!g.ended) {
@@ -2696,7 +2749,7 @@ const ShipCombat = (() => {
     p.cap.hp -= gun.drain * dt; p.cap.warned = false; w.starved = false;
     if (player) noise(VIS.fire * dt);
     const end = hit || { x: tip.x + dx * gun.range, y: tip.y + dy * gun.range };
-    w.beam = { x0: tip.x, y0: tip.y, x1: end.x, y1: end.y, hit: Boolean(hit) };
+    w.beam = { x0: tip.x, y0: tip.y, x1: end.x, y1: end.y, hit: Boolean(hit), material:hit?.rock?.material };
     w.beamTick = (w.beamTick ?? 0) - dt;
     if (hit) w.beamAcc = (w.beamAcc || 0) + gun.damage(w.power) * dt;
     if (w.beamTick <= 0) {
@@ -3008,7 +3061,6 @@ const ShipCombat = (() => {
     for (const [c, x, y] of held) { c.a = Math.atan2(y - rock.y, x - rock.x) - rock.a; c.d = Math.hypot(x - rock.x, y - rock.y); }
     measure(rock);
   }
-  // Before a scan a rock shows only its ring's colours; once scanned it takes on a tint of what it carries.
   // ---------- Rock textures ----------
   // Each material gets a small tiling texture, painted once: grain, pits and craters for rock, cracks and frost for ice,
   // brushed streaks and pits for metal, soft mottling for dust. It is laid over each chunk's own shading.
@@ -3094,9 +3146,92 @@ const ShipCombat = (() => {
     pat.setTransform?.(new DOMMatrix([s, 0, 0, s, rock.seed * 400 + ox, rock.seed * 977 % 400 + oy]));
     return pat;
   }
+  // Host stone varies even when barren. Ore has its own reflectance and seam colour.
+  const stoneShades={
+    Icy:['#3878a3','#bedce4','#638da1','#9195c3'],
+    Metallic:['#535865','#b79473','#777f98','#434959'],
+    Rocky:['#53494a','#c08658','#837865','#65413d'],
+    Dusty:['#603f34','#e2bf8e','#915143','#716966']
+  };
+  const oreColours={
+    'Water ice':'#dbffff','Ammonia ice':'#b6adff','Methane ice':'#47dace',
+    'Iron–nickel alloy':'#dfaa80','Cobalt-bearing metal':'#599cff','Platinum-group metals':'#f6efff',
+    Olivine:'#a6cb59',Pyroxene:'#394844',Plagioclase:'#ffe3c3',
+    'Silicate grains':'#ffce99','Carbonaceous grains':'#362e3a','Iron sulfide':'#ffb444'
+  };
   function paintRock(rock) {
-    const base = ROCK[rock.material].colors, main = rock.scanned && rock.minerals[0]?.mineral;
-    rock.cols = main ? [mix(base[0], MINERAL_TINT[main], .5), mix(base[1], MINERAL_TINT[main], .42), base[2]] : base;
+    const base=ROCK[rock.material].colors, rand=seeded(rock.seed);
+    const shade=stoneShades[rock.material][Math.floor(rand()*4)];
+    const main=oreColours[rock.minerals[0]?.mineral];
+    const mineral=main?(rock.scanned ? .31 : .09)*(.65+.35*rock.richness):0;
+    rock.cols=base.map((tone,i)=>{
+      const host=mix(tone,shade,[.46,.56,.20][i]);
+      return main?mix(host,main,i===2?mineral*.26:mineral):host;
+    });
+  }
+
+  // Connected, pinched ribbons in the original rock coordinates. Reuse the
+  // same paths when the sprite relights, is scanned or loses a chunk.
+  function oreSeams(rock){
+    const rand=seeded(rock.seed), seams=[];
+    const mat=matIndex(rock.material), jag=[.082,.049,.067,.11][mat];
+    const angle=rand()*Math.PI;
+    for(const {mineral,share} of rock.minerals){
+      const color=oreColours[mineral];
+      if(!color)continue;
+      const path=new Path2D(),glints=new Path2D();
+      const cut=(x,y,heading,length,width,branch)=>{
+        const n=branch?11:35,points=[];
+        const dx=Math.cos(heading),dy=Math.sin(heading);
+        let drift=0,slope=0;
+        for(let i=0;i<=n;i++){
+          const t=i/n;
+          slope=.54*slope+(rand()-.5)*jag*length*.51;
+          drift=.83*drift+slope;
+          const cx=x+dx*t*length-dy*drift,cy=y+dy*t*length+dx*drift;
+          const r=width*(.23+rand()**2*1.35)*(branch?1-t:1);
+          points.push({cx,cy,r});
+          if(rand()<.45){
+            const size=r*(.4+rand()),px=cx+dy*r,py=cy-dx*r;
+            glints.moveTo(px,py);glints.lineTo(px+dx*size,py+dy*size);
+            glints.lineTo(px-dy*size,py+dx*size);glints.closePath();
+          }
+        }
+        if(!branch)for(const [i,p] of points.entries()){
+          if(i>4&&i<n-4&&rand()<.22)
+            cut(p.cx,p.cy,heading+(rand()<.5?1:-1)*(.35+rand()*.84),.2+rand()*.63,width*.64,true);
+        }
+        for(const [i,p] of points.entries()){
+          const left=p.cx-p.r*dy,top=p.cy+p.r*dx;
+          if(i)path.lineTo(left,top);else path.moveTo(left,top);
+
+        }
+        for(const p of points.reverse())path.lineTo(p.cx+p.r*dy,p.cy-p.r*dx);
+        path.closePath();
+      };
+      const width=(.012+.036*rock.richness)*Math.sqrt(share??1)*[1,.74,.92,1.35][mat];
+      const offset=(rand()-.5)*.8,dir=angle+seams.length*1.04;
+      for(let i=0;i<(rock.richness>.55?3:2);i++){
+        const d=offset+(i===0?0:i===1?.37:-.43);
+        cut(-1.25*Math.cos(dir)-d*Math.sin(dir),-1.25*Math.sin(dir)+d*Math.cos(dir),dir,2.5,width/(1+i*.7),false);
+      }
+      seams.push({path,glints,color,edge:mix(color,'#18111d',.58),shine:mix(color,'#ffffff',.55)});
+    }
+    return seams;
+  }
+  function drawSeams(ctx,rock){
+    if(!rock.minerals.length)return;
+    const {R,ox=0,oy=0}=rock.facets;
+    ctx.save();ctx.translate(ox,oy);ctx.scale(R,R);
+    ctx.lineJoin='round';
+    const strength=(rock.scanned ? .96 : .61)*(.72+.28*rock.richness);
+    for(const {path,glints,color,edge,shine} of rock.seams??=oreSeams(rock)){
+      ctx.strokeStyle=edge;ctx.lineWidth=.063;ctx.globalAlpha=strength*.19;ctx.stroke(path);
+      ctx.lineWidth=.015;ctx.globalAlpha=strength*.46;ctx.stroke(path);
+      ctx.globalAlpha=strength;ctx.fillStyle=color;ctx.fill(path);
+      ctx.fillStyle=shine;ctx.fill(glints);
+    }
+    ctx.restore();
   }
   // A small piece on its own gets a jagged, stretched outline so it reads as a shard of rock rather than a ball.
   function shardVerts() {
@@ -5485,7 +5620,7 @@ const ShipCombat = (() => {
     if (outcome === 'retreat' && g.spool >= 1) {
       g.jumpExit = { x:p.x, y:p.y, a:p.a };
     }
-    if (outcome === 'retreat') { say(g.spooling || g.spool >= 1 ? 'Jump drive engaged.' : g.mining && g.practice ? 'Mining run ended.' : g.practice ? 'Practice ended.' : 'Jump drive engaged.'); Sound.tone(80, 900, .8, 'sawtooth', .1); }
+    if (outcome === 'retreat') { say(g.spooling || g.spool >= 1 ? 'Jump drive engaged.' : g.mining && g.practice ? 'Mining run ended.' : g.practice ? 'Practice ended.' : 'Jump drive engaged.'); if(g.jumpExit)Sound.play('jumpRelease',{own:true}); }
   }
   const capShip = () => g.hostiles.find(h => h.captain) || { tag: 'The captain', captain: { reward: 0 } };
   const haulText = haul => Object.entries(haul).sort((a, b) => b[1] - a[1]).map(([mineral, n]) => n + ' × ' + mineral).join(', ');
@@ -6065,8 +6200,9 @@ const ShipCombat = (() => {
     fill.addColorStop(1, mix(dark, '#04050c', .52));
     ctx.fillStyle = fill; ctx.fillRect(-R * 1.5, -R * 1.5, R * 3, R * 3);
 
-    // High-resolution seamless geological grain texture.
+    // Grain and facet shadows also cover the mineral seams.
     facetSeeds(rock, R, slope, dome);
+    drawSeams(ctx,rock);
     ctx.fillStyle = rockPattern(ctx, rock); ctx.fillRect(-R * 1.5, -R * 1.5, R * 3, R * 3);
 
     // Big geological facets spanning the rock: crisp rocky planes catching directional sunlight.
@@ -6113,29 +6249,11 @@ const ShipCombat = (() => {
     rim.addColorStop(1, metal ? 'rgba(0,6,18,.52)' : 'rgba(0,0,0,.44)');
     ctx.fillStyle = rim; ctx.fillRect(-R * 1.5, -R * 1.5, R * 3, R * 3);
 
-    // Organic mineral veins & faceted crystal clusters (subtle before scan, luminous crystalline seams after scan).
+    // Surface inclusions pick up the scanner highlights.
     const tint = rock.minerals[0] && MINERAL_TINT[rock.minerals[0].mineral];
     const tintLight = tint ? mix(tint, '#ffffff', .45) : '#ffffff';
     for (const ch of rock.chunks) {
       if (tint) {
-        const r = chunkR(ch);
-        // Subtle mineral vein threading across rich chunks
-        if (rock.richness > .28 && (ch.spin * 5.7 % 1) < .35 + rock.richness * .35) {
-          const va = ch.spin * 4.3, vLen = r * (.45 + rock.richness * .32);
-          ctx.save();
-          ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-          ctx.globalAlpha = rock.scanned ? .55 : .22;
-          ctx.strokeStyle = tint; ctx.lineWidth = Math.max(1.0 * px, r * .07);
-          ctx.beginPath();
-          ctx.moveTo(ch.x - Math.cos(va) * vLen * .6, ch.y - Math.sin(va) * vLen * .6);
-          ctx.lineTo(ch.x + Math.cos(va + .45) * vLen * .2, ch.y + Math.sin(va + .45) * vLen * .2);
-          ctx.lineTo(ch.x + Math.cos(va - .25) * vLen * .7, ch.y + Math.sin(va - .25) * vLen * .7);
-          ctx.stroke();
-          if (rock.scanned) {
-            ctx.globalAlpha = .45; ctx.strokeStyle = tintLight; ctx.lineWidth = Math.max(.45 * px, r * .025); ctx.stroke();
-          }
-          ctx.restore();
-        }
         // Faceted crystalline ore pockets
         fleckSpots(rock, ch, (fx, fy, fr, idx) => {
           const ang = ch.spin * 3 + idx * 1.4;

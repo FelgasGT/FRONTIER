@@ -2,10 +2,10 @@
 // A separate graph per Web Audio context. Closed scenes release their graph.
 const FlightMix = (() => {
   const key='frontier.mix.1', graphs=new Map();
-  const labels={master:'Master',engine:'Engines',combat:'Combat',cabin:'Cockpit ambience',ui:'Interface',radio:'Radio & comms',world:'Environment'};
+  const labels={master:'Master',engine:'Engines',combat:'Combat',mining:'Mining',cabin:'Cockpit ambience',ui:'Interface',radio:'Radio & comms',world:'Environment'};
   const ranges={Night:[-29,9,.14],Normal:[-18,5,.22],Cinematic:[-10,3,.32]};
   // Preserve the original uncompressed cabin level at the default slider positions.
-  const levels={master:90,engine:90,combat:80,cabin:70,ui:80,radio:85,world:90,range:'Normal'};
+  const levels={master:90,engine:90,combat:80,mining:76,cabin:70,ui:80,radio:85,world:90,range:'Normal'};
   const cabinUnity=(levels.master*levels.cabin/10000)**1.5;
   function read(){
     try{

@@ -927,7 +927,8 @@ async function change(command,retryConflict=true,stopJob=null) {
       flight.progress=0;
     }
   }
-  FlightAudio.play(isJump?'jump-burst':command.type==='scan'?'survey-honk':commandSounds[command.type]);
+  if(isJump)FlightAudio.play('jump-burst',(flight?.transitDuration??0)/1000);
+  else FlightAudio.play(command.type==='scan'?'survey-honk':commandSounds[command.type]);
   const collection=state.scoop;
   const beforeArrival={location:state.location,interstice:state.interstice,sighting:state.mirrorSighting};
   acceptServer(result);
