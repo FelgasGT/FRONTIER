@@ -3134,21 +3134,9 @@ function nebulaTexture(cloud) {
   }
   ctx.putImageData(image,0,0);
 
-  // Crisp pinpoint ionizing stars / OB cluster / central white dwarf (stays sharp even when zoomed in).
+  // Leave the planetary shell clear for actual system markers.
   ctx.save();
-  if(isPlanetary){
-    // Razor-sharp incandescent central white dwarf illuminating the planetary shell.
-    glow(ctx,side*.5,side*.5,side*.058,'rgba(175,246,255,0.34)');
-    glow(ctx,side*.5,side*.5,side*.016,'rgba(240,254,255,0.86)');
-    disc(ctx,side*.5,side*.5,side*.0038,'#ffffff');
-    ctx.strokeStyle='rgba(215,250,255,0.48)';
-    ctx.lineWidth=.8;
-    const sp=side*.022;
-    ctx.beginPath();
-    ctx.moveTo(side*.5-sp,side*.5);ctx.lineTo(side*.5+sp,side*.5);
-    ctx.moveTo(side*.5,side*.5-sp);ctx.lineTo(side*.5,side*.5+sp);
-    ctx.stroke();
-  }else if(!isDark){
+  if(!isPlanetary&&!isDark){
     const starCount=isReflection?18:isRemnant?9:24;
     for(let i=0;i<starCount;i++){
       const roll=tag=>F.random(cloud.name+'/emb/'+i+'/'+tag);
