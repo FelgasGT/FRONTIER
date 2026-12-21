@@ -2702,6 +2702,8 @@ function orbitalMenuButton(system,kind){
 }
 
 function orbitalSignalIcon(signal){
+  if(signal.id==='maw')return '◎';
+  if(signal.id==='patrol')return '⚔';
   return signal.kind==='rescue'?'✚':signal.kind==='bio'?'✦':signal.kind==='echo'?'◈':'◆';
 }
 
@@ -4001,8 +4003,16 @@ function systemArt(star, surveyed) {
   const contacts=ctx.canvas.parentElement.querySelectorAll('.orbital-contact[data-orbital-contact]');
   const stacked=new Map();
   for(const marker of contacts){
-    const signal=star.signals?.find(entry=>entry.id===marker.dataset.orbitalContact);
-    const site=signal?.site??'Faint interference';
+    const id=marker.dataset.orbitalContact;
+    if(id==='maw'){
+      // Rogue systems have no primary. Anchor the reading to the empty orbital focus.
+      marker.style.left=x+'px';
+      marker.style.top=y+'px';
+      marker.hidden=x<10||x>width-10||y<10||y>height-10;
+      continue;
+    }
+    const signal=star.signals?.find(entry=>entry.id===id);
+    const site=signal?.site??(id==='patrol'?'Patrol':'Faint interference');
     const index=stacked.get(site)??0;
     stacked.set(site,index+1);
     const angle=F.random(star.id+'/signal-position/'+site)*2*Math.PI;
@@ -7251,7 +7261,15 @@ function renderChart() {
   const pendingSignals=showContacts?unresolvedSignals(star):[];
   const revealed=visibleOrbitalSignals(star,pendingSignals);
   const hasFaint=pendingSignals.length>revealed.length;
-  if(orbitalSignal&&!revealed.some(signal=>signal.id===orbitalSignal.id))orbitalSignal=null;
+  // Keep the marker and ORBIT list in sync without adding synthetic contacts to survey puzzles.
+  const events=[...revealed];
+  const battle=showContacts&&state.battle;
+  const maw=battle?.fauna==='maw';
+  const reading=showContacts&&star.type==='Rogue system'&&!state.battle&&!state.mawSlain?.includes(star.id);
+  const patrol=surveyed&&!flight&&!maw&&star.encounter&&!state.victories?.includes(star.id);
+  if(reading||maw)events.push({id:'maw',name:maw?'The World-Maw':'Odd biological reading',site:'System center'});
+  if(patrol||battle&&!maw)events.push({id:'patrol',name:battle?'Active engagement':star.encounter+' patrol',site:star.name});
+  if(orbitalSignal&&!events.some(signal=>signal.id===orbitalSignal.id))orbitalSignal=null;
   const surveyConsole=!state.battle&&!flight&&atTarget&&!surveyed?spectrumPanel(star,'scan'):'';
   const remoteSurvey=!atTarget&&!surveyed&&!identified&&!state.battle
     ? puzzle?.mode==='deep'?deepPanel():button('Spectral Survey','puzzle-open','deep',F.deepQuote(state,star.id),'class="spectral-text-control spectral-entry"')
@@ -7264,7 +7282,7 @@ function renderChart() {
   const planetNames=new Set(planets.map(({planet})=>planet.name));
   const planetContacts=new Map();
   let markers='';
-  for(const signal of revealed){
+  for(const signal of events){
     const attached=planetNames.has(signal.site);
     const icon=orbitalSignalIcon(signal);
     const control=marker(signal.id,signal.name+' · '+signal.site,icon,attached?'orbital-label-contact':'orbital-contact');
@@ -7272,7 +7290,7 @@ function renderChart() {
     else markers+=control;
   }
   let contactTakeover = '';
-  const signalCard=activeSignalIndex<0?'':(()=>{
+  let signalCard=activeSignalIndex<0?'':(()=>{
       const index=activeSignalIndex;
       const signal=revealed[index];
       const remote = signal.life === 'Territorial';
@@ -7299,41 +7317,33 @@ function renderChart() {
           signalActionError(signal), 'class="primary"') : '') + '</div>' +
         (offer ? rescueDecision(offer) : '') + '</article>';
   })();
-  let combat = '';
-  if (atTarget && state.battle?.fauna === 'maw') {
-    const battle = state.battle, hullMax = F.modules.stats(state).hull;
-    combat = '<div class="combat"><h3>The World-Maw</h3><p class="detail-note">A living planetoid · weak to Kinetic · its rear plating is thinnest</p>' +
-      '<div class="battle-meter"><label>Hull <strong>' + battle.hull + '/' + hullMax + '</strong><progress max="' + hullMax + '" value="' + battle.hull +
-      '"></progress></label></div><p class="detail-note">Stay out of its gullet and burn hard if it pulls. Jump out if it gets hold of you.</p><div class="actions">' +
-      button('Launch into combat', 'combat-open', star.id, '', 'class="primary"') + button('Disengage', 'retreat', '') + '</div></div>';
-  } else if (atTarget && surveyed && star.type === 'Rogue system' && !state.battle && !(state.mawSlain || []).includes(star.id)) {
-    // The World-Maw's lair: an odd biological reading out past the free-floating world. Checking it out wakes the Maw.
-    combat = '<article class="contact-card"><figure class="contact-figure"><img class="contact-photo maw-reading" src="fauna-world-maw.webp" alt="Odd biological reading: a vast shape in the dark"><figcaption>Deep dark · ' + portEscape(star.name) + '</figcaption></figure>' +
-      '<div class="signal-row"><div><strong>Odd biological reading</strong><p>Something vast and warm is drifting out past the free-floating world. It reads as alive, and it is slowly turning.</p></div>' +
-      button('Investigate', 'maw-investigate', star.id, state.scoop ? 'Fuel collection in progress.' : '', 'class="primary"') + '</div></article>';
-  } else if (surveyed && star.encounter) {
-    const cleared = (state.victories || []).includes(star.id);
-    if (cleared) combat = '<div class="combat"><strong>Patrol cleared</strong></div>';
-    else {
-      const enemy = F.opponents[star.encounter];
-      const battle = atTarget && state.battle;
-      const tracked = (state.patrolsTracked || []).includes(star.id);
-      const hullMax=F.modules.stats(state).hull;
-      const hint=(star.encounter==='Alien'?'Bioship · its plating regrows, so keep hitting one side.':
-        'Shielded raider · drop its shield, then work on its weakest plating.')+' W/S thrust, A/D turn, Q/E strafe, aim with the mouse.';
-      if (atTarget && !state.battle && !tracked && puzzle?.mode === 'patrol') {
-        const patrolPhoto = star.encounter === 'Alien' ? signalPhotos['patrol-alien'] : signalPhotos['patrol-pirate'];
-        contactTakeover = contactPanel(F.patrolSignal(star), true, { setting: star.encounter + ' patrol · ' + star.name, photo: patrolPhoto });
-      }
-      combat = '<div class="combat"><h3>' + star.encounter + ' patrol</h3><p class="detail-note">Weak to ' + enemy.weak +
-        ' · resists ' + enemy.resist + '</p>' + (battle ?
-          '<div class="battle-meter"><label>Hull <strong>' + battle.hull + '/'+hullMax+'</strong><progress max="'+hullMax+'" value="' + battle.hull +
-          '"></progress></label></div><p class="detail-note">'+hint+'</p><div class="actions">' +
-          button('Launch into combat', 'combat-open', star.id, '', 'class="primary"') + button('Disengage', 'retreat', '') + '</div>' :
-          atTarget && !state.battle ? tracked ? '<div class="actions">' +
-            button('Engage patrol', 'engage', '', state.scoop ? 'Fuel collection in progress.' : state.weapon===null?'Install a weapon first.':'') + '</div>' :
-            '<div class="actions">' + button('Track patrol', 'puzzle-open', 'patrol') + '</div>' : '') + '</div>';
+  const contactId=orbitalSignal?.id;
+  if (battle && contactId===(maw?'maw':'patrol')) {
+    const hullMax=F.modules.stats(state).hull;
+    const hint=maw?'Weak to kinetic fire. Avoid its gullet and target its rear plating.':
+      'W/S thrust, A/D turn, Q/E strafe. Aim with the mouse.';
+    signalCard='<div class="combat"><h3>'+ (maw?'The World-Maw':portEscape(battle.enemy||'Active engagement'))+'</h3>'+
+      '<div class="battle-meter"><label>Hull <strong>'+battle.hull+'/'+hullMax+'</strong><progress max="'+hullMax+'" value="'+battle.hull+
+      '"></progress></label></div><p class="detail-note">'+hint+'</p><div class="actions">'+
+      button('Launch into combat','combat-open',star.id,'','class="primary"')+button('Disengage','retreat','')+'</div></div>';
+  } else if (reading && contactId==='maw') {
+    signalCard='<article class="contact-card"><figure class="contact-figure"><img class="contact-photo maw-reading" src="fauna-world-maw.webp" alt="A vast shape in the dark"><figcaption>System center · '+portEscape(systemName(star))+'</figcaption></figure>'+
+      '<div class="signal-row"><div><strong>Odd biological reading</strong><p>Something vast and warm is drifting between the free-floating worlds. It reads as alive, and it is slowly turning.</p></div>'+
+      button('Investigate','maw-investigate',star.id,state.scoop?'Fuel collection in progress.':'','class="primary"')+'</div></article>';
+  } else if (patrol && (contactId==='patrol'||atTarget&&puzzle?.mode==='patrol')) {
+    const enemy=F.opponents[star.encounter];
+    const tracked=state.patrolsTracked?.includes(star.id);
+    const photo=signalPhotos[star.encounter==='Alien'?'patrol-alien':'patrol-pirate'];
+    if(atTarget&&!state.battle&&!tracked&&puzzle?.mode==='patrol'){
+      contactTakeover=contactPanel(F.patrolSignal(star),true,{setting:star.encounter+' patrol · '+star.name,photo});
     }
+    const patrolAction=!atTarget||state.battle?'':tracked
+      ? button('Engage patrol','engage','',state.scoop?'Fuel collection in progress.':state.weapon===null?'Install a weapon first.':'')
+      : button('Track patrol','puzzle-open','patrol');
+    signalCard='<article class="contact-card"><figure class="contact-figure"><img class="contact-photo" src="'+photo+'" alt="'+star.encounter+' patrol"></figure>'+
+      '<div class="signal-row"><div><strong>'+star.encounter+' patrol</strong><p>Weak to '+enemy.weak+' · resists '+enemy.resist+'</p><p>'+
+      (star.encounter==='Alien'?'Bioship · its plating regrows, so keep hitting one side.':'Shielded raider · drop its shield, then work on its weakest plating.')+
+      '</p></div>'+patrolAction+'</div></article>';
   }
   const completeOverlay = !contactTakeover && atTarget && !state.battle && completedEvent && completedEvent.systemId === star.id
     ? eventCompletePanel(completedEvent)
@@ -7353,7 +7363,7 @@ function renderChart() {
   restoreChartPanel();
   $('inspect').innerHTML = '<div class="system-inspection">'+
     orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,remoteSurvey,
-      new Map(planetActions.map(({planet,action})=>[planet.name,action])),planetContacts,revealed,hasFaint&&!state.battle) +
+      new Map(planetActions.map(({planet,action})=>[planet.name,action])),planetContacts,events,hasFaint&&!state.battle) +
     '<section class="system-operations" aria-label="System operations">' +
     homeSystemNameButton(star.id) +
     (dropping && atTarget && !state.battle ? '<div class="actions">' + button('Drop off survivors · full bounty', 'passenger-drop', 'full') + '</div>' : '') +
@@ -7363,7 +7373,7 @@ function renderChart() {
       (action ? '<div class="actions">' + action + '</div>' : '')+(note?'<p class="detail-note">'+note+'</p>':'')) +
     (atTarget && state.scoop && !scoopCamera ? '<div class="actions">'+scoopControls()+'</div>' : '') +
     (planetActions.length ? '<section class="planet-actions"><h3>Planet operations</h3>' + planetActions.map(({ planet, action }) =>
-      '<div><strong>' + planet.name + '</strong>' + action + '</div>').join('') + '</section>' : '') + combat + '</section></div>';
+      '<div><strong>' + planet.name + '</strong>' + action + '</div>').join('') + '</section>' : '') + '</section></div>';
   const inspection=$('inspect').querySelector('.system-inspection');
   placeDebugControls();
   orbitalDebugControls.hidden=Boolean(orbitalPhoto||flight);
