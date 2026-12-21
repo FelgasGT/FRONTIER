@@ -5481,6 +5481,10 @@ const ShipCombat = (() => {
       say(g.arena ? 'Ship destroyed.' : 'Hull failure. Emergency jump.'); boom(p.x, p.y, 1.2); wreck(p, 1.3); g.shake = 1.6;
       for (let i = 1; i < 4; i++) setTimeout(() => g && boom(p.x + rand(-.4, .4) * p.L, p.y + rand(-.4, .4) * p.L, .5 + i * .15), i * 220);
     }
+    // Capture the departure pose once. Never move the simulation or cargo to animate the exit.
+    if (outcome === 'retreat' && g.spool >= 1) {
+      g.jumpExit = { x:p.x, y:p.y, a:p.a };
+    }
     if (outcome === 'retreat') { say(g.spooling || g.spool >= 1 ? 'Jump drive engaged.' : g.mining && g.practice ? 'Mining run ended.' : g.practice ? 'Practice ended.' : 'Jump drive engaged.'); Sound.tone(80, 900, .8, 'sawtooth', .1); }
   }
   const capShip = () => g.hostiles.find(h => h.captain) || { tag: 'The captain', captain: { reward: 0 } };
@@ -5556,6 +5560,7 @@ const ShipCombat = (() => {
 
   // ---------- Drawing ----------
   function camera() {
+    if (g.jumpExit && g.cam) return g.cam;
     // Bigger hulls pull the camera back so a capital ship still leaves room to fight.
     const p = g.player;
     let scale = Math.min(g.w, g.h) / 640 * g.zoom * clamp(Math.sqrt(104 / p.L), .5, 1);
@@ -5664,8 +5669,12 @@ const ShipCombat = (() => {
     // Latched gnawers ride on top of the hull they are chewing.
     for (const prop of g.props) drawProp(ctx, prop);
     for (const h of g.hostiles) if (live(h) && !h.latched) drawCraft(ctx, h);
-    if (g.arena || g.party) for (const c of pilots()) { if (c.hull > 0) drawCraft(ctx, c); }
-    else if (p.hull > 0 || g.ended !== 'defeat') drawCraft(ctx, p);
+    if (g.arena || g.party) for (const c of pilots()) if (c !== p && c.hull > 0) drawCraft(ctx, c);
+    if (g.jumpExit) drawJumpExit(ctx, p);
+    else if (p.hull > 0 || (!g.arena && !g.party && g.ended !== 'defeat')) {
+      drawCraft(ctx, p);
+      if (g.spooling) drawDriveCharge(ctx, p);
+    }
     for (const a of g.allies || []) if (a.hull > 0) drawCraft(ctx, a);
     for (const h of g.hostiles) if (live(h) && h.latched) drawCraft(ctx, h);
     for (const wr of g.wrecks) drawWreck(ctx, wr);
@@ -5737,6 +5746,7 @@ const ShipCombat = (() => {
       ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
     }
     if (g.flash > 0) { ctx.fillStyle = 'rgba(255,220,170,' + g.flash * .25 + ')'; ctx.fillRect(0, 0, w, h); g.flash = Math.max(0, g.flash - .03); }
+    if (g.jumpExit) return;
     hud(ctx, w, h);
     warnings(ctx, w, h);
   }
@@ -6570,6 +6580,81 @@ const ShipCombat = (() => {
     ctx.fillRect(-r, -c.L * .265 - r, r * 2, r * 2);
     ctx.restore();
   }
+  // Local +X is the bow. Gathering sparks stay attached while the pilot steers.
+  function driveLight(ctx, color, x, rx, ry, alpha) {
+    ctx.globalAlpha = clamp(alpha, 0, 1);
+    ctx.drawImage(blob(color, GLOW_STOPS), x-rx, -ry, rx*2, ry*2);
+  }
+  function drawDriveCharge(ctx, p) {
+    const q = clamp(g.spool, 0, 1), still = reducedMotion();
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.a);
+    ctx.scale(p.L, p.L);
+    ctx.globalCompositeOperation = 'lighter';
+    driveLight(ctx, '#605aff', -.38, .55+q*.5, .45+q*.38, q);
+    driveLight(ctx, '#83dfff', -.46, .22+q*.4, .12+q*.29, 1.5*q);
+    driveLight(ctx, '#ecffff', -.46, .12, .18+q*q*1.35, q*q);
+    if (!still) {
+      ctx.translate(-.38, 0);
+      ctx.lineWidth = .009;
+      for (let i=0; i<(g.lowFx ? 22 : 52); i++) {
+        const f = (i*.618 + q*(2+q*4)*(1+.13*(i%4)))%1;
+        const a = i*2.4 + q*1.7, r = .1+1.35*(1-f);
+        ctx.strokeStyle = i%3 ? '#9cafff' : '#dcffff';
+        ctx.globalAlpha = (.2+.8*q)*Math.sin(f*Math.PI);
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a)*r, Math.sin(a)*r);
+        ctx.lineTo(Math.cos(a-.045)*(r+.04+q*.14), Math.sin(a-.045)*(r+.04+q*.14));
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawJumpExit(ctx, p) {
+    const t = g.ending, pose = g.jumpExit, still = reducedMotion();
+    if (t >= 1.1) return;
+    const u = clamp((t-.10)/.52, 0, 1);
+    const reach = still ? p.L*.32 : Math.min(g.w,g.h)*.48/g.cam.scale;
+    const distance = reach*u*u*u;
+    const fade = clamp((1.1-t)/.55,0,1);
+    ctx.save();
+    ctx.translate(pose.x, pose.y);
+    ctx.rotate(pose.a);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const bloom = p.L*(.8+Math.min(t,.35));
+    driveLight(ctx, '#637aff', 0, bloom, bloom, (1-u)*.92);
+    if (!still) {
+      const wake = Math.max(.001, distance+p.L*.36);
+      driveLight(ctx, '#634fff', distance*.5, wake, p.L*.55, fade);
+      driveLight(ctx, '#87dfff', distance*.5, wake, p.L*.19*fade, fade);
+      driveLight(ctx, '#ffffff', distance*.5, wake*.76, p.L*.055*fade, fade);
+      ctx.strokeStyle = '#b2ecff';
+      ctx.lineWidth = p.L*.012;
+      ctx.globalAlpha = .68*(1-u)**2;
+      ctx.beginPath();
+      ctx.ellipse(0,0,p.L*(.16+.48*t),p.L*(.32+2.6*t),0,0,Math.PI*2);
+      ctx.stroke();
+    }
+    ctx.restore();
+    if (u < 1) {
+      ctx.save();
+      ctx.translate(distance, 0);
+      ctx.scale((1-u**4)*(still ? 1 : 1+1.4*u*u),1-u**3);
+      ctx.rotate(-pose.a);
+      ctx.translate(-pose.x,-pose.y);
+      drawCraft(ctx, {...p,...pose,input:{thrust:1,strafe:0}}, true);
+      ctx.restore();
+    }
+    ctx.globalCompositeOperation = 'lighter';
+    const pulse = still ? 0 : Math.exp(-(((t-.59)/.105)**2));
+    driveLight(ctx, '#8fcfff', distance, p.L*.72, p.L*.72, fade);
+    driveLight(ctx, '#f1ffff', distance, p.L*.13, p.L*(.3+1.5*pulse), pulse);
+    ctx.restore();
+  }
+
   function drawCraft(ctx, c, landing = false) {
     const w = widthOf(c);
     ctx.save();
