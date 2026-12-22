@@ -3,7 +3,7 @@
     const offers=[
       {id:'survey',title:'Chart three systems',detail:'Survey three new field systems after accepting.',goal:3,reward:[16,12,2]},
       {id:'iron-survey',title:'Iron world survey',detail:'Survey two new systems containing Iron Worlds after accepting.',goal:2,reward:[28,5,0]},
-      {id:'salvage',title:'Salvage requisition',detail:'Recover 45 material units from Alloy-bearing signal investigations.',goal:45,reward:[15,9,2]},
+      {id:'salvage',title:'Salvage requisition',detail:'Recover 45 material units from salvage signals.',goal:45,reward:[15,9,2]},
       {id:'rescue',title:'Search and rescue',detail:'Find survivors at the named system and drop them off at their requested stop.',goal:1,reward:[14,10,3]},
       {id:'delivery',title:'Sealed delivery',detail:'Carry a sealed parcel in one item slot to the named system.',goal:1,reward:[17,12,1]},
     ];

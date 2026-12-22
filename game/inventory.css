@@ -1,4 +1,4 @@
-dialog.freight-window{width:min(920px,94vw);max-width:94vw;max-height:88dvh;overflow:auto;padding:20px;border:1px solid var(--pan-trim,#536575);background:var(--pan-panel,#0c131d);color:var(--pan-heading,#edf3f7)}
+dialog.freight-window{width:min(920px,94vw);max-width:94vw;max-height:88dvh;overflow:auto;padding:20px;border:1px solid var(--pan-trim,#536575);background:var(--pan-panel-bg,#0c131d);color:var(--pan-heading,#edf3f7)}
 .freight-window::backdrop{background:#01040acc;backdrop-filter:blur(4px)}
 .freight-window form{position:absolute;right:18px;top:22px;z-index:1}
 .freight-window .hold-board header{padding-right:52px}

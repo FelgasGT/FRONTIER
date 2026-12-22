@@ -510,8 +510,8 @@
     },
     rig: {
       name: 'Surface Mining Rig',
-      info: 'Automated planetary ore harvester. Passively extracts Alloy (+8/h) and Crystal (+3/h) per level straight into colony stock, boosted by terraforming & links.',
-      shortBenefit: '+8 alloy/h · +3 crystal/h per lvl',
+      info: 'Automated planetary ore harvester. Passively extracts Hull plates (+8/h) and Optical glass (+3/h) per level straight into colony stock, boosted by terraforming & links.',
+      shortBenefit: '+8 hull plates/h · +3 optical glass/h per lvl',
       max: 6,
       minTier: 2,
       power: 1,
@@ -524,7 +524,7 @@
     },
     drill: {
       name: 'Geothermal Core Drill',
-      info: 'Deep-crust thermal tap and rare-mineral bore. Adds +6 grid power, passively extracts Crystal (+6/h) & Exotics (+1.2/h), and speeds terraforming (−6%/lvl).',
+      info: 'Deep-crust thermal tap and rare-mineral bore. Adds +6 grid power, passively extracts Optical glass (+6/h) & Flux coils (+1.2/h), and speeds terraforming (−6%/lvl).',
       shortBenefit: '+6 grid · +6 crys/h · +1.2 exo/h · −6% tf time',
       max: 6,
       minTier: 3,

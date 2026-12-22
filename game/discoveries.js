@@ -82,8 +82,8 @@
     if(id==='hunger')return [
       at(q.origin,'A dark strip is moving across the star field. The missing stars pulse at the frequency of a human heartbeat.',{silence:'Map the missing light'},'tune'),
       at(q.target,'Three ships entered the gap. Seven came out. Match the damaged transponder.',{ghost:'Inspect the returning fleet'},'fleet'),
-      at(q.target,'Inside the empty hold a voice counts every planet you have visited. It stops one short.',{feed:'Offer 2 t of alloy',deny:'Refuse the signal'}),
-      at(q.source,q.fed?'The alloy returns as a perfect model of your ship. Something is moving inside.':'The ship has started counting on its own. Find the empty patch in the carrier.',{pulse:'Find the last system'},'tune'),
+      at(q.target,'Inside the empty hold a voice counts every planet you have visited. It stops one short.',{feed:'Offer 2 t of hull plates',deny:'Refuse the signal'}),
+      at(q.source,q.fed?'The hull plates return as a perfect model of your ship. Something is moving inside.':'The ship has started counting on its own. Find the empty patch in the carrier.',{pulse:'Find the last system'},'tune'),
       at(q.origin,'All the missing stars have come back. In every spectrum there is the same open mouth.',{warn:'Broadcast a warning · 410 Mr',bury:'Seal the record · 240 Mr'})
     ][step];
     if(id==='convoy')return [
@@ -133,7 +133,7 @@
         if(!neutron(F.recordAt(s.seed,s.location))||s.location===q.origin)return fail('Find another neutron star or pulsar.');
       }else if(task.target&&task.target!==s.location)return fail('Travel to the marked system first.');
       if(id==='mirror'&&q.step<2&&!F.surveys(s).includes(s.location))return fail('Finish spectrum tuning first.');
-      if(['record','inspect'].includes(action)&&!F.modules.stats(s).activeTags.includes('mining'))return fail('Fit a Prospector first.');
+      if(['record','inspect'].includes(action)&&!F.modules.layout(s).grid.some(m=>m.kind==='survey'&&F.modules.specs.survey[m.tier]?.id==='prospector'))return fail('Fit a Prospector first.');
       if(['analyse','archive'].includes(action)&&!s.home?.docked)return fail('Land at your homebase first.');
       if(action==='analyse'&&!(s.home.v2?.levels?.lab??s.home.buildings?.lab))return fail('Build a laboratory at home.');
       if(action==='transfer'&&q.choice!=='home'&&!s.portDock)return fail('Dock at a port first.');
@@ -160,11 +160,11 @@
       case 'feed':case 'deny':
         q.fed=action==='feed';
         if(q.fed&&!simulation){
-          if(hold.materials[0]<2)return fail('Carry 2 alloy to offer it.');
-          hold.materials[0]-=2;
+          if(F.logistics.components(hold)[0]<2)return fail('Carry 2 hull plates to offer it.');
+          F.logistics.adjustGood(hold,0,-2);
         }
         q.source=nearby(s,q.target,'source');
-        note=q.fed?'The alloy vanishes. There is a sound like swallowing.':'The counting begins again.';break;
+        note=q.fed?'The hull plates vanish. There is a sound like swallowing.':'The counting begins again.';break;
       case 'pulse':note='The last coordinate is where you began.';break;
       case 'warn':end('Every receiver reports one extra listener.',410);break;
       case 'bury':end('The archive now weighs two tonnes more than it should.',240);break;

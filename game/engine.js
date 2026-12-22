@@ -7,7 +7,7 @@
   ];
   const galaxies = ['Morrow', 'Vesper', 'Aster Deep'];
   const sectors = ['Local Reach', 'Outer Veil', 'Deep Halo', 'Galactic Core'];
-  const resources = ['Alloy', 'Crystal', 'Exotics'];
+  const resources = ['Hull plates', 'Optical glass', 'Flux coils'];
   const planetTypes = { Rocky: [5, 1, 0], 'Ice world': [1, 5, 0], 'Gas giant': [0, 3, 3],
     'Ocean world': [0, 5, 1], Desert: [4, 2, 0], 'Debris field': [1, 1, 1],
     'Barren / Airless': [5, 0, 0], 'Volcanic / Magma': [4, 0, 2], 'Toxic / Greenhouse': [0, 4, 2],
@@ -70,7 +70,7 @@
   const lifeTypes = {
     Microbial: { description: 'Microbial colonies and biofilms', reward: [0, 1, 1] },
     Complex: { description: 'Complex organisms with no threat response', reward: [0, 0, 2] },
-    Territorial: { description: 'Aggressive organisms. A remote probe costs 1 crystal', reward: [0, 0, 3] },
+    Territorial: { description: 'Aggressive organisms. A remote probe costs 1 optical glass', reward: [0, 0, 3] },
   };
   const signalTypes = {
     wreck: { name: 'Crashed ship', action: 'Recover scrap', reward: [6, 3, 0] },
@@ -123,7 +123,7 @@
     { name: 'Kestrel Missile Rack', type: 'Missile', power: 18, cost: [28, 16, 3], missiles: 3,
       strengths:'Guided burst damage against exposed hull. Adds three missiles per engagement.', weaknesses:'Needs target lock and ammo space. Shields and point defense blunt it.' },
     { name:'Mining Laser',type:'Energy',power:5,draw:2,mass:3,miningYield:2,cost:[16,9,1],
-      strengths:'Recovers two extra units from each mineral pocket.',weaknesses:'Short-range cutting beam with low combat damage.' },
+      strengths:'Recovers up to 95% of ore on softer deposits. Scan before cutting.',weaknesses:'Short-range cutting beam with low combat damage.' },
   ];
   const factions = ['Patrolled space', 'Pirate territory', 'Alien territory', 'Contested space'];
   const opponents = {
@@ -859,35 +859,51 @@
   const factionNames = Object.freeze({vane_krupp:'Vane-Krupp',freehold:'Freehold Compact',iron_reavers:'Iron Reavers',
     meridian_drift:'Meridian Drift',fold:'The Fold',independent:'Independent',pirates:'Independent Pirates'});
   const siteDefinitions = Object.freeze({
-    core_world: ['Core World / Metro-Colony','populated_world','repair market shipyard passenger_dropoff missions','alloy','crystal exotics'],
-    agri_world: ['Agri / Bio-Dome World','populated_world','market passenger_dropoff','life_support','alloy'],
-    frontier_colony: ['Frontier Colony','populated_world','market repair passenger_dropoff','alloy','crystal'],
-    shadow_enclave: ['Shadow Enclave','populated_world','refuel repair missions','catalyst','exotics'],
-    strip_mine: ['Strip-Mining Rig','planetary_outpost','market passenger_dropoff','alloy crystal','parts'],
-    cryo_refinery: ['Cryo-Refinery / Gas Extractor','planetary_outpost','market refuel passenger_dropoff','fuel_cells','alloy'],
-    smuggler_den: ['Smuggler Den / Scrap-Yard','planetary_outpost','black_market','exotics','salvage'],
+    core_world: ['Core World / Metro-Colony','populated_world','repair market shipyard passenger_dropoff missions','hull_plates','optical_glass flux_coils'],
+    agri_world: ['Agri / Bio-Dome World','populated_world','market passenger_dropoff','life_support','hull_plates'],
+    frontier_colony: ['Frontier Colony','populated_world','market repair passenger_dropoff','hull_plates','optical_glass'],
+    shadow_enclave: ['Shadow Enclave','populated_world','refuel repair missions','catalyst','flux_coils'],
+    strip_mine: ['Strip-Mining Rig','planetary_outpost','market passenger_dropoff','hull_plates optical_glass','parts'],
+    cryo_refinery: ['Cryo-Refinery / Gas Extractor','planetary_outpost','market refuel passenger_dropoff','fuel_cells','hull_plates'],
+    smuggler_den: ['Smuggler Den / Scrap-Yard','planetary_outpost','black_market','flux_coils','salvage'],
     listening_post: ['Listening Post / Relay Bunker','planetary_outpost','intel','','survey_data'],
-    research_dome: ['Research Dome / Xenolab','planetary_outpost','market missions passenger_dropoff','','exotics survey_data'],
-    trade_concourse: ['Trade Concourse / Orbital Exchange','space_station','market refuel repair passenger_dropoff missions','alloy','crystal exotics'],
-    fuel_depot: ['Fuel Depot & Waystation','space_station','refuel repair passenger_dropoff','fuel_cells','alloy'],
-    orbital_foundry: ['Orbital Refinery & Foundry','space_station','market passenger_dropoff','alloy parts','salvage crystal'],
-    freeport: ['Freeport / Lawless Bazaar','space_station','black_market passenger_dropoff','salvage','exotics'],
+    research_dome: ['Research Dome / Xenolab','planetary_outpost','market missions passenger_dropoff','','flux_coils survey_data'],
+    trade_concourse: ['Trade Concourse / Orbital Exchange','space_station','market refuel repair passenger_dropoff missions','hull_plates','optical_glass flux_coils'],
+    fuel_depot: ['Fuel Depot & Waystation','space_station','refuel repair passenger_dropoff','fuel_cells','hull_plates'],
+    orbital_foundry: ['Orbital Refinery & Foundry','space_station','market passenger_dropoff','hull_plates parts','salvage optical_glass'],
+    freeport: ['Freeport / Lawless Bazaar','space_station','black_market passenger_dropoff','salvage','flux_coils'],
     reaver_bastion: ['Reaver Bastion / Hulk-Station','space_station','black_market repair','weapons','salvage'],
-    deep_drydock: ['Deep-Space Drydock / Salvage Rig','space_station','refuel repair passenger_dropoff','parts','alloy'],
-    lunar_settlement: ['Lunar Settlement','lunar_site','market repair passenger_dropoff','parts','alloy'],
-    lunar_refinery: ['Lunar Refinery','lunar_site','refuel repair','fuel_cells','alloy'],
+    deep_drydock: ['Deep-Space Drydock / Salvage Rig','space_station','refuel repair passenger_dropoff','parts','hull_plates'],
+    lunar_settlement: ['Lunar Settlement','lunar_site','market repair passenger_dropoff','parts','hull_plates'],
+    lunar_refinery: ['Lunar Refinery','lunar_site','refuel repair','fuel_cells','hull_plates'],
     lunar_listening_post: ['Lunar Listening Post','lunar_site','intel','','survey_data'],
   });
   const splitList = values => values ? values.split(' ') : [];
-  // Lawful ports answer to one of the Bubble's two powers, Vane-Krupp or the Freehold Compact, and a few stay
-  // independent. The roll is per system, so every lawful port in a system has the same controller. Pirate, Reaver and
-  // Meridian sites keep their owners.
+  // Territory follows a continuous front. A secured system keeps its own garrison even
+  // when the line moves past it. Existing independent and clandestine ports never flip.
+  const neutralRadius=120;
+  const frontFactions=['vane_krupp','freehold'];
+  function frontLine(y,front){
+    const t=(y-mainBubble.y)/100;
+    const i=Math.floor(t),u=t-i;
+    const offset=(front?.pressure?.[i]||0)*(1-u)+(front?.pressure?.[i+1]||0)*u;
+    return {x:mainBubble.x+38*Math.sin(t*1.72)+19*Math.sin(t*4.8)+offset,
+      half:57.5+17.5*Math.sin(t*2.7+.3)};
+  }
+  function garrison(star,owner,front){
+    if(!frontFactions.includes(owner))return owner;
+    const point=worldPoint(star);
+    if(regionName(point)!=='Main Bubble')return owner;
+    if(distance(point,mainBubble)<neutralRadius)return 'independent';
+    return front?.control?.[star.id]??frontFactions[point.x<frontLine(point.y,front).x?0:1];
+  }
   function portController(star, owner, lawLevel) {
     if (lawLevel!=='regulated' || !['vane_krupp','independent'].includes(owner)) return owner;
     const { galaxy,sector } = address(star.id);
     const bubble = isMorrow(galaxy,sector) && regionName(worldPoint(star))==='Main Bubble';
     const roll = random('port-control-v1/'+star.id);
-    return roll < (bubble?.5:.35) ? 'vane_krupp' : roll < (bubble?.9:.7) ? 'freehold' : 'independent';
+    if(bubble)return roll>=.9?'independent':garrison(star,'vane_krupp');
+    return roll<.35?'vane_krupp':roll<.7?'freehold':'independent';
   }
   function siteRecord(star, subtype, ownerFaction, lawLevel, body) {
     ownerFaction = portController(star, ownerFaction, lawLevel);
@@ -942,7 +958,7 @@
     const owner = subtype==='core_world'||roll<.045?'vane_krupp':'independent';
     return siteRecord(star,subtype,owner,zone==='Fringes'?'lawless':'regulated',body);
   }
-  function sitesAt(seed, star, revealHidden = false) {
+  function sitesAt(seed, star, revealHidden = false, front) {
     if(star.id===galacticCoreId)return [];
     const { galaxy,sector } = address(star.id);
     const zone = isMorrow(galaxy,sector) ? regionName(worldPoint(star)) : 'Fringes';
@@ -997,6 +1013,7 @@
           zone==='Fringes'?'lawless':'regulated',planet));
       }
     }
+    if(front&&zone==='Main Bubble')for(const s of sites)s.ownerFaction=garrison(star,s.ownerFaction,front);
     return sites;
   }
   function portService(state, site, service) {
@@ -1007,7 +1024,7 @@
       state.scoop ? 'Finish fuel collection before using port services.' :
       service==='refuel' && state.fuel>=capacity(state) ? 'Fuel tank is full.' :
       service==='repair' && state.hullHP>=api.modules.stats(state).hull ? 'Hull is intact.' :
-      state.cargo.materials[0]<cost ? 'Requires '+cost+' alloy aboard.' : '';
+      api.logistics.components(state.cargo)[0]<cost ? 'Requires '+cost+' hull plates aboard.' : '';
     return {cost,error};
   }
   function nearbyRescueStops(state, system) {
@@ -1020,10 +1037,11 @@
   function nearestRescuePort(state, system, stops = nearbyRescueStops(state,system)) {
     for (const record of stops) {
       const station = publicStation(state.seed,record);
+      if(station)station.ownerFaction=garrison(record,station.ownerFaction,state.warFront);
       if (station?.services.includes('passenger_dropoff') && (state.factionReputation?.[station.ownerFaction] ?? 0)>-25) return {record,site:station};
       const {galaxy,sector} = address(record.id);
       if (isMorrow(galaxy,sector) && ['Deep Dark','Outer Void'].includes(regionName(worldPoint(record)))) continue;
-      const site = sitesAt(state.seed,generateSystem(state.seed,record))
+      const site = sitesAt(state.seed,generateSystem(state.seed,record),false,state.warFront)
         .find(entry => entry.category==='planetary_outpost' && entry.services.includes('passenger_dropoff') && (state.factionReputation?.[entry.ownerFaction] ?? 0)>-25);
       if (site) return {record,site};
     }
@@ -1047,7 +1065,7 @@
     const colonies = [];
     for (const star of nearby.slice(0,50)) {
       const colony = populatedSite(state.seed,star,generateSystem(state.seed,star).planets);
-      if (colony) colonies.push({star,colony});
+      if (colony) colonies.push({star,colony:{...colony,ownerFaction:garrison(star,colony.ownerFaction,state.warFront)}});
     }
     const alternate = port ? colonies.filter(entry => navigationDistance(system,entry.star)>navigationDistance(system,port.record)) : colonies;
     const homes = alternate.length ? alternate : colonies;
@@ -1242,7 +1260,9 @@
     return companion?{...companion,id:system.id+'/companion/'+index}:null;
   }
   function fuelSources(system, state) {
-    const tier = state ? api.modules.stats(state).scoop : 0;
+    const stats = state && api.modules.stats(state);
+    const tier = state ? stats.scoop : 0;
+    const collectionFactor = state ? stats.utilityFactor*(perk(state,'quick-scoop')?1.15:1) : 1;
     return [
       primaryFuelSource(system, tier),
       ...(system.companions??[]).map((body,index)=>fuelSource({
@@ -1254,7 +1274,7 @@
       system.type === 'Thorne–Żytkow object' ? fuelSource({id:'compact-core',name:system.name+' compact core',type:'Neutron star'},tier) : null,
       ...system.planets.map(planet => giantBody(planet.type)
         ? fuelSource({ id: planet.name, name: planet.name, type: planet.type, rings: planet.rings }, tier) : null)
-    ].filter(Boolean).map(source => state && perk(state,'quick-scoop') ? {...source, fuelPerMinute: Math.round(source.fuelPerMinute * 1.15 * 100) / 100} : source);
+    ].filter(Boolean).map(source => collectionFactor!==1 ? {...source, fuelPerMinute: Math.round(source.fuelPerMinute * collectionFactor * 100) / 100} : source);
   }
   function signalBackdrop(seed, system, signal) {
     const planet = system.planets.find(body => body.name === signal.site);
@@ -1488,6 +1508,11 @@
       next.log = [{ text: result.message, kind: 'flight' }, ...next.log].slice(0,60);
       return { state: next, message: result.message };
     }
+    if (command.type==='power-route') {
+      const result=api.modules.setRouting(next,command.routing);
+      if(result.error)return fail(result.error);
+      return {state:next,message:result.message};
+    }
     if (command.type.startsWith('module-')) {
       const result=api.modules.apply(next,command);
       if(result.error)return fail(result.error);
@@ -1547,13 +1572,13 @@
         if (!surveys(next).includes(here.id)) return fail('Survey the system to locate port services.');
         const [service, siteId] = String(command.target).split('|');
         const revealed = (next.rescueIntel||[]).some(lead=>lead.system===here.id) || next.faintScans.includes(here.id);
-        const site = sitesAt(next.seed, generateSystem(next.seed,record), revealed).find(entry=>entry.id===siteId);
+        const site = sitesAt(next.seed, generateSystem(next.seed,record), revealed,next.warFront).find(entry=>entry.id===siteId);
         const quote = portService(next,site,service);
         if (quote.error) return fail(quote.error);
-        next.cargo.materials[0] -= quote.cost;
+        logistics.adjustGood(next.cargo,0,-quote.cost);
         if (service==='refuel') { next.fuel = capacity(next); next.fuelled = true; }
         else next.hullHP = api.modules.stats(next).hull;
-        message = (service==='refuel'?'Refueled':'Repaired hull')+' at '+site.name+' for '+quote.cost+' alloy.';
+        message = (service==='refuel'?'Refueled':'Repaired hull')+' at '+site.name+' for '+quote.cost+' hull plates.';
         break;
       }
       case 'rescue-choice': {
@@ -1570,7 +1595,7 @@
           const left = awardRescueMaterials(next,here.id,[2,0,0]);
           changeStanding(next,-6,offer.faction,-2);
           message = 'Left the survivors and stripped the pod’s emergency supplies. Frontier Standing fell by 6.' +
-            (left?' Alloy remains in recoverable cargo.':' Recovered 2 alloy and up to 3 fuel.');
+            (left?' Hull plates remain in recoverable cargo.':' Recovered 2 hull plates and up to 3 fuel.');
         }
         next.investigated.push(offer.id);
         delete next.rescueOffers[signalId];
@@ -1697,8 +1722,8 @@
         if (faintSignal(signal) && !next.faintScans.includes(here.id)) return fail('Isolate the faint signal first.');
         if (String(command.proof) !== String(signalPuzzle(next.seed, signal).answer)) return fail('The signal is still unresolved. Try again.');
         if (signal.life === 'Territorial') {
-          if (next.cargo.materials[1] < 1) return fail('A remote probe requires 1 crystal aboard.');
-          next.cargo.materials[1]--;
+          if (!next.cargo.goods[1]) return fail('A remote probe requires 1 optical glass aboard.');
+          logistics.adjustGood(next.cargo,1,-1);
         }
         const group=signal.kind==='rescue'?rescueGroup(next,here,signal):null;
         if (group) {
@@ -1787,14 +1812,14 @@
           if (!alreadySampled.includes(here.id) && (!exotics || !logistics.cargoError(next,[0,0,exotics]))) {
             next.harvestSamples = [...alreadySampled,here.id];
             if (exotics) {
-              next.cargo.materials[2] += exotics;
-              message += ' Recovered ' + exotics + ' exotics.';
+              logistics.adjustGood(next.cargo,2,exotics);
+              message += ' Recovered ' + exotics + ' flux coils.';
             }
           }
         }
         if (next.scoop.thermal && recovered > 0 && perk(next,'mother-lode') && random(next.seed + '/mother-lode/' + next.scoop.startedAt) < .15 && !logistics.cargoError(next,[0,0,2])) {
-          next.cargo.materials[2] += 2;
-          message += ' Mother Lode: recovered 2 bonus exotics.';
+          logistics.adjustGood(next.cargo,2,2);
+          message += ' Mother Lode: recovered 2 bonus flux coils.';
         }
         rememberHarvestHeat(next,now);
         next.scoop = null;
@@ -1879,7 +1904,7 @@
     {id:'home',title:'Break ground',detail:'Found a homebase on a surveyed, landable world.',goal:1,reward:[10,5,0],progress:s=>Number(!!s.home)},
     {id:'survey',title:'Chart the frontier',detail:'Survey three field systems. Public depots do not count.',goal:3,reward:[12,6,1],
       progress:s=>surveys(s).filter(id=>!id.endsWith(':0')).length},
-    {id:'haul',title:'Bring it home',detail:'Land and unload 30 units of materials at homebase.',goal:30,reward:[12,8,0],progress:s=>s.home?.delivered||0},
+    {id:'haul',title:'Bring it home',detail:'Deliver 30 new commodity units to your homebase. Returning warehouse stock does not count.',goal:30,reward:[12,8,0],progress:s=>s.home?.delivered||0},
     {id:'factory',title:'Build the workshop',detail:'Finish the Factory and fit a Veil Drive or better.',goal:2,reward:[18,10,2],
       progress:s=>Number(!!s.home?.buildings.factory)+Number(s.fabricatedDrives.some(tier=>tier>=1))},
     {id:'shield',title:'Hold the line',detail:'Absorb at least 8 damage in combat with a shield. Optional.',goal:8,reward:[16,8,3],
@@ -1901,7 +1926,7 @@
     catalogCandidates,preserveCatalogSystems,catalogVersion,preserveHumanSignals,filterHumanSignals,
     scoopFuelAt,advanceScoopFuel,advanceHarvest,thermalReading,coreFrequency,coreLockTolerance,stellarTemperatureValue,accretingBlackHole,harvestStellarObject,fuelSources, primaryFuelSource, fuelCollectionMethod, fuelCollectionDuration, stellarClass, harvestProfiles, signalBackdrop, localNebula, nebulaPatch, stellarDisk, ringOdds, diskOdds, debugMode, debugFuel, debugJumps, debugDestination,
     factions, density, capacity, range, galaxies, sectors, resources, classes, chart, create, currentChart,
-    distance, jumpQuote, intersticeQuote, systemsNamed, bookmarks, route, buildQuote, act, random,peopleAboard,factionNames,siteDefinitions,sitesAt,publicStation,nearestRescuePort,quickRescueTarget,portService,changeStanding };
+    distance, jumpQuote, intersticeQuote, systemsNamed, bookmarks, route, buildQuote, act, random,peopleAboard,neutralRadius,frontFactions,frontLine,garrison,factionNames,siteDefinitions,sitesAt,publicStation,nearestRescuePort,quickRescueTarget,portService,changeStanding };
   if (typeof module === 'object') {
     api.logistics = require('./logistics.js')(api);
     api.modules = require('./modules.js')(api);

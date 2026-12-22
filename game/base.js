@@ -1815,7 +1815,7 @@ const LEVEL_LOOK_TITLES = [
   'L2 · Reinforced Frame',
   'L3 · Conduit Array',
   'L4 · City Complex',
-  'L5 · Alloy Spire',
+  'L5 · Hull plates Spire',
   'L6 · Metropolis Apex',
 ];
 
@@ -3192,14 +3192,14 @@ const clanBuildingMeta = {
   factory:  { name: 'Fleet Foundry', info: 'Manufactures Ship Components for capital drydock hulls and Defense Drones for base security.' },
   depot:    { name: 'Clan Vault & Depot', info: 'Shared storehouse for crafted Ship Components and Defense Drones.' },
   power:    { name: 'Fusion Power Grid', info: 'Supplies heavy reactor capacity (+5 grid power per level) for clan megastructures.' },
-  refinery: { name: 'Orbital Ore Smelter', info: 'Converts raw crystal into refined alloy for drydock and base expansion.' },
+  refinery: { name: 'Orbital Ore Smelter', info: 'Smelt ore for drydock construction and colony expansion in Industry.' },
   lab:      { name: 'Exo-Research Lab', info: 'Refines exotic samples and supports deep-space science operations.' },
   scanner:  { name: 'Deep-Space Array', info: 'Long-range telemetry dish scanning for rare deep-rim signatures.' },
   turrets:  { name: 'Orbital Defense Grid', info: 'Heavy AA & railgun bastion batteries. Adds +10 base defense per level against raids.' },
   shield:   { name: 'Planetary Shield', info: 'Adds +5 base defense per level and protects active construction & drydock jobs during raids.' },
-  rig:      { name: 'Surface Mining Rig', info: 'Automated planetary strip-miner extracting Alloy and Crystal directly into the Clan Treasury.' },
-  drill:    { name: 'Crustal Deep Drill', info: 'Deep-bore planetary rig extracting Crystal and trace Exotics every hour.' },
-  atmos:    { name: 'Atmosphere Processor', info: 'Harvests Crystal & Exotic gases and enables 3-stage Planetary Terraforming.' },
+  rig:      { name: 'Surface Mining Rig', info: 'Automated planetary strip-miner extracting Hull plates and Optical glass directly into the Clan Treasury.' },
+  drill:    { name: 'Crustal Deep Drill', info: 'Deep-bore planetary rig extracting Optical glass and trace Flux coils every hour.' },
+  atmos:    { name: 'Atmosphere Processor', info: 'Harvests Optical glass & Exotic gases and enables 3-stage Planetary Terraforming.' },
 };
 const CLAN_HIDDEN_BLUEPRINTS = new Set(['trade', 'beacon']);
 
@@ -3430,7 +3430,7 @@ function facilityPanel(id) {
     const docked = logistics.docked(state);
     body = '<p class="subtle">' + (docked ? 'Active vessel berthed on the pad.' : yardOwner ? 'Land here for free fuel, repairs, and direct treasury unloading.' : 'Land here to refuel, refit, repair, and move cargo.') + '</p>' +
       (!yardOwner ? '<div class="actions">' + homeSystemNameButton(home.system) +
-        (docked ? button('Load probe crystal', 'base-probe-supply', '', state.resources[1] ? logistics.cargoError(state, [0, 1, 0]) : 'No crystal in storage.') : '') +
+        (docked ? button('Load probe optical glass', 'base-probe-supply', '', state.resources[1] ? logistics.cargoError(state, [0, 1, 0]) : 'No optical glass in storage.') : '') +
         '</div>' : '');
   } else if (id === 'factory') {
     body = '<h4>Production</h4>' + (progressBar('factory', jobLabel('factory')) || '<p class="subtle">Line idle.</p>') + recipeRows('factory') +
@@ -3812,10 +3812,10 @@ function yardHead() {
     shipBtns.push(button('Land', 'base-dock', '', flightBlock, 'class="primary"'));
   } else if (docked) {
     shipBtns.push(button('Take off', 'base-launch', '', flightBlock, 'class="primary"'));
-    if (logistics.unloadable(state)) shipBtns.push(button('Unload', 'base-unload', '', '', 'class="primary"'));
+    if (logistics.unloadable(state)||Object.values(state.cargo.goods||{}).some(Boolean)) shipBtns.push(button('Unload cargo', 'base-unload', '', '', 'class="primary"'));
     if (state.fuel < F.capacity(state)) shipBtns.push(button('Refuel', 'refuel', ''));
-    if (repair > 0) shipBtns.push(button('Repair · ' + repair, 'base-repair', '', state.resources[0] < repair ? 'Not enough alloy.' : ''));
-    if (rearm > 0) shipBtns.push(button('Restock · ' + rearm, 'base-rearm', '', state.resources[0] < rearm ? 'Not enough alloy.' : ''));
+    if (repair > 0) shipBtns.push(button('Repair · ' + repair, 'base-repair', '', state.resources[0] < repair ? 'Not enough hull plates.' : ''));
+    if (rearm > 0) shipBtns.push(button('Restock · ' + rearm, 'base-rearm', '', state.resources[0] < rearm ? 'Not enough hull plates.' : ''));
   }
 
   let vitalsRow = '';
@@ -4050,9 +4050,9 @@ function baseRoutes() {
     const [alloy, crystal] = logistics.rates(state, route);
     return '<article class="trade-card"><h3>' + route.planet + '</h3><p class="subtle">' + route.world + ' · ' + route.ly.toFixed(1) +
       ' ly · ' + route.ships.length + ' assigned ' + (route.ships.length === 1 ? 'ship' : 'ships') + '</p>' +
-      '<p class="trade-rate">' + alloy.toFixed(2) + ' alloy/min · ' + crystal.toFixed(2) + ' crystal/min</p><div class="actions">' +
+      '<p class="trade-rate">' + alloy.toFixed(2) + ' ' + FrontierPorts.goods[logistics.routeGoods(route)[0]].name + '/min · ' + crystal.toFixed(2) + ' ' + FrontierPorts.goods[logistics.routeGoods(route)[1]].name + '/min</p><div class="actions">' +
       button(route.paused ? 'Resume' : 'Pause', 'base-route-pause', route.id) +
-      ['balanced', 'alloy', 'crystal'].map(mix => button(mix[0].toUpperCase() + mix.slice(1), 'base-route-mix', route.id + '/' + mix, '',
+      ['balanced', 'alloy', 'crystal', 'ore'].map(mix => button(({balanced:'Balanced',alloy:'Hull plates',crystal:'Optical glass',ore:'Raw materials'})[mix], 'base-route-mix', route.id + '/' + mix, '',
         'aria-pressed="' + (route.mix === mix) + '"')).join('') + '</div><div class="trade-fleet">' + home.ships.filter(ship => ship.id !== state.activeShip).map(ship => {
         const assigned = route.ships.includes(ship.id);
         const fit = F.modules.calculateShipStats(ship);
@@ -4371,7 +4371,7 @@ function baseProgression() {
       '<ul class="colony-rules-list">' +
       '<li><b>Rocky</b> — Bring in water and warm the surface.</li>' +
       '<li><b>Desert</b> — Import water; breathable soil &amp; air base already present.</li>' +
-      '<li><b>Ocean world</b> — Reclaim solid land with bulk alloy and balance the air.</li>' +
+      '<li><b>Ocean world</b> — Reclaim solid land with bulk hull plates and balance the air.</li>' +
       '<li><b>Ice world</b> — Melt ice sheets with fuel &amp; materials, then thicken the air.</li>' +
       '<li><b>Ammonia terrestrial</b> — Crack atmospheric ammonia while preserving continents.</li>' +
       '<li><b>Iron world</b> — Solid crust; bring in both water and breathable atmosphere.</li>' +
@@ -4398,7 +4398,7 @@ function baseSwitcher() {
 }
 
 function renderHomebase() {
-  if (baseView === 'clan' && !state.clan || !['factory', 'terraforming', 'fleet', 'routes', 'market', 'progression', 'clan'].includes(baseView)) baseView = 'factory';
+  if (baseView === 'clan' && !state.clan || !['factory', 'industry', 'terraforming', 'fleet', 'routes', 'market', 'progression', 'clan'].includes(baseView)) baseView = 'factory';
   if (baseView === 'clan') return renderClanBase();
   const switcher = baseSwitcher();
   const home = state.home;
@@ -4423,7 +4423,8 @@ function renderHomebase() {
   if (baseView !== 'factory') {
     yard.canvas = null;
     $('homebase').innerHTML = switcher + '<div class="panel base-head yard-head" id="yard-head"></div>' + nav +
-      (baseView === 'terraforming' ? baseTerraforming()
+      (baseView === 'industry' ? IndustryPanel.render()
+        : baseView === 'terraforming' ? baseTerraforming()
         : baseView === 'fleet' ? baseFleet()
           : baseView === 'routes' ? baseRoutes()
             : baseView === 'market' ? baseMarket()
@@ -4485,6 +4486,7 @@ function baseNav() {
   const sysTag = v2 ? ' · ' + FrontierColony.allColonies(state).length + '/' + Math.max(1, FrontierColony.systemEligiblePlanets(state).length) : '';
   const tabs = {
     factory: 'Colony plot',
+    industry: 'Industry',
     terraforming: 'Terraforming' + tfTag,
     fleet: 'Fleet & shipyard',
     routes: 'Routes',
@@ -4598,9 +4600,9 @@ function clanHead() {
     if (real.fuel < F.capacity(real)) shipBtns.push(button('Refuel', 'clan-base-refuel', '', '', 'class="primary"'));
     if (logistics.unloadable(real)) shipBtns.push(button('Unload', 'clan-base-unload', '', !clanCan('donate') ? 'Your clan role cannot unload here.' : '', 'class="primary"'));
     if (repair > 0) shipBtns.push(button('Repair · ' + repair, 'clan-base-repair', '',
-      (pilotingClanShip && clanCan('stores') && base.resources[0] >= repair) || real.resources[0] >= repair ? '' : 'Not enough alloy.'));
+      (pilotingClanShip && clanCan('stores') && base.resources[0] >= repair) || real.resources[0] >= repair ? '' : 'Not enough hull plates.'));
     if (rearm > 0) shipBtns.push(button('Restock · ' + rearm, 'clan-base-rearm', '',
-      (clanCan('stores') && base.resources[0] >= rearm) || real.resources[0] >= rearm ? '' : 'Not enough alloy.'));
+      (clanCan('stores') && base.resources[0] >= rearm) || real.resources[0] >= rearm ? '' : 'Not enough hull plates.'));
     if (pilotingClanShip) {
       shipBtns.push(button('Berth ' + escClan(shipDisplayName()), 'clan-base-return-ship', '',
         logistics.hasCargo(real) || Object.keys(real.cargo?.goods || {}).length ? 'Unload all cargo first.' : real.passengerGroups?.length ? 'Disembark passengers first.' : '', 'class="primary"'));
@@ -4709,7 +4711,7 @@ function clanDrydockView() {
       const canSpend = clanCan('spend');
       const canDonate = clanCan('donate');
       const treasuryHasAny = prog.remaining.some((need, i) => need > 0 && (base.resources[i] || 0) > 0) || (prog.partsRemaining > 0 && partsOnHand > 0);
-      const cargoHasAny = prog.remaining.some((need, i) => need > 0 && (real.cargo?.materials?.[i] || 0) > 0) || (prog.partsRemaining > 0 && (real.cargo?.items?.parts || 0) > 0);
+      const cargoHasAny = prog.remaining.some((need, i) => need > 0 && (logistics.components(real.cargo)[i] || 0) > 0) || (prog.partsRemaining > 0 && (real.cargo?.items?.parts || 0) > 0);
       const stockHasAny = prog.remaining.some((need, i) => need > 0 && (real.resources?.[i] || 0) > 0);
       const perResBtns = F.resources.map((name, i) => {
         if (prog.remaining[i] <= 0) return '';
@@ -5152,7 +5154,7 @@ function clanSystemDysonView() {
   if (nextStage) {
     const partsOnHand = logistics.availableItem(stand, 'parts');
     const treasuryHasAny = prog.remaining.some((need, i) => need > 0 && (base.resources[i] || 0) > 0) || (prog.partsRemaining > 0 && partsOnHand > 0);
-    const cargoHasAny = prog.remaining.some((need, i) => need > 0 && (real.cargo?.materials?.[i] || 0) > 0) || (prog.partsRemaining > 0 && (real.cargo?.items?.parts || 0) > 0);
+    const cargoHasAny = prog.remaining.some((need, i) => need > 0 && (logistics.components(real.cargo)[i] || 0) > 0) || (prog.partsRemaining > 0 && (real.cargo?.items?.parts || 0) > 0);
     const stockHasAny = prog.remaining.some((need, i) => need > 0 && (real.resources?.[i] || 0) > 0);
     const bars = F.resources.map((name, i) => {
       const have = dyson.funded?.[i] || 0, req = nextStage.cost[i] || 0;
@@ -5311,7 +5313,7 @@ function clanTreasuryView() {
     .slice(0, 8);
   const contribRows = contribs.length
     ? '<ol class="clan-contrib-board">' + contribs.map(c => '<li><strong>' + escClan(c.pilot) + '</strong><small>' +
-      [c.alloy ? c.alloy + ' alloy' : '', c.crystal ? c.crystal + ' crystal' : '', c.exotics ? c.exotics + ' exotics' : '', c.parts ? c.parts + ' parts' : ''].filter(Boolean).join(' · ') +
+      [c.alloy ? c.alloy + ' hull plates' : '', c.crystal ? c.crystal + ' optical glass' : '', c.exotics ? c.exotics + ' flux coils' : '', c.parts ? c.parts + ' parts' : ''].filter(Boolean).join(' · ') +
       '</small></li>').join('') + '</ol>'
     : '<p class="subtle">Donate materials, fund a drydock hull, or build the Dyson Sphere to appear here.</p>';
 

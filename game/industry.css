@@ -1,0 +1,33 @@
+.mill{--edge:color-mix(in srgb,var(--pan-trim,#79aac2) 46%,transparent);--lit:var(--pan-accent,#9ad9ef);display:grid;grid-template-columns:minmax(210px,.75fr) minmax(330px,1.08fr) minmax(370px,1.3fr);gap:14px;align-items:start;font-size:14px;font-variant-numeric:tabular-nums}
+.mill>div{min-width:0}
+.mill section{background:var(--pan-panel-bg,#0f1926);border:1px solid var(--edge);border-radius:8px;padding:14px;min-width:0}
+.mill header,.mill article,.mill-step,.mill-target,.mill-batch,.mill label,.mill-recipes button{display:flex;align-items:center;gap:8px}
+.mill header{position:static;background:none;padding:0 0 10px;justify-content:space-between;border-bottom:1px solid var(--edge);color:var(--lit);font-size:15px}
+.mill article{padding:9px 0;border-bottom:1px solid #ffffff0f}
+.mill article>div,.mill-step span,.mill-recipes span:not(.mill-icon),.mill-batch span{flex:1}
+.mill button,.mill input{min-height:31px;padding:4px 8px;font-size:13px}
+.mill input[type=number]{width:68px}
+.mill input[type=checkbox]{width:16px;accent-color:var(--lit)}
+.mill small,.mill p{font-size:12px;line-height:1.55;color:var(--pan-heading,#ddeeff);opacity:.8}
+.mill .mill-short,.mill [role=alert]{color:#ff9978;opacity:1}
+.mill [role=alert]{grid-column:1/-1}
+.mill-recipes>div,.mill-stock{max-height:68vh;overflow:auto;scrollbar-width:thin}
+.mill-recipes button{width:100%;margin:5px 0;text-align:left;background:transparent;border:1px solid transparent;letter-spacing:normal}
+.mill-recipes small{display:block}
+.mill-recipes b,.mill-step small:first-child,.mill-target small{color:var(--lit)}
+.mill button[aria-pressed=true],.mill-recipes button:hover{background:color-mix(in srgb,var(--lit) 12%,transparent);border-color:var(--lit)}
+.mill-icon{display:inline-flex;width:32px;height:32px;flex-shrink:0}
+.mill-icon :is(svg,img){width:100%;height:100%;object-fit:contain}
+.mill-target{padding:18px 4px;gap:14px}
+.mill-target h2{margin:0;font-size:20px}
+.mill-target .mill-icon{width:54px;height:54px}
+.mill .mill-batch{gap:4px}
+.mill-batch button{flex:1}
+.mill-plan label{margin:8px 0 14px;font-size:13px}
+.mill-plan article+header{margin-top:16px}
+.mill-step{padding:6px 0}
+.mill-plan button.primary{width:100%;min-height:39px}
+.mill-queue{margin-top:14px}
+.mill-queue strong{color:var(--lit);white-space:nowrap;font-size:12px}
+@media(max-width:1210px){.mill{grid-template-columns:minmax(200px,.8fr) minmax(330px,1.2fr)}.mill-storage{grid-column:1/-1}}
+@media(max-width:810px){.mill{grid-template-columns:minmax(0,1fr)}.mill-recipes>div{max-height:210px}.mill article{flex-wrap:wrap}}

@@ -20,6 +20,6 @@ In debug mode open **Discovery lab** in the chart sidebar. Pick any of the seven
 ## To do
 
 1. Test first-time clue discovery and travel distances with early drives.
-2. Follow up on what the keeper hears and what happens to the returned alloy.
+2. Follow up on what the keeper hears and what happens to the returned hull plates.
 
 Related guides include [[Flight and Exploration]] and [[Missions and Passengers]].

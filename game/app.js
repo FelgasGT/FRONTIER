@@ -301,7 +301,7 @@ function portContactSystem(){
 function displayPortContact(speak=false){
   const dialog=$('port-contact-dialog');
   const star=portContactSystem();
-  const site=FrontierPorts.sites(state.seed,star).find(item=>item.id===portContactId);
+  const site=FrontierPorts.sites(state.seed,star,state.warFront).find(item=>item.id===portContactId);
   if(!site){if(dialog.open)dialog.close();return;}
   const profile=FrontierPorts.profile(star,site);
   const docked=state.portDock===site.id;
@@ -461,7 +461,7 @@ function displayPortContact(speak=false){
   }
 }
 function contactPort(index,tab='missions'){
-  portContactId=FrontierPorts.sites(state.seed,portContactSystem())[index]?.id;
+  portContactId=FrontierPorts.sites(state.seed,portContactSystem(),state.warFront)[index]?.id;
   if(!portContactId)return;
   portTab=tab;
   portMarketQuery='';
@@ -525,7 +525,7 @@ $('port-contact-dialog').addEventListener('click',async event=>{
     };
     if(docking||command.type==='port-undock'){
       const system=portContactSystem();
-      const site=FrontierPorts.sites(state.seed,system).find(item=>item.id===command.site);
+      const site=FrontierPorts.sites(state.seed,system,state.warFront).find(item=>item.id===command.site);
       if(!site||state.battle||state.scoop||state.interstice||state.home?.docked||docking&&(state.portDock||FrontierPorts.standing(state,site)<=-25||FrontierPorts.wanted?.(state,site)))return;
       FrontierPortComms.say(command.site,!docking?'Departure approved. You have the controls.':'Clearance granted for a manual approach. I’ll be here when you’re on the pad.');
       FrontierPortComms.render(site);
@@ -804,7 +804,7 @@ async function startCollection(source,control){
 
 // The practice ship refits on this copy only: nothing goes to the server.
 function practiceChange(command){
-  if(!/^module-|^base-refit$|^base-debug-ship$/.test(command.type)){$('feedback').textContent='This is the practice ship: only fitting changes work here.';return false;}
+  if(!/^module-|^power-route$|^base-refit$|^base-debug-ship$/.test(command.type)){$('feedback').textContent='This is the practice ship: only fitting changes work here.';return false;}
   const result=F.act(state,command);
   if(result.error){$('feedback').textContent=result.error;return false;}
   state=result.state;state.hullHP=F.modules.stats(state).hull;moving=null;
@@ -997,9 +997,13 @@ function ringDropBlocked(){
 function ringDropControls(object){
   const bands=ringDropBands(object),blocked=ringDropBlocked();
   if(!bands.length)return '';
+  const kit=F.modules.mountedWeapons(state).map(({weapon:w})=>w);
+  const bay=F.modules.layout(state).grid.some(m=>m.kind==='survey'&&F.modules.specs.survey[m.tier]?.id==='prospector');
+  const tools=[...new Set(kit.filter(w=>w.miningYield||w.miningHardware).map(w=>w.name))];
+  const advice=tools.length?'Scan first for better recovery.':kit.some(w=>w.type!=='Missile')?'Guns recover only 23%. Fit a Mining Laser.':'Fit a Mining Laser to extract ore.';
   return '<div class="ring-extraction-controls ring-drop-controls">'+bands.map((band,i)=>
     '<button type="button" data-ring-drop="'+i+'"'+(blocked?' disabled':'')+'>'+band.label+'</button>').join('')+
-    '<small>'+(blocked||'Fly the ring yourself: scan rocks, cut them down and jump out with the ore. Pirates sometimes hunt miners.')+'</small></div>';
+    '<small>'+(blocked||(bay?'Prospector':'Manual scan')+' · '+(tools.length?tools.join(' + ')+' · ':'')+advice+' Watch for pirates.')+'</small></div>';
 }
 // Pirates patrol where they are known to be; elsewhere they still roam, and public depots are watched.
 function ringPirateOdds(star){
@@ -1873,6 +1877,7 @@ function renderMap(){
     if (cloud) clouds.set(cloud.name, cloud);
   }
   for (const cloud of clouds.values()) paintChartCloud(ctx, cloud, x, y, scale);
+  FleetOps.territories(ctx,point=>({x:x(point),y:y(point)}),scale,width,height,false);
   ctx.strokeStyle='#859cdd29';ctx.beginPath();
   const grid=scale*10,mod=(n,d)=>(n%d+d)%d;
   for(let a=mod(x({x:0}),grid);a<width;a+=grid){ctx.moveTo(a,0);ctx.lineTo(a,height);}
@@ -2180,7 +2185,7 @@ cockpitPicker.addEventListener('change',()=>{
   if(serverReady&&view==='chart')renderChart();
 });
 const flightStrips=[['fuel','Fuel'],['hull','Hull'],['heat','Heat'],['hold','Hold']];
-const panoramicStrips=[...flightStrips,['crew','Crew']];
+const panoramicStrips=[...flightStrips,['power','Power'],['crew','Crew']];
 function fuelRising(fraction){
   const job=state.scoop,now=harvestNow();
   return !!job&&job.location===state.location&&job.fuel>0&&fraction<1&&
@@ -2193,7 +2198,7 @@ function claudeStripReadings(){
   const heat=Math.round(F.thermalReading(state,harvestNow()).heat);
   const fraction=(current,limit)=>[limit?current/limit:0,current+'/'+limit];
   return {fuel:fraction(fuel,F.capacity(state)),hull:fraction(hp,stats.hull),heat:[heat/100,heat+'%'],hold:fraction(held,room),
-    crew:fraction(F.peopleAboard(state),stats.people)};
+    power:fraction(stats.draw,stats.supply),crew:fraction(F.peopleAboard(state),stats.people)};
 }
 const compactBalance=new Intl.NumberFormat('en',{notation:'compact',maximumFractionDigits:2});
 function cockpitMorrows(amount){
@@ -2205,9 +2210,7 @@ const stripIconPaths={
   hull:'<path d="M8 1.8 13 3.6v4.2c0 3.2-2.2 5.3-5 6.4-2.8-1.1-5-3.2-5-6.4V3.6z"/>',
   heat:'<path d="M6.5 9.4V3.2a1.5 1.5 0 0 1 3 0v6.2a3 3 0 1 1-3 0zM8 6.2v4.6"/>',
   hold:'<path d="M2.5 5 8 2.5 13.5 5v6L8 13.5 2.5 11zM2.5 5 8 7.5 13.5 5M8 7.5v6"/>',
-  alloy:'<path d="M1.8 12.2h12.4L12 5.4H4zM4 5.4 5.1 3h5.8L12 5.4"/>',
-  crystal:'<path d="M4.2 2.5h7.6L14.4 6 8 14 1.6 6zM1.6 6h12.8M6.2 2.5 5.2 6 8 14l2.8-8-1-3.5"/>',
-  exotics:'<circle cx="8" cy="8" r="1.2"/><ellipse cx="8" cy="8" rx="6.3" ry="2.4"/><ellipse cx="8" cy="8" rx="6.3" ry="2.4" transform="rotate(60 8 8)"/><ellipse cx="8" cy="8" rx="6.3" ry="2.4" transform="rotate(-60 8 8)"/>',
+  power:'<path d="M9 1 3 9h4l-1 6 7-8H9z"/>',
   crew:'<circle cx="8" cy="5" r="2.6"/><path d="M3 14c.4-3 2.4-4.6 5-4.6s4.6 1.6 5 4.6"/>',
   morrows:'<circle cx="8" cy="8" r="6"/><path d="M5.4 10.6V5.6L8 8.6l2.6-3v5"/>',
 };
@@ -2222,6 +2225,7 @@ function claudeStripsMarkup(){
     '<div class="claude-strip claude-strip-'+key+'" data-strip="'+key+'"'+(key==='fuel'&&fuelRising(r.fuel[0])?' data-filling':'')+(key==='crew'?' title="People aboard (including passengers and survivors) / seat capacity"':'')+'><span>'+stripIcon(key)+label+'</span>'+
     '<b role="meter" aria-label="'+label+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.round(100*Math.min(1,r[key][0]))+'">'+
     '<i style="width:'+Math.min(100,100*r[key][0])+'%"></i></b><output>'+r[key][1]+'</output>'+
+    (key==='power'?'<button type="button" class="claude-strip-edit" data-route-power aria-label="Power routing" title="Power routing · installed load / supply"></button>':'')+
     (key==='hold'?'<button type="button" class="claude-strip-edit" data-inventory aria-label="Open inventory" title="Inventory · occupied slots"></button>':'')+
     (key==='fuel'&&F.debugMode(state)&&!flight&&!state.scoop&&!state.interstice&&!state.battle
       ?'<button type="button" class="claude-strip-edit" data-action="debug-open-fuel" aria-label="Set fuel in Debug Mode" title="Debug: set fuel"></button>':'')+'</div>').join('')+wallet+'</div>';
@@ -2559,7 +2563,7 @@ function orbitalObjects(star) {
   ]);
   const comet=FrontierComet(F,state.seed,star);
   bodies.push(...FrontierOddities.objects(star));
-  FrontierPorts.sites(state.seed,star).forEach((site,index)=>{
+  FrontierPorts.sites(state.seed,star,state.warFront).forEach((site,index)=>{
     if(site.body&&site.category!=='space_station'){
       const host=bodies.find(body=>body.name===site.body);
       if(host){
@@ -2610,7 +2614,7 @@ const {withRareStellarDisk}=FrontierRings;
 function dockLocation(){
   if(logistics.docked(state))return {home:true,site:{name:'Homebase · '+state.home.planet}};
   if(!state.portDock)return null;
-  const star=portContactSystem(),sites=FrontierPorts.sites(state.seed,star);
+  const star=portContactSystem(),sites=FrontierPorts.sites(state.seed,star,state.warFront);
   const index=sites.findIndex(site=>site.id===state.portDock);
   if(index<0)return null;
   const site=sites[index],station=site.category==='space_station';
@@ -2666,12 +2670,13 @@ function cockpitConsole(name,content,controls={}) {
 }
 
 function cockpitStatusMarkup(){
+  const {draw,supply}=F.modules.stats(state);
   const {heat,locked}=F.thermalReading(state,harvestNow());
   return '<div class="cockpit-status'+(locked?' thermal-lock':'')+'">'+
     '<div class="cockpit-meter-heading"><span>Heat</span><output data-heat-value>'+Math.round(heat)+'%</output></div>'+
     '<div class="cockpit-meter-track" role="meter" aria-label="Ship heat" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.round(heat)+'"><div class="cockpit-meter-fill" style="width:'+heat+'%"></div></div>'+
-    '<div class="cockpit-meter-heading"><span>Power</span><span aria-label="Not yet available">—</span></div>'+
-    '<div class="cockpit-meter-track" aria-hidden="true"></div>'+
+    '<div class="cockpit-meter-heading"><span>Power</span><output>'+draw+' / '+supply+'</output></div>'+
+    '<div class="cockpit-meter-track" aria-hidden="true"><div class="cockpit-meter-fill" style="width:'+Math.min(100,draw*100/Math.max(1,supply))+'%"></div></div>'+
     '<small data-thermal-lock'+(locked?'':' hidden')+'>Locked until 25%</small></div>';
 }
 function updateCockpitHeat(now=harvestNow()){
@@ -2876,7 +2881,7 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
     surveyed&&orbitalStat('●','Planets',star.planets.length),
     surveyed&&star.disk&&orbitalStat('⊚','Disk',star.diskRadiusAu&&star.type==='Protostar'?'Protoplanetary':star.disk==='asteroid-belt'?'Asteroid belt':'Debris'),
   ]) + (!orbitalFocus&&surveyed?'<small id="system-discovery" data-system="'+star.id+'" hidden></small>':''),{...cockpitControls,nav});
-  const sites=surveyed?FrontierPorts.sites(state.seed,star):[];
+  const sites=surveyed?FrontierPorts.sites(state.seed,star,state.warFront):[];
   const settled=new Set(sites.filter(site=>site.body&&site.category!=='space_station').map(site=>site.body));
   const house='<span class="orbital-home-symbol" aria-hidden="true">⌂</span>';
   const canvas='<div class="system-art"><canvas id="system-art" role="img" aria-label="Orbital view"></canvas>'+
@@ -5421,7 +5426,7 @@ function eventCompletePanel(outcome) {
     manifest.push({ label: 'Hull plating', value: '+' + outcome.hull, note: 'Field repair' });
   }
   if (outcome.probeCost > 0) {
-    manifest.push({ label: 'Remote probe', value: '-' + outcome.probeCost + ' Crystal', note: 'Expended', isCost: true });
+    manifest.push({ label: 'Remote probe', value: '-' + outcome.probeCost + ' Optical glass', note: 'Expended', isCost: true });
   }
   if (outcome.passengersAdded > 0) {
     manifest.push({
@@ -6993,7 +6998,7 @@ function openHomeSystemName(id) {
 
 function signalActionError(signal) {
   const remote=signal.life==='Territorial';
-  if(remote&&state.cargo.materials[1]<1)return 'A remote probe requires 1 crystal aboard.';
+  if(remote&&!logistics.components(state.cargo)[1])return 'A remote probe requires 1 optical glass aboard.';
   return '';
 }
 
@@ -7378,7 +7383,7 @@ function renderChart() {
         '<canvas id="signal-art-' + index + '" hidden role="img" aria-label="' + portEscape(signal.name + ' · ' + setting) + '"></canvas>' +
         '<figcaption>' + setting + '</figcaption></figure><div class="signal-row"><div><strong>' +
         signal.name + '</strong><p>' + signal.site + ' · ' + puzzleLabels[F.signalMode(signal)] +
-        (remote ? ' · Aggressive · Probe costs 1 crystal' : '') + '</p><p>Variable salvage &amp; credits</p></div>' +
+        (remote ? ' · Aggressive · Probe costs 1 optical glass' : '') + '</p><p>Variable salvage &amp; credits</p></div>' +
         (!state.battle && !offer ? button(signal.action, 'signal-open', signal.id,
           signalActionError(signal), 'class="primary"') : '') + '</div>' +
         (offer ? rescueDecision(offer) : '') + '</article>';
@@ -7643,11 +7648,11 @@ function renderShip() {
   const repairCost=Math.ceil((stats.hull-state.hullHP)/4);
   const rearmCost=logistics.rearmCost(state);
   const docked=logistics.docked(state);
-  const padActions=(repairCost>0?button('Repair hull · '+repairCost+' alloy','base-repair','',
-      logistics.dockError(state)||(state.resources[0]<repairCost?'Not enough homebase alloy.':'')):'')+
+  const padActions=(repairCost>0?button('Repair hull · '+repairCost+' hull plates','base-repair','',
+      logistics.dockError(state)||(state.resources[0]<repairCost?'Not enough homebase hull plates.':'')):'')+
     (docked&&state.fuel<F.capacity(state)?button('Refuel','refuel',''):'')+
-    (rearmCost>0?button('Restock ammo · '+rearmCost+' alloy','base-rearm','',
-      logistics.dockError(state)||(state.resources[0]<rearmCost?'Not enough homebase alloy.':'')):'')+
+    (rearmCost>0?button('Restock ammo · '+rearmCost+' hull plates','base-rearm','',
+      logistics.dockError(state)||(state.resources[0]<rearmCost?'Not enough homebase hull plates.':'')):'')+
     '';
   const deckGrid=deckMode==='interior'?Array.from({length:stats.cells},(_,index)=>cell(index,true)).join(''):'';
   const viewMarkup=shipDeck(deckGrid,Math.ceil(stats.cells/4),hardpoints(true)+hardpoints(true,'largeWeapon'),fit,equipment);
@@ -7672,7 +7677,7 @@ function renderShip() {
   const fitting='<div class="bay-select">'+categories+(partSelected?'':'<span>'+fittingTarget+'</span>')+'</div>'+
     (availability?'<p class="bay-notice">'+availability+'</p>':'')+legacy+
     (partSelected?deckRefitPanel():controls+(moving===null?'<div class="bay-options">'+offers+'</div>':''));
-  const systems='<h3>Flight performance</h3>'+shipBayStats(stats)+
+  const systems=ShipPower.summary()+'<h3>Flight performance</h3>'+shipBayStats(stats)+
     (stats.capabilities.length?'<p class="bay-notice">'+stats.capabilities.join(' · ')+'</p>':'')+
     '<h3>Equipment</h3><div class="ship-equipment-panel">'+equipment+'</div>'+hullArmorControls()+
     (fixedEngine?'':button('Engine · '+M.shipParts.engine[M.assemblyOf(state).engine].name,'ship-part-select','engine'))+
@@ -7994,15 +7999,20 @@ function galaxyArt(){
     }
   }
   const bubble=galaxy.bubble;
-  atlasZone(ctx,project,scale,width,height,{...bubble,id:'bubble',name:'Main Bubble',rx:bubble.radius,ry:bubble.radius,color:'#f3bd83'},3);
+  if(bubble.radius*scale<140)
+    atlasZone(ctx,project,scale,width,height,{...bubble,id:'bubble',name:'Main Bubble',rx:bubble.radius,ry:bubble.radius,color:'#f3bd83'},3);
+  FleetOps.territories(ctx,project,scale,width,height,true);
   const alienLimit=project(bubble).y-Math.max(3,bubble.radius*scale)*1.14-Math.max(2,80*scale);
   for(const zone of galaxy.activityZones)atlasZone(ctx,project,scale,width,height,zone,1.8,
     zone.id==='alien'?alienLimit:Infinity);
   paintRiftScar(ctx,project,galaxy);
   const explored=known.filter(entry=>entry.explored);
-  for(const {x,y,type,point,visited} of known){
+  for(const {x,y,type,point,visited,record} of known){
     if(visited||(type&&explored.some(entry=>F.distance(point,entry.point)<=chartSight()))){
       disc(ctx,x,y,atlasCamera.zoom>10?2.45:1.55,type?F.classes[type]??'#e2f5ff':'#a8c0d7');
+      if(type&&scale>.33&&F.distance(point,bubble)<=bubble.radius&&FleetOps.mapFlag(record)){
+        ctx.beginPath();ctx.arc(x,y,5,0,Math.PI*2);ctx.strokeStyle='#ff6965';ctx.lineWidth=1.4;ctx.stroke();
+      }
     }
   }
   updateAtlasPins(scale>=.075?known.filter(entry=>entry.visited&&entry.x>=0&&entry.y>=0&&entry.x<=width&&entry.y<=height):[]);
@@ -8058,7 +8068,7 @@ function renderAtlasSelection(){
   panel.hidden=!entry;
   if(!entry)return;
   const name=systemName(entry.record);
-  const detail=[F.regionName(entry.point),entry.type?stellarDisplayType(entry.type):'No survey on record'].join(' · ');
+  const detail=[F.regionName(entry.point),entry.type?stellarDisplayType(entry.type):'No survey on record',FleetOps.politics(entry.record)].filter(Boolean).join(' · ');
   panel.querySelector('strong').textContent=name;
   panel.querySelector('span').textContent=detail;
 }
@@ -8136,11 +8146,18 @@ function renderAtlas(){
       ' · X '+coordinate(position.x)+' LY · Y '+coordinate(position.y)+' LY'
     : 'Pathfinder is outside the mapped starter region.';
   $('atlas').innerHTML='<div class="panel flight-atlas"><div class="panel-heading"><div><h2>Morrow galaxy</h2><p>'+location+
-    '</p></div></div><div class="atlas-map-stage"><canvas id="galaxy-art" tabindex="0" role="img" aria-label="Morrow galaxy map. Scroll or pinch to zoom, drag to pan. Zoom in to select visited stars. Keyboard: arrows to pan, plus and minus to zoom, Home to reset."></canvas>'+
+    '</p></div><button id="atlas-front" type="button" title="Focus on faction territory and active war zones">⚔ Bubble front</button></div><div class="atlas-map-stage"><canvas id="galaxy-art" tabindex="0" role="img" aria-label="Morrow galaxy map. Scroll or pinch to zoom, drag to pan. Zoom in to select visited stars. Keyboard: arrows to pan, plus and minus to zoom, Home to reset."></canvas>'+
     '<div id="atlas-system-pins" role="group" aria-label="Visited systems"></div></div>'+
     '<div id="atlas-system-details" class="atlas-system-details" hidden><div role="status"><strong></strong><span></span></div>'+
     '<div class="actions">'+button('Plan to','atlas-plan','','','class="primary"')+button('Show on chart','atlas-chart','')+'</div></div></div>';
   wireAtlasZoom($('galaxy-art'));
+  $('atlas-front').onclick=()=>{
+    const canvas=$('galaxy-art'),w=canvas.clientWidth,h=canvas.clientHeight;
+    const base=atlasScale(w,h)/atlasCamera.zoom;
+    Object.assign(atlasCamera,{x:F.mainBubble.x,y:F.mainBubble.y,zoom:Math.min(8192,.43*Math.min(w,h)/(F.mainBubble.radius*base))});
+    atlasSelectedSystem=null;
+    galaxyArt();
+  };
   galaxyArt();
 }
 
@@ -8153,7 +8170,7 @@ function renderLibrary() {
     'Ice world': 'Frozen surfaces can conceal liquid reservoirs.',
     'Gas giant': 'Atmospheric layers can contain unusual compounds.',
     'Ice giant': 'A cold outer-orbit giant. Its atmosphere supports gas skimming.',
-    'Iron world': 'A rare metal-rich world. Survey records are useful for Alloy-paying contracts.',
+    'Iron world': 'A rare metal-rich world. Survey records are useful for Hull plates-paying contracts.',
     'Ocean world': 'Deep blue, green algae, red algae, and violet pigment variants share the same ocean and weather system.',
     'Ammonia ocean world': 'A cold world covered by ammonia-rich seas.',
     'Ammonia terrestrial world': 'Ammonia seas, ochre continents, and pale weather systems.',
@@ -8179,7 +8196,7 @@ function renderLibrary() {
     'Red supergiant':'M Ia/Ib. High-output Corona tapping can damage the hull with a Corona Siphon.',
     'Blue supergiant':'O/B Ia+. Bright landmark with rapid Corona tapping.',
     'White dwarf':'Core siphoning with an Abyssal Tap.',
-    'Protostar':'T Tauri class. Nebula-only. Crystal and exotics in surrounding debris.',
+    'Protostar':'T Tauri class. Nebula-only. Optical glass and flux coils in surrounding debris.',
     'Wolf–Rayet':'Core siphoning from its exposed core.',
     'Pulsar':'Singularity tapping. Its pulses can reveal an additional scan contact.',
   };
@@ -8195,7 +8212,7 @@ function renderLibrary() {
     entries('Special charts', 'These objects are found at fixed charts outside the standard random rolls.', [
       ['Supermassive black hole','Singularity tapping'],
       ['Quasar','Singularity tapping · high fuel yield, exotic sample and hull stress'],
-      ['Accreting black hole','Microquasar · Singularity tapping, hull stress and a chance of exotics'],
+      ['Accreting black hole','Microquasar · Singularity tapping, hull stress and a chance of flux coils'],
       ['Thorne–Żytkow object','Corona tapping and Singularity tapping at a separate compact core'],
       ['Binary black hole','Inspiral pair · Special charts and exceptionally rare random systems'],
       ['Close binary','Rare contact pair with a shared stellar envelope'],
@@ -8220,7 +8237,7 @@ function renderLibrary() {
     ]) +
     entries('Bodies per system', 'Empty rolls have a 90% chance to produce a debris field.', F.bodyFamilies.map(family =>
       [family.name, family.count.join('–') + ' bodies before fallback']));
-  const life = entries('Life and biosignatures', 'Biological research yields exotics. Territorial life requires a remote probe.', Object.entries(F.lifeTypes)
+  const life = entries('Life and biosignatures', 'Biological research yields flux coils. Territorial life requires a remote probe.', Object.entries(F.lifeTypes)
       .map(([name, info]) => [name, info.description, materials(info.reward)]));
   const signals = entries('Signals and secrets', 'Investigate individual sites after a system scan.', Object.values(F.signalTypes)
       .map(info => [info.name, info.action, materials(info.reward)]));
@@ -8237,10 +8254,10 @@ function renderLibrary() {
       ['Core siphoning', 'Collect fuel from a stellar remnant while keeping the core frequency in sync.', '120 fuel/min with Abyssal Tap'],
       ['Singularity tapping', 'Collect fuel from a black hole, magnetar or neutron star. Rates vary by source.', '90–150 fuel/min with Abyssal Tap'],
     ]);
-  const exotics = entries('Exotics', 'Rare material brought back from biosignatures, anomalies, and deeper salvage.', [
+  const exotics = entries('Flux coils', 'Manufacture these at Homebase → Industry or recover them from rare signals and stellar harvesting.', [
       ['Ship upgrades', 'Used in advanced drives, larger fuel cells, cargo racks, and advanced hulls.'],
       ['Infrastructure', 'Used for shipyards, trade berths, packed depots, research facilities, and beacon upgrades.'],
-      ['Deep-field searches', 'Each Deep Scanner search requires 3 exotics and returns 5.'],
+      ['Deep-field searches', 'Each Deep Scanner search requires 3 flux coils and returns 5.'],
     ]);
   const rings = entries('Rings and debris disks', 'Prototype odds guided by observations. Actual frequencies outside our Solar System are uncertain.', [
       ['Gas giants', '82% have visible rings in FRONTIER, including 18% with broad rings.'],
@@ -8451,7 +8468,7 @@ function careerPanelMarkup() {
   const career=globalThis.FrontierCareer?.summary(state);
   if(!career)return '<p class="subtle">Career data is not available yet.</p>';
   return '<section class="panel career-panel"><div class="career-head"><div><div class="eyebrow">Pilot career · rank '+career.rank+'</div>'+
-    '<h2>'+portEscape(career.title)+'</h2><p class="subtle">Every path levels on its own. Each new level sends alloy, crystal and, from level 4, exotics to homebase stores.</p></div></div>'+
+    '<h2>'+portEscape(career.title)+'</h2><p class="subtle">Every path levels on its own. Each new level sends hull plates, optical glass and, from level 4, flux coils to homebase stores.</p></div></div>'+
     '<div class="career-paths">'+career.paths.map(path=>'<article class="career-path" style="--path:'+path.color+'">'+
       '<header><span class="career-icon" aria-hidden="true">'+path.icon+'</span><div><strong>'+path.name+'</strong><small>'+path.title+'</small></div>'+
       '<b class="career-level" aria-label="Level '+path.level+'">'+path.level+'</b></header>'+

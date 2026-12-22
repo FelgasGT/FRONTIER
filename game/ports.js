@@ -3,7 +3,7 @@
   else globalThis.FrontierPorts=factory(Frontier);
 })(function(F){
   const minerals=['Water ice','Ammonia ice','Methane ice','Olivine','Pyroxene','Plagioclase','Iron–nickel alloy','Cobalt-bearing metal','Platinum-group metals','Silicate grains','Carbonaceous grains','Iron sulfide'];
-  const names=['Alloy','Crystal','Exotics',...minerals,'Fuel cells','Coolant','Grain','Protein','Medical supplies','Machine parts','Habitat composites','Electronics','Textiles','Survey drones','Fusion catalysts','Fold relics','Quantum cores','Stealth radiators','Precision jump assemblies','Carbon-rich dust','Unusual volatiles'];
+  const names=[...F.resources,...minerals,'Fuel cells','Coolant','Grain','Protein','Medical supplies','Machine parts','Habitat composites','Electronics','Textiles','Survey drones','Fusion catalysts','Fold relics','Quantum cores','Stealth radiators','Precision jump assemblies','Carbon-rich dust','Unusual volatiles'];
   const basePrices=[16,28,80,8,13,12,16,19,18,24,32,55,12,10,15,12,14,9,16,36,42,38,55,15,60,220,280,360,420,480,19,65];
   const goods=names.map((name,id)=>({id:String(id),name,base:basePrices[id],
     volume:1,rare:id>=25&&id<=29}));
@@ -18,9 +18,9 @@
   const day=86400000;
   const roll=(star,key)=>F.random(star.id+'/port-economy/'+key);
   function region(star){return F.regionName(F.worldPoint(star));}
-  function sites(seed,star){
+  function sites(seed,star,front){
     if(!star?.planets)return [];
-    const existing=F.sitesAt(seed,star);
+    const existing=F.sitesAt(seed,star,false,front);
     const primary=existing.find(site=>site.category==='space_station');
     const colony=existing.find(site=>site.category==='populated_world');
     const anchor=star.planets.find(body=>!['Debris field','Asteroid / Proto-belt'].includes(body.type));
@@ -69,32 +69,11 @@
   const wallet=state=>Number.isSafeInteger(state.credits)&&state.credits>=0?state.credits:250;
   const freightLimit=state=>F.logistics.spaces(state);
   const freightUsed=state=>F.logistics.used(state);
-  const materialIndex=id=>Number(id)<3?Number(id):-1;
   const priceBook=(overrides={})=>goods.map(g=>({...g,base:overrides[g.id]??g.base,original:g.base}));
   const refitLabor=state=>F.debugMode(state)?0:12;
   const fuelCharge=amount=>Math.max(1,Math.ceil(amount/10));
-  function mergeTradeMaterials(cargo){
-    if(!cargo?.goods)return;
-    for(let i=0;i<3;i++){
-      const count=cargo.goods[i];
-      if(!Number.isSafeInteger(count)||count<=0)continue;
-      cargo.materials??=[0,0,0];
-      cargo.materials[i]=(cargo.materials[i]??0)+count;
-      delete cargo.goods[i];
-    }
-  }
-  function changeGoods(cargo,id,amount){
-    const index=materialIndex(id);
-    if(index>=0){
-      cargo.materials??=[0,0,0];
-      cargo.materials[index]=(cargo.materials[index]??0)+amount;
-    }else{
-      cargo.goods??={};
-      const count=(cargo.goods[id]??0)+amount;
-      if(count)cargo.goods[id]=count;
-      else delete cargo.goods[id];
-    }
-  }
+  const mergeTradeMaterials=F.logistics.migrateHold;
+  const changeGoods=F.logistics.adjustGood;
   function serviceQuote(state,site,service){
     if(service==='rearm'){
       // Ports with a repair yard also sell kinetic slugs and missiles.
@@ -146,23 +125,40 @@
     const radius=F.distance(F.worldPoint(star),home);
     return region(star)!=='Main Bubble'?'Outpost':radius<120?'Heartland':radius<360?'Trade belt':'Borderlands';
   }
-  function situation(star,site,now){
-    const zone=district(star),epoch=Math.floor(now/frontCycle);
-    const power=site.systemOwner??site.ownerFaction;
-    const edge=zone==='Borderlands', core=zone==='Heartland';
-    const pos=F.worldPoint(star);
-    const sector=Math.floor(pos.x/112)+'/'+Math.floor(pos.y/112);
-    const conflict=!core&&['vane_krupp','freehold'].includes(power)&&
-      F.random('front/'+sector+'/'+epoch)<(edge?.21:zone==='Trade belt'?.075:.03);
-    const sides=conflict?['vane_krupp','freehold']:[];
+  function situation(star,site,now,front){
+    const zone=district(star),epoch=Math.floor(now/frontCycle),core=zone==='Heartland';
+    const power=F.garrison(star,site.systemOwner??site.ownerFaction,front);
+    const pos=F.worldPoint(star),line=F.frontLine(pos.y,front);
+    const contested=!core&&zone!=='Outpost'&&F.frontFactions.includes(power)&&Math.abs(pos.x-line.x)<=line.half;
+    const held=front?.records?.[star.id];
+    const secured=held?.epoch===epoch&&held.scores.some(n=>n>=3);
+    const conflict=contested&&!secured;
+    const sides=contested||secured?F.frontFactions:[];
     const needs=focuses[profile(star,site).focus][1].filter(n=>n<25&&n>=15);
     const shock=conflict||roll(star,'short/'+epoch)<(core?.08:.18);
     const cargo=shock?String(needs[Math.floor(roll(star,'need/'+epoch)*needs.length)]??19):null;
-    return {zone,epoch,sides,cargo,until:(epoch+1)*frontCycle};
+    return {zone,epoch,sides,cargo,power,contested,conflict,until:(epoch+1)*frontCycle};
+  }
+  function applyBattle(front,star,scores,epoch){
+    front.revision=(front.revision||0)+1;
+    front.records??={};
+    front.records[star.id]={scores,epoch};
+    const side=scores.findIndex(n=>n>=3);
+    if(side<0)return;
+    front.control??={};
+    front.control[star.id]=F.frontFactions[side];
+    // Taper the advance across adjacent 100 ly latitude bands, with a hard limit to protect rear areas.
+    const center=Math.round((F.worldPoint(star).y-F.mainBubble.y)/100);
+    front.pressure??={};
+    for(let i=center-1;i<=center+1;i++){
+      const delta=(i===center?30:12)*(side===0?1:-1);
+      front.pressure[i]=Math.max(-250,Math.min(250,(front.pressure[i]||0)+delta));
+    }
   }
   function report(state,star,site,ledger,now,items=market(state,star,site,ledger,now)){
-    const info=situation(star,site,now);
-    const scores=ledger?._front?.epoch===info.epoch?ledger._front.scores:[0,0];
+    const info=situation(star,site,now,state.warFront);
+    const record=state.warFront?.records?.[star.id]??ledger?._front;
+    const scores=info.sides.length&&record&&(record.epoch===info.epoch||record.scores.every(n=>n<3))?record.scores:[0,0];
     const winner=scores.findIndex(n=>n>=3);
     const shortage=items.filter(g=>g.target>0&&g.stock<Math.ceil(g.target*.6))
       .sort((a,b)=>a.stock/a.target-b.stock/b.target)[0];
@@ -174,7 +170,7 @@
     const {focus,population}=profile(star,site);
     const budget=marketBudget(star,site,ledger,now).balance;
     const [exports,imports]=focuses[focus];
-    const event=situation(star,site,now);
+    const event=situation(star,site,now,state.warFront);
     return priceBook(overrides).map(g=>{
       const supply=exports.includes(+g.id),demand=imports.includes(+g.id);
       const size=.7+.15*Math.log10(Math.max(100,population)/100);
@@ -188,12 +184,15 @@
       const stock=starting+Math.min(hours,Math.abs(target-starting))*Math.sign(target-starting);
       const scarcity=stock<target*.6?Math.min(.55,(target*.6-stock)/Math.max(1,target)):0;
       const pressure=(target-stock)/Math.max(8,target);
-      const price=Math.max(2,g.base*(1+(demand?.34:supply?-.21:0)+scarcity+pressure*.28+(roll(star,'price-'+g.id)-.5)*.16));
+      const goodsId=Number(g.id);
+      const military=event.conflict&&[15,16,19,20].includes(goodsId);
+      const localIndustry=event.power==='vane_krupp'?[20,21,22]:event.power==='freehold'?[17,18,23]:[];
+      const factor=military?1.22:localIndustry.includes(goodsId)?.92:1;
+      const price=Math.max(2,g.base*factor*(1+(demand?.34:supply?-.21:0)+scarcity+pressure*.28+(roll(star,'price-'+g.id)-.5)*.16));
       const discount=Math.max(-.1,Math.min(.1,standing(state,site)/1000));
       const haggle=F.career?.has(state,'haggler')?.03:0;
       const buy=Math.ceil(price*(1.12-discount-haggle)),sell=Math.max(1,Math.floor(price*(.88+discount+haggle)));
-      const index=materialIndex(g.id);
-      const held=index<0?state.cargo?.goods?.[g.id]??0:(state.cargo?.materials?.[index]??0)+(state.cargo?.goods?.[g.id]??0);
+      const held=state.cargo?.goods?.[g.id]??0;
       return {...g,stock,target,buy,sell,demand,supply,held,
         demandUnits:Math.max(0,(demand?target+24:target+8)-stock),
         affordableUnits:Math.floor(budget/sell)};
@@ -237,8 +236,22 @@
       const ly=F.navigationDistance(star,record);
       if(ly>=3&&ly<=95)found.set(record.id,{record,ly,regulated:port.lawLevel==='regulated'});
     }
-    const destinations=[...found.values()].sort((a,b)=>a.ly-b.ly).slice(0,18);
-    return Object.entries(labels).flatMap(([kind,label],i)=>{
+    const ordered=[...found.values()].sort((a,b)=>a.ly-b.ly);
+    const destinations=ordered.slice(0,18);
+    const evacuation=[];
+    if(situation(star,site,now,state.warFront).conflict){
+      // Keep an accepted evacuation valid after the front moves.
+      const id=site.id+'/evacuation/'+epoch;
+      const safe=ordered.find(({record,regulated})=>{
+        if(!regulated)return false;
+        const p=F.worldPoint(record),line=F.frontLine(p.y,state.warFront);
+        return F.distance(p,F.mainBubble)<F.neutralRadius||Math.abs(p.x-line.x)>line.half+5;
+      });
+      if(safe&&!state.portContractLog?.includes(id)&&!state.passengerGroups?.some(group=>group.id===id))
+        evacuation.push({id,kind:'evacuation',label:'Civilian evacuation',people:4,destination:safe.record.name,
+          target:safe.record.id,ly:safe.ly,reward:Math.round(150+safe.ly*3)});
+    }
+    return evacuation.concat(Object.entries(labels).flatMap(([kind,label],i)=>{
       if(!destinations.length||(kind==='prisoners'&&site.lawLevel!=='regulated'))return [];
       const eligible=kind==='prisoners'?destinations.filter(item=>item.regulated):destinations;
       if(!eligible.length)return [];
@@ -249,7 +262,7 @@
       if(state.portContractLog?.includes(id)||state.passengerGroups?.some(group=>group.id===id))return [];
       return [{id,kind,label,people,destination:pick.record.name,target:pick.record.id,ly:pick.ly,
         ...(layover?{layover:layover.record.id,layoverName:layover.record.name,bonus:30}:{}),reward:Math.round(25+pick.ly*2+people*3+i*8)}];
-    });
+    }));
   }
   const TRADE_MAX=5000,ORE_ORDER_MAX=3;
   function oreOffers(state,star,site,now){
@@ -277,7 +290,7 @@
   }
   function validSite(state,star,id){
     if(!F.surveys(state).includes(star.id))return null;
-    return sites(state.seed,star).find(site=>site.id===id);
+    return sites(state.seed,star,state.warFront).find(site=>site.id===id);
   }
   function act(state,star,command,ledger,now,overrides){
     const failure=error=>({error});
@@ -341,12 +354,9 @@
       if(!item||!['buy','sell'].includes(command.side))return failure('Select a commodity and trade direction.');
       const buy=command.side==='buy';
       const total=quantity*(buy?item.buy:item.sell);
-      const index=materialIndex(item.id),amounts=[0,0,0];
-      if(index>=0)amounts[index]=quantity;
       if(buy&&(quantity>item.stock||total>wallet(next)))
         return failure('Check local stock and Morrows.');
-      if(buy&&(index>=0?F.logistics.cargoError(next,amounts):quantity>F.logistics.roomFor(next,'g'+item.id)))
-        return failure(index>=0?F.logistics.cargoError(next,amounts):'Your freight hold is full.');
+      if(buy&&quantity>F.logistics.roomFor(next,'g'+item.id))return failure('Your freight hold is full.');
       if(!buy&&(quantity>item.held||quantity>item.demandUnits))return failure('Check your cargo and remaining market demand.');
       if(!buy&&quantity>item.affordableUnits)return failure('The port can afford '+item.affordableUnits+' units at this price.');
       next.credits=wallet(next)+(buy?-total:total);
@@ -417,5 +427,5 @@
     next.log=[{text:message,kind:'trade'},...(next.log??[])].slice(0,60);
     return {state:next,message,ledger};
   }
-  return {situation,report,district,TRADE_MAX,oreOffers,oreHeld,goods,sites,profile,standing,wanted,wallet,priceBook,fuelCharge,refitLabor,serviceQuote,shipyardFees,surveySale,mergeTradeMaterials,changeGoods,freightLimit,freightUsed,marketBudget,changeBudget,market,produce,offers,act};
+  return {applyBattle,situation,report,district,TRADE_MAX,oreOffers,oreHeld,goods,sites,profile,standing,wanted,wallet,priceBook,fuelCharge,refitLabor,serviceQuote,shipyardFees,surveySale,mergeTradeMaterials,changeGoods,freightLimit,freightUsed,marketBudget,changeBudget,market,produce,offers,act};
 });

@@ -42,7 +42,7 @@ Every port's **Bounties** tab lists three wanted pirate captains. The list chang
 
 A pirate patrol you engage in a captain's region has a 30% chance to be theirs. The captain flies a tougher flagship (45% more hull, 30% more shield, 15% more firepower) with an escort, and a red WANTED tag shows their bounty.
 
-- **Kill the captain** to claim the bounty (raised by a quartermaster) and the contents of their hold: alloy, crystal and exotics.
+- **Kill the captain** to claim the bounty (raised by a quartermaster) and any hull plates, optical glass and flux coils in their hold.
 - A captain whose flagship drops below 30% hull **runs** for the jump point. Catch them before they get 1,500 m clear.
 - A captain who **escapes**, or whom you **pay off, threaten or ignore**, holds a grudge. Each grudge raises their bounty by 25% (up to 4 grudges) and adds 20% to the chance that they come for you (up to 3 grudges).
 

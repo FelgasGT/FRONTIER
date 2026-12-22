@@ -243,7 +243,7 @@ async function after(db, world, ctx, before, next, command, h) {
     if (gain > 0) xp[path] = gain;
   }
   const n = party.kind === 'squad' ? party.members.length : 1;
-  const gained = n > 1 ? (next.cargo?.materials || [0, 0, 0]).map((v, i) => Math.max(0, v - (before.cargo?.materials?.[i] || 0))) : null;
+  const gained = n > 1 && !command.type.startsWith('base-industry-') ? F.logistics.components(next.cargo).map((v, i) => Math.max(0, v - F.logistics.components(before.cargo)[i])) : null;
   const credits = n > 1 ? Math.max(0, h.wallet(next) - h.wallet(before)) : 0;
   for (const m of others) {
     const mp = await playerRow(db, world, m.id);
@@ -272,11 +272,11 @@ async function after(db, world, ctx, before, next, command, h) {
       // A wingman's share goes into their own hold as far as it fits; the rest stays with the leader.
       const share = gained.map((g,i)=>{
         const units=Math.min(Math.floor(g/n),F.logistics.roomFor(ms,'g'+i));
-        if(units>0)ms.cargo.materials[i]+=units;
+        if(units>0)F.logistics.adjustGood(ms.cargo,i,units);
         return Math.max(0,units);
       });
       if (share.some(Boolean)) {
-        next.cargo.materials = next.cargo.materials.map((v, i) => v - share[i]);
+        F.logistics.addCargo(next,share.map(n=>-n));
       }
       const coin = Math.floor(credits / n);
       if (coin) { ms.credits = h.wallet(ms) + coin; next.credits = h.wallet(next) - coin; }

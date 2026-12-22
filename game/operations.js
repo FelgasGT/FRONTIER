@@ -22,8 +22,9 @@
         if(s.systemFault.bypass)return fail('Bypass already active.');
         s.systemFault.bypass=true;return finish('Emergency bypass active until the next jump.');
       }
-      if(!(s.cargo.materials[0]>=3&&s.cargo.materials[1]>=1))return fail('Carry 3 alloy and 1 crystal for field repairs.');
-      s.cargo.materials[0]-=3;s.cargo.materials[1]--;delete s.systemFault;
+      const [plates,glass]=F.logistics.components(s.cargo);
+      if(!(plates>=3&&glass>=1))return fail('Carry 3 hull plates and 1 optical glass for field repairs.');
+      F.logistics.addCargo(s,[-3,-1,0]);delete s.systemFault;
       return finish('Subsystem restored.');
     }
     if(cmd.type==='front-start'&&cmd.side==='convoy'){
@@ -35,7 +36,7 @@
       s.sortie={side:'convoy',action:cmd.action,step:cmd.step,system:star.id,hull:s.hullHP,started:now};
       return finish('Approaching the Silent Convoy.');
     }
-    const site=P.sites(s.seed,star)[0];
+    const site=P.sites(s.seed,star,s.warFront)[0];
     if(cmd.type==='front-start'){
       if(!site||!F.surveys(s).includes(star.id)||s.location!==star.id||s.interstice||s.battle||s.scoop||s.sortie||s.portDock||s.home?.docked||s.clanDocked)
         return fail('Survey the system and launch into free flight first.');
@@ -83,13 +84,16 @@
       message=units+' × '+item.name+' delivered';
     }else{
       const info=P.report(s,star,site,ledger,now);
-      if(info.epoch===op.epoch&&info.winner<0){
-        const scores=info.scores.slice();
-        if(rogue)scores.fill(0);else scores[op.side]++;
-        ledger={...ledger,_front:{epoch:op.epoch,scores}};
-      }
+      if(info.epoch!==op.epoch||!info.conflict||info.winner>=0)
+        return finish('The front moved or the watch ended. No battle credit awarded.');
+      const scores=info.scores.slice();
+      if(rogue)scores.fill(0);else scores[op.side]++;
+      ledger={...ledger,_front:{epoch:op.epoch,scores}};
+      P.applyBattle(s.warFront??={},star,scores,op.epoch);
       if(!rogue){rep(op.sides[op.side],5);rep(op.sides[1-op.side],-3);}
-      message=rogue?'Both carriers destroyed':'Enemy carrier destroyed';
+      message=rogue?'Both carriers destroyed · battle score reset':scores[op.side]===3?
+        F.factionNames[op.sides[op.side]]+' secured the system · front advanced':
+        'Enemy carrier destroyed · '+scores.join(' / ');
     }
     const pay=escort?180:rogue?450:300;
     s.credits=P.wallet(s)+pay;

@@ -6,7 +6,9 @@ Open Economy and use War zones or Shortages. Search includes known factions, imp
 
 The Main Bubble has a Heartland within 120 ly of Haven, a Trade belt out to 360 ly and Borderlands out to 500 ly. Typical populations fall towards the rim. Existing metropolises keep their billion-plus populations. Systems outside the Bubble retain their existing placement rules.
 
-Every 12 hours, neighbouring systems in 112 ly sectors roll for conflict. The Heartland stays clear. Vane-Krupp and Freehold Compact systems can host battles. Each local score is shared across pilots. The first side with three wins secures that system for the rest of the watch. This does not transfer permanent ownership.
+Open **Galaxy map → Bubble front** to see Vane-Krupp in the west and the Freehold Compact in the east. The contested corridor is 80–150 ly wide. Haven’s inner 120 ly stay neutral, and independent ports stay independent.
+
+Each side needs three shared victories to secure a system. Unfinished scores carry over between 12-hour watches. The winner controls the local ports and shifts the front by up to 30 ly, also moving the line in neighbouring bands. The fighting stops there until the next watch. Ownership persists after the watch ends. Look for shortages, evacuation flights and relief work near the fighting.
 
 ## Flying
 
@@ -24,7 +26,7 @@ One rewarded victory per operation per system each watch. A reload restarts the 
 
 Selling the requested goods or escorting relief traffic replenishes the shared market. Shortages lift at 60% of target inventory. Prices respond to remaining stock.
 
-Losing at least a quarter of maximum hull in one engagement can damage thrusters or shields. Output drops to 65%. Open Ship for a 90% bypass until the next jump, or spend 3 alloy and 1 crystal on a full field repair. Docked hull repair includes the subsystem for 30 Mr extra.
+Losing at least a quarter of maximum hull in one engagement can damage thrusters or shields. Output drops to 65%. Open Ship for a 90% bypass until the next jump, or spend 3 hull plates and 1 optical glass on a full field repair. Docked hull repair includes the subsystem for 30 Mr extra.
 
 ## Next tests
 

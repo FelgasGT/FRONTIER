@@ -23,14 +23,14 @@ Full shields cover 360°. Directional shields cover a 120° forward arc. They ab
 
 Debug fitting ignores power and equipment-count limits. Occupied cells can be replaced. The Reinforced Shield still requires a larger frame and two adjacent cells. Homebase buildings and upgrades finish immediately in debug. Construction, fabrication, hull builds, and refits are free. In the Ship panel, select any hull directly to board it. The game preserves the fittings, cargo, and ammunition of the ship you leave behind.
 
-Cargo and passenger modules fit any ship with enough adjacent cells in the same row, including in debug mode. Small ships have four cargo cells, medium ships can have eight, and large ships can have twelve. Where possible, existing bays move into the smaller deck. Any remaining overflow appears under **Legacy fittings** and keeps working until moved or removed. Each unit of material, commodity, or item cargo adds one tonne to loaded mass and reduces agility.
+Cargo and passenger modules fit any ship with enough adjacent cells in the same row, including in debug mode. Small ships have four cargo cells, medium ships can have eight, and the Bulk Hauler can fit sixteen. Where possible, existing bays move into the smaller deck. Any remaining overflow appears under **Legacy fittings** and keeps working until moved or removed. Each unit of material, commodity, or item cargo adds one tonne to loaded mass and reduces agility.
 
 | Footprint | Cargo capacity | Passenger seats | Cargo bay / passenger bay empty mass |
 | --- | --- | --- | --- |
-| 1×1 | +20 item slots, +25% base material capacity | +20 | 2 / 3 t |
-| 2×1 | +40 item slots, +50% base material capacity | +50 | 4 / 6 t |
-| 3×1 | +70 item slots, +85% base material capacity | +80 | 6 / 9 t |
-| 4×1 | +100 item slots, +125% base material capacity | +120 | 9 / 13 t |
+| 1×1 | +10 inventory slots | +20 | 2 / 3 t |
+| 2×1 | +20 inventory slots | +50 | 4 / 6 t |
+| 3×1 | +35 inventory slots | +80 | 6 / 9 t |
+| 4×1 | +50 inventory slots | +120 | 9 / 13 t |
 
 ## Weapons and countermeasures
 
@@ -45,7 +45,7 @@ The dedicated countermeasures bay fits a **Chaff Dispenser** for 25% less kineti
 
 ### Large weapons
 
-The Vanguard has one fixed forward mount. The Bastion has two. Both mount beneath the bow and aim with the ship. The Bulk Hauler uses three cargo rows and has a dedicated large mining mount alongside its standard weapon mounts. The Bastion trades one cargo row for combat fittings and heavier armor.
+The Vanguard has one fixed forward mount. The Bastion has two. Both mount beneath the bow and aim with the ship. The Bulk Hauler can fit four cargo rows and has a dedicated large mining mount alongside its standard weapon mounts. The Bastion reserves more room for combat fittings and heavier armor.
 
 | Weapon | Mass | Fitting power | Cost per shot |
 | --- | --- | --- | --- |
@@ -56,6 +56,6 @@ The Vanguard has one fixed forward mount. The Bastion has two. Both mount beneat
 
 ### Mining fittings
 
-The **Mining Laser** fits a standard weapon mount and recovers two extra units from a mineral pocket. The **Large Mining Drill** fits a large mount and recovers four extra units. The Bulk Hauler's large mount accepts mining equipment only. Planetary rings can still be extracted with standard equipment. Circumstellar asteroid belts require a fitted mining tool. When several tools are fitted, extraction uses the strongest bonus and stays within available freight capacity.
+Fit the **Mining Laser** in a standard mount for soft rock. Use a large mount for the **Large Mining Drill** or **Seismic Charge** on dense rock. The Bulk Hauler’s large mount accepts mining equipment only. See [[Rings and Prospecting]] for recovery rates and [[Industry]] for what to make with the ore.
 
 [[Ships and Economy]] · [[Home]]

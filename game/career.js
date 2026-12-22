@@ -15,7 +15,7 @@
       titles:['Peddler','Trader','Merchant','Freight Captain','Broker','Magnate','Tycoon']},
     combat:{name:'Combat',icon:'⚔',color:'#ff7a5c',info:'Defeat patrols, defend your clan base from raids and soak damage with your shields.',
       titles:['Recruit','Gunner','Defender','Veteran','Ace','Warden','Warlord']},
-    industry:{name:'Industry',icon:'⚙',color:'#c89bff',info:'Found bases, raise buildings and fabricate drives and weapons.',
+    industry:{name:'Industry',icon:'⚙',color:'#c89bff',info:'Found bases, raise buildings, complete production steps and fabricate equipment.',
       titles:['Tinkerer','Builder','Engineer','Foreman','Architect','Industrialist','Forge Master']},
   };
   const maxLevel=30;
@@ -83,12 +83,12 @@
       if(Array.isArray(s.resources))s.resources=s.resources.map((value,i)=>Math.min(1e8,value+pay[i]));
       ups.push(reached);
       s.log=[{kind:'career',text:paths[path].name+' level '+reached+' · '+titleOf(path,reached)+'. Reward: '+
-        pay[0]+' alloy, '+pay[1]+' crystal'+(pay[2]?', '+pay[2]+' exotics':'')+'.'},...(s.log||[])].slice(0,60);
+        pay[0]+' hull plates, '+pay[1]+' optical glass'+(pay[2]?', '+pay[2]+' flux coils':'')+'.'},...(s.log||[])].slice(0,60);
     }
     return ups;
   }
   const sum=list=>(list||[]).reduce((a,b)=>a+(Number(b)||0),0);
-  const goods=cargo=>Object.values(cargo?.goods||{}).reduce((a,b)=>a+(Number(b)||0),0);
+  const goods=cargo=>Object.entries(cargo?.goods||{}).filter(([id])=>Number(id)>=3).map(([,n])=>n).reduce((a,b)=>a+(Number(b)||0),0);
   const people=s=>(s.passengerGroups||[]).reduce((a,group)=>a+(group.people||0),0);
   const mining=new Set(['mine','ring-mine','sample-comet','scoop-finish','scoop-cancel','base-tool','base-drop']);
   // Called once per accepted command with the state before and after it. Mutates and returns `after`.
@@ -106,7 +106,7 @@
     }
     if(debug)return after;
     if(mining.has(type)){
-      gains.mining+=2*Math.max(0,sum(after.cargo?.materials)-sum(before.cargo?.materials));
+      gains.mining+=2*Math.max(0,sum(F.logistics.components(after.cargo))-sum(F.logistics.components(before.cargo)));
       gains.mining+=3*Math.max(0,goods(after.cargo)-goods(before.cargo));
       if(type.startsWith('scoop-'))gains.mining+=Math.max(0,Math.floor((after.fuel||0)-(before.fuel||0)));
     }
@@ -130,11 +130,11 @@
       {level:30,id:'frontier-legend',name:'Frontier Legend',info:'Gold first-discovery badge and twice the anomaly sightings.',live:true}],
     mining:[
       {level:5,id:'quick-scoop',name:'Quick scoop',info:'Fuel collection 15% faster.',live:true},
-      {level:10,id:'clean-cuts',name:'Clean cuts',info:'Ring extraction yields +1 unit.',live:true},
+      {level:10,id:'clean-cuts',name:'Clean cuts',info:'Gain one extra unit for each mineral type collected per ring run.',live:true},
       {level:15,id:'heat-discipline',name:'Heat discipline',info:'Heat builds 20% slower while harvesting.',live:true},
       {level:20,id:'deep-hold',name:'Deep hold',info:'Hold capacity +20%.',live:true},
       {level:25,id:'rich-veins',name:'Rich veins',info:'Signal salvage and ring extraction +15%.',live:true},
-      {level:30,id:'mother-lode',name:'Mother Lode',info:'Stellar harvesting has a 15% chance of 2 bonus exotics.',live:true}],
+      {level:30,id:'mother-lode',name:'Mother Lode',info:'Stellar harvesting has a 15% chance of 2 bonus flux coils.',live:true}],
     trade:[
       {level:5,id:'haggler',name:'Haggler',info:'Port buy prices 3% lower, sell prices 3% higher.',live:true},
       {level:10,id:'bigger-manifests',name:'Bigger manifests',info:'Freight space +25%.',live:true},

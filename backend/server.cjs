@@ -27,7 +27,9 @@ function validateSave(s){validateTree(s);if(!s||s.version!==1||s.seed!==SEED||!A
 function cookie(req){const m=(req.headers.cookie||'').match(/(?:^|;\s*)frontier_session=([a-f0-9]{64})(?:;|$)/);return m?.[1];}
 async function auth(req){const token=cookie(req);if(!token)throw error(401,'Sign in to your pilot');const r=await pool.query('SELECT u.id,u.username FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()',[hash(token)]);if(!r.rowCount)throw error(401,'Session expired. Sign in again');return r.rows[0];}
 async function lockPlayer(c,user){await c.query('SELECT id FROM worlds WHERE id=$1 FOR UPDATE',[WORLD]);const r=await c.query('SELECT * FROM players WHERE user_id=$1 AND world_id=$2 FOR UPDATE',[user.id,WORLD]);if(!r.rowCount)throw error(404,'Pilot not found');return r.rows[0];}
-async function hydrate(c,p){const s=structuredClone(p.state);for(const id of Object.keys(s.deepScans??{})){if(s.deepScans[id]==='Black dwarf')s.deepScans[id]='White dwarf';}if(p.active_base_id){const b=(await c.query('SELECT * FROM bases WHERE id=$1 FOR UPDATE',[p.active_base_id])).rows[0];if(!b||b.owner_player_id!==p.id)throw error(403,'Base access denied');s.home={...b.data,docked:!!s.homeDocked};}const salvage=await c.query('SELECT system_id,mined_at FROM world_salvage WHERE world_id=$1',[WORLD]);s.sharedSalvage=Object.fromEntries(salvage.rows.map(x=>[x.system_id,Number(x.mined_at)]));const market=await c.query('SELECT offer_id,ready_at FROM world_market WHERE world_id=$1',[WORLD]);s.sharedMarket=Object.fromEntries(market.rows.map(x=>[x.offer_id,Number(x.ready_at)]));Ports.mergeTradeMaterials(s.cargo);for(const ship of s.home?.ships??[])Ports.mergeTradeMaterials(ship.cargo);const hydrated=F.logistics.init(s);if(hydrated.home)Colony.finishJobs(hydrated,Date.now());return hydrated;}
+// The per-world lock in lockPlayer serializes scores with the rest of the transaction.
+const FRONT_LEDGER='@territory';
+async function hydrate(c,p){const s=structuredClone(p.state);s.warFront=await portLedger(c,FRONT_LEDGER);for(const id of Object.keys(s.deepScans??{})){if(s.deepScans[id]==='Black dwarf')s.deepScans[id]='White dwarf';}if(p.active_base_id){const b=(await c.query('SELECT * FROM bases WHERE id=$1 FOR UPDATE',[p.active_base_id])).rows[0];if(!b||b.owner_player_id!==p.id)throw error(403,'Base access denied');s.home={...b.data,docked:!!s.homeDocked};}const salvage=await c.query('SELECT system_id,mined_at FROM world_salvage WHERE world_id=$1',[WORLD]);s.sharedSalvage=Object.fromEntries(salvage.rows.map(x=>[x.system_id,Number(x.mined_at)]));const market=await c.query('SELECT offer_id,ready_at FROM world_market WHERE world_id=$1',[WORLD]);s.sharedMarket=Object.fromEntries(market.rows.map(x=>[x.offer_id,Number(x.ready_at)]));Ports.mergeTradeMaterials(s.cargo);for(const ship of s.home?.ships??[])Ports.mergeTradeMaterials(ship.cargo);const hydrated=F.logistics.init(s);if(hydrated.home)Colony.finishJobs(hydrated,Date.now());return hydrated;}
 function balances(s){return structuredClone({resources:s.resources,credits:Ports.wallet(s),cargo:s.cargo||null,baseStock:s.home?.stock||null,factoryStock:s.home?.factoryStock||null});}
 async function system(c,p,id,arrival=false){
  const old=await c.query('SELECT data FROM systems WHERE world_id=$1 AND system_id=$2',[WORLD,id]);
@@ -398,8 +400,8 @@ function investigateWithRandomRewards(state,command,now){
  if(next.home)next.home.docked=false;
  let probeCost=0;
  if(signal.life==='Territorial'){
-  if(next.cargo.materials[1]<1)return {error:'A remote probe requires 1 crystal aboard.'};
-  next.cargo.materials[1]--;probeCost=1;
+  if(!next.cargo.goods[1])return {error:'A remote probe requires 1 optical glass aboard.'};
+  F.logistics.adjustGood(next.cargo,1,-1);probeCost=1;
  }
  next.investigated??=[];next.investigated.push(signal.id);
  const tableKey=signal.kind==='bio'?'bio:'+(signal.life||'Microbial'):signal.kind;
@@ -465,7 +467,7 @@ function nameBookmark(state,command){
  else delete labels[command.target];
  return {state:{...state,bookmarkNames:labels},message:name?'Bookmark renamed.':'Bookmark name reset.'};
 }
-async function persist(c,p,s,action,before){const stored=structuredClone(s);if(s.home){const data=structuredClone(s.home);stored.homeDocked=!!data.docked;delete data.docked;data.owner=p.id;data.groupId=null;const planet=String(data.planetId??data.planet??'home');if(p.active_base_id){await c.query('UPDATE bases SET data=$1,revision=revision+1 WHERE id=$2 AND owner_player_id=$3',[data,p.active_base_id,p.id]);}else{p.active_base_id=uuid();try{await c.query('INSERT INTO bases(id,world_id,owner_player_id,system_id,planet_key,data) VALUES($1,$2,$3,$4,$5,$6)',[p.active_base_id,WORLD,p.id,data.system,planet,data]);}catch(e){if(e.code==='23505')throw error(409,'Another base already occupies this planet');throw e;}}}delete stored.home;delete stored.sharedSalvage;delete stored.sharedMarket;delete stored.clan;p.revision++;p.state=stored;await c.query('UPDATE players SET state=$1,revision=$2,active_base_id=$3,updated_at=now() WHERE id=$4',[stored,p.revision,p.active_base_id,p.id]);const after=balances(s);if(JSON.stringify(before)!==JSON.stringify(after))await c.query('INSERT INTO economy_ledger(world_id,player_id,action,balances_before,balances_after) VALUES($1,$2,$3,$4,$5)',[WORLD,p.id,action,before,after]);}
+async function persist(c,p,s,action,before){const stored=structuredClone(s);delete stored.warFront;if(s.home){const data=structuredClone(s.home);stored.homeDocked=!!data.docked;delete data.docked;data.owner=p.id;data.groupId=null;const planet=String(data.planetId??data.planet??'home');if(p.active_base_id){await c.query('UPDATE bases SET data=$1,revision=revision+1 WHERE id=$2 AND owner_player_id=$3',[data,p.active_base_id,p.id]);}else{p.active_base_id=uuid();try{await c.query('INSERT INTO bases(id,world_id,owner_player_id,system_id,planet_key,data) VALUES($1,$2,$3,$4,$5,$6)',[p.active_base_id,WORLD,p.id,data.system,planet,data]);}catch(e){if(e.code==='23505')throw error(409,'Another base already occupies this planet');throw e;}}}delete stored.home;delete stored.sharedSalvage;delete stored.sharedMarket;delete stored.clan;p.revision++;p.state=stored;await c.query('UPDATE players SET state=$1,revision=$2,active_base_id=$3,updated_at=now() WHERE id=$4',[stored,p.revision,p.active_base_id,p.id]);const after=balances(s);if(JSON.stringify(before)!==JSON.stringify(after))await c.query('INSERT INTO economy_ledger(world_id,player_id,action,balances_before,balances_after) VALUES($1,$2,$3,$4,$5)',[WORLD,p.id,action,before,after]);}
 const Ports=require('./game/ports.js')(F);
 const Career=require('./game/career.js')(F);
 const Crew=require('./game/crew.js')(F);
@@ -505,7 +507,7 @@ function ringScan(state,star,command){
 }
 // A pilot drops into one band of a ring, mines it by hand in the cockpit, then jumps back out with what the tractor caught.
 // Only minerals that band really carries load, the hold limits the rest, and the hull and magazines can only go down.
-const RING_RUN_CAP=6000;
+const RING_RUN_CAP=require('./game/extraction.js').runCap;
 function ringMining(state,star,command,now){
  if(state.scoop||state.battle||state.interstice||state.portDock||state.home?.docked||!F.surveys(state).includes(star.id))
   return {error:'Survey the system and return to flight before mining a ring.'};
@@ -580,6 +582,7 @@ async function setMarketPrice(c,state,command){
  return {state,message:item.name+' base price updated to '+command.price+' Mr.'};
 }
 async function economyOverview(c,state,target){
+ state.warFront=await portLedger(c,FRONT_LEDGER);
  const known=F.surveys(state);
  if(target&&!known.includes(target))throw error(404,'Survey this system before requesting its market data.');
  const ids=target?[target]:known;
@@ -589,7 +592,7 @@ async function economyOverview(c,state,target){
  const prices=await marketPrices(c);
  const now=Date.now();
  const markets=rows.map(({data:star,custom_name,inventory})=>{
-  const site=Ports.sites(state.seed,star)[0];
+  const site=Ports.sites(state.seed,star,state.warFront)[0];
   const name=custom_name??star.name;
   if(!site)return {id:star.id,name,market:false};
   const ledger=Ports.produce(state,star,site,inventory??{},now);
@@ -606,7 +609,7 @@ async function dispatchFreight(c,state,origin,command,ledger,now,prices){
  const issue=message=>({error:message});
  if(!state.home||state.home.system!==origin.id||state.home.docked||state.battle||state.scoop)
   return issue('Hail a port in your homebase system to dispatch a garage ship.');
- const site=Ports.sites(state.seed,origin).find(item=>item.id===command.site);
+ const site=Ports.sites(state.seed,origin,state.warFront).find(item=>item.id===command.site);
  if(!site||Ports.standing(state,site)<=-25)return issue('This origin port is unavailable.');
  const ship=state.home.ships.find(item=>item.id===command.ship);
  if(!ship||ship.id===state.activeShip||state.home.routes?.some(route=>route.ships?.includes(ship.id)))return issue('Choose an idle garage ship.');
@@ -617,7 +620,7 @@ async function dispatchFreight(c,state,origin,command,ledger,now,prices){
  const address=F.address(destination.id);
  if(address.galaxy!==state.galaxy||address.sector!==state.sector)return issue('Choose a destination in this chart.');
  const arrival=F.generateSystem(state.seed,destination);
- if(!Ports.sites(state.seed,arrival).length)return issue('There is no market at the destination.');
+ if(!Ports.sites(state.seed,arrival,state.warFront).length)return issue('There is no market at the destination.');
  const ly=F.navigationDistance(origin,destination);
  const eligibility=F.logistics.routeEligibility(state,{leg:ly},ship);
  if(eligibility)return issue(eligibility);
@@ -644,7 +647,7 @@ async function settleFreight(c,p,state,now){
  const prices=await marketPrices(c);
  for(const run of due){
   const destination=await system(c,p,run.destination);
-  const site=Ports.sites(state.seed,destination)[0];
+  const site=Ports.sites(state.seed,destination,state.warFront)[0];
   const input=await portLedger(c,run.destination);
   const ledger=site?Ports.produce(state,destination,site,input,now):input;
   const row=site&&Ports.market(state,destination,site,ledger,now,prices).find(item=>item.id===run.goods);
@@ -660,7 +663,7 @@ async function settleFreight(c,p,state,now){
   }
   const remainder=run.quantity-sold;
   if(remainder){
-   ship.cargo??={items:{},materials:[0,0,0]};
+   ship.cargo??={items:{},goods:{}};
    Ports.changeGoods(ship.cargo,run.goods,remainder);
   }
   const name=Ports.goods.find(item=>item.id===run.goods).name;
@@ -681,7 +684,7 @@ async function crewCommand(c,p,state,user,command){
  if(command.type==='crew-hire'||command.type==='crew-heal'){
   const here=await system(c,p,state.location);
   if(!F.surveys(state).includes(here.id))return {error:'Contact a surveyed local port.'};
-  ctx.star=here;ctx.site=Ports.sites(state.seed,here).find(site=>site.id===(command.site||state.portDock));
+  ctx.star=here;ctx.site=Ports.sites(state.seed,here,state.warFront).find(site=>site.id===(command.site||state.portDock));
  }
  if(command.type==='crew-clan')ctx.clan=(await clanMembership(c,user))?.clan||null;
  return Crew.act(state,command,ctx);
@@ -690,7 +693,7 @@ async function portCommand(c,p,state,command){
  const now=Date.now();
  const here=await system(c,p,state.location);
  const input=await portLedger(c,state.location);
- const local=Ports.sites(state.seed,here).find(site=>site.id===command.site);
+ const local=Ports.sites(state.seed,here,state.warFront).find(site=>site.id===command.site);
  const ledger=local?Ports.produce(state,here,local,input,now):input;
  const prices=await marketPrices(c);
  if(command.type==='port-freight-dispatch')return dispatchFreight(c,state,here,command,ledger,now,prices);
@@ -850,8 +853,14 @@ function surveyRuin(state,star){
 }
 async function payload(c,p,s,user){
  const rawMarket=await portLedger(c,s.location);
+ // Players see the territorial boundary, but only get reports for systems they surveyed.
+ if(s.warFront){
+  const known=new Set(F.surveys(s));
+  const visible=rows=>Object.fromEntries(Object.entries(rows??{}).filter(([id])=>known.has(id)));
+  s={...s,warFront:{...s.warFront,control:visible(s.warFront.control),records:visible(s.warFront.records)}};
+ }
  const record=F.recordAt(s.seed,s.location);
- const local=record&&F.surveys(s).includes(record.id)?Ports.sites(s.seed,F.generateSystem(s.seed,record))[0]:null;
+ const local=record&&F.surveys(s).includes(record.id)?Ports.sites(s.seed,F.generateSystem(s.seed,record),s.warFront)[0]:null;
  s={...s,marketPrices:await marketPrices(c),portMarket:local?Ports.produce(s,record,local,rawMarket,Date.now()):rawMarket,clan:await clanView(c,s,user)};
  const records=await c.query('SELECT system_id,data FROM systems WHERE world_id=$1 AND system_id=ANY($2::text[])',[WORLD,F.surveys(s)]);
  const first=await c.query('SELECT system_id FROM systems WHERE world_id=$1 AND first_discovered_by=$2',[WORLD,p.id]);
@@ -947,6 +956,8 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
   const here=await system(c,p,s.location);
   const ledger=await portLedger(c,s.location);
   result=Operations.act(s,here,ledger,data.command,Date.now());
+  if((result.state?.warFront?.revision??0)>(s.warFront?.revision??0))
+    await writePortLedger(c,FRONT_LEDGER,result.state.warFront);
   if(!result.error&&result.ledger!==ledger)await writePortLedger(c,s.location,result.ledger);
  }else if(data.command.type==='economy-base-price'){
   result=await setMarketPrice(c,s,data.command);

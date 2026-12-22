@@ -91,8 +91,7 @@ const ShipCombat = (() => {
   const FIELD_CELL = 900, FIELD_REACH = 3;
   // Half the band's width and how thickly it is packed, by ring type.
   const FIELD = { narrow: { half: 1500, density: 1 }, broad: { half: 2900, density: 1.15 }, faint: { half: 1100, density: 1.7 }, debris: { half: 1500, density: 1.05 } };
-  // Ore units per square unit of rock removed, before richness. A mid-sized rock gives a pocket's worth.
-  const ORE_PER_AREA = 1 / 1000;
+  const Extraction=globalThis.FrontierExtraction;
 
   // ---------- Hostile ships ----------
   // Alien weapons are grown, not built. Each is a living organ on the hull.
@@ -1236,7 +1235,7 @@ const ShipCombat = (() => {
     // A Prospector survey bay scans every rock in a wide radius on its own.
     const prospector = (F.modules.layout(state).grid || []).some(item => item.kind === 'survey' && F.modules.specs.survey[item.tier]?.surveyLevel === 0);
     return {
-      side: 'player', engine: assembly.engine, name: logisticsName(state), L: art.length || 104, art, img: image(art.src),
+      side: 'player', utilityFactor:fit.utilityFactor, engine: assembly.engine, name: logisticsName(state), L: art.length || 104, art, img: image(art.src),
       x: 0, y: 260, vx: 0, vy: 0, a: -Math.PI / 2, va: 0,
       ...drive(fit.mass || 40, fit.thrust || 10, art.length || 104), mass: fit.mass || 40, thrust: fit.thrust || 10,
       hullMax: fit.hull, hull: clamp(hull, 1, fit.hull),
@@ -1246,7 +1245,7 @@ const ShipCombat = (() => {
       // Kinetic slugs and missiles come from the ship's magazines; practice runs start full and save nothing.
       ammo: practice ? F.modules.magazines(state) : F.modules.ammoOf(state), ammoMax: F.modules.magazines(state),
       // Energy weapons and disruptors draw on the capacitor bank, which the power cells recharge.
-      cap: { max: Math.max(24, (fit.supply || 6) * 8), hp: Math.max(24, (fit.supply || 6) * 8), regen: 2 + (fit.supply || 6) * 1.3, flash: 0 },
+      cap: { max: Math.max(24, (fit.supply || 6) * 8), hp: Math.max(24, (fit.supply || 6) * 8), regen: fit.capRegen, flash: 0 },
       input: { thrust: 0, strafe: 0, turn: 0 }, prospector,
     };
   }
@@ -2274,6 +2273,38 @@ const ShipCombat = (() => {
   }
   // Mining craft keep the drive warm: a jump out of a ring charges a little faster than one out of a fight.
   const spoolTime = () => (g.mining ? 4 : 5) * (1 - Math.min(.5, g.bonus?.spool || 0));
+  // Solo sorties can switch priorities while paused. Preserve the crew and hull
+  // modifiers on the live craft, including its current charge and shield HP.
+  function tacticalPower(){
+    const M=globalThis.Frontier.modules;
+    const select=document.createElement('select');
+    select.setAttribute('aria-label','Power routing for this sortie');
+    const routes={Saved:M.routingOf(g.options.state),...M.powerPresets};
+    const labels={Saved:'Saved',Balanced:'Balanced',Flight:'Flight · thrust',Gunnery:'Gunnery · capacitor',Defence:'Defence · shields',Mining:'Mining · tools'};
+    for(const [key,r] of Object.entries(routes)){
+      const opt=new Option(labels[key]+'   '+r.join(' / '),key);
+      opt.selected=key===(g.tacticalPower||'Saved');
+      select.add(opt);
+    }
+    const label=document.createElement('label');
+    label.className='sc-route';
+    label.append('Power · this sortie',select);
+    g.dom.panel.querySelector('h2').after(label);
+    select.onchange=()=>{
+      if(!g||g.net||!g.paused||!Object.hasOwn(routes,select.value))return;
+      const p=g.player,old=routes[g.tacticalPower||'Saved'],next=routes[select.value];
+      const factor=i=>M.powerScale(next[i])/M.powerScale(old[i]);
+      const base=drive(p.mass,p.thrust,p.L);
+      p.thrust*=factor(0);
+      const tuned=drive(p.mass,p.thrust,p.L);
+      for(const field of ['accel','top','turn','turnAccel'])p[field]*=tuned[field]/base[field];
+      p.cap.regen*=factor(1);
+      if(p.shield)p.shield.regen*=factor(2);
+      p.utilityFactor=M.powerScale(next[3]);
+      g.tacticalPower=select.value;
+      select.blur();
+    };
+  }
   function togglePause(force) {
     if (!g || g.ended || g.panelUp === 'down' || (g.hail && g.hail.stage !== 'done')) return;
     g.paused = force ?? !g.paused;
@@ -2291,6 +2322,7 @@ const ShipCombat = (() => {
       panel.innerHTML = '<h2>' + (g.mining && g.practice ? 'Mining simulator' : g.practice ? 'Combat simulator' : 'Paused') + '</h2>' + controlsHelp() + '<div class="actions">' +
         '<button type="button" data-sc="resume" class="primary">Resume</button>' +
         (g.practice ? '<button type="button" data-sc="retreat-now">End practice</button>' : '<button type="button" data-sc="spool-now">Jump out</button>') + '</div>';
+      tacticalPower();
       panel.hidden = false;
       panel.querySelector('button').focus();
     } else { panel.hidden = true; g.last = performance.now(); g.dom.canvas.focus({ preventScroll: true }); }
@@ -2952,7 +2984,7 @@ const ShipCombat = (() => {
       if (hit && w.beamAcc > 0) {
         if (hit.cover) spark(hit.x, hit.y, '#ffd9a0', 3, -dx, -dy);
         else if (hit.rock && guest()) rockReport(hit.rock, p.weapons.indexOf(w), hit.x, hit.y, dx * 40, dy * 40, w.beamAcc / Math.max(.001, gun.damage(w.power)));
-        else if (hit.rock) biteRock(hit.rock, hit.x, hit.y, w.beamAcc, { mining: w.mining, yieldBonus: w.miningYield, vx: dx * 40, vy: dy * 40 });
+        else if (hit.rock) biteRock(hit.rock, hit.x, hit.y, w.beamAcc, { from:p, mining: w.mining, yieldBonus: w.miningYield, vx: dx * 40, vy: dy * 40 });
         else if (guest()) {
           // A guest's beam: the host applies the burn, counted in seconds of full power.
           const t = hit.target || target;
@@ -3483,7 +3515,7 @@ const ShipCombat = (() => {
     const rock = { rock: true, geode, x, y, vx: rand(-5, 5), vy: rand(-5, 5), a: rand(0, TAU), va: rand(-.07, .07), chunks, material, minerals, richness,
       hardness: inherit ? inherit.hardness : (main ? def.minerals[main] : def.barren) * rand(.9, 1.12), density: def.density,
       kind: geode ? main + ' geode' : main ? main + (material === 'Icy' ? ' chunk' : material === 'Dusty' ? ' clump' : ' rock') : { Icy: 'Dirty ice', Rocky: 'Basalt', Metallic: 'Slag iron', Dusty: 'Dust clump' }[material],
-      scanned: Boolean(inherit?.scanned), oreAcc: 0, flash: 0, hull: 1, seed: Math.random() };
+      scanned: Boolean(inherit?.scanned), flash: 0, hull: 1, seed: Math.random() };
     recenter(rock); rock.area0 = rock.area;
     paintRock(rock);
     return rock;
@@ -3504,7 +3536,12 @@ const ShipCombat = (() => {
     m.cells = new Map(); m.cellAt = ''; m.unloadT = 0;
     const st = g.options.state;
     const bag=Frontier.logistics.counts(st.cargo);
-    m.hold={bag,room:Frontier.logistics.spaces(st),used:Frontier.logistics.cells(bag),units:0};
+    m.residue={};
+    m.hold={bag,room:Frontier.logistics.spaces(st),used:Frontier.logistics.cells(bag),units:0,
+      cleanCuts:Frontier.career?.has(st,'clean-cuts')?new Set():null,
+      richVeins:Frontier.career?.has(st,'rich-veins')};
+    m.tools=[...new Set(g.player.weapons.filter(w=>!w.gun.missile).map(w=>
+      w.gun.seismic?'charge':w.gun.drill?'drill':w.mining?'laser':'gun'))];
     // Pirates come for miners who make themselves seen. The console passes how pirate-ridden this system is;
     // 'always' is the simulator's sure thing and ignores visibility.
     m.vis = 0; m.raiders = 0;
@@ -3519,7 +3556,7 @@ const ShipCombat = (() => {
     }
     const scanKey = keyLabel(g.binds.scan);
     m.intro = 'Inside a ' + kind.name.toLowerCase() + ' of ' + m.material.toLowerCase() + ' rock. ' +
-      (g.player.prospector ? 'Your Prospector scans the rocks around you.' : 'Hold ' + scanKey + ' on a rock to scan it.') + ' Then bite it down. ' + keyLabel(g.binds.jump) + ' charges the jump drive when you are done.';
+      (g.player.prospector ? 'Your Prospector scans the rocks around you.' : 'Hold ' + scanKey + ' on a rock to scan it.') + ' '+(bands.length?'Scan before cutting. ':'No mineral signals in this band. ') + keyLabel(g.binds.jump) + ' charges the jump drive when you are done.';
   }
   // ---------- Rock showcase ----------
   // Every rock a ring can hold, laid out in rows by ring material: barren rock first, then one for each mineral, each in
@@ -3643,14 +3680,15 @@ const ShipCombat = (() => {
   const matIndex = m => m === 'Icy' ? 1 : m === 'Metallic' ? 2 : m === 'Dusty' ? 3 : 0;
   function biteRock(rock, x, y, damage, src = {}) {
     if (rock.gone || damage <= 0 || !rock.chunks.length) return;
-    const tool = src.mining ? 1.25 : src.blast ? .6 : .22;
+    const tool=src.mining?(src.yieldBonus>=4?'drill':'laser'):src.blast?'blast':'gun';
+    const {cut,recovery}=Extraction.profile(rock,tool,src.from?.prospector);
     let ch = chunkAt(rock, x, y);
     if (!ch) {
       const q = local(rock, x, y);
       let bd = Infinity;
       for (const c of rock.chunks) { const d = Math.hypot(q.x - c.x, q.y - c.y); if (d < bd) { bd = d; ch = c; } }
     }
-    const amount = damage * tool * BITE / rock.hardness ** 1.4, removed = Math.min(ch.hp, amount);
+    const amount = damage * cut * BITE, removed = Math.min(ch.hp, amount);
     ch.hp -= amount; ch.flash = 1; rock.flash = 1; rock.touched = true;
     g.lastBite = { x, y };
     const sp = Math.hypot(src.vx || 0, src.vy || 0);
@@ -3665,8 +3703,7 @@ const ShipCombat = (() => {
     }
     spark(x, y, rock.material === 'Icy' ? '#dff6ff' : '#ffd9a0', src.mining ? 4 : 2, src.vx || 0, src.vy || 0);
     cutFx(rock, x, y, out);
-    // Guns smash most of the ore to dust; mining tools keep it, the drill and laser a little extra.
-    ore(rock, removed, src.mining ? 1 + (src.yieldBonus || 0) * .08 : src.blast ? .3 : .35, x, y);
+    ore(rock,removed,recovery,x,y);
     if (g.t - (g.biteTick || 0) > .048) {
       g.biteTick = g.t;
       Sound.play('rockHit', { x, y, k: matIndex(rock.material), v: src.mining ? 1 : .75 });
@@ -3681,13 +3718,11 @@ const ShipCombat = (() => {
       say('Geode cracked: ' + rock.minerals[0].mineral + ' is pouring out!');
       Sound.play('geodeCrack', { x, y });
     }
-    rock.oreAcc += area * ORE_PER_AREA * rock.density * rock.richness * keep * (rock.geode ? GEODE_YIELD : 1);
-    while (rock.oreAcc >= 1) {
-      rock.oreAcc -= 1;
-      let roll = Math.random();
-      const m = rock.minerals.find(v => (roll -= v.share) < 0) || rock.minerals[0], a = rand(0, TAU), v = rand(20, 70);
-      g.ore.push({ x: x + rand(-6, 6), y: y + rand(-6, 6), vx: rock.vx + Math.cos(a) * v, vy: rock.vy + Math.sin(a) * v, mineral: m.mineral, color: MINERAL_TINT[m.mineral] || '#ffd27a', t: 0 });
-    }
+    Extraction.separate(g.mining.residue,rock,area,keep,mineral=>{
+      const a=rand(0,TAU),v=rand(20,70);
+      g.ore.push({x:x+rand(-6,6),y:y+rand(-6,6),vx:rock.vx+Math.cos(a)*v,vy:rock.vy+Math.sin(a)*v,
+        mineral,color:MINERAL_TINT[mineral]||'#ffd27a',t:0});
+    });
   }
   function remove(rock) {
     rock.gone = true;
@@ -3731,7 +3766,7 @@ const ShipCombat = (() => {
     const made = [rock], cx = rock.x, cy = rock.y, kin = rock.kin && g.t < rock.kinT ? rock.kin : {};
     rock.chunks = groups[0]; rock.kin = kin; rock.kinT = Math.max(rock.kinT || 0, g.t + 2.5);
     for (const list of groups.slice(1)) {
-      const piece = { ...rock, chunks: list, nest: 0, flash: 0, oreAcc: 0, nid: 0, stuck: null, stuckWas: null, sprite: null };
+      const piece = { ...rock, chunks: list, nest: 0, flash: 0, nid: 0, stuck: null, stuckWas: null, sprite: null };
       g.rocks.push(piece); made.push(piece);
       shardUp(piece);
     }
@@ -3760,17 +3795,20 @@ const ShipCombat = (() => {
   const WAVE_TIME = 1.1, WAVE_REACH = BLAST * 1.9;
   // A Seismic Charge pulverises the chunks round it and blows the rest apart into pieces, the softer the rock the
   // more. Small rocks go in one blast.
-  function shatter(rock, x, y) {
-    if (rock.area < 3000 || rock.chunks.length < 4) { crumble(rock, .85); return []; }
+  function shatter(rock, x, y, from) {
+    const {recovery}=Extraction.profile(rock,'charge',from?.prospector);
+    if (rock.area < 3000 || rock.chunks.length < 4) { crumble(rock, recovery); return []; }
     const q = local(rock, x, y), core = 55 + 45 / rock.hardness;
     for (const ch of [...rock.chunks]) {
       if (Math.hypot(ch.x - q.x, ch.y - q.y) > core) continue;
       const w = worldOf(rock, ch);
-      ore(rock, ch.hp, .85, w.x, w.y); fling(rock, ch, 2.5);
+      ore(rock, ch.hp, recovery, w.x, w.y); fling(rock, ch, 2.5);
       rock.chunks = rock.chunks.filter(c => c !== ch);
     }
     if (!rock.chunks.length) { remove(rock); return []; }
     const count = clamp(Math.round(rock.area / (2600 * rock.hardness)), 2, 6);
+    // The broken pieces inherit one softer fracture. Repeated blasts do not stack the effect.
+    if(Extraction.fracture(rock)&&from===g.player)say('Metal fractured. Follow up with a laser or drill.');
     const seeds = [...rock.chunks].sort(() => Math.random() - .5).slice(0, count);
     const parts = seeds.map(() => []);
     for (const ch of rock.chunks) {
@@ -3781,7 +3819,7 @@ const ShipCombat = (() => {
     const made = [], kin = {};
     remove(rock);
     for (const list of parts.filter(l => l.length)) {
-      const piece = { ...rock, chunks: list, gone: false, flash: 1, oreAcc: 0, nest: 0, nid: 0, stuck: null, stuckWas: null, kin, kinT: g.t + 2.5, sprite: null };
+      const piece = { ...rock, chunks: list, gone: false, flash: 1, nest: 0, nid: 0, stuck: null, stuckWas: null, kin, kinT: g.t + 2.5, sprite: null };
       g.rocks.push(piece);
       recenter(piece);
       const a = Math.atan2(piece.y - y, piece.x - x), v = rand(60, 140);
@@ -3830,7 +3868,7 @@ const ShipCombat = (() => {
     sfx('seismicBoom', x, y, 1.25);
     (g.waves ||= []).push({ x, y, t: 0 });
     g.shake = Math.max(g.shake, 1);
-    const pieces = planted && !planted.gone ? shatter(planted, x, y) : [];
+    const pieces = planted && !planted.gone ? shatter(planted, x, y, from) : [];
     let struck = planted ? 1 : 0;
     for (const rock of [...g.rocks]) {
       const d = Math.max(0, Math.hypot(rock.x - x, rock.y - y) - rock.r);
@@ -4005,9 +4043,17 @@ const ShipCombat = (() => {
     const h=g.mining.hold,id=mineralKey(mineral);
     h.bag[id]=(h.bag[id]||0)+1;
     h.used=Frontier.logistics.cells(h.bag);h.units++;
-    if (!holdTakes(mineral) && !g.mining.hold.told) { g.mining.hold.told = true; say('No stack space for this ore.'); }
+    if(!h.told&&holdFull()){
+      h.told=true;
+      say('No stack space left for this band. Jump out to unload.');
+    }
     float(p.x, p.y - p.L * .45, 1, color || MINERAL_TINT[mineral] || '#ffd27a');
     if (bonus) return;
+    const earned=Extraction.pickupBonus(h,id);
+    for(let i=0;i<earned&&holdTakes(mineral);i++){
+      creditOre(mineral,color,true);
+      h.skillBonus=(h.skillBonus||0)+1;
+    }
     // An explorer aboard spots the richer seams: now and then a second unit comes with the first.
     if (g.bonus?.ore && Math.random() < g.bonus.ore) creditOre(mineral, color, true);
     if (g.autoMine) { if (g.t - (g.oreTick || 0) > .06) { g.oreTick = g.t; Sound.play('orePickup', { own: true, k: 1 }); } return; }
@@ -4018,12 +4064,12 @@ const ShipCombat = (() => {
     // The pickup chime climbs musically as the combo grows.
     if (g.t - (g.oreTick || 0) > .055) { g.oreTick = g.t; Sound.play('orePickup', { own: true, k }); }
     r.bonusAcc += mult - 1;
-    while (r.bonusAcc >= 1 && holdTakes(mineral)) { r.bonusAcc -= 1; r.bonus++; creditOre(mineral, color, true); }
+    while (r.bonusAcc >= 1-1e-10 && holdTakes(mineral)) { r.bonusAcc -= 1; r.bonus++; creditOre(mineral, color, true); }
   }
   // ---------- The run: combo, goals, geodes ----------
   // Ore pulled in within COMBO_WINDOW of the last keeps the combo going, and a long combo pays bonus ore. Each run
   // sets three small goals that pay a few units of the ring's main mineral. Now and then a glowing geode turns up.
-  const COMBO_WINDOW = 2.5, COMBO_TIERS = [[50, 2], [25, 1.5], [10, 1.25]], GOAL_BONUS = 5, GEODE_ODDS = .01, GEODE_YIELD = 3;
+  const COMBO_WINDOW = 2.5, COMBO_TIERS = [[50, 1.5], [25, 1.25], [10, 1.1]], GOAL_BONUS = 3, GEODE_ODDS = .01;
   const GLOW_STOPS = [[0, '66'], [.45, '30'], [1, '00']], BEST_KEY = 'frontier-mining-best';
   const comboMult = n => (COMBO_TIERS.find(([at]) => n >= at) || [0, 1])[1];
   const mineralPrice = mineral => globalThis.FrontierPorts?.goods.find(item => item.name === mineral)?.base || 0;
@@ -4034,7 +4080,7 @@ const ShipCombat = (() => {
     const top = mainMineral(), seismic = !guest() && g.player.weapons.some(w => w.gun.seismic);
     r.goals = [...(top ? [{ text: 'Mine 20 ' + top, need: 20, of: () => g.haul[top] || 0 }] : []),
       { text: 'Reach combo 15', need: 15, of: () => r.best },
-      seismic ? { text: 'Blast 3 rocks at once', need: 3, of: () => r.blast } : { text: 'Scan 4 rocks', need: 4, of: () => r.scans }];
+      seismic ? { text: 'Blast 3 rocks at once', need: 3, of: () => r.blast } : { text: 'Scan 4 and collect ore', need: 4, of: () => g.mining.hold.units ? r.scans : Math.min(3,r.scans) }];
     return r;
   }
   function runStep() {
@@ -4045,9 +4091,13 @@ const ShipCombat = (() => {
       if (goal.done || goal.of() < goal.need) continue;
       goal.done = true;
       const top = mainMineral();
-      say('Goal done: ' + goal.text + (top ? '. +' + GOAL_BONUS + ' ' + top + '.' : '.'));
+      goal.paid=0;
+      while(top&&goal.paid<GOAL_BONUS&&holdTakes(top)){
+        creditOre(top,null,true);
+        goal.paid++;
+      }
+      say('Goal done: ' + goal.text + (goal.paid ? '. +' + goal.paid + ' ' + top + '.' : '.'));
       Sound.play('comboTier', { own: true, k: 1 });
-      for (let i = 0; i < GOAL_BONUS && top; i++) creditOre(top, null, true);
     }
     for (const rock of g.rocks) if (rock.geode && !rock.seen && onScreen(rock.x, rock.y, -40)) {
       rock.seen = true;
@@ -4062,7 +4112,7 @@ const ShipCombat = (() => {
   function toggleAutoMine(on = !g.autoMine, why) {
     if (on && (!g.mining || g.mining.showcase || g.ended || g.player.hull <= 0 || g.gunner != null)) return;
     if (on && !g.player.weapons.some(w => !w.gun.missile && !w.gun.seismic)) { say('Auto mining needs a mining tool or gun fitted.'); return; }
-    if (on && g.mining.hold.told) { say('Freight hold full. Jump out to unload.'); return; }
+    if (on && holdFull()) { say('Freight hold full. Jump out to unload.'); return; }
     if (!on && !g.autoMine) return;
     g.autoMine = on ? { rock: null, t: 0, fire: false, scan: false } : null;
     say(on ? 'Auto mining: the ship works rock slowly on its own. Any flight key takes back control.' : why || 'Auto mining off.');
@@ -4072,15 +4122,15 @@ const ShipCombat = (() => {
     const a = g.autoMine, p = g.player, i = p.input;
     if (g.ended || p.hull <= 0) { g.autoMine = null; syncButtons(); return; }
     if (i.thrust || i.turn || i.strafe || i.brake || i.boost || g.pointer.down || g.pointer.down2) { toggleAutoMine(false, 'Auto mining off: you have the controls.'); return; }
-    if (g.mining.hold.told) { toggleAutoMine(false, 'Hold full: auto mining off. Jump out to unload.'); return; }
+    if (holdFull()) { toggleAutoMine(false, 'Hold full: auto mining off. Jump out to unload.'); return; }
     if (g.hostiles.some(h => live(h) && Math.hypot(h.x - p.x, h.y - p.y) < 1600)) { toggleAutoMine(false, 'Contact! Auto mining off.'); return; }
     const guns = p.weapons.filter(w => !w.gun.missile && !w.gun.seismic), range = clamp(Math.min(...guns.map(w => w.gun.range)), 60, 700);
     const reach = p.L * .9 + 160;
     let goal = null, stand = 0;
     // Loose ore the tractor cannot reach from here comes first.
     let near = null, nd = 700;
-    for (const o of g.ore) { const d = Math.hypot(o.x - p.x, o.y - p.y); if (d > reach * .8 && d < nd) { nd = d; near = o; } }
-    const bad = r => !r || r.gone || r.meteor || (r.scanned && (!r.minerals.length || r.richness < .15)) || Math.hypot(r.vx, r.vy) > 60;
+    for (const o of g.ore) { const d = Math.hypot(o.x - p.x, o.y - p.y); if (d > reach * .8 && d < nd && holdTakes(o.mineral)) { nd = d; near = o; } }
+    const bad = r => !r || r.gone || r.meteor || (r.scanned && !r.minerals.some(m=>holdTakes(m.mineral))) || Math.hypot(r.vx, r.vy) > 60;
     if (bad(a.rock) || !g.rocks.includes(a.rock)) {
       a.rock = null; let best = Infinity;
       for (const r of g.rocks) {
@@ -4368,6 +4418,7 @@ const ShipCombat = (() => {
     try { best = JSON.parse(localStorage.getItem(BEST_KEY)) || {}; } catch {}
     const record = (key, value) => { const beat = value > (best[key] || 0) && value > 0; if (beat) best[key] = value; return beat ? ' · <strong>new best</strong>' : ''; };
     const rows = [['Time', time], ['Ore', units + ' units' + (worth ? ' · about ' + worth + ' Mr' : '') + record('worth', worth)],
+      ...(g.mining.hold.skillBonus ? [['Mining perks','+'+g.mining.hold.skillBonus+' t included']] : []),
       ['Best combo', r.best + (r.bonus ? ' · +' + r.bonus + ' bonus ore' : '') + record('combo', r.best)],
       ...(r.blast ? [['Biggest blast', r.blast + (r.blast === 1 ? ' rock' : ' rocks') + (r.bestChain > 1 ? ' · chain ×' + r.bestChain : '')]] : []),
       ...(r.geodes ? [['Geodes cracked', String(r.geodes)]] : []),
@@ -4393,12 +4444,12 @@ const ShipCombat = (() => {
       else if (d > SCAN_RANGE) { if (g.scan?.rock !== rock || !g.scan.far) say('Too far to scan. Close to within ' + SCAN_RANGE + ' m.'); g.scan = { rock, t: 0, far: true }; }
       else {
         if (g.scan?.rock !== rock || g.scan.far || g.scan.done) g.scan = { rock, t: 0 };
-        if ((g.scan.t += dt * (1 + (g.bonus?.scan || 0))) >= SCAN_TIME) { reveal(rock); g.scan.done = true; runStats().scans++; }
+        if ((g.scan.t += dt * (p.utilityFactor ?? 1) * (1 + (g.bonus?.scan || 0))) >= SCAN_TIME) { reveal(rock); g.scan.done = true; runStats().scans++; }
       }
     } else { g.scan = null; g.scanHint = false; }
     // The Prospector pings on its own and reads every rock the wave passes.
     if (p.prospector && p.hull > 0) {
-      g.pulseCd = (g.pulseCd ?? .6) - dt;
+      g.pulseCd = (g.pulseCd ?? .6) - dt * (p.utilityFactor ?? 1);
       if (g.pulseCd <= 0) { g.pulseCd = 6.5; g.pulses.push({ x: p.x, y: p.y, r: 0, found: 0, ore: 0 }); Sound.play('prospectorPing', { own: true }); }
     }
     for (const q of g.pulses) {
@@ -4495,13 +4546,16 @@ const ShipCombat = (() => {
     say(g.hostiles.find(h => h.kind === 'Pirate')?.intro || 'Pirates inbound.');
   }
 
-  const RUN_CAP = 6000;
+  const RUN_CAP=Extraction.runCap;
   const mineralKey=name=>'g'+(globalThis.FrontierPorts?.goods.find(item=>item.name===name)?.id??name);
-  function holdTakes(mineral){
-    const h=g.mining?.hold;
-    if(!h)return true;
-    const partial=(h.bag[mineralKey(mineral)]||0)%Frontier.logistics.stackSize;
-    return h.units<RUN_CAP&&(h.used<h.room||h.used===h.room&&partial>0);
+  const mineralSpace=name=>Extraction.space(g.mining.hold,mineralKey(name),Frontier.logistics.stackSize);
+  const holdTakes=name=>!g.mining?.hold||mineralSpace(name)>0;
+  // A full grid can still have compatible stacks to top up.
+  function holdFull(){
+    const m=g.mining,h=m.hold;
+    if(h.units>=RUN_CAP||h.used>h.room)return true;
+    if(h.used<h.room)return false;
+    return !m.bands.some(b=>holdTakes(b.mineral));
   }
   // ---------- Mineral icons ----------
   // A small glyph per mineral, shaped by its ring material and coloured like the ore: a six-sided crystal for ice,
@@ -5356,7 +5410,7 @@ const ShipCombat = (() => {
   const ROCK_RATE = .2, ROCK_NEAR = 2600;
   function rockRecord(r) {
     return [r.nid, r1(r.x), r1(r.y), r3(r.a), r1(r.vx), r1(r.vy), r3(r.va), r.material, r.kind, r.minerals, r3(r.richness), r3(r.hardness), r3(r.seed), r.nest ? (r.woke ? -1 : r.nest) : 0,
-      r.chunks.map(ch => [r1(ch.x), r1(ch.y), r1(ch.r), r1(ch.hp), r1(ch.hp0), r3(ch.spin), r3(ch.tone || 0), ch.glint ? 1 : 0, ch.verts.map(r3)]), r.geode ? 1 : 0];
+      r.chunks.map(ch => [r1(ch.x), r1(ch.y), r1(ch.r), r1(ch.hp), r1(ch.hp0), r3(ch.spin), r3(ch.tone || 0), ch.glint ? 1 : 0, ch.verts.map(r3)]), r.geode ? 1 : 0, r.fractured ? 1 : 0];
   }
   function mineSnap(net, snap) {
     snap.or = g.ore.map(o => [r1(o.x), r1(o.y), o.mineral]);
@@ -5399,8 +5453,9 @@ const ShipCombat = (() => {
   function netRockHit(c, hit) {
     const rock = g.rocks.find(r => r.nid === Number(hit[0])), w = c.weapons[hit[1] | 0], gun = w?.gun, [f, side, vx, vy, k] = hit.slice(2, 7).map(Number);
     if (!rock || rock.gone || !gun || gun.missile || gun.seismic || ![f, side, vx, vy, k].every(Number.isFinite)) return;
+    if(hit[7]===1&&!rock.scanned)reveal(rock,true);
     const amount = gun.damage(w.power) * clamp(k, 0, gun.beam ? .5 : 1), spot = world(rock, f, side);
-    if (amount > 0) biteRock(rock, spot.x, spot.y, amount, { mining: w.mining, yieldBonus: w.miningYield, vx, vy });
+    if (amount > 0) biteRock(rock, spot.x, spot.y, amount, { from:c, mining: w.mining, yieldBonus: w.miningYield, vx, vy });
   }
   function craftRecord(c) {
     const rec = { n: c.nid, x: r1(c.x), y: r1(c.y), a: r3(c.a), vx: r1(c.vx), vy: r1(c.vy), va: r3(c.va), h: r1(c.hull),
@@ -5563,7 +5618,7 @@ const ShipCombat = (() => {
   function rockReport(rock, wi, x, y, vx, vy, k) {
     if (!rock?.nid || !g.net) return;
     const l = local(rock, x, y);
-    g.net.rockHits.push([rock.nid, wi, r1(l.f), r1(l.s), r1(vx), r1(vy), r3(k)]);
+    g.net.rockHits.push([rock.nid, wi, r1(l.f), r1(l.s), r1(vx), r1(vy), r3(k), rock.scanned?1:0]);
     const ch = chunkAt(rock, x, y); if (ch) ch.flash = 1;
     rock.flash = 1;
     cutFx(rock, x, y, Math.atan2(-vy, -vx));
@@ -5727,18 +5782,18 @@ const ShipCombat = (() => {
   }
   function mineApply(m) {
     const net = g.net, map = net.rockMap;
-    for (const [id, x, y, a, vx, vy, va, material, kind, minerals, richness, hardness, seed, nest, chunks, geode] of m.rk || []) {
+    for (const [id, x, y, a, vx, vy, va, material, kind, minerals, richness, hardness, seed, nest, chunks, geode, fractured] of m.rk || []) {
       if (!ROCK[material] || !Array.isArray(chunks)) continue;
       const parts = chunks.map(([cx, cy, r, hp, hp0, spin, tone, glint, verts]) => ({ x: cx, y: cy, r, hp, hp0, area: hp0, flash: 0, spin, tone, glint: Boolean(glint), verts }));
       let rock = map.get(id);
       const state = { rock: true, nid: id, x, y, a, vx, vy, va, material, kind, minerals: minerals || [], richness, hardness, seed, density: ROCK[material].density,
-        nest: nest > 0 ? nest : 0, woke: nest < 0, chunks: parts, geode: Boolean(geode) };
+        nest: nest > 0 ? nest : 0, woke: nest < 0, chunks: parts, geode: Boolean(geode), fractured:Boolean(fractured) };
       if (rock) {
         // A chunk broke off: what was there shows as grit here.
         if (parts.length < rock.chunks.length) spark(x, y, ROCK[material].colors[0], 6);
         Object.assign(rock, state); rock.sprite = null; rock.extN = -1;
       } else {
-        rock = Object.assign(state, { flash: 0, hull: 1, oreAcc: 0, scanned: false });
+        rock = Object.assign(state, { flash: 0, hull: 1, scanned: false });
         map.set(id, rock); g.rocks.push(rock);
       }
       measure(rock); rock.area0 ??= rock.area; paintRock(rock);
@@ -7376,25 +7431,46 @@ const ShipCombat = (() => {
   }
 
   // The rock under the reticle at the top, the ore hold on the right.
+  function assay(rock,p){
+    if(!rock.scanned||!rock.minerals.length)return '';
+    if(!rock.minerals.some(m=>holdTakes(m.mineral)))return 'No room for these minerals';
+    const tools=g.mining.tools;
+    if(!tools.length)return 'Fit a cutting tool to extract ore';
+    let best=null,keep=0;
+    for(const tool of tools){
+      const {recovery}=Extraction.profile(rock,tool,p.prospector);
+      if(recovery>keep){best=tool;keep=recovery;}
+    }
+    const label={laser:'Laser',drill:'Drill',gun:'Guns',charge:'Seismic'}[best];
+    const ore=Extraction.recoverable(rock,rock.area,keep);
+    return label+' '+Math.round(keep*100)+'% recovery · '+(ore<1?'<1':'~'+Math.floor(ore))+' t'+
+      (rock.fractured?' · fractured':rock.hardness>=1.8&&best!=='charge'&&tools.includes('charge')?' · breach first':'');
+  }
   function miningHud(ctx, w, h, small) {
     const rock = g.lock, p = g.player;
+    const ey=g.net?44:14;
     if (rock && !live(g.enemy)) {
-      const ew = small ? 230 : 320, ex = w / 2 - ew / 2, ey = 14;
-      ctx.fillStyle = hudInk('d9'); ctx.fillRect(ex - 8, ey - 6, ew + 16, 62);
+      const ew = small ? 230 : 320, ex = w / 2 - ew / 2;
+      const reading=assay(rock,p);
+      ctx.fillStyle = hudInk('d9'); ctx.fillRect(ex - 8, ey - 6, ew + 16, reading ? 80 : 62);
       ctx.textAlign = 'left';
       ctx.fillStyle = hudTone('heading');
-      ctx.fillText((rock.scanned ? rock.kind : rock.material + ' rock · unscanned') + ' · ' + Math.round(rock.mass) + ' t', ex, ey + 10);
+      ctx.fillText((rock.scanned ? rock.kind : rock.material + ' rock · unscanned') + ' · ' + Math.round(rock.mass) + ' t', ex, ey + 10,ew);
       bar(ctx, ex, ey + 18, ew, 6, rock.area / rock.area0, rock.cols[0]);
       ctx.fillStyle = rock.scanned ? (rock.minerals.length ? '#bff5c6' : '#9aa8bd') : '#9aa8bd';
       let line = rock.scanned ? (rock.minerals.length ? rock.minerals.map(m => m.mineral + (m.share < .5 ? ' (trace)' : '')).join(' · ') + ' · ' + Math.round(rock.richness * 100) + '% ore' : 'Barren: no ore')
-        : p.prospector ? 'Waiting for the Prospector ping' : 'Hold ' + keyLabel(g.binds.scan) + ' to scan';
+        : p.prospector ? 'Prospector · next ping in '+Math.ceil(Math.max(0,g.pulseCd??0)/(p.utilityFactor??1))+' s' : 'Hold ' + keyLabel(g.binds.scan) + ' to scan';
       if (rock.scanned) line += ' · ' + hardWord(rock.hardness);
       while (line.length > 8 && ctx.measureText(line).width > ew) line = line.slice(0, -2).trimEnd() + '…';
       ctx.fillText(line, ex, ey + 40);
+      if(reading){
+        ctx.fillStyle='#ffcf80';
+        ctx.fillText(reading,ex,ey+60,ew);
+      }
     }
     const run = g.run;
     if (run && run.combo >= 3 && !g.ended) {
-      const left = clamp(1 - (g.t - run.comboT) / COMBO_WINDOW, 0, 1), cw = 170, cy = rock && !live(g.enemy) ? 96 : 26;
+      const left = clamp(1 - (g.t - run.comboT) / COMBO_WINDOW, 0, 1), cw = 170, cy = rock && !live(g.enemy) ? ey+96 : ey+12;
       ctx.textAlign = 'center'; ctx.fillStyle = run.mult > 1 ? '#ffd27a' : hudTone('ink');
       ctx.fillText('Combo ' + run.combo + (run.mult > 1 ? ' · ×' + run.mult + ' ore' : ''), w / 2, cy);
       ctx.fillStyle = '#ffffff1f'; ctx.fillRect(w / 2 - cw / 2, cy + 6, cw, 3);
@@ -7413,20 +7489,22 @@ const ShipCombat = (() => {
     const rows = Object.entries(g.haul).sort((a, b) => b[1] - a[1]);
     const hw = 200, hx = w - hw - 16, hy0 = 64, total = rows.reduce((s, [, n]) => s + n, 0), hold = g.mining.hold;
     ctx.fillStyle = hudInk('c0'); ctx.fillRect(hx - 8, hy0 - 18, hw + 16, 57 + 16 * Math.max(1, rows.length));
-    const room = Math.max(1, Math.min(hold.room, RUN_CAP)), fill = hold.room ? clamp(Math.max(hold.used / hold.room, hold.units / RUN_CAP), 0, 1) : 1;
+    const room=hold.room, full=holdFull();
+    const partial=!full&&hold.used===room;
+    const fill=room?clamp(hold.used/room,0,1):1;
     ctx.textAlign = 'left'; ctx.fillStyle = hudTone('heading'); ctx.fillText('Ore hold', hx, hy0);
-    ctx.textAlign = 'right'; ctx.fillStyle = fill >= 1 ? '#ff8a7a' : hudTone('ink'); ctx.fillText(hold.used+' / '+room+' slots', hx + hw, hy0); ctx.textAlign = 'left';
+    ctx.textAlign = 'right'; ctx.fillStyle = full ? '#ff8a7a' : hudTone('ink'); ctx.fillText(hold.used+' / '+room+' slots', hx + hw, hy0); ctx.textAlign = 'left';
     ctx.fillStyle = '#ffffff1f'; ctx.fillRect(hx, hy0 + 6, hw, 6);
-    ctx.fillStyle = fill >= 1 ? '#ff6a5a' : fill > .8 ? '#ffb257' : '#7fd88f'; ctx.fillRect(hx, hy0 + 6, hw * fill, 6);
+    ctx.fillStyle = full ? '#ff6a5a' : fill > .8 ? '#ffb257' : '#7fd88f'; ctx.fillRect(hx, hy0 + 6, hw * fill, 6);
     const hy = hy0 + 14;
     ctx.fillStyle = hudTone('ink');
     if (!rows.length) { ctx.fillStyle = hudTone('muted'); ctx.fillText('Empty', hx, hy + 18); }
     rows.forEach(([mineral, n], i) => {
       mineralIcon(ctx, hx + 5, hy + 13 + i * 16, 5.5, mineral);
-      ctx.fillStyle = hudTone('ink'); ctx.fillText(mineral, hx + 14, hy + 18 + i * 16);
-      ctx.textAlign = 'right'; ctx.fillText(String(n), hx + hw, hy + 18 + i * 16); ctx.textAlign = 'left';
+      ctx.fillStyle = hudTone('ink'); ctx.fillText(mineral, hx + 14, hy + 18 + i * 16, hw-60);
+      ctx.textAlign = 'right'; ctx.fillText(n+' t', hx + hw, hy + 18 + i * 16); ctx.textAlign = 'left';
     });
-    ctx.fillStyle = hudTone('muted'); ctx.fillText(g.rocks.length + ' rocks · ' + (p.prospector ? 'Prospector on' : 'no Prospector'), hx, hy + 30 + 16 * Math.max(1, rows.length) - 10);
+    ctx.fillStyle = hudTone('muted'); ctx.fillText(full?'Band hold full · '+total+' t':partial?'Partial stacks only · '+total+' t':total+' t · '+(p.prospector?'Prospector':'Manual scan'), hx, hy + 30 + 16 * Math.max(1, rows.length) - 10);
     // Visibility: how loud the ship is on pirate scanners.
     const m = g.mining;
     if (m.pirates) {
@@ -7470,7 +7548,7 @@ const ShipCombat = (() => {
         let label = (goal.done ? '✓ ' : '') + goal.text;
         while (label.length > 8 && ctx.measureText(label).width > hw - 38) label = label.slice(0, -2).trimEnd() + '…';
         ctx.fillStyle = goal.done ? '#7fd88f' : hudTone('ink'); ctx.fillText(label, hx, y);
-        ctx.textAlign = 'right'; ctx.fillText(goal.done ? '+' + GOAL_BONUS : Math.min(goal.need, goal.of()) + '/' + goal.need, hx + hw, y); ctx.textAlign = 'left';
+        ctx.textAlign = 'right'; ctx.fillText(goal.done ? (goal.paid ? '+'+goal.paid : '✓') : Math.min(goal.need, goal.of()) + '/' + goal.need, hx + hw, y); ctx.textAlign = 'left';
       });
     }
   }
@@ -7489,7 +7567,7 @@ const ShipCombat = (() => {
     if (!loadout) return state;
     const F = globalThis.Frontier, s = structuredClone(state);
     // A ship built in the fitting screen comes back whole, every module and part, while the frame still matches.
-    if (loadout.full && loadout.full.hull === loadout.hull) { s.hull = loadout.full.hull; s.assembly = structuredClone(loadout.full.assembly); s.layout = structuredClone(loadout.full.layout); }
+    if (loadout.full && loadout.full.hull === loadout.hull) { s.hull = loadout.full.hull; s.assembly = structuredClone(loadout.full.assembly); s.layout = structuredClone(loadout.full.layout); s.powerRouting = loadout.full.powerRouting || state.powerRouting; }
     if (loadout.hull !== (s.hull ?? 0) || !F.logistics.hulls[s.hull ?? 0]) {
       s.hull = loadout.hull; s.assembly = F.modules.presetAssembly(loadout.hull); s.layout = null;
     }
@@ -7512,7 +7590,7 @@ const ShipCombat = (() => {
       if (loadout.survey != null && bay) fit.grid.push({ kind: 'survey', tier: loadout.survey, at: bay.start });
     }
     s.layout = fit;
-    s.cargo = { materials: [loadout.ballast || 0, 0, 0], items: {} };
+    s.cargo = { goods: loadout.ballast ? {0:loadout.ballast} : {}, items: {} };
     delete s.ammo;
     F.modules.sync(s);
     return s;
@@ -7521,7 +7599,7 @@ const ShipCombat = (() => {
   function savePracticeFit(subject) {
     const F = globalThis.Frontier, next = settings();
     next.loadout = { ...loadoutFrom(subject), ballast: next.loadout?.ballast || 0,
-      full: { hull: subject.hull ?? 0, assembly: structuredClone(F.modules.assemblyOf(subject)), layout: structuredClone(F.modules.layout(subject)) } };
+      full: { hull: subject.hull ?? 0, powerRouting:subject.powerRouting, assembly: structuredClone(F.modules.assemblyOf(subject)), layout: structuredClone(F.modules.layout(subject)) } };
     saveSettings(next);
   }
   // Every ring material and ring type, with an optional gnawer nest in metal rings. The run uses the practice loadout,
@@ -7548,7 +7626,7 @@ const ShipCombat = (() => {
       '<small class="subtle" data-mine-status role="status"></small></div>' +
       '<p class="subtle">Mining kit in the practice loadout: ' + (tools.join(', ') || 'none, so only your guns will chip the rock') + '. ' +
       'Scan rocks to see what they carry, then bite them down. Ice and dust are soft, Rocky rocks vary with their mineral (olivine is hardest), metal is slowest. ' +
-      'Mining tools cut fastest and keep the ore; guns waste most of it. Fit the Seismic Charge on a forward mount to shatter rock, and a Prospector in the survey bay to scan everything near you.' +
+      'A laser preserves up to 95% of soft ore. For metal, bring a drill or fracture it with a Seismic Charge before cutting. A Prospector automatically maps nearby rocks and raises recovery. The utility power setting controls scan speed.' +
       (material === 'Metallic' ? ' A nest wakes when you dig near it.' : '') + '</p>';
   }
   function renderPractice(root, state, scene) {
@@ -7605,7 +7683,7 @@ const ShipCombat = (() => {
       '<div><dt>Shield</dt><dd>' + (fit.shield ? fit.shield * 4 + (fit.shieldArc < 360 ? ' · ' + fit.shieldArc + '° arc' : ' · bubble') : 'None') + '</dd></div>' +
       '<div><dt>Weapons</dt><dd>' + (mounted.map(m => m.weapon.name).join(', ') || 'None') + '</dd></div>' +
       Object.entries(F.modules.magazines(subject)).map(([type, max]) => '<div><dt>' + (type === 'Missile' ? 'Missiles' : 'Rail slugs') + '</dt><dd>' + max + ' (full in practice)</dd></div>').join('') +
-      '<div><dt>Capacitor</dt><dd>' + Math.max(24, (fit.supply || 6) * 8) + ' · recharges ' + (2 + (fit.supply || 6) * 1.3).toFixed(1) + '/s</dd></div>' +
+      '<div><dt>Capacitor</dt><dd>' + Math.max(24, (fit.supply || 6) * 8) + ' · recharges ' + fit.capRegen.toFixed(1) + '/s</dd></div>' +
       '<div><dt>Mass · thrust</dt><dd>' + Math.round(fit.mass) + ' t · ' + fit.thrust + ' (' + Math.round(handling.accel) + ' m/s²)</dd></div>' +
       '<div><dt>Weight class</dt><dd>' + weightClass(fit.mass || 40) + ' · ' + (fit.thrust / (fit.mass || 40)).toFixed(2) + ' thrust/t</dd></div>' +
       '<div><dt>Top speed · turn</dt><dd>' + Math.round(handling.top) + ' m/s · ' + Math.round(handling.turn * 57.3) + '°/s</dd></div></dl>' +

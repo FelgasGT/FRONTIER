@@ -282,7 +282,7 @@
     const key=hailKey(state),qm=bonuses(state).tribute;
     let pct=(.14+.16*F.random(key+'/pct'))*(1-Math.min(.5,qm));
     if(haggled)pct/=2;
-    const mats=state.cargo?.materials||[0,0,0];
+    const mats=F.logistics.components(state.cargo);
     return {pct,credits:Math.floor(wallet(state)*pct),materials:mats.map(n=>Math.floor((n||0)*pct))};
   }
   function haggleWorks(state){return F.random(hailKey(state)+'/haggle')<.45+Math.min(.3,bonuses(state).tribute);}
@@ -299,7 +299,7 @@
   function payTribute(next,haggled){
     const d=demand(next,haggled);
     next.credits=wallet(next)-d.credits;
-    if(next.cargo?.materials)next.cargo.materials=next.cargo.materials.map((n,i)=>Math.max(0,(n||0)-d.materials[i]));
+    if(next.cargo)F.logistics.addCargo(next,d.materials.map(n=>-n));
     return d;
   }
   const demandText=d=>[d.credits?d.credits+' Mr':'',...d.materials.map((n,i)=>n?n+' '+F.resources[i].toLowerCase():'')].filter(Boolean).join(', ')||'nothing';

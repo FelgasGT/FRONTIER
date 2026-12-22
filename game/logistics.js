@@ -1,5 +1,6 @@
 (function (root) {
   function attach(F) {
+    const industry=typeof module==='object'?require('./industry.js')(F):root.FrontierIndustry;
     const buildings = {
       dock: { name: 'Personal dock', cost: [0,0,0], max: 2, power: 0, info: 'Land, unload, and refit your active ship.' },
       garage: { name: 'Garage', cost: [35,18,0], max: 1, power: 0, info: 'Stores up to eight personal and trade ships.' },
@@ -9,16 +10,16 @@
       power: { name: 'Power plant', cost: [38,22,0], max: 3, power: 0, info: 'Adds 5 grid capacity per level.' },
       scanner: { name: 'Deep scanner', cost: [110,65,14], max: 2, power: 3, info: 'Runs searches for rare signatures beyond the current chart.' },
       trade: { name: 'Trade dock', cost: [52,26,5], max: 8, power: 1, info: 'Each route reserves one dock berth at home.' },
-      refinery: { name: 'Refinery', cost: [32,18,0], max: 3, power: 1, info: 'Processes crystal into usable alloy.' },
-      lab: { name: 'Research lab', cost: [70,42,8], max: 2, power: 2, info: 'Refines exotic samples and prepares late-game projects.' },
+      refinery: { name: 'Refinery', cost: [32,18,0], max: 3, power: 1, info: 'Smelts ring minerals into fabrication supplies in Industry.' },
+      lab: { name: 'Research lab', cost: [70,42,8], max: 2, power: 2, info: 'Produces flux coils, catalysts and quantum cores.' },
       beacon: { name: 'Trade beacon', cost: [45,24,0], max: 3, power: 1, info: 'Contacts merchant relays. Upgrades extend trading range.' },
       // Clan bases only: defenses against pirate raids.
       turrets: { name: 'Defense grid', cost: [60,30,4], max: 3, power: 2, clan: true, info: 'Turret batteries that fight off pirate raids. Each level adds 10 defense.' },
       shield: { name: 'Shield generator', cost: [80,50,8], max: 2, power: 3, clan: true, info: 'Adds 5 defense per level and keeps queued jobs running through a raid.' },
       // Clan bases at the Planet layer: extraction sites that feed the treasury every hour.
-      rig: { name: 'Mining rig', cost: [70,30,0], max: 3, power: 2, clan: true, layer: 'planet', info: 'Strip-mines the surface for alloy, with some crystal.' },
-      drill: { name: 'Deep drill', cost: [90,50,6], max: 3, power: 3, clan: true, layer: 'planet', info: 'Bores into the crust for crystal and traces of exotics.' },
-      atmos: { name: 'Atmosphere processor', cost: [110,60,10], max: 2, power: 3, clan: true, layer: 'planet', info: 'Filters the atmosphere for crystal and exotic gases. Needed for terraforming.' },
+      rig: { name: 'Mining rig', cost: [70,30,0], max: 3, power: 2, clan: true, layer: 'planet', info: 'Strip-mines the surface for hull plates, with some optical glass.' },
+      drill: { name: 'Deep drill', cost: [90,50,6], max: 3, power: 3, clan: true, layer: 'planet', info: 'Bores into the crust for optical glass and traces of flux coils.' },
+      atmos: { name: 'Atmosphere processor', cost: [110,60,10], max: 2, power: 3, clan: true, layer: 'planet', info: 'Filters the atmosphere for optical glass and exotic gases. Needed for terraforming.' },
     };
     // Homebase plot: buildings occupy rectangular footprints on a tile grid.
     const plot = { cols: 12, rows: 9 };
@@ -52,8 +53,8 @@
       parts: { lane: 'factory', name: 'Ship components', cost: [18,8,0], time: 180000, item: 'parts' },
       modules: { lane: 'factory', name: 'Module chassis', cost: [22,12,0], time: 240000, item: 'modules' },
       tradeDepot: { lane: 'factory', name: 'Packed trade depot', cost: [38,20,4], time: 360000, item: 'tradeDepot' },
-      refine: { lane: 'refinery', name: 'Refine alloy', cost: [0,10,0], time: 150000, reward: [16,0,0] },
-      research: { lane: 'lab', name: 'Refine exotic sample', cost: [8,7,0], time: 300000, reward: [0,0,3] },
+      refine: { lane: 'refinery', name: 'Recycle optical assemblies', cost: [0,10,0], time: 150000, reward: [16,0,0] },
+      research: { lane: 'lab', name: 'Assemble flux coils', cost: [8,7,0], time: 300000, reward: [0,0,3] },
       scan: { lane: 'scanner', name: 'Search for a rare signature', cost: [18,14,3], time: 720000 },
       drone: { lane: 'factory', name: 'Patrol drone', cost: [10,6,0], time: 150000, item: 'drone', clan: true },
     };
@@ -94,7 +95,24 @@
     const remote = new Set(['base-build','base-place','base-produce','base-hull','base-store']);
     const fittingError = state => dockError(state) || (level(state,'factory') ? '' : 'Build the homebase factory first.');
     const spaces = (state, ship=state) => F.modules.stats(ship).slots;
-    // Saved holds keep their original keys. Merge old trade goods 0–2 with their construction stocks.
+    // Construction inputs are ordinary goods, including in ships parked before the migration.
+    function components(hold){
+      return [0,1,2].map(i=>(hold?.goods?.[i]||0)+(hold?.materials?.[i]||0));
+    }
+    function migrateHold(hold){
+      if(!hold)return;
+      hold.items??={};
+      hold.goods??={};
+      if(!hold.materials)return;
+      components(hold).forEach((n,i)=>{if(n)hold.goods[i]=n;});
+      delete hold.materials;
+    }
+    function adjustGood(hold,id,delta){
+      migrateHold(hold);
+      const n=(hold.goods[id]||0)+delta;
+      if(!Number.isSafeInteger(n)||n<0)throw Error('Invalid inventory change');
+      if(n)hold.goods[id]=n;else delete hold.goods[id];
+    }
     const stackSize=32;
     function counts(hold){
       const bag={};
@@ -108,7 +126,7 @@
     const cells=bag=>Object.values(bag).reduce((n,v)=>n+Math.ceil(v/stackSize),0);
     const used=(state,hold=state.cargo)=>cells(counts(hold));
     const occupied=used;
-    const unloadable=state=>state.cargo?.materials?.some(Boolean)||Object.entries(state.cargo?.items||{}).some(([id,n])=>id!=='parcel'&&n>0);
+    const unloadable=state=>components(state.cargo).some(Boolean)||Object.entries(state.cargo?.items||{}).some(([id,n])=>id!=='parcel'&&n>0);
     const hasCargo=(state,hold=state.cargo)=>used(state,hold)>0||!!hold?.rescued;
     function roomFor(state,id){
       const bag=counts(state.cargo),free=spaces(state)-cells(bag);
@@ -125,9 +143,10 @@
       return cells(bag)>spaces(state)?'Not enough inventory slots. Unload cargo or fit a larger bay.':'';
     }
     function addCargo(state, amounts) {
-      state.cargo.materials = state.cargo.materials.map((amount,i) => amount + amounts[i]);
+      amounts.forEach((amount,i)=>{if(amount)adjustGood(state.cargo,i,amount);});
     }
     function replaceRetiredHull(ship) {
+      migrateHold(ship.cargo);
       if(ship.hull!==1)return;
       ship.hull=0;
       const defaults=F.modules.presetAssembly(0);
@@ -136,7 +155,8 @@
       if(Number.isFinite(ship.hullHP))ship.hullHP=Math.min(ship.hullHP,F.modules.hullSpec(ship).hull);
     }
     function init(state) {
-      state.cargo ??= { materials: [0,0,0], items: {} };
+      state.cargo ??= {};
+      migrateHold(state.cargo);
       state.cargoTier ??= 0;
       state.hull ??= 0;
       state.activeShip ??= 'P-01';
@@ -315,6 +335,17 @@
       if(job?.recipe==='hull')entries.push({id:'building-shipyard',name:hulls[job.index].name,hullId:hulls[job.index].id,status:'building',assignedRouteId:null,buildFinishTimestamp:job.endsAt,stats:null});
       return entries;
     }
+    function routeGoods(route){
+      if(route.mix!=='ore')return [0,1];
+      switch(route.world){
+        case 'Ice world': return [3,4];
+        case 'Ocean world': case 'Ammonia terrestrial world': return [5,13];
+        case 'Iron world': return [9,14];
+        case 'Desert': return [12,8];
+        case 'Earthlike world': return [6,7];
+        default: return [10,13];
+      }
+    }
     function rates(state,route) {
       if (route.paused) return [0,0];
       const total = route.ships.reduce((sum,id) => {
@@ -334,7 +365,7 @@
     function advance(state, now) {
       if (!state.home) return false;
       const home = state.home;
-      let changed = false;
+      let changed = industry.advance(state,now);
       for (const route of home.routes) {
         const elapsed = Math.min(480,Math.max(0,(now-route.updatedAt)/60000));
         if (!elapsed) continue;
@@ -342,7 +373,7 @@
         if (values.some(Boolean)) {
           for (let i=0;i<2;i++) {
             const accrued = route.buffer[i] + values[i] * elapsed;
-            state.resources[i] += Math.floor(accrued);
+            industry.credit(state,routeGoods(route)[i],Math.floor(accrued));
             route.buffer[i] = accrued % 1;
           }
         }
@@ -410,7 +441,7 @@
       state.hullHP=Math.max(1,Math.min(after,state.hullHP+Math.max(0,after-before)));
       return {message:'Refitted the hull'+(paid&&quote.removed.length?'. Removed sections are stored at the shipyard':'')+'.'};
     }
-    const carriedShipFields=['systemFault','hull','drive','tank','weapon','cargoTier','fuel','cargo','layout','assembly','hullHP','passengerGroups','ammo','shipName'];
+    const carriedShipFields=['powerRouting','systemFault','hull','drive','tank','weapon','cargoTier','fuel','cargo','layout','assembly','hullHP','passengerGroups','ammo','shipName'];
     function newShip(id,tier,name=hulls[tier].name) {
       const ship={id,name,hull:tier,hullHP:hulls[tier].hull,drive:0,tank:0,weapon:0,cargoTier:0,fuel:42};
       if(hulls[tier].sizeClass===1)return ship;
@@ -432,7 +463,8 @@
         if(ship[field]===undefined)delete state[field];else state[field]=ship[field];
       }
       state.activeShip=ship.id;
-      state.cargo??={ materials:[0,0,0],items:{} };
+      state.cargo??={};
+      migrateHold(state.cargo);
       state.passengerGroups??=[];
       const fit=F.modules.sync(state);
       state.hullHP??=fit.hull;
@@ -483,7 +515,7 @@
         delete state.debugHangar;
         saveLayout(state);
         state.resources = state.resources.map((amount,i) => amount + colonyKit[i]);
-        return done('Founded homebase on ' + planet.name + '. The colony kit adds ' + colonyKit[0] + ' alloy and ' + colonyKit[1] + ' crystal.');
+        return done('Founded homebase on ' + planet.name + '. The colony kit adds ' + colonyKit[0] + ' hull plates and ' + colonyKit[1] + ' optical glass.');
       }
       if (type === 'base-drop') {
         const drop = state.cargoDrops[state.location];
@@ -505,9 +537,10 @@
         addCargo(state,recovered);
         state.toolSites.push(state.location);
         if (home) home.docked = false;
-        return done('Used a tool kit to load 6 alloy and 2 crystal.');
+        return done('Used a tool kit to load 6 hull plates and 2 optical glass.');
       }
       if (!home) return fail('Found a homebase first.');
+      if(type.startsWith('base-industry-'))return industry.act(state,command,now);
       if (type === 'base-barter') {
         const offer=beaconOffers.find(item=>item.id===target);
         const reason=barterQuote(state,offer,now);
@@ -551,7 +584,11 @@
         if (!route) return fail('Choose a trade route.');
         if (type === 'base-route-pause') route.paused = !route.paused;
         if (type === 'base-route-mix') {
-          if (!['balanced','alloy','crystal'].includes(value)) return fail('Choose a cargo priority.');
+          if (!['balanced','alloy','crystal','ore'].includes(value)) return fail('Choose a cargo priority.');
+          // Preserve sub-unit progress separately when changing cargo types.
+          if((route.mix==='ore')!==(value==='ore')){
+            [route.buffer,route.reserveBuffer]=[route.reserveBuffer||[0,0],route.buffer];
+          }
           route.mix = value;
         }
         if (type === 'base-route-ship') {
@@ -575,24 +612,26 @@
           const max=F.modules.stats(state).hull;
           const cost=Math.ceil((max-state.hullHP)/4);
           if(cost<=0)return fail('Hull is already repaired.');
-          if(state.resources[0]<cost)return fail('Repair requires '+cost+' homebase alloy.');
+          if(state.resources[0]<cost)return fail('Repair requires '+cost+' homebase hull plates.');
           state.resources[0]-=cost;state.hullHP=max;
-          return done('Repaired the hull for '+cost+' alloy.');
+          return done('Repaired the hull for '+cost+' hull plates.');
         }
         case 'base-rearm': {
           const cost=rearmCost(state);
           if(cost<=0)return fail('Magazines are already full.');
-          if(state.resources[0]<cost)return fail('Restocking requires '+cost+' homebase alloy.');
+          if(state.resources[0]<cost)return fail('Restocking requires '+cost+' homebase hull plates.');
           state.resources[0]-=cost;state.ammo={...(state.ammo??{}),...F.modules.magazines(state)};
-          return done('Restocked ammunition for '+cost+' alloy.');
+          return done('Restocked ammunition for '+cost+' hull plates.');
         }
         case 'base-unload':
-          if (!unloadable(state)) return fail('No construction supplies or equipment to unload.');
-          home.delivered=(home.delivered||0)+count(state.cargo.materials);
-          state.resources = state.resources.map((amount,i) => amount + state.cargo.materials[i]);
+          if (!unloadable(state)&&!Object.values(state.cargo.goods).some(Boolean)) return fail('No commodities or equipment to unload.');
+          for(const [id,n] of Object.entries(state.cargo.goods)){
+            if(!n)continue;
+            industry.transfer(state,id,n);
+          }
           for (const id of Object.keys(items).filter(id=>id!=='parcel')) home.stock[id] = (home.stock[id] || 0) + (state.cargo.items[id] || 0);
           const parcel=state.cargo.items.parcel;
-          state.cargo = { materials: [0,0,0], items: parcel?{parcel}:{},evidence:state.cargo.evidence,rescued:state.cargo.rescued, ...(state.cargo.goods?{goods:state.cargo.goods}:{}) };
+          state.cargo.items=parcel?{parcel}:{};
           return done('Unloaded ship cargo into homebase storage.');
         case 'base-load':
           if (!Object.hasOwn(items,target) || !availableItem(state,target)) return fail('That item is unavailable.');
@@ -607,10 +646,10 @@
           home.stock[target]=(home.stock[target]||0)+1;
           return done('Moved one finished item to the Parts depot.');
         case 'base-probe-supply':
-          if (!state.resources[1] || cargoError(state,[0,1,0])) return fail('One crystal and room aboard are required.');
+          if (!state.resources[1] || cargoError(state,[0,1,0])) return fail('One optical glass and room aboard are required.');
           state.resources[1]--;
           addCargo(state,[0,1,0]);
-          return done('Loaded one crystal for remote probes.');
+          return done('Loaded one optical glass for remote probes.');
         case 'base-build': {
           const problem = buildingQuote(state,target);
           if (problem) return fail(problem);
@@ -682,8 +721,8 @@
         default: return fail('Unknown homebase command.');
       }
     }
-    return { buildings,hulls,recipes,items,rearmCost,init,advance,handle,docked,dockError,remoteError,remote,fittingError,
-      spaces,used,occupied,hasCargo,unloadable,stackSize,counts,cells,roomFor,cargoError,addCargo,level,grid,buildCost,buildingQuote,constructionTime,jobDuration,productionQuote,hullQuote,fleet,routeEligibility,rates,
+    return { industry,buildings,hulls,recipes,items,rearmCost,init,advance,handle,docked,dockError,remoteError,remote,fittingError,
+      components,migrateHold,adjustGood,spaces,used,occupied,hasCargo,unloadable,stackSize,counts,cells,roomFor,cargoError,addCargo,level,grid,buildCost,buildingQuote,constructionTime,jobDuration,productionQuote,hullQuote,fleet,routeEligibility,rates,routeGoods,
       beaconOffers,beaconRange,barterQuote,factorySlots,factoryCapacity,factoryUsed,availableItem,spendItem,
       plot,plotOf,footprints,synergies,linkBonus,maxLinks,colonyKit,rocks,layout,canPlace,links,linkFactor };
   }

@@ -42,7 +42,7 @@ const bypass=O.act(damaged,star,{}, {type:'field-repair',bypass:true},now).state
 const fixed=O.act(bypass,star,{}, {type:'field-repair'},now).state;
 assert.ok(F.modules.stats(damaged).thrust<F.modules.stats(bypass).thrust);
 assert.ok(F.modules.stats(fixed).thrust>F.modules.stats(bypass).thrust);
-assert.deepEqual(fixed.cargo.materials,[0,0,0]);
+assert.deepEqual(F.logistics.components(fixed.cargo),[0,0,0]);
 assert.ok(O.act({...s,portDock:site.id},star,{}, {type:'front-start',side:0},now).error);
 const D=require('../game/discoveries.js')(F,P,require('../game/comets.js'));
 const recovery=require('../game/operations.js')(F,P,D);

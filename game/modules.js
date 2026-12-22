@@ -52,9 +52,9 @@
         {name:'Scattergun',type:'Kinetic',power:28,draw:4,mass:14,ammo:3,magazine:24,rounds:3,cost:[59,35,7],
           strengths:'Eight heavy pellets punish wide targets at short range.',weaknesses:'Wide spread and three slugs per shot.'},
         {name:'Large Mining Drill',type:'Kinetic',power:15,draw:6,mass:18,ammo:0,charge:14,miningYield:4,cost:[54,31,6],
-          strengths:'A heavy laser drill that cuts rock continuously for as long as you hold it, and recovers four extra units from each mineral pocket.',weaknesses:'Heavy and power-hungry. Short reach.'},
+          strengths:'A continuous high-output laser drill. Preserves up to 100% of ore, cuts hard metal efficiently and benefits from a Prospector lock.',weaknesses:'Heavy and power-hungry. Short reach.'},
         {name:'Seismic Charge',type:'Mining',power:0,draw:3,mass:16,ammo:0,cost:[48,26,4],miningHardware:true,fittingOnly:true,art:'fitting-seismic-charge.webp',
-          description:'A large mining mount designed to fracture dense asteroids and open hard rock deposits. It could also double as a close-range breaching weapon.'},
+          description:'Detonates after a short delay. Fractures metal for easier follow-up cuts, with better recovery on scanned deposits.'},
       ],
       weapon:F.weapons.map((weapon,tier)=>({...weapon,cost:tier?weapon.cost:[8,4,0],draw:weapon.draw??(weapon.type==='Kinetic'?0:weapon.type==='Energy'?1:2),
         ammo:weapon.type==='Missile'?2:weapon.type==='Kinetic'?1:0,magazine:weapon.type==='Missile'?6:weapon.type==='Kinetic'?24:0})),
@@ -369,6 +369,26 @@
       });
       return {...current,grid,cargoDeckLayout:true};
     }
+    // The equipment budget is static. Routing diverts available current between
+    // running systems without changing hardware limits, cargo, range or reserves.
+    const powerPresets = {
+      Balanced:[2,2,2,2], Flight:[4,1,2,1], Gunnery:[2,4,1,1],
+      Defence:[2,1,4,1], Mining:[1,3,0,4]
+    };
+    function validRouting(r){
+      return Array.isArray(r) && r.length===4 &&
+        r.every(p=>Number.isInteger(p)&&p>=0&&p<=4) && r.reduce((a,b)=>a+b,0)===8;
+    }
+    function routingOf(subject){
+      return validRouting(subject.powerRouting) ? subject.powerRouting : powerPresets.Balanced;
+    }
+    function powerScale(pips){return (70+pips*15)/100;}
+    function setRouting(state,r){
+      if(state.scoop||state.sortie||state.battle||state.interstice)return {error:'Finish the current operation before routing power.'};
+      if(!validRouting(r))return {error:'Assign all eight power points, with at most four per system.'};
+      state.powerRouting=r.slice();
+      return {message:'Power routed · '+r.join(' / ')};
+    }
     function calculateShipStats(subject, proposed=layout(subject)) {
       const {grid,weapons}=proposed;
       const driveTiers=grid.filter(item=>item.kind==='drive').map(item=>item.tier).sort((a,b)=>b-a);
@@ -399,16 +419,19 @@
       // Pilot career perks apply to the flown ship (the state carries the career; garage ships do not).
       const perk=id=>!!F.career?.has(subject,id);
       const fault=subject.systemFault, derate=fault?.bypass ? .9 : .65;
-      const thrust=shape.thrust*(fault?.part==='thrusters'?derate:1);
+      const [engines,capacitors,shields,utility]=routingOf(subject);
+      const thrust=Number((shape.thrust*(fault?.part==='thrusters'?derate:1)*powerScale(engines)).toFixed(4));
+      const output=supply+(perk('forge-master')?3:0);
       const shieldValue=shield?Math.round((fault?.part==='shield'?derate:1)*(spec(shield).shield+(shape.shield||0))*(perk('shield-tuning')?1.1:1)):0;
       return { activeTags,capabilities:activeTags.filter(t=>tagLabels[t]).map(t=>tagLabels[t]),weaponPower,defenseScore:shieldValue+weaponPower, drive, tank:Math.max(0,...power.map(item=>item.tier)), weapon:weapons.find(tier=>tier!==null)??null,
-        supply:supply+(perk('forge-master')?3:0),draw,range:Math.round((F.drives[drive].range+boostRange+Math.max(0,power.length-1)*3+(shape.range||0))*(perk('range-extension')?1.1:1)),
+        utilityFactor:powerScale(utility),capRegen:(2+(output||6)*1.3)*powerScale(capacitors),
+        supply:output,draw,range:Math.round((F.drives[drive].range+boostRange+Math.max(0,power.length-1)*3+(shape.range||0))*(perk('range-extension')?1.1:1)),
         fuel:power.length?14+power.reduce((sum,item)=>sum+spec(item).capacity-14,0):0,
         routeSlots:hullSlots+cargo.reduce((sum,item)=>sum+2*item.itemSlots,0),
         slots:Math.floor(inventorySlots*(perk('deep-hold')?1.2:1)*(perk('bigger-manifests')?1.25:1)),
         ammo:hardware.reduce((sum,weapon)=>sum+weapon.ammo,0), missiles:hardware.reduce((sum,weapon)=>sum+(weapon.missiles??0),0),
         countermeasures, boostRange, scoop:grid.find(item=>item.kind==='scoop')?.tier??null,
-        shield:shieldValue,recharge:shield?spec(shield).recharge:0,shieldArc:shield?(spec(shield).arc??360):0,
+        shield:shieldValue,recharge:shield?spec(shield).recharge*powerScale(shields):0,shieldArc:shield?(spec(shield).arc??360):0,
         survey:array?(spec(array).surveyLevel??array.tier+1):0,
         surveyRange:arrays.reduce((sum,item)=>sum+(spec(item).surveyRange??0),0),
         cells:shape.cells,hull:shape.hull,hullArmor:armorOf(assemblyOf(subject)),mass,bayMass,cargoMass,thrust,
@@ -608,7 +631,7 @@
       state.fuel=Math.min(state.fuel,current.fuel);
       return {message:result.name+'.'+(state.fuel<priorFuel?' Fuel adjusted to the new tank capacity.':'')};
     }
-    return {categories,cells,specs,blueprints,covered,equipmentBays,layout,stats,largeWeaponSlots,mountedWeapons,miningTool,miningHardpoint,magazines,ammoOf,rearmNeed,calculateShipStats,shieldCovers,hasTag,sync,quote,apply,
+    return {powerPresets,routingOf,setRouting,powerScale,categories,cells,specs,blueprints,covered,equipmentBays,layout,stats,largeWeaponSlots,mountedWeapons,miningTool,miningHardpoint,magazines,ammoOf,rearmNeed,calculateShipStats,shieldCovers,hasTag,sync,quote,apply,
       shipParts,frames,armorFacings,armorOf,paintPatterns,emblems,defaultPaint,presetAssembly,assemblyOf,assemblyParts,hullSpec,paintOf,paintUnlocked,assemblyError,refitQuote,paintQuote};
   }
   if (typeof module==='object') module.exports=attach;

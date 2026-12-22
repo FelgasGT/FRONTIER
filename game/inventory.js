@@ -6,7 +6,9 @@ const ShipInventory=(()=>{
   dialog.setAttribute('aria-label','Ship inventory');
   document.body.append(dialog);
   const shapes={
-    metal:'M5 22 13 9H32L39 22 31 30H12Z M5 22H39 M13 9 19 22 12 30 M32 9 25 22 31 30',
+    plates:'M4 13 21 5 38 13 21 21Z M4 19 21 27 38 19 M4 25 21 33 38 25 M4 30 21 38 38 30',
+    optics:'M8 11 33 5 37 31 12 37Z M16 13 12 20 M22 11 14 26 M30 19 24 30',
+    coil:'M10 8V5H32V9H10V8 M10 33H32V37H10Z M13 10V33 M29 10V33 M8 16 34 10 M8 22 34 16 M8 28 34 22 M10 33 34 28',
     gem:'M21 3 35 13 28 34 15 38 6 22 12 8Z M21 3 17 20 15 38 M17 20 35 13 M17 20 28 34 M17 20 6 22',
     relic:'M21 3 37 21 21 39 5 21Z M21 11 29 21 21 31 13 21Z M5 21H13 M29 21H37',
     pack:'M5 10 21 4 37 10V32L21 38 5 32Z M5 10 21 17 37 10 M21 17V38 M13 7 29 14V22',
@@ -21,9 +23,9 @@ const ShipInventory=(()=>{
     const evidence=key[0]==='e';
     const name=good?.name||(evidence?Discoveries.names[id]:L.items[id])||'Unknown cargo';
     const n=good?Number(id):-1;
-    const kind=evidence?'Sealed evidence':!good?'Equipment':n<3?'Construction':n<15||n>=30?'Mineral':good.rare?'High value':'Commodity';
+    const kind=evidence?'Sealed evidence':!good?'Equipment':n<3?'Fabricated component':n<15||n>=30?'Mineral':good.rare?'High value':'Commodity';
     const tint=evidence?'#e1a4ff':['#e6aa73','#80e7ff','#d79bff'][n]||['#7bc9e6','#9ce6b8','#f4be73','#ee9384','#d2acf8'][(n+5)%5];
-    const shape=evidence?'sealed':({0:'metal',1:'gem',2:'relic',15:'tank',16:'tank',17:'food',18:'food',19:'medical',20:'chip',22:'chip',24:'chip',25:'tank',26:'relic',27:'gem',28:'chip',29:'chip'})[n]||'pack';
+    const shape=evidence?'sealed':({0:'plates',1:'optics',2:'coil',15:'tank',16:'tank',17:'food',18:'food',19:'medical',20:'chip',22:'chip',24:'chip',25:'tank',26:'relic',27:'gem',28:'chip',29:'chip'})[n]||'pack';
     const art=kind==='Mineral'?'<img alt="" src="'+ShipCombat.mineralIconURL(name,48)+'">':
       '<svg viewBox="0 0 42 42" aria-hidden="true"><path stroke="currentColor" fill="currentColor" fill-opacity=".16" stroke-linejoin="round" stroke-width="2.1" d="'+shapes[shape]+'"/></svg>';
     return {name,kind,tint,art};
@@ -69,5 +71,5 @@ const ShipInventory=(()=>{
   document.addEventListener('focusin',inspect);
   document.addEventListener('pointerover',inspect);
   document.addEventListener('click',e=>{if(e.target.closest('[data-inventory]'))open();else inspect(e);});
-  return {grid,open};
+  return {grid,open,details};
 })();

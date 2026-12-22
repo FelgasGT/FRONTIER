@@ -620,7 +620,7 @@
   }
 
   // Helper: capture/restore active ship fields identically to logistics.js carriedShipFields.
-  const carriedShipFields = ['hull', 'drive', 'tank', 'weapon', 'cargoTier', 'fuel', 'cargo', 'layout', 'assembly', 'hullHP', 'passengerGroups', 'ammo', 'shipName', 'clanOrigin'];
+  const carriedShipFields = ['powerRouting', 'hull', 'drive', 'tank', 'weapon', 'cargoTier', 'fuel', 'cargo', 'layout', 'assembly', 'hullHP', 'passengerGroups', 'ammo', 'shipName', 'clanOrigin'];
   function snapshotPilotShip(state) {
     const id = state.activeShip || 'P-01';
     const existing = state.home?.ships?.find(item => item.id === id);
@@ -637,7 +637,8 @@
     }
     state.activeShip = ship.id;
     state.shipName = ship.name || L.hulls[ship.hull ?? 0]?.name || 'Ship';
-    state.cargo ??= { materials: [0, 0, 0], items: {} };
+    state.cargo ??= {};
+    L.migrateHold(state.cargo);
     state.passengerGroups ??= [];
     const fit = F.modules.sync(state);
     state.hullHP = Math.min(fit.hull, Math.max(1, state.hullHP ?? fit.hull));
@@ -722,11 +723,11 @@
           yardBase.resources[0] -= cost;
           next.hullHP = max;
           record('repair');
-          return done('Repaired the clan vessel for ' + cost + ' treasury alloy.');
+          return done('Repaired the clan vessel for ' + cost + ' treasury hull plates.');
         }
-        if (next.resources[0] < cost) return fail('Repair requires ' + cost + ' alloy from your homebase stock.');
+        if (next.resources[0] < cost) return fail('Repair requires ' + cost + ' hull plates from your homebase stock.');
         next.resources[0] -= cost; next.hullHP = max;
-        return done('Repaired the hull at the clan base for ' + cost + ' alloy.');
+        return done('Repaired the hull at the clan base for ' + cost + ' hull plates.');
       }
       case 'clan-base-rearm': {
         const reason = need('land') || needLanded();
@@ -738,19 +739,20 @@
           yardBase.resources[0] -= cost;
           next.ammo = { ...(next.ammo ?? {}), ...F.modules.magazines(next) };
           record('rearm');
-          return done('Restocked magazines from clan stores for ' + cost + ' alloy.');
+          return done('Restocked magazines from clan stores for ' + cost + ' hull plates.');
         }
-        if (next.resources[0] < cost) return fail('Restocking requires ' + cost + ' alloy.');
+        if (next.resources[0] < cost) return fail('Restocking requires ' + cost + ' hull plates.');
         next.resources[0] -= cost;
         next.ammo = { ...(next.ammo ?? {}), ...F.modules.magazines(next) };
-        return done('Restocked ammunition for ' + cost + ' personal alloy.');
+        return done('Restocked ammunition for ' + cost + ' personal hull plates.');
       }
       case 'clan-base-unload': {
         const reason = need('donate') || needLanded();
         if (reason) return fail(reason);
         if (!L.unloadable(next)) return fail('No construction supplies or equipment to unload.');
         const share = pilotPerk(next, 'clan-engineer') ? 1.2 : 1;
-        const gained = next.cargo.materials.map(n => Math.floor(n * share));
+        const supplies=L.components(next.cargo);
+        const gained = supplies.map(n => Math.floor(n * share));
         yardBase.resources = yardBase.resources.map((n, i) => n + gained[i]);
         let partsAdded = 0;
         for (const id of Object.keys(L.items).filter(id => id !== 'parcel')) {
@@ -761,7 +763,8 @@
         }
         recordContribution(yardBase, m.pilot, gained, partsAdded);
         const parcel = next.cargo.items.parcel;
-        next.cargo = { ...next.cargo, materials: [0, 0, 0], items: parcel ? { parcel } : {} };
+        next.cargo.items=parcel?{parcel}:{};
+        L.addCargo(next,supplies.map(n=>-n));
         record('unload');
         return done('Unloaded your cargo into the clan treasury.');
       }
@@ -941,13 +944,13 @@
           if (reason) return fail(reason);
           const share = pilotPerk(next, 'clan-engineer') ? 1.2 : 1;
           for (let i = 0; i < 3; i++) {
-            const have = Math.floor(next.cargo?.materials?.[i] || 0);
+            const have = Math.floor(L.components(next.cargo)[i] || 0);
             if (!have || prog.remaining[i] <= 0) continue;
             // Spend just enough cargo to fill remaining need (respecting Clan Engineer +20% bonus).
             const rawNeed = Math.min(have, Math.ceil(prog.remaining[i] / share));
             const credit = Math.min(prog.remaining[i], Math.floor(rawNeed * share));
             if (credit > 0) {
-              next.cargo.materials[i] -= rawNeed;
+              L.adjustGood(next.cargo,i,-rawNeed);
               project.funded[i] += credit;
               addedMat[i] = credit;
             }
@@ -1278,12 +1281,12 @@
           if (reason) return fail(reason);
           const share = pilotPerk(next, 'clan-engineer') ? 1.2 : 1;
           for (let i = 0; i < 3; i++) {
-            const have = Math.floor(next.cargo?.materials?.[i] || 0);
+            const have = Math.floor(L.components(next.cargo)[i] || 0);
             if (!have || prog.remaining[i] <= 0) continue;
             const rawNeed = Math.min(have, Math.ceil(prog.remaining[i] / share));
             const credit = Math.min(prog.remaining[i], Math.floor(rawNeed * share));
             if (credit > 0) {
-              next.cargo.materials[i] -= rawNeed;
+              L.adjustGood(next.cargo,i,-rawNeed);
               dyson.funded[i] += credit;
               addedMat[i] = credit;
             }

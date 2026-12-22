@@ -4,7 +4,7 @@ const F=require('../game/engine.js'),ports=require('../game/ports.js')(F);
 const D=require('../game/discoveries.js')(F,ports,require('../game/comets.js'));
 function pilot(){
   const s=F.create();F.logistics.init(s);F.modules.sync(s);
-  s.cargo.materials[0]=3;
+  s.cargo.goods[0]=3;
   s.home={system:s.location,planet:'Test',buildings:{lab:1}};
   s.layout.grid.push({kind:'passenger',tier:0,at:0},{kind:'survey',tier:2,at:32});
   return s;
