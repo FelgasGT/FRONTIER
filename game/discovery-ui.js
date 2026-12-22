@@ -80,10 +80,11 @@ const DiscoveryUI=(()=>{
     const travel=!test&&t?.target&&t.target!==s.location;
     const intro=t?.text||'Record closed'+(q.reward?' · '+q.reward+' Mr':'');
     const play=(!travel||id==='mirror'&&q.step===1)?t?.game:null;
+    const sortie=id==='convoy'&&['wreck','fleet'].includes(play);
     shell('<h2>'+D.names[id]+'</h2><small>'+esc(destination(s,t)||'Shipboard')+'</small>'+
       (q.notes.length?'<ol>'+q.notes.map(n=>'<li>'+esc(n)+'</li>').join('')+'</ol>':'')+
       '<p>'+esc(intro)+'</p>'+
-      (play&&play!=='name'?'<canvas width="640" height="210" tabindex="0"></canvas><div data-instrument></div>':'')+
+      (!sortie&&play&&play!=='name'?'<canvas width="640" height="210" tabindex="0"></canvas><div data-instrument></div>':'')+
       (play==='name'?'<input maxlength="32" aria-label="Family name" placeholder="Family name">':'')+
       '<p role="status"></p><div class="actions">'+(travel?'<button data-locate>Locate system</button>':'')+
       (!travel||play?controls:'')+(test?(t&&!choices.length?'<button data-travel>Simulate three jumps</button>':'')+
@@ -97,7 +98,7 @@ const DiscoveryUI=(()=>{
       dialog.close();view='chart';selected=t.target;puzzle=null;orbitalFocus=null;orbitalMenu=null;render();
     });
     const status=dialog.querySelector('[role=status]');
-    if(play&&play!=='name')instrument(play,s,status);
+    if(!sortie&&play&&play!=='name')instrument(play,s,status);
     dialog.querySelectorAll('[data-act]').forEach(b=>b.onclick=async()=>{
       if(busy)return;
       const cmd={type:'discovery',lock:!b.disabled,id,step:q.step,action:b.dataset.act,family:dialog.querySelector('input[maxlength]')?.value||''};
@@ -105,6 +106,16 @@ const DiscoveryUI=(()=>{
       try{
         const result=D.act(s,cmd,!!test);
         if(result.error){status.textContent=result.error;return;}
+        if(sortie){
+          const sandbox=test, op={side:'convoy',action:cmd.action,step:q.step};
+          if(!sim&&!await change({type:'front-start',...op})){status.textContent=$('feedback').textContent;return;}
+          dialog.close();
+          FleetOps.fly(sim?op:state.sortie,sim,won=>{
+            if(sim)test=won?result.state:sandbox;
+            open(id,sim);
+          });
+          return;
+        }
         if(test)test=result.state;
         else if(!await change(cmd)){status.textContent=$('feedback').textContent||'Please retry.';return;}
         if(dialog.open&&sim===!!test)open(id,sim);

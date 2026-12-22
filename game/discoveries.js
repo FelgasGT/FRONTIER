@@ -87,8 +87,8 @@
       at(q.origin,'All the missing stars have come back. In every spectrum there is the same open mouth.',{warn:'Broadcast a warning · 410 Mr',bury:'Seal the record · 240 Mr'})
     ][step];
     if(id==='convoy')return [
-      at(q.origin,'A freight tug drifts with every airlock open. Fly to its recorder and hold position. Requires a Prospector and 1 t free.',{record:'Recover flight recorder'},'wreck'),
-      at(q.target,'Seven hulls. All seven captains signed the same log in the same handwriting. Approach the highlighted hold with your Prospector.',{inspect:'Read cargo seals'},'fleet'),
+      at(q.origin,'A freight tug drifts with every airlock open. Fly to its recorder and hold position. Requires a Prospector and 1 t free.',{record:'Launch recorder recovery'},'wreck'),
+      at(q.target,'Seven hulls. All seven captains signed the same log in the same handwriting. Approach the highlighted hold with your Prospector.',{inspect:'Fly to the convoy'},'fleet'),
       at(q.target,'The sealed hold is warm. Something knocks back exactly as you tap the glass.',{burn:'Scuttle the hold',sell:'Sell coordinates · 320 Mr',take:'Recover specimen · 3 t'}),
       at(q.source,'The beacon is inside the specimen. This is where it wants to be released.',{release:'Open the canister · 650 Mr',contain:'Transmit to quarantine · 420 Mr'})
     ][step];

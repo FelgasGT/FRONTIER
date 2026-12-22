@@ -2,7 +2,7 @@
 (function(factory){
   if(typeof module==='object')module.exports=factory;
   else globalThis.Operations=factory(Frontier,FrontierPorts);
-})(function(F,P){
+})(function(F,P,D){
   function damage(s,lost){
     if(s.systemFault||lost<F.modules.stats(s).hull*.25)return;
     const part=F.modules.stats(s).shield&&lost%2?'shield':'thrusters';
@@ -26,6 +26,15 @@
       s.cargo.materials[0]-=3;s.cargo.materials[1]--;delete s.systemFault;
       return finish('Subsystem restored.');
     }
+    if(cmd.type==='front-start'&&cmd.side==='convoy'){
+      if(s.location!==star.id||s.interstice||s.battle||s.scoop||s.sortie||s.portDock||s.home?.docked||s.clanDocked)
+        return fail('Launch into free flight first.');
+      if(!['record','inspect'].includes(cmd.action))return fail('Invalid recovery objective.');
+      const check=D.act(s,{id:'convoy',step:cmd.step,action:cmd.action,lock:true});
+      if(check.error)return check;
+      s.sortie={side:'convoy',action:cmd.action,step:cmd.step,system:star.id,hull:s.hullHP,started:now};
+      return finish('Approaching the Silent Convoy.');
+    }
     const site=P.sites(s.seed,star)[0];
     if(cmd.type==='front-start'){
       if(!site||!F.surveys(s).includes(star.id)||s.location!==star.id||s.interstice||s.battle||s.scoop||s.sortie||s.portDock||s.home?.docked||s.clanDocked)
@@ -42,12 +51,25 @@
     const op=s.sortie;
     if(!op||cmd.type!=='front-end')return fail('No active operation.');
     delete s.sortie;
+    s.ammo={...(s.ammo??{})};
+    for(const [type,count] of Object.entries(F.modules.ammoOf(state))){
+      const left=cmd.ammo?.[type];
+      s.ammo[type]=Number.isInteger(left)?Math.max(0,Math.min(count,left)):count;
+    }
     const escort=op.side==='escort',rogue=op.side===2;
     const victory=cmd.outcome==='win'&&now-op.started>=10000&&now-op.started<1800000&&
       star.id===op.system&&site&&s.frontClaims?.[op.key]!==op.epoch;
     const hp=Number.isInteger(cmd.hp)?Math.max(1,Math.min(cmd.hp,op.hull)):1;
     s.hullHP=Math.min(s.hullHP,hp);
     damage(s,op.hull-s.hullHP);
+    if(op.side==='convoy'){
+      if(cmd.outcome==='win'&&star.id===op.system&&now-op.started>=4500){
+        const recovered=D.act(s,{id:'convoy',action:op.action,step:op.step,lock:true});
+        if(!recovered.error)return {...recovered,ledger};
+        return finish(recovered.error);
+      }
+      return finish('Recovery interrupted. Return to the wreck to try again.');
+    }
     const rep=(id,n)=>{s.factionReputation??={};s.factionReputation[id]=(s.factionReputation[id]||0)+n;};
     if(rogue)op.sides.forEach(id=>rep(id,-5));
     if(!victory)return finish('Operation ended · no bounty claimed.');

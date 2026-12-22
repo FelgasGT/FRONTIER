@@ -701,8 +701,8 @@ async function portCommand(c,p,state,command){
  return result;
 }
 // ---------- Clan bases and system ownership ----------
-const Operations=require('./game/operations.js')(F,Ports);
 const Discoveries=require('./game/discoveries.js')(F,Ports,require('./game/comets.js'));
+const Operations=require('./game/operations.js')(F,Ports,Discoveries);
 const Colony=require('./game/homebase-v2.js')(F);
 const Clan=require('./game/clanbase.js')(F);
 async function clanMembership(c,user,lock=false){
@@ -970,7 +970,7 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
  }else if(data.command.type==='base-place'&&s.home){
   result=Colony.act(s,{...data.command,type:'base-v2-place'},Date.now());
  }else if(s.clanOrigin&&(data.command.type==='base-select'||data.command.type==='hull')){result={error:'Return your clan vessel to the Clan Base berth before switching hulls or boarding a personal ship.'};}else if((s.freightRuns??[]).some(run=>(data.command.type==='base-select'&&run.ship===data.command.target)||
- (data.command.type==='base-route-ship'&&typeof data.command.target==='string'&&data.command.target.endsWith('/'+run.ship)))){result={error:'That ship is currently dispatched on a freight run.'};}else if(data.command.type==='ring-scan'){result=ringScan(s,await system(c,p,s.location),data.command);}else if(data.command.type==='ring-mine'){result=ringMining(s,await system(c,p,s.location),data.command,Date.now());}else if(data.command.type==='discovery'){result=Discoveries.act(s,data.command);}else if(data.command.type==='mirror-investigate'){result={error:'Continue in Missions → Exploration → Through the Mirror.'};}else if(data.command.type==='ruin-investigate'){
+ (data.command.type==='base-route-ship'&&typeof data.command.target==='string'&&data.command.target.endsWith('/'+run.ship)))){result={error:'That ship is currently dispatched on a freight run.'};}else if(data.command.type==='ring-scan'){result=ringScan(s,await system(c,p,s.location),data.command);}else if(data.command.type==='ring-mine'){result=ringMining(s,await system(c,p,s.location),data.command,Date.now());}else if(data.command.type==='discovery'){result=data.command.id==='convoy'&&['record','inspect'].includes(data.command.action)?{error:'Launch the recovery flight first.'}:Discoveries.act(s,data.command);}else if(data.command.type==='mirror-investigate'){result={error:'Continue in Missions → Exploration → Through the Mirror.'};}else if(data.command.type==='ruin-investigate'){
  const star=await system(c,p,s.location);
  if(!s.ruinMission){
   const planet=firstRuin(star);
