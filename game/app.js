@@ -870,7 +870,7 @@ async function change(command,retryConflict=true,stopJob=null) {
       orbitalFocus=null;
       const departureTime=timing.approach;
       flight={from,to,system,surveyed,ly:quote.ly,startScale:orbitalScaleFor(target.id),distantScale:jumpPreviewScale(quote.ly,!surveyed&&classifiedAt(target.id)),arrivalDuration:timing.arrival,
-        travelZoom:Math.max(chartZoomFloor(),mapZoom*(.72-.14*jumpDistanceFactor(quote.ly))),approachFrom:mapCenter||from,phase:'approach',start:performance.now(),duration:departureTime,
+        travelZoom:Math.max(MIN_CHART_ZOOM,mapZoom*(.72-.14*jumpDistanceFactor(quote.ly))),approachFrom:mapCenter||from,phase:'approach',start:performance.now(),duration:departureTime,
         center:mapCenter||from,zoom:mapZoom,progress:0};
       $('chart').classList.add('jump-orbital-preview');
       renderChart();
@@ -1526,6 +1526,8 @@ function orbitalBackdrop(ctx,width,height,star){
   }
 }
 let mapCenter=null;
+// Keep the cockpit chart within 144 ly across, even with long-range sensors.
+const MIN_CHART_ZOOM=.5;
 let mapZoom=1;
 let flight=null;
 let lastFlightFrame=0;
@@ -1539,15 +1541,12 @@ const chartNodeTemplate=document.createElement('template');
 let chartIntersticePin=null;
 const baseChartScale=(width,height)=>Math.min(width/72,height/60);
 function chartScale(width,height){return baseChartScale(width,height)*mapZoom;}
-function chartZoomFloor(){
-  const {clientWidth:width,clientHeight:height}=mapSurface;
-  if (!width || !height) return .28;
-  // Zoomed all the way out the map shows the whole sensor circle with a little room around it.
-  return Math.min(.28,Math.min(width,height)/(2*(chartSight()*1.12+6)*baseChartScale(width,height)));
-}
-function setChartZoom(zoom){
-  mapZoom=Math.max(chartZoomFloor(),Math.min(2.5,zoom));
-  renderMap();
+function setChartZoom(zoom,fromPinch=false){
+  const next=Math.max(MIN_CHART_ZOOM,Math.min(2.5,zoom));
+  if(next===mapZoom)return;
+  mapZoom=next;
+  if(fromPinch)moveMap(mapCenter||navPosition());
+  else renderMap();
 }
 function syncMirrorArrival(before,encounter){
   if(state.interstice)return;
@@ -2435,8 +2434,7 @@ mapSurface.addEventListener('pointermove',event=>{
   if(chartTouchPoints.has(event.pointerId))chartTouchPoints.set(event.pointerId,event);
   if(pinch&&chartTouchPoints.size===2&&!flight){
     const [a,b]=chartTouchPoints.values();
-    mapZoom=Math.max(chartZoomFloor(),Math.min(2.5,pinch.zoom*Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)/Math.max(1,pinch.span)));
-    moveMap(mapCenter||navPosition());
+    setChartZoom(pinch.zoom*Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)/Math.max(1,pinch.span),true);
     return;
   }
   if(!mapDrag||event.pointerId!==mapDrag.id)return;
