@@ -1896,7 +1896,7 @@
   const api = { drives, tanks, weapons, opponents, planetTypes, bodyTypes, bodyFamilies, bodyRegionWeights, bodyWeights, giantBody, landableBody, preserveBodyCatalog, preserveAmmoniaCatalog, preserveEarthlikeCatalog, preserveRogueCatalog, lifeChance, lifeTypes, signalTypes, nebulaTypes, nebulaEdge, regionalStarTypes, regionalStarOdds, surveys,missions,tutorial,campaignComplete,
     jumpFuel, spectrum, signalMode, signalPuzzle, faintSignal, patrolSignal, deepQuote, deepPuzzle, deepScanner, deepScanRange, catalog,stateCatalog,
     generateSystem,address,frontierSide,frontierHeight,originFor,recordAt,worldPoint,
-    compass,jumpHeading,navigationDistance,exploredOrigins,visibleCatalog,revealRange,primaryGalaxy,isMorrow,regionName,galacticStructure,
+    compass,jumpHeading,navigationDistance,exploredOrigins,visibleCatalog,revealRange,primaryGalaxy,isMorrow,mainBubble,regionName,galacticStructure,
     activityZone,activityEncounter,withStellarDiameters,withPlanetaryBodies,dwarfPlanets,
     catalogCandidates,preserveCatalogSystems,catalogVersion,preserveHumanSignals,filterHumanSignals,
     scoopFuelAt,advanceScoopFuel,advanceHarvest,thermalReading,coreFrequency,coreLockTolerance,stellarTemperatureValue,accretingBlackHole,harvestStellarObject,fuelSources, primaryFuelSource, fuelCollectionMethod, fuelCollectionDuration, stellarClass, harvestProfiles, signalBackdrop, localNebula, nebulaPatch, stellarDisk, ringOdds, diskOdds, debugMode, debugFuel, debugJumps, debugDestination,

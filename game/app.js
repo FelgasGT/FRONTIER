@@ -191,7 +191,7 @@ function renderEconomy(force=false){
     (selectedMarket.market?'<p>'+portEscape(selectedMarket.port)+' · '+portEscape(selectedMarket.focus)+' · '+
       portEscape(owner(selectedMarket))+' · Population '+selectedMarket.population.toLocaleString()+'</p>'+
       '<p>Purchasing budget '+formatMorrows(selectedMarket.balance)+' / '+formatMorrows(selectedMarket.limit)+
-      ' · Standing '+selectedMarket.standing+'</p>'+economyPriceTable(selectedMarket.items??[]):
+      ' · Standing '+selectedMarket.standing+'</p><p>'+portEscape(FleetOps.summary(selectedMarket.front))+'</p>'+FleetOps.reliefInfo(selectedMarket,systems)+economyPriceTable(selectedMarket.items??[]):
       '<p>No public market at this system.</p>'):'';
   const book=economyOverview?.prices??FrontierPorts.priceBook(state.marketPrices);
   panel.innerHTML='<header class="economy-header"><div><h2>Economy</h2><p>Morrows <strong>'+formatMorrows(FrontierPorts.wallet(state))+
@@ -202,11 +202,11 @@ function renderEconomy(force=false){
     (economyTab==='prices'?'<section class="panel economy-detail"><h3>Shared base prices</h3>'+
       '<p>Changes apply to every Beta market. Local prices still reflect supply, demand, and standing.</p>'+economyPriceTable(book,true)+'</section>':
       '<div class="economy-layout"><section class="panel economy-systems"><h3>Known systems <small>'+systems.length+'</small></h3>'+
-      '<label>Find system <input id="economy-filter" type="search" value="'+portEscape(economyFilter)+'"></label>'+
+      '<div class="actions"><button type="button" data-find="war zone">War zones</button><button type="button" data-find="shortage">Shortages</button><button type="button" data-find="">All</button></div><label>System, faction or goods <input id="economy-filter" type="search" value="'+portEscape(economyFilter)+'"></label>'+
       '<div class="economy-system-list">'+(systems.map(system=>
-        '<button type="button" data-economy-system="'+portEscape(system.id)+'" data-system-name="'+portEscape(system.name.toLowerCase())+
+        '<button type="button" data-economy-system="'+portEscape(system.id)+'" data-system-name="'+portEscape([system.name,system.focus,owner(system),FleetOps.summary(system.front),...(system.exports||[]),...(system.imports||[])].join(' ').toLowerCase())+
         '" aria-pressed="'+(economySystem===system.id)+'"><strong>'+portEscape(system.name)+'</strong><span>'+
-        (system.market?portEscape(system.focus+' · '+owner(system)):system.classified?'Spectral Survey only':system.unknown?'Awaiting market report':'No public market')+
+        (system.market?portEscape(system.focus+' · '+owner(system)+' · '+FleetOps.summary(system.front)):system.classified?'Spectral Survey only':system.unknown?'Awaiting market report':'No public market')+
         '</span>'+(system.market?'<small>'+portEscape(system.exports.length?'Sells '+system.exports.join(', '):'')+
           (system.imports.length?'<br>'+portEscape('Buys '+system.imports.join(', ')):'')+'</small>':'')+'</button>').join('')||'<p>Survey a system to see it here.</p>')+'</div></section>'+
       '<section class="panel economy-detail">'+(summary||(economySystem
@@ -218,7 +218,9 @@ function renderEconomy(force=false){
     for(const entry of panel.querySelectorAll('[data-system-name]'))
       entry.hidden=!entry.dataset.systemName.includes(economyFilter.trim().toLowerCase());
   };
-  if(filter){filter.oninput=applyFilter;applyFilter();}
+  if(filter){filter.oninput=applyFilter;applyFilter();
+    for(const b of panel.querySelectorAll('[data-find]'))b.onclick=()=>{filter.value=b.dataset.find;applyFilter();};
+  }
 }
 
 $('economy').addEventListener('click',event=>{
@@ -1961,10 +1963,12 @@ function renderMap(){
     }
     visible.add(node.id);
     const distant=F.distance(origin,point)>32;
+    const front=seen&&FleetOps.mapFlag(node);
     const disk=seen&&F.stellarDisk(state.seed,node);
     const flags=(rescueStops.has(node.id)?'rescue-stop ':'')+(seen?'seen ':classified?'classified ':'')+(isHere?'here ':'')+(distant?'distant ':'')+(selectedNode?'selected ':'')+((node.coolRemnant||['Brown dwarf','Rogue system'].includes(node.type))?'dim-primary':(['Red supergiant','Blue supergiant','Pulsar','Quasar'].includes(node.type)?'bright-primary':''));
     const markup=button('<i></i>'+(rescueStops.has(node.id)?'<span class="rescue-map-mark" aria-hidden="true">+</span>':'')+(isHome?'<span class="map-home" aria-hidden="true">⌂</span>':'')+
       (disk?'<span class="map-disk" aria-hidden="true"></span>':'')+
+      (front?'<span class="front-flag" title="War zone">⚔</span>':'')+
       '<span class="node-label">'+systemName(node)+'</span>','select',node.id,'',
       'id="node-'+node.id+'" class="node '+flags+'" aria-pressed="'+selectedNode+'" aria-label="'+systemName(node)+
       (isHome?', homebase system':'')+(rescueStops.has(node.id)?', survivor drop-off':'')+'" style="--star:'+(seen?F.classes[node.type]:'#9faecc')+'"');
@@ -2763,6 +2767,7 @@ function orbitalMenuButton(system,kind){
 }
 
 function orbitalSignalIcon(signal){
+  if(signal.id==='front')return '⚔';
   if(signal.id==='maw')return '◎';
   if(signal.id==='patrol')return '⚔';
   return signal.kind==='rescue'?'✚':signal.kind==='bio'?'✦':signal.kind==='echo'?'◈':'◆';
@@ -2869,6 +2874,7 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
   const systemReadout=(nav=false)=>cockpitConsole(systemName(star),orbitalStats([
     '<div class="system-owner-row" hidden><dt><span aria-hidden="true">⌂</span> Owned by</dt><dd id="system-owners" data-system="'+star.id+'"></dd></div>',
     orbitalStat('◈','System mass',mass(star)+' M☉'),
+    surveyed&&star.planets&&FleetOps.intel(star),
     surveyed&&orbitalStat('✦','Primary',stellarDisplayType(star.type)),
     surveyed&&orbitalStat('●','Planets',star.planets.length),
     surveyed&&star.disk&&orbitalStat('⊚','Disk',star.diskRadiusAu&&star.type==='Protostar'?'Protoplanetary':star.disk==='asteroid-belt'?'Asteroid belt':'Debris'),
@@ -7287,7 +7293,7 @@ function renderChart() {
   debugToggle.setAttribute('aria-pressed',String(debug));
   orbitalDebugControls.querySelector('#orbital-debug-target').innerHTML=(quote?debugTeleportButton(star):'')+
     (canPreviewMirrorFlare(star)?button('Mirror-Flare','debug-mirror-flare',''):'');
-  $('discovery-lab').hidden=!debug;
+  $('discovery-lab').hidden=$('battle-lab').hidden=!debug;
   orbitalDebugControls.querySelector('#debug-name-jump').hidden=!debug;
   $('routes').innerHTML = [-1, 1].map(direction => {
     const route = F.route(state, direction);
@@ -7325,7 +7331,7 @@ function renderChart() {
   const hasFaint=pendingSignals.length>revealed.length;
   // Keep the marker and ORBIT list in sync without adding synthetic contacts to survey puzzles.
   const events=[...revealed];
-  if(showContacts&&!state.battle)events.push(...DiscoveryUI.contacts());
+  if(showContacts&&!state.battle)events.push(...DiscoveryUI.contacts(),...FleetOps.contact(star));
   const battle=showContacts&&state.battle;
   const maw=battle?.fauna==='maw';
   const reading=showContacts&&star.type==='Rogue system'&&!state.battle&&!state.mawSlain?.includes(star.id);
@@ -7483,6 +7489,7 @@ function renderChart() {
     if(marker||event.target.closest('[data-orbital-dismiss]')){
       if(marker){orbitalMenu=null;orbitalFocus=null;}
       const id=marker?.dataset.orbitalContact;
+      if(id==='front'){FleetOps.briefing();return;}
       if(id?.startsWith('clue-')){DiscoveryUI.open(id.slice(5));return;}
       orbitalSignal=id&&id!=='faint'?{system:star.id,id}:null;
       puzzle=id==='faint'?{mode:'faint'}:null;
@@ -7691,6 +7698,7 @@ function renderShip() {
     (panel==='systems'?systems:panel==='cargo'?manifest:fitting)+'</div></div></div>';
   if(practiceFit)$('ship').insertAdjacentHTML('afterbegin','<div class="practice-fit-banner" role="status"><span><strong>Practice ship</strong> for the simulator. Fit anything for free: your real ship is not touched.</span>'+
     '<button type="button" class="primary" data-action="practice-fit-done">Back to the simulator</button></div>');
+  if(!practiceFit)$('ship').insertAdjacentHTML('afterbegin',FleetOps.service());
   wireShipDeck();
   if(state.scoop)shipArt();
 }
@@ -8521,6 +8529,7 @@ function render() {
   if (view !== 'chart'){stopOrbitalAudio();FlightAudio.stopSkim();}
 
   $('sidebar-dock').innerHTML=view==='chart'?'':dockShortcut();
+  $('front-resume').hidden=!state.sortie;
   renderFlightReadouts();
   for (const tab of document.querySelectorAll('[data-view]')) tab.setAttribute('aria-pressed', String(tab.dataset.view === view));
   for (const id of ['chart', 'atlas', 'ship', 'homebase','missions','journal','economy','library','catalogue','arena','profile']) $(id).hidden = id !== view;

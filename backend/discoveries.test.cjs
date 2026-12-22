@@ -4,6 +4,7 @@ const F=require('../game/engine.js'),ports=require('../game/ports.js')(F);
 const D=require('../game/discoveries.js')(F,ports,require('../game/comets.js'));
 function pilot(){
   const s=F.create();F.logistics.init(s);F.modules.sync(s);
+  s.cargo.materials[0]=3;
   s.home={system:s.location,planet:'Test',buildings:{lab:1}};
   s.layout.grid.push({kind:'passenger',tier:0,at:0},{kind:'survey',tier:2,at:32});
   return s;
@@ -39,6 +40,8 @@ for(const ending of ['burn','sell','take release','take contain'])play('convoy',
 assert.equal(play('garden','sample analyse dust publish').discoveries.garden.family,'Veridian');
 for(const ending of ['refuse','accept archive'])play('mirror','trace compare call '+ending);
 for(const ending of ['home transfer','isolate transfer','research transfer','keep'])play('passenger','board fly log air talk '+ending);
+for(const ending of ['light answer','quiet mute'])play('lighthouse','beacon keeper visit '+ending);
+for(const ending of ['feed pulse warn','deny pulse bury'])play('hunger','silence ghost '+ending);
 for(const id of D.whispers)play(id,'listen');
 const s=pilot();
 D.observe({location:'prev'},s,{type:'jump'},{},()=>0);

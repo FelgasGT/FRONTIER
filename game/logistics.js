@@ -393,7 +393,7 @@
       state.hullHP=Math.max(1,Math.min(after,state.hullHP+Math.max(0,after-before)));
       return {message:'Refitted the hull'+(paid&&quote.removed.length?'. Removed sections are stored at the shipyard':'')+'.'};
     }
-    const carriedShipFields=['hull','drive','tank','weapon','cargoTier','fuel','cargo','layout','assembly','hullHP','passengerGroups','ammo','shipName'];
+    const carriedShipFields=['systemFault','hull','drive','tank','weapon','cargoTier','fuel','cargo','layout','assembly','hullHP','passengerGroups','ammo','shipName'];
     function newShip(id,tier,name=hulls[tier].name) {
       const ship={id,name,hull:tier,hullHP:hulls[tier].hull,drive:0,tank:0,weapon:0,cargoTier:0,fuel:42};
       if(hulls[tier].sizeClass===1)return ship;

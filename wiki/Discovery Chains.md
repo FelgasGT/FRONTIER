@@ -13,10 +13,13 @@ New system scans can uncover the convoy, a green ocean layer or a lifeboat. A Mi
 
 In debug mode open **Discovery lab** in the chart sidebar. Pick any of the seven, play through the instruments and use **Back to lab** to restart. Travel, fittings and transfers are simulated on a copy. Nothing is saved.
 
+- [x] The Lighthouse follows a transmission through a pulsar to the keeper’s wreck.
+- [x] The Hunger Between Stars can follow the convoy or begin on a remote scan. Follow the missing light and decide whether to feed it.
+- [x] [[Fleet Operations]] adds shared shortages, relief traffic, faction battles and ship damage.
+
 ## To do
 
-1. **Living galaxy** — pilot a single trade corridor. Use port stocks to trigger shortages, relief traffic and escort jobs. Let deliveries end the shortage. Show the cause and recovery time at both ports.
-2. **Ship consequences** — prototype damage to one fitted subsystem with an emergency bypass, field repair and a station quote. Keep a safe route home.
-3. **Follow-up mysteries** — let convoy choices seed a later encounter. Outline The Lighthouse and The Hunger Between Stars after testing clue clarity and encounter frequency.
+1. Test first-time clue discovery and travel distances with early drives.
+2. Follow up on what the keeper hears and what happens to the returned alloy.
 
 Related guides include [[Flight and Exploration]] and [[Missions and Passengers]].

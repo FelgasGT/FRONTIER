@@ -595,7 +595,7 @@ async function economyOverview(c,state,target){
   const ledger=Ports.produce(state,star,site,inventory??{},now);
   const items=Ports.market(state,star,site,ledger,now,prices);
   const profile=Ports.profile(star,site);
-  return {id:star.id,name,market:true,...profile,port:site.name,standing:Ports.standing(state,site),...Ports.marketBudget(star,site,ledger,now),
+  return {id:star.id,name,market:true,...profile,front:Ports.report(state,star,site,ledger,now,items),port:site.name,standing:Ports.standing(state,site),...Ports.marketBudget(star,site,ledger,now),
    imports:items.filter(g=>g.demand&&g.demandUnits>0).slice(0,4).map(g=>g.name),
    exports:items.filter(g=>g.supply&&g.stock>0).slice(0,4).map(g=>g.name),...(target?{items}:{})};
  });
@@ -703,6 +703,7 @@ async function portCommand(c,p,state,command){
  return result;
 }
 // ---------- Clan bases and system ownership ----------
+const Operations=require('./game/operations.js')(F,Ports);
 const Discoveries=require('./game/discoveries.js')(F,Ports,require('./game/comets.js'));
 const Colony=require('./game/homebase-v2.js')(F);
 const Clan=require('./game/clanbase.js')(F);
@@ -942,7 +943,14 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
  if(path==='/api/commands'&&req.method==='POST'){const data=await body(req);if(!/^[a-f0-9-]{36}$/.test(data.requestId||'')||!Number.isInteger(data.revision)||!data.command||typeof data.command.type!=='string')throw error(400,'Invalid command request');validateTree(data.command);const actor=user;return send(res,200,await transaction(async c=>{const ctx=await Party.route(c,WORLD,actor,data.command,error,lockPlayer),p=ctx.p,user=ctx.user;const prior=await c.query('SELECT command,response FROM commands WHERE player_id=$1 AND request_id=$2',[p.id,data.requestId]);if(prior.rowCount){if(JSON.stringify(prior.rows[0].command)!==JSON.stringify(JSON.parse(JSON.stringify(data.command)))){ // JSONB key ordering is not significant
  const stable=v=>JSON.stringify(Object.fromEntries(Object.entries(v).sort()));if(stable(prior.rows[0].command)!==stable(data.command))throw error(409,'Request ID reused with another command');}
  return prior.rows[0].response;}
- if(p.revision!==data.revision)throw error(409,'Your game changed in another tab/device. Refreshing the server save; try the action again');const s=await hydrate(c,p),before=balances(s);Crew.settle(s,Date.now());let result;if(data.command.type==='economy-base-price'){
+ if(p.revision!==data.revision)throw error(409,'Your game changed in another tab/device. Refreshing the server save; try the action again');const s=await hydrate(c,p),before=balances(s);Crew.settle(s,Date.now());let result;
+ if(s.sortie&&data.command.type!=='front-end')result={error:'Finish the current operation or withdraw first.'};
+ else if(['front-start','front-end','field-repair'].includes(data.command.type)){
+  const here=await system(c,p,s.location);
+  const ledger=await portLedger(c,s.location);
+  result=Operations.act(s,here,ledger,data.command,Date.now());
+  if(!result.error&&result.ledger!==ledger)await writePortLedger(c,s.location,result.ledger);
+ }else if(data.command.type==='economy-base-price'){
   result=await setMarketPrice(c,s,data.command);
  }else if(['base-hull','base-refit'].includes(data.command.type)){
   const refit=data.command.type==='base-refit';
@@ -1013,6 +1021,8 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
    result.message='Mirror-Flare sighting · Investigation added to Missions.';
   }
  }
+ if(data.command.type==='combat-resolve')Operations.damage(next,s.hullHP-next.hullHP);
+ if(next.location!==s.location&&next.systemFault)delete next.systemFault.bypass;
  Discoveries.observe(s,next,data.command,result);
  if(data.command.type==='bookmark-remove')delete next.bookmarkNames?.[data.command.target];Career.award(s,next,data.command,Ports.wallet);Crew.award(s,next);await Party.after(c,WORLD,ctx,s,next,data.command,PartyHelp);validateSave(next);if(data.command.type==='mine')await c.query('INSERT INTO world_salvage(world_id,system_id,mined_at,player_id) VALUES($1,$2,$3,$4) ON CONFLICT(world_id,system_id) DO UPDATE SET mined_at=excluded.mined_at,player_id=excluded.player_id',[WORLD,next.location,Date.now(),p.id]);if(data.command.type==='base-barter'){const ready=next.home?.beaconTrades?.[data.command.target];if(ready)await c.query('INSERT INTO world_market(world_id,offer_id,ready_at) VALUES($1,$2,$3) ON CONFLICT(world_id,offer_id) DO UPDATE SET ready_at=excluded.ready_at',[WORLD,data.command.target,ready]);}await system(c,p,next.location,s.location!==next.location);if(result.scanned)await system(c,p,result.scanned.id);await persist(c,p,next,data.command.type,before);p.started=true;await c.query('UPDATE players SET started=true WHERE id=$1',[p.id]);const response={...await payload(c,p,await hydrate(c,p),user),message:result.message,scanned:result.scanned,...(result.encounter?{encounter:result.encounter}:{}),...(result.eventOutcome?{eventOutcome:result.eventOutcome}:{})};await c.query('INSERT INTO commands(player_id,request_id,command,response) VALUES($1,$2,$3,$4)',[p.id,data.requestId,data.command,response]);return Party.dress(c,WORLD,ctx,response);}));}
  throw error(404,'Not found');

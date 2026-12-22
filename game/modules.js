@@ -399,7 +399,9 @@
       const weaponPower=hardware.reduce((sum,item)=>sum+item.power,0);
       // Pilot career perks apply to the flown ship (the state carries the career; garage ships do not).
       const perk=id=>!!F.career?.has(subject,id);
-      const shieldValue=shield?Math.round((spec(shield).shield+(shape.shield||0))*(perk('shield-tuning')?1.1:1)):0;
+      const fault=subject.systemFault, derate=fault?.bypass ? .9 : .65;
+      const thrust=shape.thrust*(fault?.part==='thrusters'?derate:1);
+      const shieldValue=shield?Math.round((fault?.part==='shield'?derate:1)*(spec(shield).shield+(shape.shield||0))*(perk('shield-tuning')?1.1:1)):0;
       return { activeTags,capabilities:activeTags.filter(t=>tagLabels[t]).map(t=>tagLabels[t]),weaponPower,defenseScore:shieldValue+weaponPower, drive, tank:Math.max(0,...power.map(item=>item.tier)), weapon:weapons.find(tier=>tier!==null)??null,
         supply:supply+(perk('forge-master')?3:0),draw,range:Math.round((F.drives[drive].range+boostRange+Math.max(0,power.length-1)*3+(shape.range||0))*(perk('range-extension')?1.1:1)),
         fuel:power.length?14+power.reduce((sum,item)=>sum+spec(item).capacity-14,0):0,
@@ -409,8 +411,8 @@
         shield:shieldValue,recharge:shield?spec(shield).recharge:0,shieldArc:shield?(spec(shield).arc??360):0,
         survey:array?(spec(array).surveyLevel??array.tier+1):0,
         surveyRange:arrays.reduce((sum,item)=>sum+(spec(item).surveyRange??0),0),
-        cells:shape.cells,hull:shape.hull,hullArmor:armorOf(assemblyOf(subject)),mass,bayMass,cargoMass,thrust:shape.thrust,
-        agility:Math.round(shape.thrust/mass*100)/100,efficiency:shape.efficiency,people:6+passengerBays.reduce((sum,item)=>sum+item.seats,0) };
+        cells:shape.cells,hull:shape.hull,hullArmor:armorOf(assemblyOf(subject)),mass,bayMass,cargoMass,thrust,
+        agility:Math.round(thrust/mass*100)/100,efficiency:shape.efficiency,people:6+passengerBays.reduce((sum,item)=>sum+item.seats,0) };
     }
     const stats=calculateShipStats;
     // Kinetic slugs and missiles are carried between fights and restocked at homebase or a port. A type the ship has

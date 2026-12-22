@@ -8,12 +8,12 @@
 <title>FRONTIER | Flight console</title>
 <link rel="icon" href="icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css?v=212">
+<link rel="stylesheet" href="style.css?v=213">
 <link rel="stylesheet" href="docking.css?v=2">
 <link rel="stylesheet" href="cockpit-layouts.css?v=32">
-<script src="engine.js?v=92" defer></script>
-<script src="logistics.js?v=39" defer></script>
-<script src="modules.js?v=31" defer></script>
+<script src="engine.js?v=93" defer></script>
+<script src="logistics.js?v=40" defer></script>
+<script src="modules.js?v=32" defer></script>
 <script src="contracts.js?v=10" defer></script>
 <script src="planner.js?v=6" defer></script>
 <script src="world-store.js?v=2" defer></script>
@@ -32,7 +32,7 @@
 <script src="catalogue.js?v=17" defer></script>
 <script src="combat.js?v=73" defer></script>
 <script src="oddities.js?v=12" defer></script>
-<script src="ports.js?v=15" defer></script>
+<script src="ports.js?v=16" defer></script>
 <script src="social.js?v=4" defer></script>
 <script src="party.js?v=2" defer></script>
 <script src="career.js?v=6" defer></script>
@@ -42,11 +42,14 @@
 <script src="patrols.js?v=4" defer></script>
 <script src="practice.js?v=4" defer></script>
 <script src="port-comms.js?v=4" defer></script>
-<script src="discoveries.js?v=1" defer></script>
-<script src="discovery-ui.js?v=1" defer></script>
-<script src="app.js?v=386" defer></script>
+<script src="discoveries.js?v=2" defer></script>
+<script src="discovery-ui.js?v=2" defer></script>
+<script src="operations.js?v=1" defer></script>
+<script src="fleet-ops.js?v=1" defer></script>
+<script src="app.js?v=387" defer></script>
 </head>
 <body>
+<button type="button" id="front-resume" data-resume hidden>Resume sortie / withdraw</button>
 <header class="top" id="flight-header">
   <div class="brand"><span class="brand-mark" aria-hidden="true">✦</span><div><strong>FRONTIER</strong><small>Flight console</small></div></div>
   <div class="telemetry" id="telemetry"></div>
@@ -89,6 +92,7 @@
     <div class="system-column">
       <aside class="panel inspect" id="inspect" aria-label="Selected system"></aside>
       <div class="system-debug-controls"><button type="button" id="orbital-debug-mode" data-action="debug-mode" aria-pressed="false">Debug mode OFF</button><div id="orbital-debug-target"></div>
+      <button hidden type="button" id="battle-lab">Fleet simulator</button>
       <button hidden type="button" id="discovery-lab">Discovery lab</button>
       <form id="debug-name-jump" class="debug-coordinate-jump" hidden>
         <label>System name <input name="systemName" type="text" required maxlength="100" style="width: 14rem"></label>

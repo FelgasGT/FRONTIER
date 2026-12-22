@@ -30,6 +30,7 @@
       result.push({...primary,id:star.id+'/orbital-annex',name:anchor.name+(subtype==='fuel_depot'?' Waystation':' Orbital Foundry'),
         subtype,orbit:anchor.name,services:['market','refuel','repair','passenger_dropoff','missions']});
     }
+    const metropolis=result.some(site=>site.subtype==='core_world'&&site.category==='populated_world')&&roll(star,'metropolis')<.30;
     const owner=colony?.ownerFaction??primary?.ownerFaction??existing[0]?.ownerFaction;
     const systemFocus=colony?.subtype==='agri_world'?'Farming':primary?.subtype==='orbital_foundry'?'Mining':Object.keys(focuses)[Math.floor(roll(star,'focus')*Object.keys(focuses).length)];
     // Upgrade existing planetary colonies without changing their IDs, services or site order.
@@ -37,7 +38,7 @@
       const largeSettlement=site.subtype==='core_world'&&site.category==='populated_world'&&
         star.planets.some(body=>body.name===site.body)&&roll(star,'metropolis')<.30;
       return {...site,systemOwner:owner,systemFocus,system:star.id,
-        ...(largeSettlement?{largeSettlement:true,population:1000000001+Math.floor(roll(star,'residents')*7000000000)}:{})};
+        largeSettlement,...(metropolis?{population:1000000001+Math.floor(roll(star,'residents')*7000000000)}:{})};
     });
   }
   function profile(star,site){
@@ -45,7 +46,8 @@
     const options=Object.keys(focuses);
     const specialty=options[Math.floor(roll(star,'focus')*options.length)];
     const chosen=site.systemFocus??focus??specialty;
-    return {focus:chosen,population:site.population??Math.round(10**((region(star)==='Main Bubble'?4:2)+roll(star,'population')*3)),
+    const base={Heartland:6,'Trade belt':5,Borderlands:3,Outpost:2}[district(star)];
+    return {focus:chosen,population:site.population??Math.round(10**(base+roll(star,'population')*2.7)),
       owner:site.systemOwner??site.ownerFaction};
   }
   // A patrol that has the ship targeted closes its faction's ports in that system for ten minutes.
@@ -111,10 +113,11 @@
     const hull=F.modules.stats(state).hull;
     const missing=Math.max(0,topUp?F.capacity(state)-state.fuel:hull-(state.hullHP??hull));
     const repairRate=Math.max(.65,Math.min(1.25,1-reputation/250));
-    const cost=missing<=0?0:topUp?fuelCharge(missing):Math.max(1,Math.ceil(missing*repairRate/3));
+    const fault=!topUp&&state.systemFault;
+    const cost=(fault?30:0)+(missing<=0?0:topUp?fuelCharge(missing):Math.max(1,Math.ceil(missing*repairRate/3)));
     const error=reputation<=-25?'This port refuses your transponder.':
       state.scoop?'Finish fuel collection before using port services.':
-      !missing?(topUp?'Fuel tank is full.':'Hull is intact.'):
+      !missing&&!fault?(topUp?'Fuel tank is full.':'Hull is intact.'):
       wallet(state)<cost?'Requires '+cost+' Mr.':'';
     return {cost,error};
   }
@@ -138,20 +141,55 @@
     const {balance,limit}=marketBudget(star,site,ledger,now);
     return {...ledger,_budget:{balance:Math.max(0,Math.min(limit,balance+amount)),at:now}};
   }
+  const frontCycle=12*3600000;
+  function district(star){
+    const home=F.mainBubble;
+    const radius=F.distance(F.worldPoint(star),home);
+    return region(star)!=='Main Bubble'?'Outpost':radius<120?'Heartland':radius<360?'Trade belt':'Borderlands';
+  }
+  function situation(star,site,now){
+    const zone=district(star),epoch=Math.floor(now/frontCycle);
+    const power=site.systemOwner??site.ownerFaction;
+    const edge=zone==='Borderlands', core=zone==='Heartland';
+    const pos=F.worldPoint(star);
+    const sector=Math.floor(pos.x/112)+'/'+Math.floor(pos.y/112);
+    const conflict=!core&&['vane_krupp','freehold'].includes(power)&&
+      F.random('front/'+sector+'/'+epoch)<(edge?.21:zone==='Trade belt'?.075:.03);
+    const sides=conflict?['vane_krupp','freehold']:[];
+    const needs=focuses[profile(star,site).focus][1].filter(n=>n<25&&n>=15);
+    const shock=conflict||roll(star,'short/'+epoch)<(core?.08:.18);
+    const cargo=shock?String(needs[Math.floor(roll(star,'need/'+epoch)*needs.length)]??19):null;
+    return {zone,epoch,sides,cargo,until:(epoch+1)*frontCycle};
+  }
+  function report(state,star,site,ledger,now,items=market(state,star,site,ledger,now)){
+    const info=situation(star,site,now);
+    const scores=ledger?._front?.epoch===info.epoch?ledger._front.scores:[0,0];
+    const winner=scores.findIndex(n=>n>=3);
+    const shortage=items.filter(g=>g.target>0&&g.stock<Math.ceil(g.target*.6))
+      .sort((a,b)=>a.stock/a.target-b.stock/b.target)[0];
+    const relief=shortage?{name:shortage.name,id:shortage.id,units:Math.ceil(shortage.target*.6)-shortage.stock,
+      stock:shortage.stock,target:shortage.target,price:shortage.sell}:null;
+    return {...info,scores,winner,relief};
+  }
   function market(state,star,site,ledger,now,overrides=state.marketPrices){
     const {focus,population}=profile(star,site);
     const budget=marketBudget(star,site,ledger,now).balance;
     const [exports,imports]=focuses[focus];
+    const event=situation(star,site,now);
     return priceBook(overrides).map(g=>{
       const supply=exports.includes(+g.id),demand=imports.includes(+g.id);
       const size=.7+.15*Math.log10(Math.max(100,population)/100);
       const target=g.rare?(supply?3:0):Math.round((supply?38:demand?8:17)*size*(.84+.32*roll(star,'stock-'+g.id)));
       const entry=ledger?.[g.id];
       const elapsed=Math.max(0,Math.floor((now-(entry?.at??now))/3600000));
-      const delta=entry?Math.min(elapsed,Math.abs(target-entry.stock))*Math.sign(target-entry.stock):0;
-      const stock=entry?entry.stock+delta:target;
+      const shock=event.cargo===g.id;
+      const start=event.epoch*frontCycle;
+      const starting=shock&&(!entry||entry.at<start)?Math.floor(target*.12):entry?.stock??target;
+      const hours=shock&&(!entry||entry.at<start)?Math.floor((now-start)/3600000):elapsed;
+      const stock=starting+Math.min(hours,Math.abs(target-starting))*Math.sign(target-starting);
+      const scarcity=stock<target*.6?Math.min(.55,(target*.6-stock)/Math.max(1,target)):0;
       const pressure=(target-stock)/Math.max(8,target);
-      const price=Math.max(2,g.base*(1+(demand?.34:supply?-.21:0)+pressure*.28+(roll(star,'price-'+g.id)-.5)*.16));
+      const price=Math.max(2,g.base*(1+(demand?.34:supply?-.21:0)+scarcity+pressure*.28+(roll(star,'price-'+g.id)-.5)*.16));
       const discount=Math.max(-.1,Math.min(.1,standing(state,site)/1000));
       const haggle=F.career?.has(state,'haggler')?.03:0;
       const buy=Math.ceil(price*(1.12-discount-haggle)),sell=Math.max(1,Math.floor(price*(.88+discount+haggle)));
@@ -287,7 +325,7 @@
       next.credits=wallet(next)-quote.cost;
       if(service==='refuel'){next.fuel=F.capacity(next);next.fuelled=true;}
       else if(service==='rearm')next.ammo={...(next.ammo??{}),...F.modules.magazines(next)};
-      else next.hullHP=F.modules.stats(next).hull;
+      else {next.hullHP=F.modules.stats(next).hull;delete next.systemFault;}
       message=(service==='refuel'?'Fuel tank filled':service==='rearm'?'Magazines restocked':'Hull restored')+' for '+quote.cost+' Mr.';
     }else if(command.type==='port-survey-sale'){
       if(next.portDock!==site.id||!site.services.includes('market'))return failure('Dock at a market to sell survey data.');
@@ -380,5 +418,5 @@
     next.log=[{text:message,kind:'trade'},...(next.log??[])].slice(0,60);
     return {state:next,message,ledger};
   }
-  return {TRADE_MAX,oreOffers,oreHeld,goods,sites,profile,standing,wanted,wallet,priceBook,fuelCharge,refitLabor,serviceQuote,shipyardFees,surveySale,mergeTradeMaterials,changeGoods,freightLimit,freightUsed,marketBudget,changeBudget,market,produce,offers,act};
+  return {situation,report,district,TRADE_MAX,oreOffers,oreHeld,goods,sites,profile,standing,wanted,wallet,priceBook,fuelCharge,refitLabor,serviceQuote,shipyardFees,surveySale,mergeTradeMaterials,changeGoods,freightLimit,freightUsed,marketBudget,changeBudget,market,produce,offers,act};
 });

@@ -4,6 +4,7 @@
   else globalThis.Discoveries=factory(Frontier,FrontierPorts,FrontierComet);
 })(function(F,ports,comet){
   const names={convoy:'The Silent Convoy',garden:'The First Garden',mirror:'Through the Mirror',passenger:'The Passenger',
+    lighthouse:'The Lighthouse',hunger:'The Hunger Between Stars',
     knock:'Three knocks',wake:'Trailing jump signature',flight:'Fleeing contact'};
   const whispers=['knock','wake','flight'];
   const neutron=r=>['Neutron star','Pulsar'].includes(r.type);
@@ -41,7 +42,13 @@
       }else if(!entry(s,'convoy')&&F.random(s.seed+'/convoy/'+star.id)<(star.planets.some(p=>p.type==='Debris field') ? .14 : .042))id='convoy';
       else if(!entry(s,'passenger')&&F.random(s.seed+'/lifeboat/'+star.id)<.04)id='passenger';
     }
+    if(result.scanned&&!id){
+      const remote=F.regionName(F.worldPoint(result.scanned))!=='Main Bubble';
+      if(!entry(s,'lighthouse')&&(neutron(result.scanned)||remote&&F.random(s.seed+'/lamp/'+s.location)<.04))id='lighthouse';
+      else if(!entry(s,'hunger')&&remote&&F.random(s.seed+'/void/'+s.location)<.045)id='hunger';
+    }
     if(jumped){
+      if(!entry(s,'hunger')&&entry(s,'convoy')?.done)id='hunger';
       const passenger=entry(s,'passenger');
       if(passenger?.step===1&&!passenger.done&&s.cargo?.rescued){
         passenger.jumps++;
@@ -51,7 +58,7 @@
           notify(s,'The Passenger · Life support discrepancy. Check the manifest.');
         }
       }
-      if(!result.encounter&&roll()<.035){
+      if(!id&&!result.encounter&&roll()<.035){
         const available=whispers.filter(k=>!entry(s,k));
         id=available[Math.floor(roll()*available.length)];
       }
@@ -65,6 +72,20 @@
     const here=s.location;
     const at=(target,text,choices,game='',extra={})=>({target,text,choices,game,...extra});
     const step=q.step;
+    if(id==='lighthouse')return [
+      at(q.origin,'A navigation beacon blinks in the empty sky. Its identifier belongs to a station that has never been built. Isolate the transmission.',{beacon:'Decode repeating pulse'},'tune'),
+      at(q.target,'A second beacon blinks between the pulses of a neutron star. Its keeper reads your jump log backwards, then adds a destination.',{keeper:'Record the next coordinates'},'tune'),
+      at(q.source,'Find the keeper’s ship. The windows are lit. Your own face watches from the bridge.',{visit:'Read the black box'},'wreck'),
+      at(q.origin,'The black box contains your approach, twelve years from now. The beacon is asking you to take over.',{light:'Relight the beacon · 380 Mr',quiet:'Erase your route · 220 Mr'}),
+      at(q.origin,q.lit?'The first distress call is your own. Choose who receives it.':'Your first distress call arrives. It is the recording you just erased. Choose who receives it.',{answer:'Send it back',mute:'Let the call end'})
+    ][step];
+    if(id==='hunger')return [
+      at(q.origin,'A dark strip is moving across the star field. The missing stars pulse at the frequency of a human heartbeat.',{silence:'Map the missing light'},'tune'),
+      at(q.target,'Three ships entered the gap. Seven came out. Match the damaged transponder.',{ghost:'Inspect the returning fleet'},'fleet'),
+      at(q.target,'Inside the empty hold a voice counts every planet you have visited. It stops one short.',{feed:'Offer 2 t of alloy',deny:'Refuse the signal'}),
+      at(q.source,q.fed?'The alloy returns as a perfect model of your ship. Something is moving inside.':'The ship has started counting on its own. Find the empty patch in the carrier.',{pulse:'Find the last system'},'tune'),
+      at(q.origin,'All the missing stars have come back. In every spectrum there is the same open mouth.',{warn:'Broadcast a warning · 410 Mr',bury:'Seal the record · 240 Mr'})
+    ][step];
     if(id==='convoy')return [
       at(q.origin,'A freight tug drifts with every airlock open. Fly to its recorder and hold position. Requires a Prospector and 1 t free.',{record:'Recover flight recorder'},'wreck'),
       at(q.target,'Seven hulls. All seven captains signed the same log in the same handwriting. Approach the highlighted hold with your Prospector.',{inspect:'Read cargo seals'},'fleet'),
@@ -129,6 +150,24 @@
     let note='',pay=0;
     const end=(text,mr=0)=>{q.done=true;note=text;pay=mr;};
     switch(action){
+      case 'beacon':q.target=nearby(s,q.origin,'mirror');note='A second carrier rises in the gap.';break;
+      case 'keeper':q.source=nearby(s,q.target,'source');note='The keeper gave a course to a drifting ship.';break;
+      case 'visit':note='Recovered a recording dated twelve years ahead.';break;
+      case 'light':case 'quiet':q.lit=action==='light';note=q.lit?'The beacon locks onto your heart rate.':'The beacon goes dark.';break;
+      case 'answer':case 'mute':end(action==='answer'?'A younger voice thanks you. It knows your name.':'The call ends. One light remains on the horizon.',q.lit?380:220);break;
+      case 'silence':q.target=nearby(s,q.origin,'fleet');note='Three outgoing wakes. Seven returning.';break;
+      case 'ghost':note='Every ship is empty. The pressure gauges read full.';break;
+      case 'feed':case 'deny':
+        q.fed=action==='feed';
+        if(q.fed&&!simulation){
+          if(hold.materials[0]<2)return fail('Carry 2 alloy to offer it.');
+          hold.materials[0]-=2;
+        }
+        q.source=nearby(s,q.target,'source');
+        note=q.fed?'The alloy vanishes. There is a sound like swallowing.':'The counting begins again.';break;
+      case 'pulse':note='The last coordinate is where you began.';break;
+      case 'warn':end('Every receiver reports one extra listener.',410);break;
+      case 'bury':end('The archive now weighs two tonnes more than it should.',240);break;
       case 'record':q.target=nearby(s,q.origin,'fleet');note='Recorder recovered. Seven freighter transponders share a final position.';break;
       case 'inspect':note='All seven recorders contain the sound of one beating heart.';break;
       case 'burn':end('Seven thermal signatures gone. An eighth retreats into the dark.');break;
