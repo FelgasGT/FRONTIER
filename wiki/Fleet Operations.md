@@ -10,7 +10,7 @@ Every 12 hours, neighbouring systems in 112 ly sectors roll for conflict. The He
 
 ## Flying
 
-Launch, finish scanning, then open the operation from ORBIT or the local population row. Fleet operations use the same controls, fitted weapons, ammunition, shields and jump drive as normal combat. Each pilot flies a separate engagement. Two scouts meet first. Watch for bright jump signatures as frigates, carriers and capital ships arrive. Reinforcements engage the nearest opposing ships.
+Launch, finish scanning, then open the operation from ORBIT or the local population row. Fleet operations use the same controls, fitted weapons, ammunition, shields and jump drive as normal combat. Each pilot flies a separate engagement. Vane-Krupp approaches from the west and Freehold Compact from the east. You deploy 800 m behind your scout facing the opposing line. Pilots fighting both enter from the south. The battlefield has a 5.2 km soft boundary radius. Reinforcements arrive from their faction’s side even if you cross the front. Watch for bright jump signatures as frigates, carriers and capital ships arrive. Reinforcements engage the nearest opposing ships.
 
 The Silent Convoy uses the same flight controls. Fit a Prospector, fly into the amber ring and stay there for five seconds to scan the wreck while raiders jump in. A withdrawal leaves the objective open. Try both encounters from the debug labs without spending ammunition or saving damage.
 

@@ -1412,7 +1412,14 @@ const ShipCombat = (() => {
       operationShip(1,'scout',0,-740);
     }else{
       m.title=team===2?'Destroy both carriers':'Protect '+m.names[team]+' · destroy the opposing carrier';
-      for(const side of [0,1])operationShip(side,'scout',side?520:-520,-210);
+      // West and east are fixed deployment lanes. A rogue enters from the south.
+      m.battleRadius=5200;
+      const flank=team===0?-1:team===1?1:0;
+      Object.assign(g.player,{x:flank*1650,y:flank?0:1450,a:flank<0?0:flank>0?Math.PI:-Math.PI/2});
+      for(const side of [0,1]){
+        const scout=operationShip(side,'scout',side?850:-850,0);
+        scout.a=side?Math.PI:0;
+      }
     }
     g.enemy=focus();
   }
@@ -1462,7 +1469,7 @@ const ShipCombat = (() => {
     if(c.role==='carrier'){c.input.strafe=0;c.input.thrust*=.18;}
   }
   function operationStep(dt){
-    const m=g.operation,p=g.player;
+    const m=g.operation;
     if(g.ended)return;
     for(const a of m.arrivals){
       if(g.t<a.at)continue;
@@ -1482,11 +1489,19 @@ const ShipCombat = (() => {
       const war=!m.escort&&!m.salvage;
       const role=war&&wave===1?'carrier':war&&wave%4===2?'capital':wave%3===0&&war?'frigate':'scout';
       if(role!=='carrier'&&[...g.allies,...g.hostiles].filter(c=>c.team===team&&live(c)).length>=6)continue;
-      const anchor=m.escort?m.freighters.find(live):m.salvage?m.beacon:p;
+      // Centre reinforcements on the engagement, never on a pilot flanking the enemy.
+      const anchor=m.escort?m.freighters.find(live):m.salvage?m.beacon:{x:0,y:0};
       if(!anchor)continue;
       const a=war?(team?0:Math.PI)+rand(-.5,.5):m.salvage?(wave?0:Math.PI)+rand(-.3,.3):rand(-2.8,-.35);
-      const d=role==='carrier'?990:rand(570,760);
-      const x=anchor.x+Math.cos(a)*d,y=anchor.y+Math.sin(a)*d;
+      const d=role==='carrier'?2150:war?rand(950,1250):rand(570,760);
+      const x=anchor.x+Math.cos(a)*d;
+      let y=anchor.y+Math.sin(a)*d;
+      if(war){
+        // Keep the emerging hull clear of ships already in its lane.
+        const clearance=role==='carrier'?420:role==='capital'?215:130;
+        const direction=y<0?-1:1;
+        while(Math.abs(y)<3000 && m.ships.some(c=>live(c)&&Math.hypot(c.x-x,c.y-y)<clearance+c.L*.6))y+=direction*250;
+      }
       m.arrivals.push({team,role,x,y,a,at:g.t+1.4+team*.35});
     }
   }
@@ -2748,7 +2763,7 @@ const ShipCombat = (() => {
     c.x += c.vx * dt; c.y += c.vy * dt;
     if (landing) return;
     // Soft walls keep the fight together.
-    const d = Math.hypot(c.x, c.y), limit = 2600;
+    const d = Math.hypot(c.x, c.y), limit = g?.operation?.battleRadius ?? 2600;
     if (d > limit && !g.mining && !c.fleeing) { c.vx -= c.x / d * 160 * dt; c.vy -= c.y / d * 160 * dt; }
     if (boost) exhaust(c, true);
     else if (thrust > 0 && Math.random() < .5) exhaust(c);
