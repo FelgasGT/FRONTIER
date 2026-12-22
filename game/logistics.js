@@ -58,7 +58,6 @@
       drone: { lane: 'factory', name: 'Patrol drone', cost: [10,6,0], time: 150000, item: 'drone', clan: true },
     };
     const items = { tools: 'Tool kits', parts: 'Ship components', modules: 'Module chassis', tradeDepot: 'Packed trade depots',parcel:'Sealed parcels',drone:'Patrol drones' };
-    const itemSpace = { tools: 1, parts: 1, modules: 1, tradeDepot: 4,parcel:1,drone:1 };
     const beaconRanges = [0,18,45,85];
     const beaconCosts = [[45,24,0],[78,42,6],[122,70,14]];
     const beaconOffers = [
@@ -95,17 +94,35 @@
     const remote = new Set(['base-build','base-place','base-produce','base-hull','base-store']);
     const fittingError = state => dockError(state) || (level(state,'factory') ? '' : 'Build the homebase factory first.');
     const spaces = (state, ship=state) => F.modules.stats(ship).slots;
-    const used = (state, hold = state.cargo) =>
-      Object.keys(items).reduce((sum, id) => sum + (hold?.items?.[id] || 0) * itemSpace[id], 0);
-    const hasCargo = (state, hold = state.cargo) => used(state, hold) > 0 || !!hold?.materials.some(Boolean);
-    const occupied = state => used(state)+F.modules.stats(state).ammo;
+    // Saved holds keep their original keys. Merge old trade goods 0–2 with their construction stocks.
+    const stackSize=32;
+    function counts(hold){
+      const bag={};
+      const add=(id,n)=>{if(n>0)bag[id]=(bag[id]||0)+n;};
+      hold?.materials?.forEach((n,i)=>add('g'+i,n));
+      for(const [kind,prefix] of [['goods','g'],['items','i'],['evidence','e']]){
+        for(const [id,n] of Object.entries(hold?.[kind]||{}))add(prefix+id,n);
+      }
+      return bag;
+    }
+    const cells=bag=>Object.values(bag).reduce((n,v)=>n+Math.ceil(v/stackSize),0);
+    const used=(state,hold=state.cargo)=>cells(counts(hold));
+    const occupied=used;
+    const unloadable=state=>state.cargo?.materials?.some(Boolean)||Object.entries(state.cargo?.items||{}).some(([id,n])=>id!=='parcel'&&n>0);
+    const hasCargo=(state,hold=state.cargo)=>used(state,hold)>0||!!hold?.rescued;
+    function roomFor(state,id){
+      const bag=counts(state.cargo),free=spaces(state)-cells(bag);
+      if(free<0)return 0;
+      const n=bag[id]||0;
+      return free*stackSize+Math.ceil(n/stackSize)*stackSize-n;
+    }
     // Homebase restock: one alloy per six kinetic slugs, two per missile.
     const rearmCost = state => { const need=F.modules.rearmNeed(state); return Math.ceil((need.Kinetic??0)/6)+(need.Missile??0)*2; };
-    const holdLimits = (state, ship=state) => F.modules.stats(ship).limits;
-    function cargoError(state, amounts) {
-      const current = state.cargo?.materials || [0,0,0];
-      const full = holdLimits(state).findIndex((limit, index) => amounts[index] > 0 && current[index] + amounts[index] > limit);
-      return full < 0 ? '' : F.resources[full] + ' hold cannot fit this load. Unload at homebase or fit a larger cargo rack.';
+    function cargoError(state,amounts){
+      const bag=counts(state.cargo);
+      if(!amounts.some(n=>n>0))return '';
+      amounts.forEach((n,i)=>{if(n>0)bag['g'+i]=(bag['g'+i]||0)+n;});
+      return cells(bag)>spaces(state)?'Not enough inventory slots. Unload cargo or fit a larger bay.':'';
     }
     function addCargo(state, amounts) {
       state.cargo.materials = state.cargo.materials.map((amount,i) => amount + amounts[i]);
@@ -283,7 +300,7 @@
       if(ship.passengerGroups?.length)return 'Drop off the passengers before assigning this ship.';
       const fit=F.modules.calculateShipStats(ship);
       if(fit.range<route.leg)return 'Fit a drive that covers the longest route leg.';
-      if(fit.slots<=fit.ammo)return 'Free an item slot for trade freight.';
+      if(fit.routeSlots<=fit.ammo)return 'Free an item slot for trade freight.';
       return '';
     }
     function fleet(state) {
@@ -305,8 +322,8 @@
         if (routeEligibility(state,route,ship)) return sum;
         const layout = F.modules.hullSpec(ship);
         const fit=F.modules.stats(ship);
-        if(fit.slots<=fit.ammo)return sum;
-        return sum + (0.19 + (fit.slots-fit.ammo) * .07) * layout.efficiency * (1 + fit.drive * .21) *
+        if(fit.routeSlots<=fit.ammo)return sum;
+        return sum + (0.19 + (fit.routeSlots-fit.ammo) * .07) * layout.efficiency * (1 + fit.drive * .21) *
           (1 + fit.tank * .07 + state.home.buildings.dock * .03) / (1 + route.ly / 38);
       },0);
       const alloy = route.mix === 'alloy' ? .82 : route.mix === 'crystal' ? .24 : route.world === 'Ice world' || route.world === 'Ocean world' ? .42 : .62;
@@ -570,7 +587,7 @@
           return done('Restocked ammunition for '+cost+' alloy.');
         }
         case 'base-unload':
-          if (!hasCargo(state)) return fail('Cargo hold is empty.');
+          if (!unloadable(state)) return fail('No construction supplies or equipment to unload.');
           home.delivered=(home.delivered||0)+count(state.cargo.materials);
           state.resources = state.resources.map((amount,i) => amount + state.cargo.materials[i]);
           for (const id of Object.keys(items).filter(id=>id!=='parcel')) home.stock[id] = (home.stock[id] || 0) + (state.cargo.items[id] || 0);
@@ -579,7 +596,7 @@
           return done('Unloaded ship cargo into homebase storage.');
         case 'base-load':
           if (!Object.hasOwn(items,target) || !availableItem(state,target)) return fail('That item is unavailable.');
-          if (occupied(state)+itemSpace[target] > spaces(state)) return fail('Insufficient free cargo spaces.');
+          if (!roomFor(state,'i'+target)) return fail('Insufficient free cargo spaces.');
           spendItem(state,target);
           state.cargo.items[target] = (state.cargo.items[target] || 0)+1;
           return done('Loaded ' + items[target].toLowerCase() + ' aboard.');
@@ -665,8 +682,8 @@
         default: return fail('Unknown homebase command.');
       }
     }
-    return { buildings,hulls,recipes,items,itemSpace,rearmCost,init,advance,handle,docked,dockError,remoteError,remote,fittingError,
-      spaces,used,occupied,hasCargo,holdLimits,cargoError,addCargo,level,grid,buildCost,buildingQuote,constructionTime,jobDuration,productionQuote,hullQuote,fleet,routeEligibility,rates,
+    return { buildings,hulls,recipes,items,rearmCost,init,advance,handle,docked,dockError,remoteError,remote,fittingError,
+      spaces,used,occupied,hasCargo,unloadable,stackSize,counts,cells,roomFor,cargoError,addCargo,level,grid,buildCost,buildingQuote,constructionTime,jobDuration,productionQuote,hullQuote,fleet,routeEligibility,rates,
       beaconOffers,beaconRange,barterQuote,factorySlots,factoryCapacity,factoryUsed,availableItem,spendItem,
       plot,plotOf,footprints,synergies,linkBonus,maxLinks,colonyKit,rocks,layout,canPlace,links,linkFactor };
   }

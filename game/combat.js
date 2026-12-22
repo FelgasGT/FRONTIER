@@ -3307,8 +3307,9 @@ const ShipCombat = (() => {
       gaps: Array.from({ length: 1 + Math.floor(shape() * 3) }, () => ({ at: (shape() * 1.6 - .8), w: 90 + shape() * 260 })) };
     // The ship drops in on the band's centreline, so it starts among the rock.
     m.cells = new Map(); m.cellAt = ''; m.unloadT = 0;
-    const Ports = globalThis.FrontierPorts, st = g.options.state;
-    m.hold = { room: Ports ? Math.max(0, Ports.freightLimit(st) - Ports.freightUsed(st)) : 60, used: 0, units: 0 };
+    const st = g.options.state;
+    const bag=Frontier.logistics.counts(st.cargo);
+    m.hold={bag,room:Frontier.logistics.spaces(st),used:Frontier.logistics.cells(bag),units:0};
     // Pirates come for miners who make themselves seen. The console passes how pirate-ridden this system is;
     // 'always' is the simulator's sure thing and ignores visibility.
     m.vis = 0; m.raiders = 0;
@@ -3806,8 +3807,10 @@ const ShipCombat = (() => {
     const p = g.player;
     if (!holdTakes(mineral)) return;
     g.haul[mineral] = (g.haul[mineral] || 0) + 1;
-    g.mining.hold.used += mineralVolume(mineral); g.mining.hold.units++;
-    if (!holdTakes(mineral) && !g.mining.hold.told) { g.mining.hold.told = true; say('Freight hold full. Jump out to unload.'); }
+    const h=g.mining.hold,id=mineralKey(mineral);
+    h.bag[id]=(h.bag[id]||0)+1;
+    h.used=Frontier.logistics.cells(h.bag);h.units++;
+    if (!holdTakes(mineral) && !g.mining.hold.told) { g.mining.hold.told = true; say('No stack space for this ore.'); }
     float(p.x, p.y - p.L * .45, 1, color || MINERAL_TINT[mineral] || '#ffd27a');
     if (bonus) return;
     // An explorer aboard spots the richer seams: now and then a second unit comes with the first.
@@ -4298,10 +4301,12 @@ const ShipCombat = (() => {
   }
 
   const RUN_CAP = 6000;
-  const mineralVolume = mineral => globalThis.FrontierPorts?.goods.find(item => item.name === mineral)?.volume || 1;
-  function holdTakes(mineral) {
-    const h = g.mining?.hold;
-    return !h || h.units < RUN_CAP && h.used + mineralVolume(mineral) <= h.room;
+  const mineralKey=name=>'g'+(globalThis.FrontierPorts?.goods.find(item=>item.name===name)?.id??name);
+  function holdTakes(mineral){
+    const h=g.mining?.hold;
+    if(!h)return true;
+    const partial=(h.bag[mineralKey(mineral)]||0)%Frontier.logistics.stackSize;
+    return h.units<RUN_CAP&&(h.used<h.room||h.used===h.room&&partial>0);
   }
   // ---------- Mineral icons ----------
   // A small glyph per mineral, shaped by its ring material and coloured like the ore: a six-sided crystal for ice,
@@ -7212,7 +7217,7 @@ const ShipCombat = (() => {
     ctx.fillStyle = hudInk('c0'); ctx.fillRect(hx - 8, hy0 - 18, hw + 16, 57 + 16 * Math.max(1, rows.length));
     const room = Math.max(1, Math.min(hold.room, RUN_CAP)), fill = hold.room ? clamp(Math.max(hold.used / hold.room, hold.units / RUN_CAP), 0, 1) : 1;
     ctx.textAlign = 'left'; ctx.fillStyle = hudTone('heading'); ctx.fillText('Ore hold', hx, hy0);
-    ctx.textAlign = 'right'; ctx.fillStyle = fill >= 1 ? '#ff8a7a' : hudTone('ink'); ctx.fillText(fill >= 1 ? 'Full' : Math.round(fill * 100) + '% · ' + hold.used + '/' + room, hx + hw, hy0); ctx.textAlign = 'left';
+    ctx.textAlign = 'right'; ctx.fillStyle = fill >= 1 ? '#ff8a7a' : hudTone('ink'); ctx.fillText(hold.used+' / '+room+' slots', hx + hw, hy0); ctx.textAlign = 'left';
     ctx.fillStyle = '#ffffff1f'; ctx.fillRect(hx, hy0 + 6, hw, 6);
     ctx.fillStyle = fill >= 1 ? '#ff6a5a' : fill > .8 ? '#ffb257' : '#7fd88f'; ctx.fillRect(hx, hy0 + 6, hw * fill, 6);
     const hy = hy0 + 14;

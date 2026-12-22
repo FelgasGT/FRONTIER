@@ -748,7 +748,7 @@
       case 'clan-base-unload': {
         const reason = need('donate') || needLanded();
         if (reason) return fail(reason);
-        if (!L.hasCargo(next)) return fail('Cargo hold is empty.');
+        if (!L.unloadable(next)) return fail('No construction supplies or equipment to unload.');
         const share = pilotPerk(next, 'clan-engineer') ? 1.2 : 1;
         const gained = next.cargo.materials.map(n => Math.floor(n * share));
         yardBase.resources = yardBase.resources.map((n, i) => n + gained[i]);
@@ -761,7 +761,7 @@
         }
         recordContribution(yardBase, m.pilot, gained, partsAdded);
         const parcel = next.cargo.items.parcel;
-        next.cargo = { materials: [0, 0, 0], items: parcel ? { parcel } : {}, ...(next.cargo.goods ? { goods: next.cargo.goods } : {}) };
+        next.cargo = { ...next.cargo, materials: [0, 0, 0], items: parcel ? { parcel } : {} };
         record('unload');
         return done('Unloaded your cargo into the clan treasury.');
       }
@@ -786,7 +786,7 @@
         const id = command.target;
         const stand = proxy(next, yardBase, true);
         if (!Object.hasOwn(L.items, id) || id === 'parcel' || !L.availableItem(stand, id)) return fail('That item is not in clan stores.');
-        if (L.occupied(next) + L.itemSpace[id] > L.spaces(next)) return fail('Insufficient free cargo spaces.');
+        if (!L.roomFor(next,'i'+id)) return fail('Insufficient free cargo spaces.');
         L.spendItem(stand, id);
         next.cargo.items[id] = (next.cargo.items[id] || 0) + 1;
         record('load');

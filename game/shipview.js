@@ -160,7 +160,7 @@ function deckRefitPanel() {
     options.map((id,index)=>{
       const {mass,hull,thrust,slots}=parts[id];
       const title=parts[id].name;
-      const stats=mass+' t · '+(engine?thrust+' thrust':hull+' hull'+(slots?' · +'+slots+' item slot':''));
+      const stats=mass+' t · '+(engine?thrust+' thrust':hull+' hull'+(slots?' · +'+(slots*10)+' inventory slots':''));
       const quote=F.modules.refitQuote(state,deckRefitCandidate(selection,id));
       const fee=debug?0:FrontierPorts.refitLabor(state);
       const reason=id===active?'Already fitted.':access||quote.error||(FrontierPorts.wallet(state)<fee?'Requires '+formatMorrows(fee)+' for labor.':'');
@@ -279,7 +279,7 @@ function shipInstruments(stats){
 }
 function shipBayStats(stats) {
   const grid = [['Thrust',stats.thrust??'–'],['Agility',stats.agility??'–'],['Route yield',(stats.efficiency??1)+'×'],
-    ['Cargo mass',stats.cargoMass+' t'],['Bay mass',stats.bayMass+' t'],['Item slots',logistics.occupied(state)+' / '+stats.slots]];
+    ['Cargo mass',stats.cargoMass+' t'],['Bay mass',stats.bayMass+' t'],['Inventory slots',logistics.occupied(state)+' / '+stats.slots]];
   if(stats.boostRange)grid.push(['Drive stack','+'+stats.boostRange+' ly']);
   const capacity=F.modules.magazines(state),held=F.modules.ammoOf(state);
   for(const [type,label] of [['Kinetic','Rail slugs'],['Missile','Missiles']])

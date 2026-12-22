@@ -22,7 +22,7 @@
     function quote(state,id,now=Date.now()) {
       if(!state.home||!F.logistics.docked(state))return 'Land at homebase to accept a contract.';
       if(state.contract)return 'Complete or abandon the current contract first.';
-      if(id==='delivery'&&F.logistics.occupied(state)>=F.logistics.spaces(state))return 'Reserve one item slot for the parcel.';
+      if(id==='delivery'&&!F.logistics.roomFor(state,'iparcel'))return 'Reserve one item slot for the parcel.';
       if(['rescue','delivery'].includes(id)&&!localTarget(state,id))return 'No suitable destination.';
       const remaining=(state.contractCooldown?.[id]||0)-now;
       if(remaining>0)return 'New contract in '+Math.ceil(remaining/60000)+' min.';

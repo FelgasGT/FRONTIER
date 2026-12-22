@@ -143,7 +143,7 @@
     hold.evidence??={};
     if(q.load&&hold.evidence[id]!==q.load||id==='passenger'&&q.step>0&&!hold.rescued)return fail('Board the ship carrying this discovery.');
     const load={record:1,take:3,sample:1,accept:3}[action]||0;
-    if(load&&!simulation&&ports.freightUsed(s)+load>ports.freightLimit(s))return fail('Free '+load+' t of freight space.');
+    if(load&&!simulation&&load>F.logistics.roomFor(s,'e'+id))return fail('Free one inventory slot for the sealed cargo.');
     if(load)hold.evidence[id]=load;else delete hold.evidence[id];
     q.load=load;
     s.discoveries??={};s.discoveries[id]=q;

@@ -6,10 +6,10 @@
     const equipmentWidths=[[1,2,2,1,1,1],[2,3,2,2,1,1],[3,4,2,2,2,2]];
     const specs = {
       cargo:[
-        {name:'Cargo rack',size:2,draw:0,mass:4,itemSlots:40,materialBonus:.5,cost:[30,14,0]},
-        {name:'Compact Cargo Bay',size:1,draw:0,mass:2,itemSlots:20,materialBonus:.25,cost:[16,7,0]},
-        {name:'Freight Bay',size:3,draw:0,mass:6,itemSlots:70,materialBonus:.85,cost:[52,25,2]},
-        {name:'Bulk Cargo Hold',size:4,draw:0,mass:9,itemSlots:100,materialBonus:1.25,cost:[80,40,5]},
+        {name:'Cargo rack',size:2,draw:0,mass:4,itemSlots:20,cost:[30,14,0]},
+        {name:'Compact Cargo Bay',size:1,draw:0,mass:2,itemSlots:10,cost:[16,7,0]},
+        {name:'Freight Bay',size:3,draw:0,mass:6,itemSlots:35,cost:[52,25,2]},
+        {name:'Bulk Cargo Hold',size:4,draw:0,mass:9,itemSlots:50,cost:[80,40,5]},
       ],
       passenger:[
         {name:'Passenger Bay',size:2,draw:1,mass:6,seats:50,cost:[34,18,0]},
@@ -106,7 +106,7 @@
       radial: {
         none:{ name:'Bare', mass:0, cost:[0,0,0], yard:0, info:'Nothing mounted.' },
         'stub-wings':{ name:'Stub wings', mass:2, thrust:2, cost:[10,4,0], yard:0, info:'Control surfaces. Better agility.' },
-        'cargo-pods':{ name:'Cargo pods', mass:5, slots:1, efficiency:.1, cost:[26,10,1], yard:1, info:'+1 item slot, +10% route yield.' },
+        'cargo-pods':{ name:'Cargo pods', mass:5, slots:1, efficiency:.1, cost:[26,10,1], yard:1, info:'+10 inventory slots, +10% route yield.' },
         'drop-tanks':{ name:'Drop tanks', mass:4, range:2, cost:[22,12,1], yard:1, info:'+2 ly jump range.' },
         sponsons:{ name:'Armor sponsons', mass:7, hull:10, shield:2, cost:[38,18,3], yard:2, info:'+10 hull, +2 shield with a generator.' },
       },
@@ -237,8 +237,7 @@
       const fit = layout(state);
       if (fit.grid.some(item => !item.legacyCargo&&item.at<cells&&covered(item).some(cell => cell >= next.cells))) return { error:'Remove modules from the last cargo row before dropping that segment.' };
       const stats = calculateShipStats(subject, fit);
-      if (F.logistics.used(state) + stats.ammo > stats.slots) return { error:'Unload items before removing item space.' };
-      if (state.cargo?.materials.some((amount,i) => amount > stats.limits[i])) return { error:'Unload materials before shrinking their holds.' };
+      if (F.logistics.used(state)>stats.slots && stats.slots<F.logistics.spaces(state))return {error:'Unload cargo before reducing inventory space.'};
       if (cost.some((amount,i) => state.resources[i] < amount)) return { error:'Refit needs ' + cost.map((v,i) => v ? v + ' ' + F.resources[i].toLowerCase() : '').filter(Boolean).join(', ') + '.' };
       return { assembly:clean, cost, fromStock, removed:pool, stats:next };
     }
@@ -388,7 +387,7 @@
         .reduce((sum,quantity)=>sum+(Number.isFinite(quantity)?Math.max(0,quantity):0),0);
       const mass=shape.mass+bayMass+cargoMass+hardware.reduce((sum,item)=>sum+(item.mass??0),0);
       const hullSlots=shape.slots;
-      const bonus=(hullSlots-1)*.5+cargo.reduce((sum,item)=>sum+item.materialBonus,0);
+      const inventorySlots=30+10*(hullSlots-1)+cargo.reduce((sum,item)=>sum+item.itemSlots,0);
       const shield=grid.find(item=>item.kind==='shield');
       const arrays=grid.filter(item=>item.kind==='survey');
       const array=arrays.reduce((best,item)=>!best||(spec(item).surveyLevel??item.tier+1)>(spec(best).surveyLevel??best.tier+1)?item:best,null);
@@ -405,7 +404,8 @@
       return { activeTags,capabilities:activeTags.filter(t=>tagLabels[t]).map(t=>tagLabels[t]),weaponPower,defenseScore:shieldValue+weaponPower, drive, tank:Math.max(0,...power.map(item=>item.tier)), weapon:weapons.find(tier=>tier!==null)??null,
         supply:supply+(perk('forge-master')?3:0),draw,range:Math.round((F.drives[drive].range+boostRange+Math.max(0,power.length-1)*3+(shape.range||0))*(perk('range-extension')?1.1:1)),
         fuel:power.length?14+power.reduce((sum,item)=>sum+spec(item).capacity-14,0):0,
-        slots:hullSlots+cargo.reduce((sum,item)=>sum+item.itemSlots,0), limits:[100,100,20].map(value=>Math.round(value*(1+bonus)*(perk('deep-hold')?1.2:1))),
+        routeSlots:hullSlots+cargo.reduce((sum,item)=>sum+2*item.itemSlots,0),
+        slots:Math.floor(inventorySlots*(perk('deep-hold')?1.2:1)*(perk('bigger-manifests')?1.25:1)),
         ammo:hardware.reduce((sum,weapon)=>sum+weapon.ammo,0), missiles:hardware.reduce((sum,weapon)=>sum+(weapon.missiles??0),0),
         countermeasures, boostRange, scoop:grid.find(item=>item.kind==='scoop')?.tier??null,
         shield:shieldValue,recharge:shield?spec(shield).recharge:0,shieldArc:shield?(spec(shield).arc??360):0,
@@ -471,12 +471,7 @@
       if (next.draw>next.supply) return 'Needs '+next.draw+' power. Installed cells provide '+next.supply+'.';
       const current=stats(state);
       if(next.people<current.people&&F.peopleAboard(state)>next.people)return 'Drop off passengers before removing this bay.';
-      if (F.logistics.used(state)+next.ammo>next.slots&&next.slots-next.ammo<current.slots-current.ammo) {
-        return 'Unload items or add another cargo rack first.';
-      }
-      if (state.cargo?.materials.some((amount,i)=>amount>next.limits[i]&&next.limits[i]<current.limits[i])) {
-        return 'Unload materials before shrinking their holds.';
-      }
+      if(F.logistics.used(state)>next.slots&&next.slots<current.slots)return 'Unload cargo before reducing inventory space.';
       return '';
     }
     function quote(state,command) {

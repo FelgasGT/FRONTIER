@@ -6,7 +6,7 @@
   const names=['Alloy','Crystal','Exotics',...minerals,'Fuel cells','Coolant','Grain','Protein','Medical supplies','Machine parts','Habitat composites','Electronics','Textiles','Survey drones','Fusion catalysts','Fold relics','Quantum cores','Stealth radiators','Precision jump assemblies','Carbon-rich dust','Unusual volatiles'];
   const basePrices=[16,28,80,8,13,12,16,19,18,24,32,55,12,10,15,12,14,9,16,36,42,38,55,15,60,220,280,360,420,480,19,65];
   const goods=names.map((name,id)=>({id:String(id),name,base:basePrices[id],
-    volume:id>=25&&id<=29?3:id===0||id===6||id===8?2:1,rare:id>=25&&id<=29}));
+    volume:1,rare:id>=25&&id<=29}));
   const focuses={
     Mining:[[0,6,7,8,9,10,12,13,14],[15,16,19,20,24]],
     Logistics:[[15,16,20,21,22,25,29],[6,9,17,18,19,25,29]],
@@ -67,9 +67,8 @@
     bucket[id]=Math.min(100,Math.max(-100,(bucket[id]??0)+amount));
   }
   const wallet=state=>Number.isSafeInteger(state.credits)&&state.credits>=0?state.credits:250;
-  const FREIGHT_SCALE=50;
-  const freightLimit=state=>Math.floor(F.modules.stats(state).limits[0]/4*FREIGHT_SCALE*(F.career?.has(state,'bigger-manifests')?1.25:1));
-  const freightUsed=state=>Object.values(state.cargo?.evidence||{}).reduce((a,b)=>a+b,0)+goods.reduce((n,g)=>n+g.volume*(state.cargo?.goods?.[g.id]??0),0);
+  const freightLimit=state=>F.logistics.spaces(state);
+  const freightUsed=state=>F.logistics.used(state);
   const materialIndex=id=>Number(id)<3?Number(id):-1;
   const priceBook=(overrides={})=>goods.map(g=>({...g,base:overrides[g.id]??g.base,original:g.base}));
   const refitLabor=state=>F.debugMode(state)?0:12;
@@ -346,7 +345,7 @@
       if(index>=0)amounts[index]=quantity;
       if(buy&&(quantity>item.stock||total>wallet(next)))
         return failure('Check local stock and Morrows.');
-      if(buy&&(index>=0?F.logistics.cargoError(next,amounts):freightUsed(next)+quantity*item.volume>freightLimit(next)))
+      if(buy&&(index>=0?F.logistics.cargoError(next,amounts):quantity>F.logistics.roomFor(next,'g'+item.id)))
         return failure(index>=0?F.logistics.cargoError(next,amounts):'Your freight hold is full.');
       if(!buy&&(quantity>item.held||quantity>item.demandUnits))return failure('Check your cargo and remaining market demand.');
       if(!buy&&quantity>item.affordableUnits)return failure('The port can afford '+item.affordableUnits+' units at this price.');

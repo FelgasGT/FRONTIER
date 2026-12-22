@@ -270,10 +270,12 @@ async function after(db, world, ctx, before, next, command, h) {
     for (const [path, amount] of Object.entries(xp)) Career.grant(ms, path, amount);
     if (gained) {
       // A wingman's share goes into their own hold as far as it fits; the rest stays with the leader.
-      const limits = F.modules.stats(ms).limits, hold = ms.cargo?.materials || [0, 0, 0];
-      const share = gained.map((g, i) => Math.max(0, Math.min(Math.floor(g / n), (limits[i] ?? Infinity) - (hold[i] || 0))));
+      const share = gained.map((g,i)=>{
+        const units=Math.min(Math.floor(g/n),F.logistics.roomFor(ms,'g'+i));
+        if(units>0)ms.cargo.materials[i]+=units;
+        return Math.max(0,units);
+      });
       if (share.some(Boolean)) {
-        F.logistics.addCargo(ms, share);
         next.cargo.materials = next.cargo.materials.map((v, i) => v - share[i]);
       }
       const coin = Math.floor(credits / n);

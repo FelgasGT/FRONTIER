@@ -12,27 +12,27 @@
 <link rel="stylesheet" href="docking.css?v=2">
 <link rel="stylesheet" href="cockpit-layouts.css?v=32">
 <script src="engine.js?v=93" defer></script>
-<script src="logistics.js?v=40" defer></script>
-<script src="modules.js?v=32" defer></script>
-<script src="contracts.js?v=10" defer></script>
+<script src="logistics.js?v=41" defer></script>
+<script src="modules.js?v=33" defer></script>
+<script src="contracts.js?v=11" defer></script>
 <script src="planner.js?v=6" defer></script>
 <script src="world-store.js?v=2" defer></script>
 <script src="rings.js?v=5" defer></script>
 <script src="art.js?v=182" defer></script>
 <script src="stellar-plasma.js?v=13" defer></script>
-<script src="shipview.js?v=20" defer></script>
+<script src="shipview.js?v=21" defer></script>
 <script src="homebase-v2.js?v=5" defer></script>
-<script src="clanbase.js?v=11" defer></script>
-<script src="base.js?v=49" defer></script>
+<script src="clanbase.js?v=12" defer></script>
+<script src="base.js?v=50" defer></script>
 <script src="online.js?v=10" defer></script>
 <script src="dossiers.js?v=1" defer></script>
 <script src="mixer.js?v=3" defer></script>
 <script src="audio.js?v=32" defer></script>
 <script src="comets.js?v=1" defer></script>
 <script src="catalogue.js?v=17" defer></script>
-<script src="combat.js?v=73" defer></script>
+<script src="combat.js?v=74" defer></script>
 <script src="oddities.js?v=12" defer></script>
-<script src="ports.js?v=16" defer></script>
+<script src="ports.js?v=17" defer></script>
 <script src="social.js?v=4" defer></script>
 <script src="party.js?v=2" defer></script>
 <script src="career.js?v=6" defer></script>
@@ -42,11 +42,13 @@
 <script src="patrols.js?v=4" defer></script>
 <script src="practice.js?v=4" defer></script>
 <script src="port-comms.js?v=4" defer></script>
-<script src="discoveries.js?v=2" defer></script>
+<script src="discoveries.js?v=3" defer></script>
 <script src="discovery-ui.js?v=2" defer></script>
 <script src="operations.js?v=1" defer></script>
 <script src="fleet-ops.js?v=1" defer></script>
-<script src="app.js?v=387" defer></script>
+<link rel="stylesheet" href="inventory.css?v=1">
+<script src="inventory.js?v=1" defer></script>
+<script src="app.js?v=388" defer></script>
 </head>
 <body>
 <button type="button" id="front-resume" data-resume hidden>Resume sortie / withdraw</button>
@@ -218,7 +220,7 @@
       <button type="button" id="port-approach"></button>
       <dl class="port-account">
         <div><dt>Balance</dt><dd id="port-contact-wallet"></dd></div>
-        <div><dt>Freight hold</dt><dd id="port-contact-hold"></dd></div>
+        <div><dt>Inventory slots</dt><dd id="port-contact-hold"></dd></div>
       </dl>
       <form method="dialog"><button aria-label="Close contact" type="submit">×</button></form>
     </header>

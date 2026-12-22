@@ -3280,7 +3280,7 @@ function shipyardOrderRows() {
       : materials(hull.cost) + ' · ' + hull.parts + ' ship ' + (hull.parts === 1 ? 'component' : 'components') +
         (fees.total ? ' · ' + fees.total + ' Mr.' + (fees.license ? ' (incl. license)' : '') : '');
     return '<div class="base-row"><div><strong>' + hull.name + '</strong><p>' +
-      hull.role + ' · Shipyard L' + hull.shipyardLevelReq + ' · ' + hull.hull + ' hull · ' + hull.cells + ' cells · ' + hull.slots + ' ' + (hull.slots === 1 ? 'slot' : 'slots') +
+      hull.role + ' · Shipyard L' + hull.shipyardLevelReq + ' · ' + hull.hull + ' hull · ' + hull.cells + ' cells · ' + (30+10*(hull.slots-1)) + ' inventory slots' +
       '</p><p>' + costText + ' · ' + durationText(logistics.jobDuration(state, 'shipyard', hull.time)) + '</p>' +
       reasonText(reason) + '</div>' +
       button('Build', 'base-hull', String(index), reason, 'data-tier="' + index + '"') + '</div>';
@@ -3325,10 +3325,9 @@ function linksSummary(id) {
 function itemRows(filter) {
   const output = state.home.factoryStock || {}, stock = state.home.stock;
   return Object.entries(logistics.items).filter(([id]) => id !== 'parcel' && (id !== 'drone' || state.home.clanId)).filter(([id]) => filter(id, output[id] || 0, stock[id] || 0)).map(([id, name]) =>
-    '<div class="base-row"><div><strong>' + name + '</strong><p>' + (output[id] || 0) + ' at factory · ' + (stock[id] || 0) + ' in depot · ' + logistics.itemSpace[id] +
-    ' cargo ' + (logistics.itemSpace[id] === 1 ? 'slot' : 'slots') + '</p></div><div class="actions">' +
+    '<div class="base-row"><div><strong>' + name + '</strong><p>' + (output[id] || 0) + ' at factory · ' + (stock[id] || 0) + ' in depot · stacks of 32</p></div><div class="actions">' +
     button('Load aboard', 'base-load', id, logistics.dockError(state) || (!logistics.availableItem(state, id) ? 'None available.' :
-      logistics.occupied(state) + logistics.itemSpace[id] > logistics.spaces(state) ? 'Insufficient cargo space.' : '')) +
+      !logistics.roomFor(state,'i'+id) ? 'Insufficient cargo space.' : '')) +
     (output[id] ? button('Store in depot', 'base-store', id, logistics.remoteError(state) || (!logistics.level(state, 'depot') ? 'Build the Parts depot first.' : '')) : '') +
     '</div></div>').join('');
 }
@@ -3813,7 +3812,7 @@ function yardHead() {
     shipBtns.push(button('Land', 'base-dock', '', flightBlock, 'class="primary"'));
   } else if (docked) {
     shipBtns.push(button('Take off', 'base-launch', '', flightBlock, 'class="primary"'));
-    if (logistics.hasCargo(state)) shipBtns.push(button('Unload', 'base-unload', '', '', 'class="primary"'));
+    if (logistics.unloadable(state)) shipBtns.push(button('Unload', 'base-unload', '', '', 'class="primary"'));
     if (state.fuel < F.capacity(state)) shipBtns.push(button('Refuel', 'refuel', ''));
     if (repair > 0) shipBtns.push(button('Repair · ' + repair, 'base-repair', '', state.resources[0] < repair ? 'Not enough alloy.' : ''));
     if (rearm > 0) shipBtns.push(button('Restock · ' + rearm, 'base-rearm', '', state.resources[0] < rearm ? 'Not enough alloy.' : ''));
@@ -4597,7 +4596,7 @@ function clanHead() {
     shipBtns.push(button('Land', 'clan-base-land', '', !clanCan('land') ? 'Your clan role cannot land here.' : flying, 'class="primary"'));
   } else if (here) {
     if (real.fuel < F.capacity(real)) shipBtns.push(button('Refuel', 'clan-base-refuel', '', '', 'class="primary"'));
-    if (logistics.hasCargo(real)) shipBtns.push(button('Unload', 'clan-base-unload', '', !clanCan('donate') ? 'Your clan role cannot unload here.' : '', 'class="primary"'));
+    if (logistics.unloadable(real)) shipBtns.push(button('Unload', 'clan-base-unload', '', !clanCan('donate') ? 'Your clan role cannot unload here.' : '', 'class="primary"'));
     if (repair > 0) shipBtns.push(button('Repair · ' + repair, 'clan-base-repair', '',
       (pilotingClanShip && clanCan('stores') && base.resources[0] >= repair) || real.resources[0] >= repair ? '' : 'Not enough alloy.'));
     if (rearm > 0) shipBtns.push(button('Restock · ' + rearm, 'clan-base-rearm', '',
@@ -4777,7 +4776,7 @@ function clanDrydockView() {
         '<p class="subtle">' + escClan(spec.summary) + '</p>' +
         '<dl class="drydock-specs">' +
         '<div><dt>Hull / Shield</dt><dd>' + spec.hull + ' / ' + (spec.shield || 0) + '</dd></div>' +
-        '<div><dt>Cells / Slots</dt><dd>' + spec.cells + ' / ' + spec.slots + '</dd></div>' +
+        '<div><dt>Cells / Slots</dt><dd>' + spec.cells + ' / ' + (30+10*(spec.slots-1)) + '</dd></div>' +
         '<div><dt>Hardpoints</dt><dd>' + (isCarrier ? '6 Turrets · 4 Pads' : spec.hardpoints + 'M' + (spec.largeHardpoints ? ' · ' + spec.largeHardpoints + 'L' : '')) + '</dd></div>' +
         '<div><dt>Build time</dt><dd>' + (debug ? 'Instant' : buildTime) + '</dd></div>' +
         '</dl>' +
@@ -5304,7 +5303,7 @@ function clanTreasuryView() {
     if (!qty) return '';
     return '<div class="base-row"><div><strong>' + name + '</strong><p>' + qty + ' in clan vault</p></div>' +
       (here ? button('Load aboard', 'clan-base-load', id, !clanCan('stores') ? 'Your clan role cannot use clan stores.' :
-        logistics.occupied(real) + logistics.itemSpace[id] > logistics.spaces(real) ? 'No free cargo space.' : '') : '<span class="subtle">Land to withdraw</span>') + '</div>';
+        !logistics.roomFor(real,'i'+id) ? 'No free cargo space.' : '') : '<span class="subtle">Land to withdraw</span>') + '</div>';
   }).filter(Boolean).join('');
   const contribs = Object.entries(base.contributions || {})
     .map(([pilot, arr]) => ({ pilot, alloy: arr[0] || 0, crystal: arr[1] || 0, exotics: arr[2] || 0, parts: arr[3] || 0, score: (arr[0] || 0) + (arr[1] || 0) * 1.5 + (arr[2] || 0) * 6 + (arr[3] || 0) * 25 }))

@@ -4,6 +4,8 @@ FRONTIER is a persistent industrial sci-fi exploration game set in the Morrow Ga
 
 ## Pilot guides
 
+- **Inventory** opens from the lower cockpit controls or the Hold meter. The starter Pathfinder has 30 slots. Each holds 32 units of one item. Compact bays add 10 slots, racks 20, freight bays 35 and bulk holds 50. Select a stack to see its total and remaining room. Alloy, Crystal and Exotics share the grid with trade goods and equipment. Crew seats and ammunition magazines remain separate. Existing over-capacity cargo stays aboard until you unload or expand the hold.
+
 - [[Fleet Operations]] covers the Bubble, war zones, relief flights and subsystem repairs.
 
 - [[Discovery Chains]] covers encounters, the debug lab and upcoming work.

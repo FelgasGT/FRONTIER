@@ -444,11 +444,10 @@ function displayPortContact(speak=false){
       if(!item)return;
       if(!Number.isInteger(amount)||amount<1||amount>FrontierPorts.TRADE_MAX){quote.textContent='Choose a quantity between 1 and '+FrontierPorts.TRADE_MAX+'.';return;}
       const buying=active.dataset.side==='buy';
-      const free=FrontierPorts.freightLimit(state)-FrontierPorts.freightUsed(state);
-      const remaining=free+(buying?-1:1)*item.volume*amount;
+      const remaining=logistics.roomFor(state,'g'+item.id)-amount;
       quote.textContent=(buying?'Buy ':'Sell ')+amount+' × '+item.name+' · '+
         formatMorrows(amount*(buying?item.buy:item.sell))+' · '+
-        (Number(item.id)<3?'Construction material':remaining+' freight space remaining')+
+        (buying?(remaining<0?'Insufficient stack space':remaining+' more of this item will fit'):'Held '+item.held)+
         (!buying?' · You can sell up to '+Math.min(item.held,item.affordableUnits,item.demandUnits):'');
     };
     const marketTable=content.querySelector('table');
@@ -2182,7 +2181,7 @@ cockpitPicker.addEventListener('change',()=>{
   if(serverReady&&view==='chart')renderChart();
 });
 const flightStrips=[['fuel','Fuel'],['hull','Hull'],['heat','Heat'],['hold','Hold']];
-const panoramicStrips=[...flightStrips,['alloy','Alloy'],['crystal','Crystal'],['exotics','Exotics'],['crew','Crew']];
+const panoramicStrips=[...flightStrips,['crew','Crew']];
 function fuelRising(fraction){
   const job=state.scoop,now=harvestNow();
   return !!job&&job.location===state.location&&job.fuel>0&&fraction<1&&
@@ -2191,12 +2190,10 @@ function fuelRising(fraction){
 function claudeStripReadings(){
   const stats=F.modules.stats(state),fuel=shownFuel();
   const hp=Math.max(0,Math.round(state.hullHP??stats.hull));
-  const cargo=state.cargo?.materials||[0,0,0];
-  const held=cargo.reduce((a,b)=>a+b,0),room=stats.limits.reduce((a,b)=>a+b,0);
+  const held=logistics.used(state),room=stats.slots;
   const heat=Math.round(F.thermalReading(state,harvestNow()).heat);
   const fraction=(current,limit)=>[limit?current/limit:0,current+'/'+limit];
   return {fuel:fraction(fuel,F.capacity(state)),hull:fraction(hp,stats.hull),heat:[heat/100,heat+'%'],hold:fraction(held,room),
-    alloy:fraction(cargo[0],stats.limits[0]),crystal:fraction(cargo[1],stats.limits[1]),exotics:fraction(cargo[2],stats.limits[2]),
     crew:fraction(F.peopleAboard(state),stats.people)};
 }
 const compactBalance=new Intl.NumberFormat('en',{notation:'compact',maximumFractionDigits:2});
@@ -2226,6 +2223,7 @@ function claudeStripsMarkup(){
     '<div class="claude-strip claude-strip-'+key+'" data-strip="'+key+'"'+(key==='fuel'&&fuelRising(r.fuel[0])?' data-filling':'')+(key==='crew'?' title="People aboard (including passengers and survivors) / seat capacity"':'')+'><span>'+stripIcon(key)+label+'</span>'+
     '<b role="meter" aria-label="'+label+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.round(100*Math.min(1,r[key][0]))+'">'+
     '<i style="width:'+Math.min(100,100*r[key][0])+'%"></i></b><output>'+r[key][1]+'</output>'+
+    (key==='hold'?'<button type="button" class="claude-strip-edit" data-inventory aria-label="Open inventory" title="Inventory · occupied slots"></button>':'')+
     (key==='fuel'&&F.debugMode(state)&&!flight&&!state.scoop&&!state.interstice&&!state.battle
       ?'<button type="button" class="claude-strip-edit" data-action="debug-open-fuel" aria-label="Set fuel in Debug Mode" title="Debug: set fuel"></button>':'')+'</div>').join('')+wallet+'</div>';
 }
@@ -2274,6 +2272,7 @@ function claudeButtonsMarkup(menus){
   const controls=Object.entries(claudeProxies).map(([key,{label}])=>
     '<button type="button" class="claude-key" data-claude-proxy="'+key+'"><i aria-hidden="true"></i>'+label+'</button>');
   if(menus)controls.splice(0,0,orbitalMenuButton(menus,'orbit'),orbitalMenuButton(menus,'ports'));
+  controls.push('<button type="button" class="claude-key ready inventory-trigger" data-inventory><i aria-hidden="true"></i>Inventory</button>');
   return '<div class="claude-buttons" role="group" aria-label="Flight controls">'+controls.join('')+'</div>';
 }
 function syncClaudeCockpit(){
@@ -7623,7 +7622,7 @@ function renderShip() {
     const fields=weaponSelected?[item.type,item.draw+' power',...(item.mass?[item.mass+' t','Fixed forward']:[]),...(item.ammo?[item.ammo+' ammo slot'+(item.ammo===1?'':'s')]:[])]:
       slot==='power'?[item.output+' power',item.capacity+' fuel as sole cell']:
       slot==='drive'?[item.range+' ly base range',item.draw+' power',item.size+'×1']:
-      slot==='cargo'?[item.size+'×1',item.mass+' t','+'+item.itemSlots+' item slots','+'+Math.round(item.materialBonus*100)+'% base material capacity',...(debug?[]:['1 ship component'])] :
+      slot==='cargo'?[item.size+'×1',item.mass+' t','+'+item.itemSlots+' inventory slots','32 units per stack',...(debug?[]:['1 ship component'])] :
       slot==='passenger'?[item.size+'×1',item.mass+' t',item.draw+' power','+'+item.seats+' seats']:
       slot==='shield'?[item.size+'×1',item.arc?'120° forward arc':'360° full coverage',item.draw+' power',item.shield+' shield',item.recharge+' recharge']:
       slot==='survey'?['1×1',item.draw+' power',...(item.surveyLevel===0?['Mining survey']:['+'+(item.surveyRange??0)+' ly scan and chart range beyond jump range','Stacks with a second array','Less nebula interference'])]:
@@ -7642,11 +7641,7 @@ function renderShip() {
       '</div>'+reasonText(moveIssue):
     selectedModule?'<div class="actions">'+button('Move module','fit-move',selectedModule.at,availability|| (state.scoop?'Finish fuel collection before refitting.':''))+
       button('Remove module','module-remove',selectedModule.at,M.quote(state,{type:'module-remove',target:String(selectedModule.at)}).error)+'</div>':'';
-  const cargo='<h3>Material holds</h3><div class="cargo">'+F.resources.map((name,i)=>
-    '<div class="cargo-card"><span>'+name+'</span><strong>'+state.cargo.materials[i]+'/'+stats.limits[i]+'</strong></div>').join('')+
-    '</div><h3>Item cargo · '+logistics.occupied(state)+'/'+stats.slots+' slots</h3><div class="cargo-items">'+
-    ([...Object.entries(logistics.items).filter(([id])=>state.cargo.items[id]>0).map(([id,name])=>state.cargo.items[id]+' '+name.toLowerCase()),
-      ...(stats.ammo?[stats.ammo+' ammunition slot'+(stats.ammo===1?'':'s')+' reserved']:[])].map(item=>'<span>'+item+'</span>').join('')||'No items aboard.')+'</div>';
+  const cargo=ShipInventory.grid();
   const repairCost=Math.ceil((stats.hull-state.hullHP)/4);
   const rearmCost=logistics.rearmCost(state);
   const docked=logistics.docked(state);
@@ -8537,8 +8532,7 @@ function render() {
 }
 
 function renderFlightReadouts(){
-  const holdLimits = logistics.holdLimits(state);
-  $('telemetry').innerHTML = F.resources.map((name,i)=>telemetryReadout(['alloy','crystal','exotics'][i],name,state.cargo.materials[i]+'/'+holdLimits[i])).join('')+
+  $('telemetry').innerHTML =
     '<button type="button" class="economy-wallet" data-view="economy" title="Morrows">'+formatMorrows(FrontierPorts.wallet(state))+'</button>'+
     '<span id="telemetry-passengers"></span>'+
     (state.scoop ? '<span class="scoop-hud">' + fuelSymbol + ' <strong data-scoop-clock>' + scoopClock() + '</strong></span>' : '');

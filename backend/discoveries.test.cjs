@@ -28,11 +28,11 @@ function play(id,actions){
     assert.ok(result.state,id+' '+action+' '+result.error);
     s=JSON.parse(JSON.stringify(result.state));
     assert.ok(D.act(s,cmd).error,'no replay');
-    assert.equal(ports.freightUsed(s),s.discoveries[id].load);
+    assert.equal(ports.freightUsed(s),1+Number(Boolean(s.discoveries[id].load)));
     assert.equal(F.peopleAboard(s),1+(s.cargo.rescued||0));
   }
   assert.ok(D.entry(s,id).done);
-  assert.equal(ports.freightUsed(s),0);
+  assert.equal(ports.freightUsed(s),1); // The pilot still carries alloy.
   assert.equal(F.peopleAboard(s),1);
   return s;
 }

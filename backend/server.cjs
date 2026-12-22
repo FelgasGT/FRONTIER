@@ -70,12 +70,12 @@ function sampleComet(state,command){
  F.modules.sync(next);
  const issue=F.logistics.cargoError(next,band.reward);
  if(issue)return {error:issue};
+ F.logistics.addCargo(next,band.reward);
  const commodity=Ports.goods.find(item=>item.name===band.mineral);
- if(commodity&&Ports.freightUsed(next)+commodity.volume<=Ports.freightLimit(next)){
+ if(commodity&&F.logistics.roomFor(next,'g'+commodity.id)>0){
   next.cargo.goods??={};
   next.cargo.goods[commodity.id]=(next.cargo.goods[commodity.id]??0)+1;
  }
- F.logistics.addCargo(next,band.reward);
  next.cometSamples=[...(next.cometSamples??[]),state.location];
  return {state:next,message:'Collected a comet sample · '+band.mineral+'.'};
 }
@@ -323,7 +323,7 @@ function applyRandomOutcomeRewards(next,hereId,variant,opts={}){
   const goodName=pickOne(variant.goods);
   const commodity=Ports.goods.find(item=>item.name===goodName);
   if(commodity){
-   if(Ports.freightUsed(next)+commodity.volume<=Ports.freightLimit(next)){
+   if(F.logistics.roomFor(next,'g'+commodity.id)>0){
     next.cargo.goods??={};
     next.cargo.goods[commodity.id]=(next.cargo.goods[commodity.id]??0)+1;
     goodAwarded={id:commodity.id,name:commodity.name,qty:1};
@@ -540,7 +540,7 @@ function ringMining(state,star,command,now){
  if(!defeat)for(const [mineral,raw] of Object.entries(command.haul&&typeof command.haul==='object'?command.haul:{})){
   const item=Ports.goods.find(good=>good.name===mineral);
   if(!item||!allowed.has(mineral)||!Number.isInteger(raw)||raw<=0)continue;
-  const want=Math.min(raw,left),room=Math.floor(Math.max(0,Ports.freightLimit(next)-Ports.freightUsed(next))/item.volume),count=Math.min(want,room);
+  const want=Math.min(raw,left),room=F.logistics.roomFor(next,'g'+item.id),count=Math.min(want,room);
   left-=want;spilled+=want-count;
   if(!count)continue;
   next.cargo.goods??={};
@@ -628,10 +628,8 @@ async function dispatchFreight(c,state,origin,command,ledger,now,prices){
   return issue('Enter a commodity, quantity and valid price limits.');
  const qty=command.quantity, cost=qty*input.buy;
  if(input.buy>command.buyLimit||qty>input.stock||cost>Ports.wallet(state)||
-   Ports.freightUsed(ship)+qty*input.volume>Ports.freightLimit({...ship,career:state.career})||!Number.isFinite(ship.fuel)||ship.fuel<2*fuel+freightReserve)
+   qty>F.logistics.roomFor({...ship,career:state.career},'g'+input.id)||!Number.isFinite(ship.fuel)||ship.fuel<2*fuel+freightReserve)
   return issue('Check price limit, origin stock, Morrows, fitted freight space and round-trip fuel reserve.');
- if(Number(input.id)<3&&(ship.cargo?.materials?.[Number(input.id)]??0)+qty>F.modules.stats(ship).limits[Number(input.id)])
-  return issue('That ship cannot carry this many construction materials.');
  const next=structuredClone(state);
  next.credits=Ports.wallet(state)-cost;
  next.home.ships.find(item=>item.id===ship.id).fuel-=2*fuel;

@@ -1,0 +1,32 @@
+dialog.freight-window{width:min(920px,94vw);max-width:94vw;max-height:88dvh;overflow:auto;padding:20px;border:1px solid var(--pan-trim,#536575);background:var(--pan-panel,#0c131d);color:var(--pan-heading,#edf3f7)}
+.freight-window::backdrop{background:#01040acc;backdrop-filter:blur(4px)}
+.freight-window form{position:absolute;right:18px;top:22px;z-index:1}
+.freight-window .hold-board header{padding-right:52px}
+.freight-window form button{min-height:32px;font-size:1.2rem;padding:0 10px}
+.hold-board{container-type:inline-size;font-variant-numeric:tabular-nums}
+.hold-board header,.hold-layout{display:flex;justify-content:space-between;gap:16px}
+.hold-board header{margin-bottom:15px;align-items:center}
+.hold-board h2{margin:2px 0 0;font-size:1.32rem}
+.hold-board header>div+div{text-align:right;font-size:.84rem}
+.hold-board strong,.hold-board small,.hold-focus{color:var(--pan-accent,#9ad9ef)}
+.hold-board small{text-transform:uppercase;letter-spacing:.13em;font-weight:700;font-size:.72rem}
+.hold-board [role=alert]{color:#ff9979}
+.hold-layout>div{flex:1;min-width:0}
+.hold-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;max-height:56vh;overflow:auto;padding:2px}
+.hold-board .hold-cell{display:grid;place-items:center;position:relative;min-width:0;min-height:0;aspect-ratio:1;padding:0;border:1px solid #8796aa33;border-radius:6px;background:linear-gradient(145deg,#0006,#859aaa0d);box-shadow:inset 0 2px 6px #0005}
+.hold-board button.hold-cell{background:radial-gradient(ellipse at 42% 35%,color-mix(in srgb,currentColor 15%,transparent),#0004);border-color:color-mix(in srgb,currentColor 34%,transparent)}
+.hold-cell :is(img,svg){width:56%;height:auto;transform:translate(-5%,-7%);filter:drop-shadow(1px 3px 4px #0008)}
+.hold-cell b{position:absolute;right:5px;bottom:3px;color:#fffcf2;font:700 clamp(10px,2.1cqw,16px) monospace;text-shadow:1px 1px 3px #000}
+.hold-layout aside{width:30%;max-height:56vh;overflow:auto;padding:6px;background:#0002;border-radius:6px}
+.hold-layout aside small{display:block;padding:6px}
+.hold-layout aside button{display:grid;grid-template-columns:26px 1fr auto;width:100%;text-align:left;align-items:center;gap:8px;font-size:.84rem;padding:7px 5px;background:none;border:1px solid transparent}
+.hold-layout aside :is(img,svg){width:25px;height:25px}
+.hold-layout aside b{color:var(--pan-heading,#fff)}
+.hold-board button.is-stack{border-color:currentColor;background:color-mix(in srgb,currentColor 12%,transparent)}
+.hold-focus{margin:10px 0 0;font-size:.84rem;min-height:2.5em}
+@container(max-width:620px){.hold-layout{flex-direction:column}.hold-layout aside{width:100%;max-height:28vh}.hold-grid{gap:4px;max-height:42vh}}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-buttons:has(.inventory-trigger){height:min(130px,calc(var(--pan-h) - 25px));grid-auto-rows:minmax(0,1fr)}
+.claude-buttons .inventory-trigger{grid-column:1/-1}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-strips{grid-template-columns:repeat(5,minmax(max-content,1fr)) minmax(86px,1fr)}
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .pan-wallet{grid-area:auto}
+@container flight-cockpit (max-width:1060px){html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .claude-strips{grid-template-columns:repeat(3,minmax(0,1fr));height:60px}}
