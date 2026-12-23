@@ -8,18 +8,20 @@ const starPoints={
   'White dwarf':5,'Protostar':8,'Red supergiant':9,'Blue supergiant':10,'Wolf–Rayet':12,
   'Neutron star':14,Pulsar:16,'Black hole':17,Magnetar:20,
   'Supermassive black hole':30,Quasar:35,'Accreting black hole':30,'Thorne–Żytkow object':35,
-  'Binary black hole':35,'Rogue system':25,
+  'Binary black hole':35,'Rogue system':25,'White star':4,'Red giant':7,'Nova star':22,
 };
 const bodyPoints={
   Rocky:2,'Gas giant':2,'Barren / Airless':2,'Ice world':3,Desert:3,'Asteroid / Proto-belt':3,
   'Ocean world':5,'Toxic / Greenhouse':4,'Volcanic / Magma':5,'Debris field':3,'Anomalous / Ruin':9,
+  'Sub-Neptune':4,'Eyeball world':8,'Carbon world':8,
 };
+const moonPoints={'Rocky moon':3,'Ice moon':3,'Asteroid moon':2,'Volcanic moon':6,'Ocean moon':5,'Haze moon':6,'Two-faced moon':7,'Living moon':15};
 const signalPoints={wreck:3,cache:3,beacon:4,dust:5,echo:7,rescue:5,ruins:7,fossil:8,relay:8};
 const mineralPoints={'Ammonia ice':4,'Methane ice':4,'Cobalt-bearing metal':5,'Platinum-group metals':8,'Carbonaceous grains':4,'Iron sulfide':4};
 const categories=[
   ['Stars and primary objects',Object.entries(F.classes).map(([type])=>[type,type,starPoints[type]??5])],
   ['Planets and orbital bodies',[...F.bodyTypes.map(type=>[type,type,bodyPoints[type]??3]),['Cold comet','Cold comet',7],['Active comet','Active comet',12]]],
-  ['Moons',[['Rocky moon','Rocky moon',3],['Ice moon','Ice moon',3]]],
+  ['Moons',F.moonTypes.map(type=>[type,type,moonPoints[type]??3])],
   ['Nebulae',F.nebulaTypes.map(({name})=>[name,name,8])],
   ['Life',Object.keys(F.lifeTypes).map((type,index)=>[type,type,4+index*2])],
   ['Investigated signals',Object.entries(F.signalTypes).map(([kind,signal])=>[kind,signal.name,signalPoints[kind]??5])],
@@ -40,7 +42,10 @@ function explorationData(state,systems){
     for(const body of system.planets){
       foundBodies.add(body.type);
       if(body.life)foundLife.add(body.life);
-      for(const moon of body.moons??[])foundMoons.add(moon.type);
+      for(const moon of body.moons??[]){
+        foundMoons.add(moon.type);
+        if(moon.life)foundLife.add(moon.life);
+      }
     }
     for(const signal of system.signals){
       if(investigated.has(signal.id))foundSignals.add(signal.kind);

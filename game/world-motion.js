@@ -28,7 +28,11 @@
       const inner=star.type==='Brown dwarf'?.76:star.type==='Red dwarf'?.62:star.type==='Yellow dwarf'?.27:.14;
       chance=inner*(body.orbitAu!=null?Math.exp(-body.orbitAu*6):.32**index);
     }
-    const locked=roll('lock')<chance;
+    // Some bodies are what they are because one face never turns away.
+    // In a still picture without an orbit they show the seam between their two sides.
+    const seam={'Eyeball world':-.72,'Two-faced moon':-turn/2}[body.type];
+    if(seam!=null&&!orbit)return {phase:seam,rate:0,tilt:0,pitch:Math.asin(planetFlatten),locked:true,moon:false,solarOrbit:null};
+    const locked=!!orbit&&seam!=null||roll('lock')<chance;
     // Cap free spin at one revolution per minute. Synchronous bodies
     // use their orbital period even when the spin presets change.
     const seconds=giant?60+roll('rate')*15:moon?65+roll('rate')*24:70+roll('rate')*40;

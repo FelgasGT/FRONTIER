@@ -11,12 +11,16 @@
   const planetTypes = { Rocky: [5, 1, 0], 'Ice world': [1, 5, 0], 'Gas giant': [0, 3, 3],
     'Ocean world': [0, 5, 1], Desert: [4, 2, 0], 'Debris field': [1, 1, 1],
     'Barren / Airless': [5, 0, 0], 'Volcanic / Magma': [4, 0, 2], 'Toxic / Greenhouse': [0, 4, 2],
-    'Asteroid / Proto-belt': [3, 3, 0], 'Anomalous / Ruin': [0, 3, 3], 'Ice giant':[0,4,2], 'Iron world':[8,1,0], 'Ammonia ocean world':[0,4,3], 'Ammonia terrestrial world':[2,4,2], 'Earthlike world':[3,5,1] };
+    'Asteroid / Proto-belt': [3, 3, 0], 'Anomalous / Ruin': [0, 3, 3], 'Ice giant':[0,4,2], 'Iron world':[8,1,0], 'Ammonia ocean world':[0,4,3], 'Ammonia terrestrial world':[2,4,2], 'Earthlike world':[3,5,1],
+    'Sub-Neptune':[0,4,1], 'Eyeball world':[4,3,1], 'Carbon world':[6,1,3] };
   const lifeChance = { Rocky: .28, 'Ice world': .17, 'Gas giant': .08, 'Ocean world': .52, Desert: .22,
     'Debris field': 0, 'Barren / Airless': 0, 'Volcanic / Magma': .03, 'Toxic / Greenhouse': .11,
-    'Asteroid / Proto-belt': 0, 'Anomalous / Ruin': .06, 'Ice giant':.01, 'Iron world':0, 'Ammonia ocean world':.12, 'Ammonia terrestrial world':.05, 'Earthlike world':.72 };
+    'Asteroid / Proto-belt': 0, 'Anomalous / Ruin': .06, 'Ice giant':.01, 'Iron world':0, 'Ammonia ocean world':.12, 'Ammonia terrestrial world':.05, 'Earthlike world':.72,
+    'Sub-Neptune':.02, 'Eyeball world':.46, 'Carbon world':.01 };
   const bodyTypes = ['Rocky','Gas giant','Barren / Airless','Ice world','Desert','Asteroid / Proto-belt',
-    'Ocean world','Toxic / Greenhouse','Volcanic / Magma','Debris field','Anomalous / Ruin','Ice giant','Iron world','Ammonia ocean world','Ammonia terrestrial world','Earthlike world'];
+    'Ocean world','Toxic / Greenhouse','Volcanic / Magma','Debris field','Anomalous / Ruin','Ice giant','Iron world','Ammonia ocean world','Ammonia terrestrial world','Earthlike world',
+    'Sub-Neptune','Eyeball world','Carbon world'];
+  const moonTypes = ['Rocky moon','Ice moon','Asteroid moon','Volcanic moon','Ocean moon','Haze moon','Two-faced moon','Living moon'];
   const bodyFamilies = [
     { name:'Main-sequence', count:[2,7], odds:[22,20,16,12,10,7,6,4,2,.8,.2] },
     { name:'Young / Hyper-energetic', count:[1,5], odds:[10,16,14,4,8,20,1,10,12,4.5,.5] },
@@ -30,9 +34,14 @@
     { 'Debris field':1.8, 'Volcanic / Magma':1.4, 'Anomalous / Ruin':3, 'Ocean world':.2, Rocky:.6 },
   ];
   const legacyBodyTiles = new Set([0,5999,6000,11999,23998,41996,47994,59994,71992,83990,95989,107988,125986]);
-  const giantBody = type => type==='Gas giant'||type==='Ice giant';
+  const giantBody = type => type==='Gas giant'||type==='Ice giant'||type==='Sub-Neptune';
   const landableBody = type => !giantBody(type)&&type!=='Debris field'&&type!=='Asteroid / Proto-belt';
-  const preservedBodyCatalog=new Set(), preservedAmmoniaCatalog=new Set(), preservedEarthlikeCatalog=new Set(), preservedRogueCatalog=new Set();
+  const preservedBodyCatalog=new Set(), preservedAmmoniaCatalog=new Set(), preservedEarthlikeCatalog=new Set(), preservedRogueCatalog=new Set(), preservedVarietyCatalog=new Set();
+  // Systems already charted or classified when the newer stars, worlds and moons joined generation stay as they were.
+  function preserveVarietyCatalog(ids){
+    preservedVarietyCatalog.clear();
+    for(const id of ids)preservedVarietyCatalog.add(id);
+  }
   // Systems the world had already charted when rogue systems joined generation keep the stars they had.
   function preserveRogueCatalog(ids){
     preservedRogueCatalog.clear();
@@ -51,7 +60,7 @@
     for(const id of ids)preservedBodyCatalog.add(id);
   }
   function bodyFamily(type) {
-    if (['Yellow dwarf','Red dwarf','Blue giant','Orange giant'].includes(type)) return 0;
+    if (['Yellow dwarf','Red dwarf','Blue giant','Orange giant','Red giant','White star'].includes(type)) return 0;
     if (['Protostar','Red supergiant','Blue supergiant','Wolf–Rayet','Thorne–Żytkow object'].includes(type)) return 1;
     if (['Brown dwarf','Black dwarf','Rogue system'].includes(type)) return 2;
     return 3;
@@ -111,8 +120,8 @@
   const cloudNames = ['Cinder', 'Mothlight', 'Harrow', 'Knell', 'Sable', 'Glasswake', 'Vesper', 'Ashfall', 'Rime', 'Horizon', 'Vigil', 'Ember'];
   const cloudForms = ['Veil', 'Shroud', 'Drift', 'Wreath', 'Reach', 'Coil', 'Basin', 'Lace'];
   const cloudChance = .025;
-  const ringOdds = { 'Gas giant': .82, 'Ice giant':.35, Rocky: .012, 'Ice world': .02, 'Ocean world': .003, Desert: .008 };
-  const diskOdds = { 'Yellow dwarf': .15, 'Red dwarf': .06, 'Blue giant': .08, 'Orange giant': .03, 'White dwarf': .04 };
+  const ringOdds = { 'Gas giant': .82, 'Ice giant':.35, Rocky: .012, 'Ice world': .02, 'Ocean world': .003, Desert: .008, 'Sub-Neptune': .14, 'Carbon world': .02 };
+  const diskOdds = { 'Yellow dwarf': .15, 'Red dwarf': .06, 'Blue giant': .08, 'Orange giant': .03, 'White dwarf': .04, 'White star': .17, 'Red giant': .03 };
   const weapons = [
     { name: 'Pulse Array', type: 'Energy', power: 10, cost: [0, 0, 0],
       strengths:'Steady precision fire with no ammo slots.', weaknesses:'Heat builds under sustained fire. Modest damage against armor.' },
@@ -140,6 +149,8 @@
     'Protostar': '#ffc0ab', 'Pulsar': '#b3f8ff',
     'Accreting black hole': '#ff9bce', 'Thorne–Żytkow object': '#f6a66f',
     'Binary black hole': '#bfa5ff', 'Rogue system': '#9da7bb',
+    // Keep the order above: the oldest charts draw their types from it.
+    'Red giant': '#ff6a45', 'White star': '#eef3ff', 'Nova star': '#ffb7a0',
   };
   const anchors = [
     [0, 0, 'Haven', 'Yellow dwarf'], [-5, -11, 'Eos', 'Red dwarf'], [10, -7, 'Meridian', 'White dwarf'],
@@ -261,7 +272,8 @@
     'Wolf–Rayet':21,'Neutron star':1.5,Magnetar:1.65,'Black hole':9,'Brown dwarf':.05,
     'Red supergiant':17,'Blue supergiant':65,'Black dwarf':.6,Protostar:1.8,Pulsar:1.6,
     'Supermassive black hole':4e6,Quasar:9e7,'Accreting black hole':14,
-    'Thorne–Żytkow object':19,'Binary black hole':47,'Rogue system':.004 };
+    'Thorne–Żytkow object':19,'Binary black hole':47,'Rogue system':.004,
+    'Red giant':1.8,'White star':2.1,'Nova star':1.15 };
   function regionalPrimary(seed, record, randomValue) {
     const point = worldPoint(record);
     const zone = regionName(point);
@@ -278,7 +290,8 @@
   const protoplanetaryShowcaseId='0:0:286:6';
   const protoplanets=[['Rocky',18],['Gas giant',72],['Gas giant',230],['Ice giant',510],['Ice world',930]];
   const anomalyShowcaseId='0:0:284:10';
-  const bodyShowcases=Object.fromEntries([
+  const moonShowcaseId='0:0:283:4';
+  const bodyShowcases={...Object.fromEntries([
     ['Cinder Crucible','Volcanic / Magma'],['Caustic Garden','Toxic / Greenhouse'],
     ['Dune Meridian','Desert'],['Bedrock Array','Rocky'],
     ['Banded Court','Gas giant'],['Silent Impacts','Barren / Airless'],
@@ -287,7 +300,10 @@
     ['Fold Archive','Anomalous / Ruin'],['Azure Giants','Ice giant'],
     ['Ferric Range','Iron world'],['Viridian Basin','Ammonia ocean world'],
     ['Ochre Continents','Ammonia terrestrial world'],['Temperate Quartet','Earthlike world'],
-  ].map(([name,type],index)=>['0:0:'+(index<11?285:286)+':'+(index%11+1),{name,type}]));
+  ].map(([name,type],index)=>['0:0:'+(index<11?285:286)+':'+(index%11+1),{name,type}])),
+    '0:0:283:1':{name:'Misted Quartet',type:'Sub-Neptune'},'0:0:283:2':{name:'Watchful Eyes',type:'Eyeball world'},
+    '0:0:283:3':{name:'Graphite Shore',type:'Carbon world'},[moonShowcaseId]:{name:'Moonwright',type:'Gas giant'},
+  };
   const compactTestSystems = {
     ...Object.fromEntries(Object.entries(bodyShowcases).map(([id,{name}])=>[id,[name,'Yellow dwarf',1.04]])),
     [protoplanetaryShowcaseId]: ['The Cradle', 'Protostar', 1.65],
@@ -296,6 +312,10 @@
     '0:0:209978:9': ['The Iron Bell','Magnetar',1.9],
     '0:0:209979:5': ['The Hollow Crown','Supermassive black hole',4200000],
     '0:0:215978:10': ['Last Ember','Neutron star',1.45],
+    '0:0:283:5': ['Old Cinderlight','Red giant',1.7],
+    '0:0:283:11': ['Sootveil','Red giant',1.9],
+    '0:0:283:7': ['Whitefire','White star',2.06],
+    '0:0:283:8': ['Stolen Fire','Nova star',1.18],
   };
   const supergiantShowcaseId = '0:0:29982002:8';
   const pulsarAnchorageId = '0:0:29316004:0';
@@ -328,6 +348,26 @@
     if(!odds||random(seed+'/'+record.id+'/rogue-system-v1')>=odds)return record;
     const mass=Number((primaryMasses['Rogue system']*(.8+random(seed+'/'+record.id+'/rogue-mass-v1')*.5)).toFixed(4));
     return {...record,type:'Rogue system',primaryMass:mass,mass,companions:[]};
+  }
+  // The newer kinds of star are carved out of older rolls, so every other star keeps its type.
+  function classifyVariety(seed,record) {
+    if(record.depot||preservedVarietyCatalog.has(record.id)||preservedSystems.has(record.id))return record;
+    const {galaxy,sector,cell}=address(record.id);
+    if(!isMorrow(galaxy,sector)||legacyMorrowTiles.has(cell))return record;
+    const roll=tag=>random(seed+'/'+record.id+'/star-variety-v1/'+tag);
+    const chance=roll('kind');
+    if(record.type==='Orange giant'&&chance<.30)return {...record,type:'Red giant'};
+    if(record.type==='Yellow dwarf'&&chance<.10){
+      const primaryMass=Number((1.55+roll('mass')*1.05).toFixed(2));
+      return {...record,type:'White star',primaryMass,
+        mass:Number((primaryMass+record.companions.reduce((sum,body)=>sum+body.mass,0)).toFixed(2))};
+    }
+    // A white dwarf close enough to strip its neighbour. The donor belongs to the primary object.
+    if(record.type==='White dwarf'&&!record.coolRemnant&&!record.companions.length&&chance<.07){
+      const primaryMass=Number((.92+roll('mass')*.42).toFixed(2)),donorMass=Number((.18+roll('donor')*.44).toFixed(2));
+      return {...record,type:'Nova star',primaryMass,donorMass,mass:Number((primaryMass+donorMass).toFixed(2))};
+    }
+    return record;
   }
   function classifyBinary(seed,record) {
     if(preservedSystems.has(record.id)||record.depot)return record;
@@ -449,7 +489,7 @@
             diameterKm:155837920,binarySeparationAu:1.08,
             companions:[{type:'Blue supergiant',mass:43,diameterKm:122444080}]};
         }
-        return special ? record : classifyBinary(seed,classifyRogue(seed,classifyCoolRemnant(record)));
+        return special ? record : classifyBinary(seed,classifyVariety(seed,classifyRogue(seed,classifyCoolRemnant(record))));
       });
     }
     return anchors.slice(0, sector === 3 ? 14 : 12).map(([x, y, name, type], i) => {
@@ -652,6 +692,7 @@
     const showcaseWeights = showcase
       ? weights.map((weight,index) => bodyTypes[index]==='Asteroid / Proto-belt'||bodyTypes[index]==='Debris field' ? 0 : weight)
       : null;
+    const varied=revised&&i&&!youngDisk&&!showcase&&!bodyShowcase&&id!==closeBinaryId&&type!=='Rogue system'&&!preservedVarietyCatalog.has(id);
     const planets = Array.from({ length: count }, (_, p) => {
       let world = youngDisk ? protoplanets[p][0] : bodyShowcase ? bodyShowcase.type : id===anomalyShowcaseId ? 'Anomalous / Ruin' : id===closeBinaryId ? (p?'Gas giant':'Rocky') : type === 'Rogue system' ? (p ? 'Ice world' : 'Gas giant') :
         type === 'Brown dwarf' && !p ? 'Gas giant' : fallback ? 'Debris field' :
@@ -669,6 +710,15 @@
       }
       if(revised&&i&&!youngDisk&&!showcase&&!bodyShowcase&&!preservedEarthlikeCatalog.has(id)&&world==='Ocean world'
         &&['Yellow dwarf','Red dwarf','Orange giant'].includes(type)&&roll('earthlike-world/'+p)<.18)world='Earthlike world';
+      if(varied){
+        const chance=roll('world-variety-v1/'+p);
+        // Close to a small star a world keeps one face to it: scorched there, frozen behind.
+        const facing=type==='Red dwarf'?[.34,.18,.06][p]??0:type==='Yellow dwarf'?[.07,.02][p]??0:0;
+        const carbon=[.012,.022,.035,.05][region]*(type==='Red giant'?4:1);
+        if(['Rocky','Ocean world','Ice world','Desert','Earthlike world'].includes(world)&&chance<facing)world='Eyeball world';
+        else if(['Rocky','Barren / Airless','Desert'].includes(world)&&chance>=.5&&chance<.5+carbon)world='Carbon world';
+        else if(chance>=1-({'Gas giant':.20,Rocky:.11,'Ocean world':.08}[world]??0))world='Sub-Neptune';
+      }
       const ringRoll = roll('planetRing' + p);
       return { name: name + ' ' + (ordinalNames[p] ?? p+1), type: world, phase: roll('phase' + p) * Math.PI * 2,
         ...(youngDisk?{orbitAu:protoplanets[p][1]}:{}),
@@ -731,13 +781,23 @@
       ? (sector === 1 || (sector === 3 && i % 2 === 0) ? 'Pirate' : 'Alien') : null;
     const encounter = activityEncounter(seed,record) ?? legacyEncounter;
     const host=withStellarDiameters(record);
-    return { ...host, disk, ...(youngDisk?{diskRadiusAu:2150}:jetProtostar?{jetProtostar:true,diskRadiusAu:Math.round(95+roll('jet-disk-radius')*480)}:{}), planets:withPlanetaryBodies(seed,id,planets,host), debris: sources.at(-1).deposit, yield: salvage, encounter,
+    const bodies=withPlanetaryBodies(seed,id,planets,host);
+    // Seas under a moon's ice, or under open sky, can hold life of their own.
+    bodies.forEach((planet,p)=>(planet.moons??[]).forEach((moon,m)=>{
+      const odds={'Living moon':.86,'Ocean moon':.30}[moon.type];
+      if(!odds||roll('moon-biosphere-v1/'+p+'/'+m)>=odds)return;
+      const behavior=roll('moon-behavior-v1/'+p+'/'+m);
+      moon.life=moon.type==='Ocean moon'?behavior<.8?'Microbial':'Complex':behavior<.35?'Microbial':behavior<.84?'Complex':'Territorial';
+      addSignal('bio',moon.name,'moon-bio'+p+'-'+m,moon.life);
+    }));
+    return { ...host, disk, ...(youngDisk?{diskRadiusAu:2150}:jetProtostar?{jetProtostar:true,diskRadiusAu:Math.round(95+roll('jet-disk-radius')*480)}:{}), planets:bodies, debris: sources.at(-1).deposit, yield: salvage, encounter,
       signals:filterHumanSignals(seed,record,signals) };
   }
   const nominalSolarDiameters={
     'Red dwarf':.35,'Yellow dwarf':1,'Orange giant':12,'Blue giant':7,'Red supergiant':650,
     'Blue supergiant':45,Protostar:3,'Wolf–Rayet':5,'Brown dwarf':.10,
     'White dwarf':.009,'Black dwarf':.009,'Thorne–Żytkow object':520,
+    'Red giant':140,'White star':1.75,'Nova star':.007,
   };
   function stellarDiameterKm(type,mass,key) {
     if(/black hole|quasar/i.test(type))return Math.max(1,Math.round(mass*5.906));
@@ -763,6 +823,7 @@
     'Ocean world':[8000,18000,.85], Desert:[4200,14000,.86], 'Barren / Airless':[750,8800,.69],
     'Volcanic / Magma':[2700,14500,1.04], 'Toxic / Greenhouse':[6400,16800,.94],
     'Anomalous / Ruin':[3600,14600,.81], 'Ice giant':[36000,58000,.26], 'Iron world':[3300,12900,1.42], 'Ammonia ocean world':[7200,17200,.76], 'Ammonia terrestrial world':[2600,12300,.69], 'Earthlike world':[8700,15600,.96],
+    'Sub-Neptune':[18000,36000,.38], 'Eyeball world':[6400,15800,.95], 'Carbon world':[5200,15200,.92],
   };
   const bodyMass = (diameterKm,density) => (diameterKm/12742)**3*density;
   // One size budget per system. Compact remnants use a separate orbital scale.
@@ -837,7 +898,34 @@
       });
       return {...planet,diameterKm,massEarth,moons};
     });
-    return dwarfPlanets(seed,host,bodies);
+    return moonVariety(seed,id,dwarfPlanets(seed,host,bodies),host);
+  }
+  // What a moon is like follows from its size, its place in line and the world it circles.
+  function moonVariety(seed,id,bodies,host) {
+    const {galaxy,sector,cell,index}=address(id);
+    if(!index||!isMorrow(galaxy,sector)||legacyBodyTiles.has(cell)||preservedVarietyCatalog.has(id))return bodies;
+    if(id===moonShowcaseId)return bodies.map((planet,p)=>p?planet:{...planet,moons:[
+      ['Asteroid moon',190],['Volcanic moon',3650],['Ocean moon',1560],['Haze moon',5150],['Two-faced moon',1470],['Living moon',5600],
+    ].map(([type,diameterKm],m)=>({id:id+'/planet/0/moon/'+m,name:planet.name+'-'+String.fromCharCode(97+m),type,diameterKm,
+      massEarth:bodyMass(diameterKm,type==='Volcanic moon'||type==='Living moon'?.64:.37),
+      orbitKm:Math.round(planet.diameterKm*(2.6+(m+1)**1.37*.88))}))});
+    return bodies.map(planet=>planet.moons?.length?{...planet,moons:planet.moons.map((moon,m)=>{
+      const kind=moonKind(random(seed+'/'+moon.id+'/moon-variety-v1'),moon,m,giantBody(planet.type),host?.type);
+      return kind===moon.type?moon:{...moon,type:kind};
+    })}:planet);
+  }
+  function moonKind(roll,moon,order,giant,star) {
+    const {type,diameterKm:km}=moon,ice=type==='Ice moon';
+    if(!ice&&type!=='Rocky moon')return type;
+    // Too small for gravity to pull it round.
+    if(km<300)return 'Asteroid moon';
+    if(giant&&km>=2500&&['Yellow dwarf','Orange giant','White star','Red dwarf'].includes(star)&&roll>=.985)return 'Living moon';
+    // Tides heat the innermost large moons of a giant.
+    if(giant&&order<2&&km>=1200&&roll<(order?.10:.32))return 'Volcanic moon';
+    if(ice&&giant&&km>=2200&&roll>=.35&&roll<.55)return 'Haze moon';
+    if(ice&&km>=420&&roll>=.55&&roll<.72)return 'Ocean moon';
+    if(ice&&giant&&order&&km>=700&&roll>=.72&&roll<.81)return 'Two-faced moon';
+    return type;
   }
   const chart = (seed, galaxy, sector) => catalog(seed, galaxy, sector).map(record => generateSystem(seed, record));
   function create(seed = "frontier-morrow-v1") {
@@ -951,7 +1039,7 @@
     const roll = random(seed+'/'+star.id+'/colony');
     if (!['Main Bubble','Core & Inner Reach','Fringes'].includes(zone)) return null;
     if (roll >= (zone==='Main Bubble'?.68:zone==='Fringes'?.08:.11)*settlementDensity(star)) return null;
-    const body = planets.find(planet => ['Rocky','Ocean world','Earthlike world','Desert','Ice world'].includes(planet.type));
+    const body = planets.find(planet => ['Rocky','Ocean world','Earthlike world','Desert','Ice world','Eyeball world'].includes(planet.type));
     if (!body) return null;
     const subtype = zone==='Fringes'?'frontier_colony':
       zone==='Main Bubble' && body.type!=='Ice world' && roll<.28?'core_world':'agri_world';
@@ -989,7 +1077,7 @@
         if(zone==='Deep Dark'){
           if(revealHidden)sites.push(siteRecord(star,'lunar_listening_post','meridian_drift','hidden',moon));
         }else{
-          const subtype=moon.type==='Ice moon'?'lunar_refinery':'lunar_settlement';
+          const subtype=['Ice moon','Ocean moon','Haze moon','Two-faced moon'].includes(moon.type)?'lunar_refinery':'lunar_settlement';
           const owner=zone==='Main Bubble'?'vane_krupp':'independent';
           sites.push(siteRecord(star,subtype,owner,zone==='Fringes'?'lawless':'regulated',moon));
         }
@@ -1004,11 +1092,11 @@
       }
       if (zone==='Fringes' && ['Barren / Airless','Asteroid / Proto-belt','Debris field'].includes(type) && roll<.036) {
         sites.push(siteRecord(star,'smuggler_den','iron_reavers','lawless',planet));
-      } else if (['Ocean world','Earthlike world','Anomalous / Ruin','Toxic / Greenhouse'].includes(type)) {
+      } else if (['Ocean world','Earthlike world','Eyeball world','Anomalous / Ruin','Toxic / Greenhouse'].includes(type)) {
         sites.push(siteRecord(star,'research_dome','independent','regulated',planet));
-      } else if (['Ice world','Gas giant'].includes(type)) {
+      } else if (['Ice world','Gas giant','Sub-Neptune'].includes(type)) {
         sites.push(siteRecord(star,'cryo_refinery','independent','regulated',planet));
-      } else if (['Rocky','Barren / Airless','Volcanic / Magma','Desert'].includes(type)) {
+      } else if (['Rocky','Barren / Airless','Volcanic / Magma','Desert','Carbon world'].includes(type)) {
         sites.push(siteRecord(star,'strip_mine',zone==='Main Bubble'?'vane_krupp':'independent',
           zone==='Fringes'?'lawless':'regulated',planet));
       }
@@ -1110,11 +1198,15 @@
     singularity_tap: { name: 'Singularity tapping', fuelPerMinute: 90 }
   });
   const hotStarClasses = ['O','B','A'];
+  // Old giants that dredged up more carbon than oxygen: redder, and wrapped in soot.
+  const carbonStar = star => star.type==='Red giant'&&random(star.id+'/spectral-class')<.36;
   const stellarClass = star => {
     switch (star.type) {
       case 'Brown dwarf': return ['L','T','Y'][Math.floor(random(star.id + '/spectral-class') * 3)] + ' class · Brown dwarf';
       case 'Red supergiant': return 'M Ia/Ib · Red supergiant';
       case 'Blue supergiant': return 'O/B Ia+ · Blue supergiant';
+      case 'Red giant': return carbonStar(star) ? 'C class · Carbon star' : 'M class · Red giant';
+      case 'White star': return 'A class · White star';
       case 'Protostar': return 'Protostar · T Tauri';
       case 'Blue giant':
         if(star.nebulaHost==='Emission')return 'O class';
@@ -1133,7 +1225,7 @@
     'Orange giant':[3900,5000],'Red supergiant':[3350,4150],'Blue supergiant':[11500,42000],
     Protostar:[2900,5300],'Wolf–Rayet':[55000,200000],'White dwarf':[5000,35000],
     'Neutron star':[170000,1100000],Pulsar:[250000,1600000],Magnetar:[2000000,6500000],
-    'Thorne–Żytkow object':[3150,4200],
+    'Thorne–Żytkow object':[3150,4200],'Red giant':[2200,3100],'Nova star':[18000,70000],
   };
 
   function stellarTemperatureValue({id,type,coolRemnant,nebulaHost}){
@@ -1148,21 +1240,21 @@
 
   function harvestKind(type) {
     if (giantBody(type)) return 'gas_giant_skim';
-    if (['Blue giant','Yellow dwarf','Red dwarf','Orange giant','Red supergiant','Blue supergiant','Protostar','Thorne–Żytkow object'].includes(type)) return 'main_sequence_siphon';
-    if (['White dwarf','Black dwarf','Wolf–Rayet'].includes(type)) return 'dead_star_core_siphon';
+    if (['Blue giant','Yellow dwarf','Red dwarf','Orange giant','Red supergiant','Blue supergiant','Protostar','Thorne–Żytkow object','Red giant','White star'].includes(type)) return 'main_sequence_siphon';
+    if (['White dwarf','Black dwarf','Wolf–Rayet','Nova star'].includes(type)) return 'dead_star_core_siphon';
     if (['Black hole','Supermassive black hole','Magnetar','Neutron star','Pulsar','Quasar','Accreting black hole','Binary black hole'].includes(type)) return 'singularity_tap';
     return null;
   }
   const fuelCollectionMethod = type => harvestProfiles[harvestKind(type)]?.name;
   const harvestStress = (type,tier) => type === 'Red supergiant' && tier === 1 ? 2 :
-    type === 'Accreting black hole' ? 5 : type === 'Quasar' ? 4 : 0;
+    type === 'Accreting black hole' ? 5 : type === 'Quasar' ? 4 : type === 'Nova star' ? 2 : 0;
   function fuelSource(source, tier) {
     const kind = harvestKind(source.type);
     const rate = api.modules.specs.scoop[tier]?.harvestRates[kind];
     if (!rate) return null;
     const profile = harvestProfiles[kind];
     const sourceRate={
-      Protostar:25,'Red supergiant':40,'Blue supergiant':50,'Thorne–Żytkow object':45,
+      Protostar:25,'Red giant':35,'Red supergiant':40,'Nova star':140,'Blue supergiant':50,'Thorne–Żytkow object':45,
       'Binary black hole':105,'Supermassive black hole':120,'Accreting black hole':135,Quasar:150,
     }[source.type]??profile.fuelPerMinute;
     return {...source,method:profile.name,fuelPerMinute:sourceRate*rate,stress:harvestStress(source.type,tier)};
@@ -1282,6 +1374,9 @@
     const cloud = localNebula(seed, galaxy, sector, system);
     if (planet && landableBody(planet.type)) return { setting: 'surface', body: planet };
     if (planet) return { setting: 'space', body: planet, cloud };
+    const moon = system.planets.flatMap(body => body.moons ?? []).find(body => body.name === signal.site);
+    if (moon) return { setting: 'space', cloud,
+      body: { ...moon, type: { 'Ice moon': 'Ice world', 'Rocky moon': 'Rocky' }[moon.type] ?? moon.type } };
     const angle = random(seed + '/scene/' + signal.id) * Math.PI * 2;
     const radius = signal.site === 'Outer orbit' ? 5.7 : 2.3 + random(signal.id + '/radius') * 5;
     const location = { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius };
@@ -1918,7 +2013,7 @@
     const mission=missions.find(entry=>entry.id===id);
     return state.missionClaims?.includes(id)||mission.progress(state)>=mission.goal;
   });
-  const api = { drives, tanks, weapons, opponents, planetTypes, bodyTypes, bodyFamilies, bodyRegionWeights, bodyWeights, giantBody, landableBody, preserveBodyCatalog, preserveAmmoniaCatalog, preserveEarthlikeCatalog, preserveRogueCatalog, lifeChance, lifeTypes, signalTypes, nebulaTypes, nebulaEdge, regionalStarTypes, regionalStarOdds, surveys,missions,tutorial,campaignComplete,
+  const api = { drives, tanks, weapons, opponents, planetTypes, bodyTypes, moonTypes, carbonStar, bodyFamilies, bodyRegionWeights, bodyWeights, giantBody, landableBody, preserveBodyCatalog, preserveAmmoniaCatalog, preserveEarthlikeCatalog, preserveRogueCatalog, preserveVarietyCatalog, lifeChance, lifeTypes, signalTypes, nebulaTypes, nebulaEdge, regionalStarTypes, regionalStarOdds, surveys,missions,tutorial,campaignComplete,
     jumpFuel, spectrum, signalMode, signalPuzzle, faintSignal, patrolSignal, deepQuote, deepPuzzle, deepScanner, deepScanRange, catalog,stateCatalog,
     generateSystem,address,frontierSide,frontierHeight,originFor,recordAt,worldPoint,
     compass,jumpHeading,navigationDistance,exploredOrigins,visibleCatalog,revealRange,primaryGalaxy,isMorrow,mainBubble,regionName,galacticStructure,

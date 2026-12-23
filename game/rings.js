@@ -86,9 +86,9 @@ function ringBandLayout(kind,key,type) {
 }
 
 function withRareStellarDisk(star) {
-  const ageFactor={Protostar:.20,'Blue giant':.075,'Yellow dwarf':.035,'Orange giant':.025,'Red dwarf':.025,'White dwarf':.01}[star.type]??0;
+  const ageFactor={Protostar:.20,'Blue giant':.075,'Yellow dwarf':.035,'Orange giant':.025,'Red dwarf':.025,'White dwarf':.01,'White star':.075}[star.type]??0;
   if(star.diskRadiusAu)return star;
-  const beltChance={'Yellow dwarf':.10,'Red dwarf':.07,'Orange giant':.055,'Blue giant':.045,'White dwarf':.045}[star.type]??0;
+  const beltChance={'Yellow dwarf':.10,'Red dwarf':.07,'Orange giant':.055,'Blue giant':.045,'White dwarf':.045,'White star':.08}[star.type]??0;
   if(!star.disk&&F.random(star.id+'/circumstellar-asteroids')<beltChance){
     return {...star,disk:'asteroid-belt',diskRadiusAu:Math.round(9+F.random(star.id+'/asteroid-belt-radius')**2*71)};
   }

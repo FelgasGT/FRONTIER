@@ -15,6 +15,7 @@ function configure(F,world){
     preserveCatalogSystems:'catalog_preserved',preserveHumanSignals:'human_signal_preserved',
     preserveBodyCatalog:'body_catalog_preserved',preserveAmmoniaCatalog:'ammonia_catalog_preserved',
     preserveEarthlikeCatalog:'earthlike_catalog_preserved',preserveRogueCatalog:'rogue_catalog_preserved',
+    preserveVarietyCatalog:'variety_catalog_preserved',
   };
   for(const [method,column] of Object.entries(preserved))F[method]?.(world[column]??[]);
 }
@@ -31,6 +32,13 @@ async function run(){
       await c.query('ALTER TABLE worlds ADD COLUMN IF NOT EXISTS rogue_catalog_preserved text[]');
       const filled=await c.query("UPDATE worlds w SET rogue_catalog_preserved=ARRAY(SELECT x FROM (SELECT system_id AS x FROM systems WHERE world_id=w.id UNION SELECT unnest(w.catalog_preserved)) q ORDER BY x) WHERE w.id='frontier-main' AND w.rogue_catalog_preserved IS NULL RETURNING cardinality(rogue_catalog_preserved) AS n");
       if(filled.rowCount)console.log('Kept '+filled.rows[0].n+' known systems out of rogue generation');
+      ({rows:[world]}=await c.query("SELECT * FROM worlds WHERE id='frontier-main' FOR UPDATE"));
+    }
+    // The same for the newer kinds of star, planet and moon. Stars seen only through a deep scan count as known too.
+    if(mode==='migrate'&&typeof require(game+'/engine.js').preserveVarietyCatalog==='function'){
+      await c.query('ALTER TABLE worlds ADD COLUMN IF NOT EXISTS variety_catalog_preserved text[]');
+      const filled=await c.query("UPDATE worlds w SET variety_catalog_preserved=ARRAY(SELECT x FROM (SELECT system_id AS x FROM systems WHERE world_id=w.id UNION SELECT unnest(w.catalog_preserved) UNION SELECT jsonb_object_keys(p.state->'deepScans') FROM players p WHERE p.world_id=w.id AND jsonb_typeof(p.state->'deepScans')='object') q ORDER BY x) WHERE w.id='frontier-main' AND w.variety_catalog_preserved IS NULL RETURNING cardinality(variety_catalog_preserved) AS n");
+      if(filled.rowCount)console.log('Kept '+filled.rows[0].n+' known systems out of the newer types');
       ({rows:[world]}=await c.query("SELECT * FROM worlds WHERE id='frontier-main' FOR UPDATE"));
     }
     const from=mode==='rollback'?nextHash:oldHash,to=mode==='rollback'?oldHash:nextHash;

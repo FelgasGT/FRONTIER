@@ -12,7 +12,9 @@ const StellarPlasma=(()=>{
     'Blue giant','White dwarf','Wolf–Rayet','Protostar','Brown dwarf','Thorne–Żytkow object',
     'Light-Eater','Black hole','Accreting black hole','Supermassive black hole','Quasar',
     'Binary black hole','Disk dust','Compact core','Mirror-Flare Pulsar',
-    'Jet: hole','Jet: pulsar','Jet: neutron','Jet: protostar','Jet: giant','Jet: mirror'];
+    'Jet: hole','Jet: pulsar','Jet: neutron','Jet: protostar','Jet: giant','Jet: mirror',
+    'World','Sky','Red giant','White star'];
+  const surfaces=new Set([...types.slice(0,11),'Red giant','White star']);
   const preference='frontier.star-renderer';
   let enabled=true,device=null,failed=false;
   try {enabled=localStorage.getItem(preference)!=='classic';} catch {}
@@ -247,7 +249,7 @@ vec3 plasma(vec3 n,float t){
     return tintRGB*(.22+.61*limb+.32*seam)+vec3(.72,.86,1.)*(.25*limb+.65*crack);
   }
   vec3 p=n+seed;
-  float cells=kind==2?4.1:kind==1?6.7:kind==4||kind==10?2.8:kind==3?8.:kind==8?5.1:10.5;
+  float cells=kind==28?1.75:kind==29?12.:kind==2?4.1:kind==1?6.7:kind==4||kind==10?2.8:kind==3?8.:kind==8?5.1:10.5;
   vec3 q=p*cells;
   float broad=fb(q*.63);
   q+=.78*drift(q*.82+.035*t)+.26*drift(q*2.1-.08*t);
@@ -267,6 +269,24 @@ vec3 plasma(vec3 n,float t){
     vec3 surface=mix(vec3(.59,.21,.019),vec3(1.,.61,.062),smoothstep(.0,.63,f));
     surface=mix(surface,vec3(1.,.953,.66),smoothstep(.52,1.14,f));
     return surface*(1.-.65*spots);
+  }
+  if(kind==28){
+    // Only a handful of cells cover an old giant. Gas wells up bright in their middles and sinks
+    // in dark lanes between them. The carbon stars are redder still.
+    bool carbon=dwarfStyle==1;
+    float lanes=exp(-abs(lace+.20*grain)*4.6);
+    float f=.40+.17*z+.46*broad+.40*storm+.20*grain-.40*lanes;
+    vec3 low=carbon?vec3(.135,.006,.008):vec3(.30,.026,.010);
+    vec3 mid=carbon?vec3(.66,.052,.018):vec3(.88,.190,.034);
+    vec3 high=carbon?vec3(.98,.30,.085):vec3(1.,.62,.225);
+    vec3 c=mix(mix(low,mid,smoothstep(-.12,.50,f)),high,smoothstep(.46,1.10,f));
+    return c*(.50+.58*pow(z,.55));
+  }
+  if(kind==29){
+    // Calm, white and spinning fast: a little hotter at the poles than round the equator.
+    vec2 lean=rot(.35+.5*sin(seed))*n.xy;
+    float f=.38+.42*z+.24*heat+.20*lean.y*lean.y+.09*filament;
+    return mix(mix(vec3(.30,.47,.95),vec3(.78,.88,1.),smoothstep(.20,.78,f)),vec3(1.),smoothstep(.70,1.10,f));
   }
   if(kind==1){
     float f=.19+.53*pow(z,3.)+.61*heat+.16*filament;
@@ -512,7 +532,7 @@ vec3 skyPass(vec2 uv,float t){
 void main(){
   if(kind==27){frag=vec4(skyPass(gl_FragCoord.xy/side*2.-vec2(1.,.5625),time),1.);return;}
   if(kind==26){frag=world((gl_FragCoord.xy/side-.5)*2.18,time);return;}
-  if(kind>=20){frag=jet(gl_FragCoord.xy/vec2(side,side*.25),time);return;}
+  if(kind>=20&&kind<26){frag=jet(gl_FragCoord.xy/vec2(side,side*.25),time);return;}
   vec2 p=((gl_FragCoord.xy+cameraOffset)/side-.5)*3.54;
   float r=length(p), t=time;
   if(kind==11){frag=voidStar(p,t);return;}
@@ -525,7 +545,9 @@ void main(){
   if(kind==4||kind==8||kind==10)tint=vec3(1.,.391,.079);
   if(kind==5||kind==6)tint=vec3(.33,.56,1.);
   if(kind==7)tint=vec3(.56,.46,1.);
-  if(kind>=18)tint=tintRGB;
+  if(kind==18||kind==19)tint=tintRGB;
+  if(kind==28)tint=dwarfStyle==1?vec3(.86,.085,.030):vec3(1.,.225,.060);
+  if(kind==29)tint=vec3(.56,.70,1.);
   float edge=r-1.;
   vec3 aura=vec3(0.);
   if(r>=1.77){frag=vec4(0.);return;}
@@ -536,16 +558,19 @@ void main(){
     float wisps=fb(pt*vec3(18.,18.,2.8)+strokes*.7);
     float ray=clamp(.5+.58*billow+.34*strokes+.17*wisps,.03,1.);
     float d=max(0.,edge);
-    float falloff=kind==0?13.:kind==1?7.:10.;
+    float falloff=kind==0?13.:kind==1?7.:kind==28?5.:10.;
     float haze=.19*exp(-d*4.6)+.28*exp(-d*falloff);
     float corona=exp(-d*falloff*1.65/(ray+.09))*(.18+.77*ray);
     aura=tint*(haze+corona);
     if(kind==6)aura=tint*(haze+.5*corona);
     if(kind==7)aura*=1.33;
     if(kind==9)aura=tintRGB*(dwarfStyle<2?.34:.145)*exp(-d*15.);
-    aura+=vec3(1.,.82,.57)*.22*exp(-abs(edge)*104.);
+    aura+=(kind==28?vec3(.9,.30,.12)*.4:kind==29?vec3(.8,.9,1.):vec3(1.,.82,.57))*.22*exp(-abs(edge)*104.);
   }
-  float profile=1.-smoothstep(-3.54/side,3.54/side,edge);
+  float profile=1.-smoothstep(-3.54/side,3.54/side,edge),clump=0.;
+  if(kind==28)clump=fb(vec3(dir*3.,t*.05)+seed);
+  // The thin outer layers of a red giant have no sharp edge.
+  if(kind==28)profile=1.-smoothstep(-.050-3.54/side,.022+3.54/side,edge+.030*clump);
   vec3 light=vec3(0.);
   if(profile>0.){
     light=plasma(vec3(p,z),t);
@@ -553,8 +578,8 @@ void main(){
       light=mix(light,vec3(.35,.68,1.),.69*exp(-sq(r/.145)));
       light+=vec3(.70,.81,1.)*exp(-sq(r/.039));
     }
-    if(kind!=9)light+=tint*.38*exp(-abs(edge)*31.);
-    light+=mix(tint,vec3(1.),.55)*.32*exp(-abs(edge)*129.);
+    if(kind!=9&&kind!=28)light+=tint*.38*exp(-abs(edge)*31.);
+    if(kind!=28)light+=mix(tint,vec3(1.),.55)*.32*exp(-abs(edge)*129.);
   }
   vec3 col=mix(aura,light,profile);
   if(kind==9)col=mix(aura*.44,light,profile);
@@ -570,6 +595,19 @@ void main(){
       float phase=fract(t/32.+seed);
       float shell=stream(p,.56,.82,1.+phase*.65,t*.6,z);
       col+=vec3(.28,.48,.86)*shell*sin(phase*3.14159);
+    }
+  }
+  if(kind==28&&shedding){
+    // Soot condenses in puffs above the surface. It dims the face of the star and glows dull red beside it.
+    float ang=atan(p.y,p.x),fine=fb(vec3(dir*11.,r*7.-t*.07)+seed);
+    for(int i=0;i<3;i++){
+      float f=float(i),age=fract(t/70.+f*.333+seed);
+      float at=.78+age*.98;
+      float shell=exp(-sq((r-at-.09*clump)/(.050+.060*age)))*sin(age*3.14159);
+      float side_=smoothstep(-.15,.55,cos(ang-f*2.3-seed*3.)+.45*clump);
+      float soot=shell*side_*max(0.,.62+.9*clump+.55*fine);
+      col*=1.-.74*clamp(soot,0.,1.)*(1.-.55*smoothstep(.96,1.05,r));
+      col+=vec3(.42,.105,.034)*soot*smoothstep(.97,1.10,r)*.62;
     }
   }
   if((kind==2||kind==4||kind==5) && shedding){
@@ -663,7 +701,7 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.viewport(0,0,size,height);
       gl.uniform1i(kind,sprite.kind);
-      if(sprite.kind===9)gl.uniform1i(dwarfStyle,sprite.style);
+      if(sprite.kind===9||sprite.kind===28)gl.uniform1i(dwarfStyle,sprite.style);
       const view=sprite.view;
       gl.uniform1f(side,view?.side??size);
       gl.uniform2f(offset,view?.left??0,view?.bottom??0);
@@ -704,6 +742,7 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       style=brownDwarfStyle(id);
       hex=['#ff2832','#ff5332','#d9298d','#d9428d','#972aff','#978fff'][style];
     }
+    if(type==='Red giant')style=Number(Frontier.carbonStar({id,type}));
     const kind=world?26:types.indexOf(type);
     if(kind<0||!enabled||failed||radius*scale<1)return null;
     if(!device){
@@ -811,5 +850,5 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       return image;
     };
   }
-  return {cloudDeck,prepare,plume,select,supports:type=>enabled&&!failed&&types.slice(0,11).includes(type),get enabled(){return enabled;},get failed(){return failed;}};
+  return {cloudDeck,prepare,plume,select,supports:type=>enabled&&!failed&&surfaces.has(type),get enabled(){return enabled;},get failed(){return failed;}};
 })();

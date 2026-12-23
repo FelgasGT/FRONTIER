@@ -3,6 +3,7 @@
 const flareActivity = {
   'Red dwarf':.66, 'Yellow dwarf':.32, 'Orange giant':.25, 'Blue giant':.30,
   'Red supergiant':.70, 'Blue supergiant':.63, Protostar:.86, 'Wolf–Rayet':.48, 'White dwarf':.035,
+  'Red giant':.46, 'White star':.05,
 };
 const hasStellarSurface=type=>Object.hasOwn(flareActivity,type)||type==='Thorne–Żytkow object';
 
@@ -391,6 +392,8 @@ const stellarArtProfiles={
   'Red dwarf':{cells:5,contrast:.12,warm:'#ffc397'},
   'Orange giant':{cells:8,contrast:.19,warm:'#ffe0a0'},
   'Red supergiant':{cells:5,contrast:.32,warm:'#ffd39e',rim:'#ee8d65'},
+  'Red giant':{cells:4,contrast:.30,warm:'#ffa477',rim:'#d9502f',shade:'#4a0c0440'},
+  'White star':{cells:0,warm:'#ffffff',wash:'#ffffffa0',rim:'#c3d6ff'},
   'Blue giant':{cells:7,contrast:.12,warm:'#ebf7ff',wash:'#daeaff65'},
   'Blue supergiant':{cells:7,contrast:.16,warm:'#f1f8ff',wash:'#e2efff78',rim:'#a4cbff'},
   'Wolf–Rayet':{cells:3,contrast:.10,warm:'#ffffff',wash:'#f6f4ffd0',rim:'#d4ceff'},
@@ -413,7 +416,7 @@ function paintStellarDetail(ctx,x,y,r,type,key,hasDisk=false){
   for(let i=0;i<style.cells;i++){
     const angle=roll(i+'/angle')*Math.PI*2,spread=Math.sqrt(roll(i+'/distance'))*.83;
     const px=x+Math.cos(angle)*r*spread,py=y+Math.sin(angle)*r*spread;
-    const wide=r*(.08+roll(i+'/width')*(type==='Red supergiant'?.42:.22));
+    const wide=r*(.08+roll(i+'/width')*(type==='Red supergiant'||type==='Red giant'?.42:.22));
     ctx.globalAlpha=style.contrast*(.5+.5*roll(i+'/brightness'));
     const cell=ctx.createRadialGradient(px-wide*.20,py-wide*.18,0,px,py,wide);
     cell.addColorStop(0,style.warm);cell.addColorStop(.47,style.warm+'88');cell.addColorStop(1,style.warm+'00');
@@ -584,6 +587,8 @@ const terrain = {
   'Volcanic / Magma': ['#2b1327','#f4803e','#531f22','#ffa750'],
   'Toxic / Greenhouse': ['#24312d','#9dbc5e','#354a33','#c6ce70'],
   'Anomalous / Ruin': ['#282043','#ac8cda','#42346a','#79caca'],
+  'Eyeball world': ['#2b2547','#e39a6b','#4b5a3c','#ffc08a'],
+  'Carbon world': ['#17130f','#8a6a4e','#26262b','#dfe8f4'],
 };
 const planetTones = {
   Rocky: ['#e7ba98', '#673f37'], 'Ice world': ['#d7f5ff', '#367399'],
@@ -594,6 +599,9 @@ const planetTones = {
   'Barren / Airless': ['#beb8ae','#50515f'], 'Volcanic / Magma': ['#ff944b','#631f37'],
   'Toxic / Greenhouse': ['#c5d784','#446759'], 'Anomalous / Ruin': ['#baa4ec','#523b82'],
   'Asteroid / Proto-belt': ['#d6a881','#5e484d'], 'Debris field': ['#b2c4cd','#586c7a'],
+  'Sub-Neptune': ['#a9d3da','#2f5566'], 'Eyeball world': ['#d79a66','#24485e'], 'Carbon world': ['#8b8f98','#1c1b1f'],
+  'Asteroid moon': ['#a3907c','#3a322c'], 'Volcanic moon': ['#e2c766','#7a4a26'], 'Ocean moon': ['#e2ebee','#6f8795'],
+  'Haze moon': ['#e0a552','#6b3f1c'], 'Two-faced moon': ['#e6e3da','#3b322b'], 'Living moon': ['#5d93b8','#12304f'],
 };
 
 function sketch(ctx, points, fill, stroke) {
@@ -781,7 +789,7 @@ function prepareGasSkim(job,spin=null,plane=0) {
   const planet=document.createElement('canvas');
   planet.width=planet.height=540;
   const ctx=planet.getContext('2d');
-  const world=worldSurface(ctx,300,job.type,job.name,palette,job.rings);
+  const world=SpaceWorlds.has(job.type)?null:worldSurface(ctx,300,job.type,job.name,palette,job.rings);
   if(!world&&!spin)paintBody(ctx,270,270,240,job.type,job.name,null,true);
   const roll=(index,tag)=>F.random(job.name+'/cloud-skim/'+index+'/'+tag);
   const clouds=Array.from({length:104},(_,i)=>({
@@ -1133,6 +1141,7 @@ function brownDwarfBandAngle(key) {
 }
 
 function atmospherePalette(type,key) {
+  if(type==='Sub-Neptune')return SpaceWorlds.sky(key);
   const brown=type==='Brown dwarf', ice=type==='Ice giant';
   const roll=tag=>F.random(key+'/cloud/'+tag);
   const gasPalettes=[
@@ -2626,12 +2635,16 @@ const worldSurfaces={
   'Ocean world':[6,'#629dfc'],'Earthlike world':[7,'#65adff'],
   'Ammonia ocean world':[6,'#e1d487'],'Ammonia terrestrial world':[7,'#d7c788'],
   Rocky:[8,'#ce996e'],'Barren / Airless':[9,'#b7b9b9'],'Iron world':[10,'#bac9d4'],
-  'Anomalous / Ruin':[11,'#aa77ff']
+  'Anomalous / Ruin':[11,'#aa77ff'],
+  // These have shaders of their own in space-worlds.js. The indices serve only if that context is lost.
+  'Sub-Neptune':[1,'#a9dcea'],'Eyeball world':[7,'#7fb0ee'],'Carbon world':[8,'#a88468'],'Asteroid moon':[9,'#b7b9b9'],
+  'Volcanic moon':[8,'#e0b060'],'Ocean moon':[2,'#c4e2ee'],'Haze moon':[5,'#e8a550'],'Two-faced moon':[9,'#b7b9b9'],'Living moon':[7,'#65adff'],
 };
 // Bake all longitudes once. The extra strip either side of the antimeridian
 // crossfades into its opposite edge, including the painted gas bands.
 function globeTexture(type,key,planet,size){
   const height=Math.min(384,Math.max(112,Math.ceil(size*.50))),width=2*height;
+  if(SpaceWorlds.has(type))return SpaceWorlds.map(type,key,height);
   const margin=Math.round(height*.1),mid=width/2+margin;
   const base=document.createElement('canvas');
   base.width=2*mid;base.height=height;
@@ -2701,7 +2714,7 @@ function canvasGlobe(ctx,x,y,r,type,key,planet,pose){
   if(shift!==surface.shift||relight){
     const out=data.data;
     const floor=type==='Volcanic / Magma'?.68:.16;
-    const atmosphere=F.giantBody(type)||isOceanArt(type)||type==='Ice world'||type==='Toxic / Greenhouse';
+    const atmosphere=F.giantBody(type)||isOceanArt(type)||['Ice world','Toxic / Greenhouse','Haze moon','Living moon','Eyeball world'].includes(type);
     for(let i=0;i<u.length;i++){
       if(row[i]<0)continue;
       const offset=4*(row[i]+(u[i]+shift)%width);
@@ -2725,6 +2738,29 @@ function canvasGlobe(ctx,x,y,r,type,key,planet,pose){
     surface.shift=shift;
   }
   ctx.drawImage(image,x-r,y-r,2*r,2*r);
+}
+// A shaded ball while the shader of a newer world is still compiling.
+function paintPendingWorld(ctx,x,y,r,[light,dark],sun){
+  const lx=sun?sun.x:-.6,ly=sun?sun.y:-.5,front=sun?Math.max(-.2,sun.z):.6;
+  const shade=ctx.createRadialGradient(x+lx*r*.55,y+ly*r*.55,0,x+lx*r*.2,y+ly*r*.2,r*(1.15+.35*front));
+  shade.addColorStop(0,light);shade.addColorStop(.55,dark);shade.addColorStop(1,'#07080f');
+  disc(ctx,x,y,r,shade);
+}
+const moonRock={hi:'#a99a88',mid:'#6f6357',dark:'#241f1c',facetHi:'rgba(226,212,194,.22)',rim:'rgba(240,228,210,.34)'};
+// Returns the pose it used, or null when the type has no shader or WebGL 2 is missing.
+function paintNewWorld(ctx,x,y,r,type,key,time,pose,rings){
+  if(!SpaceWorlds.has(type))return null;
+  const at=pose??WorldMotion.frame(WorldMotion.model(null,{type,name:key},null,null,rings?planetRingPlane(key,type):null),time??0);
+  const drawn=SpaceWorlds.picture(ctx,x,y,r,type,key,time,at);
+  if(drawn===null)paintPendingWorld(ctx,x,y,r,planetTones[type],at.sun);
+  else if(!drawn&&type==='Asteroid moon'){
+    // Too small to be round, so the classic art draws a turning rock.
+    ctx.save();ctx.translate(x,y);ctx.rotate(at.angle);
+    const lx=at.sun?.x??-.58,ly=at.sun?.y??-.58,c=Math.cos(at.angle),s=Math.sin(at.angle);
+    paintAsteroidRock(ctx,0,0,r,key,moonRock,lx*c+ly*s,ly*c-lx*s);
+    ctx.restore();
+  }else if(!drawn)return null;
+  return at;
 }
 function worldSurface(ctx,r,type,key,planet,rings){
   const material=worldSurfaces[type];
@@ -2754,8 +2790,10 @@ function paintBody(ctx, x, y, r, type, key, rings, hideRings=false,time=0,pose=n
   const beam = /Neutron|Magnetar|Pulsar|Quasar/.test(type);
   if (!planet) glow(ctx, x, y, r * 2, color + '86');
   if (rings) paintRings(ctx,x,y,r,rings,false,key,type,pose?.tilt);
-  const world=planet&&worldSurface(ctx,r,type,key,planet,surfaceRings);
-  if(world)pose=world(ctx,x,y,time,r,pose);
+  const fresh=planet&&paintNewWorld(ctx,x,y,r,type,key,time,pose,surfaceRings);
+  const world=fresh||planet&&worldSurface(ctx,r,type,key,planet,surfaceRings);
+  if(fresh)pose=fresh;
+  else if(world)pose=world(ctx,x,y,time,r,pose);
   else if (compact) {
     ctx.save();
     ctx.translate(x, y);
@@ -2775,6 +2813,7 @@ function paintBody(ctx, x, y, r, type, key, rings, hideRings=false,time=0,pose=n
     disc(ctx, x, y, r, shade);
     ctx.save();
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.clip();
+    if(SpaceWorlds.has(type))pose??=WorldMotion.frame(WorldMotion.model(null,{type,name:key},null,null,surfaceRings?planetRingPlane(key,type):null),time??0);
     const globe=pose&&worldSurfaces[type]&&r>=2;
     const sun=globe&&pose.sun;
     if(globe)canvasGlobe(ctx,x,y,r,type,key,planet,pose);
@@ -3268,6 +3307,7 @@ function compactMotionType(type) {
   if (/black hole|quasar/i.test(type)) return 'disk';
   if (type === 'Pulsar' || type === 'Neutron star') return 'polar';
   if (type === 'Magnetar') return 'magnetar';
+  if (type === 'Nova star') return 'nova';
   return null;
 }
 
@@ -3915,6 +3955,7 @@ function paintTracedHole(ctx,span,type,id,time,phase,palette,companionFront,core
 }
 
 function compactMotionSpan(type,mode,maxRadius,id) {
+  if(mode==='nova')return Math.min(maxRadius*.80,100);
   return Math.min(maxRadius,type==='Supermassive black hole'?178:mode==='disk'?110:mode==='polar'?130:75);
 }
 
@@ -3982,6 +4023,9 @@ function paintCompactMotion(ctx, x, y, type, id, time, maxRadius, active = true,
       disc(ctx,0,0,span*.16,'#020309');
       paintPhotonRing(ctx,span*.167,false);
     }
+  } else if(mode==='nova'){
+    ctx.rotate(planeAngle);
+    SpaceWorlds.nova(ctx,span,id,time||0);
   } else if(mode==='magnetar'){
     SpaceModels.magnetar(ctx,span,time||0,phase,palette,id);
   } else {
@@ -4222,7 +4266,8 @@ function paintNeutronPair(ctx,star,x,y,r,time,beamSpan=r*.87){
     paintCompactMotion(ctx,x+offsetX,y+offsetY,body.type,id,time,beamSpan,true,undefined,undefined,false,body.polarVariant);
   }
 }
-const sheddingOdds={'Orange giant':.21,'Blue giant':.09,'Red supergiant':.38,'Blue supergiant':.16};
+// A red giant always sheds: that is what ends its life.
+const sheddingOdds={'Red giant':1,'Orange giant':.21,'Blue giant':.09,'Red supergiant':.38,'Blue supergiant':.16};
 function sheddingGiant(type,id){
   const chance=sheddingOdds[type]??0;
   return chance>0&&F.random(id+'/ejected-envelope')<chance;
@@ -4698,10 +4743,12 @@ function paintSingularityPass({ctx,width,height},scene,elapsed,exitProgress,stil
 }
 
 function prepareCoronaPass(job,core=false){
-  const color=F.classes[job.type]??'#ffd08d';
+  // The tap on a nova star works on the white dwarf, not on the star that feeds it.
+  if(job.type==='Nova star')job={...job,type:'White dwarf',donor:true};
+  const color=F.classes[job.donor?'Nova star':job.type]??'#ffd08d';
   const system=F.recordAt(state.seed,job.location);
   const source=system&&F.harvestStellarObject(system,job.sourceId??'primary');
-  const id=source?.type===job.type?source.id:job.location+'/'+job.name;
+  const id=source?.type===job.type||job.donor&&source?source.id:job.location+'/'+job.name;
   const plasma=StellarPlasma.prepare(340,job.type,id,source?.shedding??sheddingGiant(job.type,id),'#ffffff',0,1,null,true);
   let surface;
   if(!plasma){

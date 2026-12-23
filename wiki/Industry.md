@@ -31,6 +31,8 @@ Each order reserves inputs immediately. Every completed step earns Industry XP, 
 | Ocean or ammonia terrestrial world | Methane ice and carbonaceous grains |
 | Desert | Silicate grains and plagioclase |
 | Earthlike world | Olivine and pyroxene |
+| Carbon world | Carbonaceous grains and carbon-rich dust |
+| Eyeball world | Olivine and water ice |
 | Other | Cobalt-bearing metal and carbonaceous grains |
 
 Raw materials and component routes keep separate fractional progress. Production depends on the assigned ship, available cargo space, route length and homebase infrastructure. Routes accrue up to eight hours between updates.

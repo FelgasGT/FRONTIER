@@ -952,15 +952,15 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
   // several frames, and gets smaller only if a new one would take longer than `patience`.
   // Until its shader is ready a still picture gives way to the classic art, and a
   // moving one is null: it can catch up a frame later.
-  function sprite(name,key,width,height,time,minimum,values,patience=.35,finish){
+  function sprite(name,key,width,height,time,minimum,values,patience=.35,finish,store=sprites,limit=18){
     let cost=costOf(name,width,height,time,values);
     const share=clamp(Math.sqrt(patience*500/cost),Math.min(1,288/width),1);
     width=Math.round(width*share);height=Math.round(height*share);cost*=share*share;
     const id=[name,key,width,height].join('/');
-    const entry=remember(sprites,id,sprites.get(id)??{image:null,spare:null,last:-Infinity,interval:minimum,job:null,seen:0},18);
+    const entry=remember(store,id,store.get(id)??{image:null,spare:null,last:-Infinity,interval:minimum,job:null,seen:0},limit);
     if(!time)entry.job=null;
     if(!entry.job){
-      const watch=[values.vigor??0,values.front??1,...values.sun??[]];
+      const watch=[values.vigor??0,values.front??1,...values.sun??[],...values.pose??[]];
       const changed=!entry.watch||watch.some((value,i)=>Math.abs(value-entry.watch[i])>.025);
       if(changed||Math.abs(time-entry.last)>=entry.interval)entry.job={watch,row:0,values:{time,...values}};
     }
@@ -1253,5 +1253,5 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
     return true;
   }
 
-  return {magnetar,comet,wreck,hole,belt,starBelt,render,shaders,get ready(){return ready();}};
+  return {magnetar,comet,wreck,hole,belt,starBelt,render,sprite,shaders,pixelScale,get ready(){return ready();}};
 })();

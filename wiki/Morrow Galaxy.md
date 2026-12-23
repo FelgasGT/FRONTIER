@@ -10,6 +10,21 @@ Morrow is a procedural spiral galaxy spanning roughly 252,000 × 210,000 light-y
 | Deep Dark | Sparse arm gaps, limited services, and far fewer human signals. |
 | Outer Void | The least dense region, especially between arms. Human signals are exceptionally rare and public stations are absent. |
 
+## Rarer stars, planets and moons
+
+These types appear only in systems nobody had charted before December 2026. Every system that was already known, including stars seen through a deep scan, keeps what it had.
+
+| Type | Where to look | What it offers |
+| --- | --- | --- |
+| Red giant | Some former orange giants. The deep red ones are carbon stars. | Corona tapping |
+| White star | Hot, calm stars of class A, some with a wide dust disk | Corona tapping |
+| Nova star | A lone white dwarf fed by a close neighbour, with regular eruptions | Core siphoning, with some hull stress |
+| Sub-Neptune | 18,000–36,000 km across, often with rings | Gas skimming |
+| Eyeball world | Close to a cool star, one side always lit | A high chance of life |
+| Carbon world | Rare, more often around carbon stars | Carbon grains and carbon-rich dust on raw materials routes |
+
+Moons take their type from their size and from the planet they circle. Asteroid moons are captured rubble under 300 km. Volcanic moons are kneaded by a giant planet. Ocean moons hide a sea under the ice and are a good place to look for life. Haze moons have thick orange air, two-faced moons are half dark and half bright, and living moons are very rare.
+
 The generator uses five spiral arms. Both the outward density drop and the difference between arms and gaps affect how many nearby jump targets you can find. Map overlays mark the alien activity zone, pirate activity near the Bubble, and the Hidden Mini-Bubble. The Rift Scar is a map landmark reserved for future gameplay.
 
 The orbital backdrop draws decorative stars. It uses distance from Morrow's center to thin out the field toward the rim, with an extra boost that fades across the inner 35% of the radius. The center draws about 5,700 dots before adjusting for the window size. The extra stars become brighter and slightly larger toward the core so they remain visible at normal zoom. The system ID seeds their positions and brightness.

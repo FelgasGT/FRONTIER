@@ -21,6 +21,9 @@ const catalogueStarReference={
   'Binary black hole':[null,[6,200],null,'Two black holes orbiting a common center of mass.'],
   'Thorne–Żytkow object':[[300000000,1200000000],[8,35],[3150,4200],'A hypothetical giant star containing a neutron star.'],
   'Rogue system':[null,null,null,'A starless system centered on a free-floating body.'],
+  'Red giant':[[140000000,250000000],[1.5,3.8],[2200,3900],'A star near the end of its life, swollen and cool, shedding soot. Carbon stars are the deepest red of all.'],
+  'White star':[[1800000,3100000],[1.5,2.7],[7500,10000],'A hot white star that spins fast and shows few spots.'],
+  'Nova star':[[7500,12000],[.9,1.4],[18000,70000],'A white dwarf drawing gas from a close companion until the layer explodes.'],
 };
 const catalogueBodyReference={
   Rocky:[5500,15500,1,'A solid world dominated by rock.'],
@@ -41,6 +44,15 @@ const catalogueBodyReference={
   'Debris field':[null,null,null,'An extended group of fragments that can include artificial wreckage.'],
   'Rocky moon':[8,5900,.64,'A small natural satellite composed mainly of rock.'],
   'Ice moon':[8,5900,.37,'A natural satellite rich in frozen material.'],
+  'Sub-Neptune':[18000,36000,.36,'A world between Earth and Neptune in size, wrapped in deep haze.'],
+  'Eyeball world':[6400,16000,1,'A world with one side always lit: desert, a green ring of twilight, then ice.'],
+  'Carbon world':[1700,17000,.88,'A world with more carbon than oxygen: graphite plains, tar seas and diamond ridges.'],
+  'Asteroid moon':[8,300,.56,'A captured asteroid, too small to pull itself round.'],
+  'Volcanic moon':[1200,5900,.77,'A moon kneaded by tides, with sulfur plains and constant eruptions.'],
+  'Ocean moon':[420,5900,.43,'A moon with a sea under its cracked shell of ice.'],
+  'Haze moon':[2200,5900,.44,'A cold moon with thick orange air and lakes of methane.'],
+  'Two-faced moon':[700,5900,.41,'A moon with one half dark and the other bright.'],
+  'Living moon':[2500,5900,.72,'A moon with open seas, clouds and life, warmed by its giant.'],
 };
 
 function catalogueReadings(star,body,kind){
@@ -84,7 +96,10 @@ function catalogueEntries(){
     for(const body of star.planets){
       add('body',body.type,star,body,catalogueReadings(star,body,'body'));
       if(body.life)add('life',body.life,star,body);
-      for(const moon of body.moons??[])add('moon',moon.type,star,moon,catalogueReadings(star,moon,'body'));
+      for(const moon of body.moons??[]){
+        add('moon',moon.type,star,moon,catalogueReadings(star,moon,'body'));
+        if(moon.life)add('life',moon.life,star,moon);
+      }
     }
     for(const signal of star.signals)if(investigated.has(signal.id))add('signal',signal.name,star,signal);
   }
@@ -151,7 +166,7 @@ const catalogueImageObserver=new ResizeObserver(entries=>{
 addEventListener('space-models-ready',()=>{
   for(const element of document.querySelectorAll('.catalogue-card canvas')){
     const entry=cataloguePreviews.get(element);
-    if(!/debris|belt|comet|black hole|quasar/i.test(entry?.type??''))continue;
+    if(!/debris|belt|comet|black hole|quasar|nova star/i.test(entry?.type??'')&&!SpaceWorlds.has(entry?.example?.object?.type))continue;
     cataloguePreviewSizes.delete(element);
     cataloguePreview(element,entry);
   }

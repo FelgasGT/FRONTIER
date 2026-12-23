@@ -343,6 +343,8 @@
         case 'Iron world': return [9,14];
         case 'Desert': return [12,8];
         case 'Earthlike world': return [6,7];
+        case 'Carbon world': return [13,30];
+        case 'Eyeball world': return [6,3];
         default: return [10,13];
       }
     }

@@ -15,10 +15,12 @@ Rates are **fuel units per minute** for the baseline target. Gas skimming works 
 | Target | Corona Siphon | Abyssal Tap |
 | --- | ---: | ---: |
 | Protostar | 25 | 50 |
+| Red giant | 35 | 70 |
 | Red supergiant | 40 | 80 |
 | Blue supergiant | 50 | 100 |
 | Thorne–Żytkow object | 45 | 90 |
 | Binary black hole | | 105 |
+| Nova star | | 140 |
 | Supermassive black hole | | 120 |
 | Accreting black hole | | 135 |
 | Quasar | | 150 |

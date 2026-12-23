@@ -596,6 +596,7 @@ function acceptServer(data) {
   F.preserveAmmoniaCatalog(data.world?.preservedAmmoniaSystems ?? []);
   F.preserveEarthlikeCatalog(data.world?.preservedEarthlikeSystems ?? []);
   F.preserveRogueCatalog(data.world?.preservedRogueSystems ?? []);
+  F.preserveVarietyCatalog(data.world?.preservedVarietySystems ?? []);
   systemNames=new Map((data.systemNames||[]).map(entry=>[entry.id,entry]));
   if (serverReady) announceRescue(state, data.state);
   const wasActive=serverPollingActive(state);
@@ -1968,7 +1969,7 @@ function renderMap(){
     const distant=F.distance(origin,point)>32;
     const front=seen&&FleetOps.mapFlag(node);
     const disk=seen&&F.stellarDisk(state.seed,node);
-    const flags=(rescueStops.has(node.id)?'rescue-stop ':'')+(seen?'seen ':classified?'classified ':'')+(isHere?'here ':'')+(distant?'distant ':'')+(selectedNode?'selected ':'')+((node.coolRemnant||['Brown dwarf','Rogue system'].includes(node.type))?'dim-primary':(['Red supergiant','Blue supergiant','Pulsar','Quasar'].includes(node.type)?'bright-primary':''));
+    const flags=(rescueStops.has(node.id)?'rescue-stop ':'')+(seen?'seen ':classified?'classified ':'')+(isHere?'here ':'')+(distant?'distant ':'')+(selectedNode?'selected ':'')+((node.coolRemnant||['Brown dwarf','Rogue system'].includes(node.type))?'dim-primary':(['Red supergiant','Blue supergiant','Pulsar','Quasar','Nova star'].includes(node.type)?'bright-primary':''));
     const markup=button('<i></i>'+(rescueStops.has(node.id)?'<span class="rescue-map-mark" aria-hidden="true">+</span>':'')+(isHome?'<span class="map-home" aria-hidden="true">⌂</span>':'')+
       (disk?'<span class="map-disk" aria-hidden="true"></span>':'')+
       (front?'<span class="front-flag" title="War zone">⚔</span>':'')+
@@ -2592,10 +2593,12 @@ function orbitalObjects(star) {
   return {rings,stars:stars.map((body,index)=>({...body,name:systemName(star)+' '+String.fromCharCode(65+index)+(star.id==='0:0:520:0'&&index===0?'*':'')})),bodies};
 }
 
+const moonColors={'Rocky moon':'#ad9789','Ice moon':'#bad9f4','Asteroid moon':'#a3907c','Volcanic moon':'#f0cf62','Ocean moon':'#dcebf0',
+  'Haze moon':'#eda94f','Two-faced moon':'#cfc8bb','Living moon':'#74b8e2'};
 function orbitalObjectIcon(body) {
   const star=F.classes[body.type];
   const moon=body.type.endsWith(' moon');
-  const color=star??planetTones[body.type]?.[0]??(body.type==='Ice moon'?'#bad9f4':'#ad9789');
+  const color=star??moonColors[body.type]??planetTones[body.type]?.[0]??'#ad9789';
   const symbol=compactMotionType(body.type)==='disk'?'◉':star?'✦':moon?'☾':body.rings?'⊚':'●';
   return '<span class="orbital-object-icon" aria-hidden="true" style="color:'+color+'">'+symbol+'</span>';
 }
@@ -2938,6 +2941,7 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
     const stellarMeasurements=body=>orbitalStats([
       body.diameterKm&&orbitalStat('↔','Diameter',body.diameterKm.toLocaleString('en-US')+' km'),
       body.mass!=null&&orbitalStat('◈','Mass',mass(body)+' M☉'),
+      body.donorMass&&orbitalStat('◌','Gas donor',mass({mass:body.donorMass})+' M☉'),
       stellarTemperature(star,body)&&orbitalStat('◒','Temperature',stellarTemperature(star,body).replace(/^Temp\. /,'')),
       (body.type==='Pulsar'||orbitalObjectId(star,body)==='0:0:520:0/companion/0')&&
         orbitalStat('⟳','Spin period',polarSpinPeriod(body.type,orbitalObjectId(star,body))+' ms'),
@@ -3301,6 +3305,7 @@ function focusedPlasma(art,x,y,r,body,key,animate,ring=null,extra=null,behind=nu
   if(ring)paintRings(ctx,x,y,r,ring,false,key,body.type);
   const draw=time=>{
     behind?.(time??0);
+    if(body.type==='Red giant')SpaceWorlds.shells(ctx,x,y,r,key,time??0);
     if(body.type==='Wolf–Rayet')paintWolfRayetLayers(ctx,x,y,r,stellarSurface(key,body.type),time);
     if(flares.length)paintSolarFlares(ctx,x,y,r,flares,time,F.classes[body.type]);
     plasma(ctx,x,y,time);
@@ -3960,7 +3965,7 @@ function systemArt(star, surveyed) {
     : compactMode ? (compactMode==='polar'?4.9:8.85)*compactFraming/framing : starRadius;
   // Neutron remnants are only tens of km across. Scale their planets by
   // Earth diameters instead, in unzoomed screen space like the stellar core.
-  const neutronFamily=compactMode==='polar'||compactMode==='magnetar';
+  const neutronFamily=compactMode==='polar'||compactMode==='magnetar'||compactMode==='nova';
   const referenceDiameter=compactMode?Math.max(1391410,star.diameterKm??0):(star.diameterKm??1391410);
   const bodies = star.planets.map((planet, i) => {
     const orbit = diskRadius ? diskRadius*cradleOrbit(planet,star,i) : orbitStart + i * orbitStep;
@@ -4080,7 +4085,7 @@ function systemArt(star, surveyed) {
         const angle=moonPhase(planet,moon,i,time);
         const separation=radius+4+Math.floor(i/6)*3;
         const mx=px+Math.cos(angle)*separation,my=py+Math.sin(angle)*separation;
-        disc(ctx,mx,my,Math.min(radius*.25,.58,Math.max(.27,radius*.095)),moon.type==='Ice moon'?'#a7c3db8c':'#af9e9180');
+        disc(ctx,mx,my,Math.min(radius*.25,.58,Math.max(.27,radius*.095)),moon.type==='Ice moon'?'#a7c3db8c':moon.type==='Rocky moon'?'#af9e9180':moonColors[moon.type]+'90');
         mark('moon-'+index+'-'+i,mx,my,1);
       });
     }
@@ -4281,7 +4286,7 @@ function systemArt(star, surveyed) {
     paintOrbitalLayer(true,time);
   };
   if (compactMode) {
-    if(!binaryHole)mark('primary',x,y,compactMode==='disk'?horizonRadius*orbitalScale:12*visualSize);
+    if(!binaryHole)mark('primary',x,y,compactMode==='disk'?horizonRadius*orbitalScale:compactMode==='nova'?diskSpan*.55*compactFraming*visualSize:12*visualSize);
     startCompactMotion({...art,center:{x,y},binaryPlane:binaryHole?planeAngle:undefined},star.type,star.id,blackHoleActive(star),size,paintForeground,compactFraming*visualSize/size,showCoreCompanion,hasDyson||movingOrbits||plasmaLayers.length,paintBackground);
     return;
   }
@@ -4323,6 +4328,7 @@ function systemArt(star, surveyed) {
       const ring=star.disk&&!diskRadius;
       if(ring)paintRings(stellarLayer?.getContext('2d')??ctx,x,y,radius,star.disk,false,star.id,star.type);
       queuePlasma(time=>{
+        if(star.type==='Red giant'&&!diskRadius)SpaceWorlds.shells(ctx,x,y,radius,star.id,time??0);
         if(star.type==='Wolf–Rayet')paintWolfRayetLayers(ctx,x,y,radius,stellarSurface(star.id,star.type),time);
         plasma(ctx,x,y,time);
         if(ring)paintRings(ctx,x,y,radius,star.disk,true,star.id,star.type);
@@ -8246,6 +8252,9 @@ function renderLibrary() {
     'Toxic / Greenhouse': 'Corrosive atmospheres contain volatile chemical compounds.',
     'Asteroid / Proto-belt': 'Dense mineral rings and unformed planetoids offer mining prospects.',
     'Anomalous / Ruin': 'Geometrically altered worlds bear possible pre-collapse or Fold traces.',
+    'Sub-Neptune': 'Smaller than an ice giant, larger than any rocky world. The hazy atmosphere supports gas skimming.',
+    'Eyeball world': 'One side always faces the star. Life keeps to the ring of twilight between scorched desert and ice.',
+    'Carbon world': 'Graphite plains, tar seas and diamond ridges. Surface routes return carbon grains and carbon-rich dust.',
   };
   const library = $('library');
   const open = new Set([...library.querySelectorAll('details[open]')].map(section => section.id));
@@ -8257,6 +8266,9 @@ function renderLibrary() {
   const stellarNotes = {
     'Orange giant':'Corona tapping',
     'Brown dwarf':'L, T or Y class. Dim on charts. Gas giants offer emergency skimming.',
+    'Red giant':'M or C class. A swollen star near its end, wrapped in shells of soot. The deep red ones are carbon stars. Corona tapping.',
+    'White star':'A class, like Sirius. Hot, white and calm. Corona tapping.',
+    'Nova star':'A white dwarf stealing gas from a close neighbour. The gas ignites now and then. Core siphoning with an Abyssal Tap strains the hull a little.',
     'Red supergiant':'M Ia/Ib. High-output Corona tapping can damage the hull with a Corona Siphon.',
     'Blue supergiant':'O/B Ia+. Bright landmark with rapid Corona tapping.',
     'White dwarf':'Core siphoning with an Abyssal Tap.',
@@ -8298,6 +8310,17 @@ function renderLibrary() {
     entries('Rare planet variants', 'These rolls apply to newly charted systems.', [
       ['Ice giant','Outer-orbit Gas Giant or Ice World rolls can become Ice Giants. The chance rises toward the galactic rim.'],
       ['Iron world','A small fraction of Rocky and Airless world rolls become Iron Worlds. Survey two for the Iron World Survey contract.'],
+      ['Sub-Neptune','Some smaller giants and larger solid worlds become Sub-Neptunes.'],
+      ['Eyeball world','Solid worlds close to a cool star can be locked with one side towards it.'],
+      ['Carbon world','A small fraction of solid worlds, more often around carbon stars.'],
+    ]) +
+    entries('Moons', 'What a moon becomes depends on its size and on the planet it circles.', [
+      ['Asteroid moon','Captured rubble under 300 km across, too small to be round.'],
+      ['Volcanic moon','Kneaded by the tides of a giant planet. Sulfur plains, lava lakes and tall plumes.'],
+      ['Ocean moon','Cracked ice over a hidden sea, with geysers at the pole. A good place to look for life.'],
+      ['Haze moon','Thick orange air over lakes of methane.'],
+      ['Two-faced moon','Dark dust covers the half that leads along the orbit. The other half is bright ice.'],
+      ['Living moon','Very rare. Seas and clouds in orbit around a giant.'],
     ]) +
     entries('Bodies per system', 'Empty rolls have a 90% chance to produce a debris field.', F.bodyFamilies.map(family =>
       [family.name, family.count.join('–') + ' bodies before fallback']));
