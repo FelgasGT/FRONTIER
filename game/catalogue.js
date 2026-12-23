@@ -147,11 +147,11 @@ const catalogueImageObserver=new ResizeObserver(entries=>{
   }
 });
 
-// Wreck art loads on demand. Redraw the cards that first showed its stand-in.
+// Model shaders and wreck art load on demand. Redraw the cards that first showed a stand-in.
 addEventListener('space-models-ready',()=>{
   for(const element of document.querySelectorAll('.catalogue-card canvas')){
     const entry=cataloguePreviews.get(element);
-    if(entry?.type!=='Debris field')continue;
+    if(!/debris|belt|comet|black hole|quasar/i.test(entry?.type??''))continue;
     cataloguePreviewSizes.delete(element);
     cataloguePreview(element,entry);
   }
@@ -165,7 +165,7 @@ function cataloguePreview(element,entry){
   const art=canvas(element);
   if(!art)return;
   const {ctx,width,height}=art,{star,object}=entry.example;
-  const x=width/2,y=height/2,r=Math.min(width,height)*(object.type==='Wolf–Rayet'?.20:object.type==='Debris field'&&object.key!=='disk'?.44:.29);
+  const x=width/2,y=height/2,r=Math.min(width,height)*(object.type==='Wolf–Rayet'?.20:['Debris field','Asteroid / Proto-belt'].includes(object.type)&&object.key!=='disk'?.44:.29);
   backdrop(ctx,width,height,40,star.id+'/'+entry.type);
   if(object.key==='comet'){
     paintComet(ctx,x*.78,y,r*.54,object,star.id,-.28,0);

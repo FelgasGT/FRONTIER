@@ -2814,8 +2814,10 @@ function orbitalMenusMarkup(star,sites,signals,hasFaint){
     panel('ports','Ports',siteRows);
 }
 
-// Baked wreck art arrives after the first paint. Redraw the still pictures of it.
+// Model shaders and wreck art arrive after the first paint. Redraw their still pictures.
 addEventListener('space-models-ready',()=>{
+  if(bookmarkDialog.open)paintBookmarkStars();
+  if(stellarMotionPreference.matches)repaintSystem();
   const thumbnails=document.querySelectorAll('[data-planet-thumb][data-painted]');
   if(view!=='chart'||!thumbnails.length)return;
   for(const thumbnail of thumbnails){
@@ -3467,8 +3469,7 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
   }
   if(wideDisk){
     const radius=diskRadius*.09;
-    if(star.disk==='asteroid-belt')paintCircumstellarBelt(ctx,x,y,diskRadius,diskAngle,star.id);
-    const dust=star.disk!=='asteroid-belt'&&!star.jetProtostar
+    const dust=star.disk==='asteroid-belt'?time=>paintCircumstellarBelt(ctx,x,y,diskRadius,diskAngle,star.id,time):!star.jetProtostar
       ? time=>paintProtoplanetaryDisk(ctx,x,y,diskRadius,diskAngle,star.id,radius,false,time,star.type==='Protostar') : null;
     const jets=star.jetProtostar?time=>{
       paintProtostarJets(ctx,x,y,radius,diskAngle,time,1);
@@ -3580,7 +3581,7 @@ function bodyRotation(star,body,key=body.key,moonIndex){
 
 // Wreckage has no turning surface to report, but the same star lights it.
 function bodyLighting(star,body,key){
-  return body.type==='Debris field'?bodyMotion(star,body,key):bodyRotation(star,body,key);
+  return ['Debris field','Asteroid / Proto-belt'].includes(body.type)?bodyMotion(star,body,key):bodyRotation(star,body,key);
 }
 
 function bodyMotion(star,body,key=body.key,moonIndex){
@@ -3894,7 +3895,7 @@ function systemArt(star, surveyed) {
   const track=comet&&cometTrack(comet,star.id);
   // A zoom frame is already rebuilt each tick. Only steady views need cached layers.
   const orbitMotion=(surveyed||!!approach||star.id===state.location)&&!stellarMotionPreference.matches;
-  const dustDisk=star.diskRadiusAu&&star.disk!=='asteroid-belt'&&!star.jetProtostar;
+  const dustDisk=star.diskRadiusAu&&!star.jetProtostar;
   const movingOrbits=orbitMotion&&!zooming&&(star.planets.length>0||stations.length>0||!!comet||!!dustDisk);
   const binaryHole=star.type==='Binary black hole';
   const movingTargets=movingOrbits||(binaryHole&&surveyed&&!approach&&!stellarMotionPreference.matches);
@@ -4151,10 +4152,10 @@ function systemArt(star, surveyed) {
     marker.style.left=(moving?px:Math.max(16,Math.min(width-16,px)))+'px';
     marker.style.top=(moving?py:Math.max(height*.23,Math.min(height-26,py)))+'px';
   }
-  const paintDust=time=>paintProtoplanetaryDisk(ctx,x,y,diskRadius*orbitalScale,planeAngle,star.id,starRadius*orbitalScale,false,time,star.type==='Protostar');
+  const paintDust=time=>star.disk==='asteroid-belt'?paintCircumstellarBelt(ctx,x,y,diskRadius*orbitalScale,planeAngle,star.id,time)
+    :paintProtoplanetaryDisk(ctx,x,y,diskRadius*orbitalScale,planeAngle,star.id,starRadius*orbitalScale,false,time,star.type==='Protostar');
   if(diskRadius){
-    if(star.disk==='asteroid-belt')paintCircumstellarBelt(ctx,x,y,diskRadius*orbitalScale,planeAngle,star.id);
-    else if(dustDisk&&!movingOrbits)paintDust(frameTime);
+    if(dustDisk&&!movingOrbits)paintDust(frameTime);
     mark('disk',x+diskRadius*orbitalScale*.81,y+diskRadius*orbitalScale*.81*Math.tan(planeAngle),12);
   }
   // Composite moving lensing before orbit guides and bodies on both sides.
@@ -4364,13 +4365,14 @@ function systemArt(star, surveyed) {
   else paintOrbitalLayer(true,frameTime);
 }
 
-stellarMotionPreference.addEventListener('change', () => {
+function repaintSystem(){
   if (view !== 'chart') return;
   if(state.interstice&&!flight){paintIntersticeArt();return;}
   const record=F.recordAt(state.seed,selected)||F.originFor(state);
   const surveyed=surveyedAt(record.id);
   systemArt(surveyed ? worldStore.surveyed(state.seed,record) : record,surveyed);
-});
+}
+stellarMotionPreference.addEventListener('change',repaintSystem);
 
 const spectrumLabels = { scan: 'Spectrum tuning', faint: 'Faint-signal tuning' };
 const puzzleLabels = { triangulate: 'Probe triangulation', echo: 'Echo tracking', reconstruct: 'Signal reconstruction' };

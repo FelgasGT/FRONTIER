@@ -229,6 +229,7 @@ vec4 jet(vec2 uv,float t){
   light+=knots*halo*(pulse?1.:.44);
   float fade=hole?1.-.4*u:1.-smoothstep(.16,1.,u);
   float strength=fade*(.91+.51*exp(-u*9.))*(mirror?.5:1.);
+  if(hole)strength*=smoothstep(0.,.05,u);
   vec3 c=tintRGB*light+vec3(.69,.78,1.)*pow(max(0.,light-.85),1.6)*.57;
   if(proto||giant)c+=vec3(.54,.18,.035)*sheath;
   c*=strength*(1.-smoothstep(.82,1.,abs(uv.y*2.-1.)));

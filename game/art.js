@@ -1787,7 +1787,7 @@ function renderDebrisFieldLayer(ctx,cx,cy,r,key,rich){
 
 function paintOrbitalFragments(ctx,x,y,r,type,key,time=0,pose=null){
   const belt=type==='Asteroid / Proto-belt';
-  if(!belt&&SpaceModels.wreck(ctx,x,y,r,key,time,pose))return;
+  if(SpaceModels[belt?'belt':'wreck'](ctx,x,y,r,key,time,pose))return;
   // Reuse the detailed wreckage and rock sprites at a readable scale.
   if(r<22){
     ctx.save();
@@ -3640,7 +3640,7 @@ function orbitalPlaneAngle(id) {
 // Normalized projected orbit shared by the disk, jets, cockpit and scoop camera.
 function binaryHoleOrbit(time){
   const phase=(time||0)*Math.PI/4;
-  return {x:.24*Math.cos(phase),y:.096*Math.sin(phase)};
+  return {x:.24*Math.cos(phase),y:.08*Math.sin(phase)};
 }
 
 function paintAccretionDisk(ctx,span,time,phase,palette,paintShadows,frontOpacity=1) {
@@ -3745,16 +3745,17 @@ function paintCachedCoreDisk(ctx,span,phase,palette,frontOpacity) {
   ctx.drawImage(image,-width/2,-height/2,width,height);
 }
 
-// Anchorage 520's neutron star orbits in the disk plane with the same law as the hot spots,
+// Anchorage 520's neutron star orbits in the disk plane with the same law as the gas,
 // so it moves in the same direction and at the same speed as the disk around it.
+const coreDiskTilt=Math.sin(.15);
 function coreInfallPosition(span,time=0,phase=0){
-  const orbit=span*.62,angle=phase+time*.9*(span*.3/orbit)**1.5;
-  return {angle,orbit,x:-Math.cos(angle)*orbit,y:Math.sin(angle)*orbit*(.04+.105*(orbit/span)),front:Math.sin(angle)>=0};
+  const orbit=span*.62,angle=phase+time*1.35*(span*.161/orbit)**1.5;
+  return {angle,orbit,x:Math.cos(angle)*orbit,y:Math.sin(angle)*orbit*coreDiskTilt,front:Math.sin(angle)>=0};
 }
 
 function paintCoreInfall(ctx,span,time,phase,{span:beamSpan=span*.27,widthScale=.78}={}){
   const {angle,orbit,x,y}=coreInfallPosition(span,time||0,phase);
-  const flatten=orbit*(.04+.105*(orbit/span));
+  const flatten=orbit*coreDiskTilt;
   // Tidal stream trailing behind it along the orbit.
   ctx.save();
   ctx.lineCap='round';
@@ -3764,8 +3765,8 @@ function paintCoreInfall(ctx,span,time,phase,{span:beamSpan=span*.27,widthScale=
     ctx.strokeStyle=i<6?'#dcf5ff':'#ffb16b';
     ctx.lineWidth=Math.max(.6,span*.009)*(1-i/30);
     ctx.beginPath();
-    ctx.moveTo(-Math.cos(a0)*orbit,Math.sin(a0)*flatten);
-    ctx.lineTo(-Math.cos(a1)*orbit,Math.sin(a1)*flatten);
+    ctx.moveTo(Math.cos(a0)*orbit,Math.sin(a0)*flatten);
+    ctx.lineTo(Math.cos(a1)*orbit,Math.sin(a1)*flatten);
     ctx.stroke();
   }
   ctx.restore();
@@ -3887,6 +3888,32 @@ function paintSupermassiveHighlights(ctx,span,time,id){
   ctx.restore();
 }
 
+// The ray traced hole with its jets: the far jet passes behind the disk, the near one over it.
+function paintTracedHole(ctx,span,type,id,time,phase,palette,companionFront,coreBeam,front){
+  const name=Object.keys(accretionDiskPalettes).find(key=>accretionDiskPalettes[key]===palette);
+  const model=SpaceModels.hole(ctx,span,type,id,time,name,front);
+  if(!model)return false;
+  const jets=near=>{
+    if(type!=='Quasar'&&type!=='Binary black hole'&&id!=='0:0:520:0')return;
+    const orbit=type==='Binary black hole'?binaryHoleOrbit(model.time):null;
+    for(const side of orbit?[-1,1]:[0]){
+      ctx.save();
+      if(orbit)ctx.translate(side*span*orbit.x,side*span*orbit.y);
+      ctx.beginPath();
+      ctx.rect(-span*40,near?-span*40:0,span*80,span*40);
+      ctx.clip();
+      paintQuasarJets(ctx,orbit?span*.62:span,time,phase+side*.9,orbit?.76:1,id==='0:0:520:0');
+      ctx.restore();
+    }
+  };
+  jets(false);
+  if(companionFront===false)paintCoreInfall(ctx,span,time,phase,coreBeam);
+  model.draw();
+  jets(true);
+  if(companionFront)paintCoreInfall(ctx,span,time,phase,coreBeam);
+  return true;
+}
+
 function compactMotionSpan(type,mode,maxRadius,id) {
   return Math.min(maxRadius,type==='Supermassive black hole'?178:mode==='disk'?110:mode==='polar'?130:75);
 }
@@ -3907,11 +3934,18 @@ function paintCompactMotion(ctx, x, y, type, id, time, maxRadius, active = true,
     active=active&&type!=='Black hole';
     const palette=diskPalette??accretionDiskPalette(type,id);
     ctx.rotate(planeAngle);
+    if(active&&paintTracedHole(ctx,span,type,id,time||0,phase,palette,coreCompanion?companionFront:null,coreBeam,diskFrontOpacity)){
+      ctx.restore();
+      return;
+    }
     if (type==='Quasar') paintQuasarHalo(ctx,span);
     if (type==='Quasar'||id==='0:0:520:0') {
       paintQuasarJets(ctx,span,time,phase,1,id==='0:0:520:0');
     }
     if(coreCompanion&&!companionFront)paintCoreInfall(ctx,span,time,phase,coreBeam);
+    // The classic disk turns the other way, so mirror it to match the neutron star.
+    ctx.save();
+    if(coreCompanion)ctx.scale(-1,1);
     const matrix=ctx.getTransform();
     const disk=StellarPlasma.prepare(span*1.12/1.77,active?type:'Black hole',id,false,palette[4],diskFrontOpacity,Math.hypot(matrix.a,matrix.b));
     if(type==='Binary black hole'){
@@ -3942,6 +3976,7 @@ function paintCompactMotion(ctx, x, y, type, id, time, maxRadius, active = true,
       if(type==='Supermassive black hole')paintSupermassiveHighlights(ctx,span,time||0,id);
       else if(type==='Quasar')paintQuasarHighlights(ctx,span,time||0,phase);
     }
+    ctx.restore();
     if(companionFront)paintCoreInfall(ctx,span,time,phase,coreBeam);
     if(!active&&!disk){
       disc(ctx,0,0,span*.16,'#020309');
@@ -4241,10 +4276,14 @@ function paintSheddingGiant(ctx,x,y,r,type,id,time){
   ctx.restore();
 }
 
-function paintCircumstellarBelt(ctx,x,y,r,angle,id){
+function paintCircumstellarBelt(ctx,x,y,r,angle,id,time=0){
   ctx.save();
   ctx.translate(x,y);
   ctx.rotate(angle);
+  if(SpaceModels.starBelt(ctx,r,id,time)){
+    ctx.restore();
+    return;
+  }
   const roll=tag=>F.random(id+'/stellar-belt-art/'+tag);
   ctx.scale(1,.23);
   const dust=ctx.createRadialGradient(0,0,r*.75,0,0,r);

@@ -1,8 +1,8 @@
 'use strict';
 
-// Photographic models of magnetars, comets and wreckage. Magnetars are drawn on
-// the 2D canvas. Comets and wrecks are ray traced in small shaders of their own,
-// compiled on first use, and fall back to the classic art without WebGL 2.
+// Photographic models of magnetars, comets, wreckage, belts and black holes.
+// Magnetars are drawn on the 2D canvas. The rest are ray traced in small shaders of
+// their own, compiled on first use, and fall back to the classic art without WebGL 2.
 const SpaceModels=(()=>{
   const TAU=Math.PI*2;
   const random=tag=>Frontier.random(tag);
@@ -206,7 +206,7 @@ out vec4 frag;
 float sq(float x){return x*x;}
 float n3(vec3 p){
   vec3 f=fract(p);
-  return texture(field,(floor(p)+f*f*(3.-2.*f)+.5)/64.).r*2.-1.;
+  return textureLod(field,(floor(p)+f*f*(3.-2.*f)+.5)/64.,0.).r*2.-1.;
 }
 const mat3 turn=mat3(.00,.8,.60,-.80,.36,-.48,-.60,-.48,.64);
 float fb(vec3 p,int octaves){
@@ -222,6 +222,78 @@ mat3 axisTurn(vec3 a,float t){
     o*a.z*a.x+a.y*s,o*a.y*a.z-a.x*s,o*a.z*a.z+c);
 }
 float grain(){return (hash(vec3(gl_FragCoord.xy,7.))-.5)/160.;}
+`;
+  // Plain noise: broader and softer than fb.
+  const soft=`
+float raw(vec3 p){return textureLod(field,p/64.,0.).r*2.-1.;}
+float layers(vec3 p,int o){float a=.5,s=0.;for(int i=0;i<o;i++){s+=a*raw(p);p=p*2.03+vec3(7.1,3.7,5.3);a*=.5;}return s;}
+`;
+  const gasDisk=soft+`
+uniform vec3 mid,edge;       // main glow, and the cooler gas outside
+uniform vec4 look;           // tilt, half width of the view, inner and outer edge of the disk
+uniform float flares,expose,front,bloom;
+const float TAU=6.2831853;
+// Dull red, then the main glow, then white as the gas gets hotter.
+vec3 heat(float t){
+  vec3 red=edge*vec3(.55,.42,.40);
+  vec3 c=mix(red*.35,red,smoothstep(.0,.22,t));
+  c=mix(c,mid,smoothstep(.16,.52,t));
+  c=mix(c,vec3(1.,.97,.93),smoothstep(.50,.95,t));
+  return mix(c,vec3(.80,.90,1.10),smoothstep(1.0,1.7,t)*.75);
+}
+// Gas sheared by its orbit. Two copies cross-fade so the pattern never winds up.
+float clumps(float r,float a,float w,float s,int o){
+  float sum=0.;
+  for(int k=0;k<2;k++){
+    float life=14.,ph=fract(time/life+float(k)*.5+s*.13),age=(ph-.5)*life;
+    float turn=a-w*age+2.2*log(r);
+    vec2 d=vec2(cos(turn),sin(turn));
+    float l=log(r)*5.2+s+float(k)*9.7;
+    sum+=(1.-abs(ph*2.-1.))*(layers(vec3(d*2.1,l*1.1),o)*.95+layers(vec3(d*6.5+3.,l*4.6),o)*.62
+      +layers(vec3(d*11.+8.,l*13.),3)*.40);
+  }
+  return sum;
+}
+// The disk where a path crosses it: light, and how much it hides.
+vec4 gas(vec3 p,vec3 v,float rs,float inner,float outer,float s,int o){
+  float r=length(p.xz)/rs;
+  if(r<inner*.72||r>outer*1.25)return vec4(0.);
+  float a=atan(p.z,p.x),w=1.35*pow(inner/r,1.5);
+  float g=clumps(r,a,w,s,o);
+  float body=smoothstep(inner*.80,inner*1.10,r+.10*g)*smoothstep(outer*1.12,outer*.42,r-outer*.20*g);
+  if(body<.003)return vec4(0.);
+  // Approaching gas is brighter and bluer, receding gas dimmer and redder.
+  float beta=min(.62,sqrt(.5/max(.6,r-1.)));
+  vec3 flow=normalize(vec3(-p.z,0.,p.x));
+  float shift=sqrt(1.-beta*beta)/(1.+beta*dot(flow,normalize(v)))*sqrt(max(.05,1.-1./r));
+  float t=pow(inner/r,.75)*pow(max(0.,1.-.72*sqrt(inner*.80/r)),.25)*1.42;
+  float clump=clamp(.52+1.35*g,.03,2.6);
+  // Flares orbit with the gas and are drawn out into arcs.
+  float spots=0.;
+  for(float i=0.;i<flares;i++){
+    vec3 key=vec3(i,s,5.);
+    float hr=inner*(1.15+1.9*sq(hash(key))),hw=1.35*pow(inner/hr,1.5);
+    float da=mod(a-hash(key+3.)*TAU-hw*time+3.14159,TAU)-3.14159;
+    float beat=.55+.45*sin(time*(.35+.4*hash(key+7.))+hash(key+11.)*TAU);
+    spots+=beat*exp(-sq((r-hr-.04*da*hr)/(.085*hr)))*(da>0.?exp(-sq(da/.09)):exp(da*1.55));
+  }
+  float warmth=t*mix(1.,shift,.95)*(.90+.18*g);
+  float power=pow(max(.02,t),2.7)*pow(shift,3.0)*(.18+clump*1.05+spots*2.6);
+  vec3 c=heat(warmth*.95+.10*spots)*power*9.;
+  float cover=clamp(body*(.42+.85*clump)*mix(1.,.55,smoothstep(outer*.35,outer,r)),0.,.985);
+  return vec4(c*body,cover);
+}
+// Film-like brightness: only the very hottest gas goes white.
+void show(vec3 light,float cover){
+  light*=expose;
+  float l=max(light.r,max(light.g,light.b)),m=pow(l/(l+1.15),.92);
+  vec3 c=pow(mix(light*(m/max(l,1e-4)),vec3(m)*vec3(.97,.98,1.),.82*smoothstep(1.8,26.,l)),vec3(.86));
+  if(bloom>.5){c=max(vec3(0.),1.28*c-.3);cover=0.;}
+  vec2 rim=abs(gl_FragCoord.xy/size*2.-1.);
+  float fade=smoothstep(1.,.72,rim.y)*smoothstep(1.,.93,rim.x);
+  c=clamp(c+grain()*step(.004,l),0.,1.);
+  frag=vec4(c,clamp(max(cover,max(c.r,max(c.g,c.b))),0.,1.))*fade;
+}
 `;
   const shaders={
     // Coma and both tails. The Sun lies towards -x, the head at the origin.
@@ -439,6 +511,298 @@ void main(){
   c=pow(1.-exp(-c*1.25),vec3(.90))+grain()*step(.004,a);
   frag=vec4(clamp(c,0.,1.),clamp(max(a,max(c.r,max(c.g,c.b))),0.,1.));
 }`,
+    // Black holes. Lengths are in hole radii and the disk lies in the plane y=0.
+    hole:gasDisk+`
+uniform sampler2D paths;   // inverse distance and its slope along each light path
+uniform float brink;       // paths that aim closer than this fall in
+const float PI=3.14159265;
+vec2 path(float rho,float turn){
+  float d=rho-brink;
+  float row=d<0.?.25-.25*pow(-d/brink,1./3.):.25+.75*pow(d/(30.-brink),1./3.);
+  return textureLod(paths,(vec2(turn/(3.*PI),row)*vec2(255.,383.)+.5)/vec2(256.,384.),0.).rg;
+}
+void main(){
+  vec2 at=(gl_FragCoord.xy/size-.5)*2.*look.y*vec2(1.,size.y/size.x);
+  float rho=max(length(at),.02),pix=2.*look.y/size.x,d=rho-brink;
+  float ce=cos(look.x),se=sin(look.x);
+  vec3 toUs=vec3(0.,se,ce),aim=vec3(at.x,ce*at.y,-se*at.y)/rho;
+  float first=atan(-se,aim.y)+PI,clear=1.;
+  vec3 light=vec3(0.);
+  // A path can meet the disk several times: in front, behind, and again after circling the hole.
+  for(int k=0;k<3;k++){
+    float turn=first+float(k)*PI;
+    vec2 u=path(rho,turn);
+    if(u.x>.95||u.x<.02)break;
+    vec3 out1=cos(turn)*toUs+sin(turn)*aim,round=cos(turn)*aim-sin(turn)*toUs;
+    vec3 p=out1/u.x,v=normalize(round-out1*(u.y/u.x));
+    // On a flight into the disk its near side opens up ahead of the ship.
+    float seen=k==0?mix(1.,front,smoothstep(0.,.5,out1.z)):1.;
+    vec4 g=gas(p,v,1.,look.z,look.w,seed,k==0?5:4)*seen;
+    // Thin hot gas glows just above and below the disk.
+    float r=1./u.x,tall=(.055*r+.05)*1.77/max(.10,abs(v.y));
+    vec3 mist=heat(.75*pow(look.z/r,.75))*smoothstep(look.y*1.1,look.z,r)*smoothstep(look.z*.55,look.z*1.2,r)
+      *tall*.030*pow(look.z/max(r,look.z),1.4)*seen;
+    light+=clear*(g.rgb+mist*(1.-.5*g.a));
+    clear*=1.-g.a;
+    if(clear<.01)break;
+  }
+  float open=smoothstep(-.5*pix,.5*pix,d);
+  // Light that circled the hole: a thin, uneven ring.
+  float thin=max(.012,.9*pix);
+  float ring=.75*.012/thin*exp(-sq((d-.008)/thin))+.28*exp(-sq((sqrt(max(d,0.)/1.15)-.16)/.20));
+  float turn=atan(at.y,at.x);
+  float uneven=.35+1.25*sq(.5+.5*cos(turn))+.35*raw(vec3(cos(turn)*3.,sin(turn)*3.,time*.25+seed));
+  light+=clear*open*heat(.92)*ring*max(.06,uneven)*1.5;
+  show(light,1.-clear*open);
+}`,
+    // Two holes bend light together, so every path has to be followed step by step.
+    pair:gasDisk+`
+uniform vec4 pair;   // where the first hole is, and the sizes of both
+vec3 bend(vec3 q,vec3 v,float rs){vec3 w=cross(q,v);float r2=dot(q,q);return -1.5*rs*dot(w,w)*q/(r2*r2*sqrt(r2));}
+void main(){
+  vec2 at=(gl_FragCoord.xy/size-.5)*2.*look.y*vec2(1.,size.y/size.x);
+  float ce=cos(look.x),se=sin(look.x);
+  vec3 back=vec3(0.,se,ce),aim=vec3(at.x,ce*at.y,-se*at.y);
+  vec3 p=aim*.836+back*26.,v=normalize(aim/147.-back);
+  vec3 A=vec3(pair.x,0.,pair.y),B=-A;
+  float ra=pair.z,rb=pair.w,apart=length(A),clear=1.,dark=0.,close=9.;
+  vec3 light=vec3(0.);
+  int order=5;
+  for(int i=0;i<120;i++){
+    vec3 qa=p-A,qb=p-B;
+    float da=length(qa),db=length(qb);
+    // Whatever passes inside one and a half radii can only fall in.
+    close=min(close,min(da/ra,db/rb));
+    if(close<1.5){dark=1.;break;}
+    float h=clamp((close<2.2?.07:.12)*min(da,db),.05,2.6);
+    vec3 nv=v+(bend(qa,v,ra)+bend(qb,v,rb))*h,np=p+nv*h;
+    if(p.y*np.y<0.){
+      vec3 c=mix(p,np,p.y/(p.y-np.y));
+      vec4 g=gas(c-A,nv,ra,2.1,4.7,seed,order),g2=gas(c-B,nv,rb,2.1,4.7,seed+7.,order);
+      g+=g2*(1.-g.a);
+      // The outer ring they share, and the streams that feed both holes.
+      float R=length(c.xz),around=atan(c.z,c.x),lead=atan(A.z,A.x),ring=apart*2.12;
+      vec4 g3=gas(c,nv,1.,ring,ring*2.02,seed+3.,order);
+      g3.rgb*=mix(vec3(1.),mid,.75)*.20;
+      float arm=mod(around-lead+1.9*log(R/apart)+.25*layers(vec3(c.xz*.9,seed),3),3.14159);
+      arm=min(arm,3.14159-arm);
+      float feed=exp(-sq(arm/.13))*smoothstep(ring*1.2,ring*.8,R)*smoothstep(apart*.95,apart*1.35,R);
+      feed*=.55+.9*max(0.,layers(vec3(arm*9.,R*3.-time*1.4,seed),4)+.4);
+      g3.rgb+=heat(.50)*feed*.9*(1.-g3.a);
+      g3.a=max(g3.a,feed*.5);
+      g+=g3*(1.-g.a);
+      if(order<5)g*=smoothstep(1.55,2.05,close);
+      light+=clear*g.rgb;
+      clear*=1.-g.a;
+      // Images from further turns around a hole are too thin to draw cleanly.
+      if(clear<.01||order==2)break;
+      order=order==5?4:order-1;
+    }
+    p=np;v=nv;
+    if(dot(p,back)<-look.y&&min(da,db)>8.)break;
+  }
+  show(light,1.-clear*(1.-dark));
+}`,
+    // A stretch of a proto-planetary belt: a few big rocks, gravel and sunlit dust.
+    belt:soft+`
+uniform highp sampler3D pits;
+uniform vec2 set;       // cosine and sine of the belt's angle
+uniform float shots;
+uniform vec4 rocks[9];  // where the large bodies are, and their size
+uniform vec2 marks[9];  // what makes each one different, and its material
+const vec3 warm=vec3(1.,.90,.76);
+struct Hit{float z;vec3 n;vec3 paint;float gloss;};
+vec2 along(vec2 p){return vec2(set.x*p.x+set.y*p.y,set.x*p.y-set.y*p.x);}
+vec2 across(vec2 b){return vec2(set.x*b.x-set.y*b.y,set.y*b.x+set.x*b.y);}
+float crowd(vec2 b){return exp(-sq((b.y-.06*sin(b.x*1.7+seed))/(.30+.05*b.x)))*(.75+.55*raw(vec3(b*1.6,seed)));}
+// Mostly dark grey-brown stone, with a few pale ice blocks and metal lumps.
+void matter(float pick,float tone,out vec3 paint,out float gloss){
+  paint=mix(vec3(.082,.074,.067),vec3(.205,.182,.160),tone);gloss=.02;
+  if(pick>.945){paint=mix(vec3(.44,.49,.54),vec3(.62,.67,.70),tone);gloss=.35;}
+  else if(pick>.905){paint=mix(vec3(.24,.21,.19),vec3(.36,.30,.25),tone);gloss=1.;}
+}
+float craters(vec3 q,float s){
+  float d=0.,f=1.7;
+  for(int k=0;k<4;k++){d+=textureLod(pits,(q*f+s*3.1+float(k)*2.6)/8.,0.).r/f;f*=1.9;}
+  return d;
+}
+float smoothed;
+float shape(vec3 q,float s,int o){
+  float r=length(q);
+  vec3 u=q/max(r,1e-3);
+  float bulk=.80+.26*raw(u*1.15+s)+.15*raw(u*2.3+s*2.)+.10*(1.-abs(raw(u*3.1+s*1.7))*2.);
+  smoothed=bulk;
+  if(o>1)bulk+=.040*layers(q*6.+s,4)+craters(q*.95,s)*.85;
+  if(o>2)bulk+=.012*layers(q*24.+s,4);
+  return r-bulk;
+}
+void rock(vec2 p,vec4 at,float s,float pick,inout Hit o){
+  vec2 rel=(p-at.xy)/at.w;
+  if(dot(rel,rel)>1.9)return;
+  mat3 M=axisTurn(normalize(hash3(vec3(s,2.,3.))*2.-1.),
+    hash(vec3(s,5.,1.))*6.283+time*(.02+.06*hash(vec3(s,1.,1.)))*(hash(vec3(s,4.,9.))<.5?-1.:1.));
+  vec3 squash=vec3(1.,.70+.28*hash(vec3(s,6.,6.)),.72+.24*hash(vec3(s,7.,6.))),q;
+  float t=0.,d=1.;
+  // The outline is found on the smooth body first; craters only matter close to it.
+  int detail=1;
+  for(int i=0;i<48;i++){
+    q=(vec3(rel,1.45-t)*M)/squash;
+    d=shape(q,s,detail);
+    if(detail==1&&d<.16){detail=2;continue;}
+    d=(detail==1?d-.08:d)*.62;
+    if(d<.0025||t>2.9)break;
+    t+=d;
+  }
+  if(d>.012||t>2.9)return;
+  float z=at.z+(1.45-t)*at.w;
+  if(z<o.z)return;
+  float hollow=length(q)*1.02-smoothed;
+  vec3 n=vec3(0.);
+  for(int i=0;i<4;i++){vec3 e=.5773*(2.*vec3(float(((i+3)>>1)&1),float((i>>1)&1),float(i&1))-1.);n+=e*shape(q+e*.006,s,3);}
+  n=normalize(M*(n/squash));
+  if(n.z<.02)n=normalize(vec3(n.xy,.02));
+  matter(pick,clamp(.45+.75*layers(q*2.6+s,4)+.25*raw(q*14.),0.,1.),o.paint,o.gloss);
+  o.paint*=.78+.35*smoothstep(-.12,.10,.02-hollow);
+  o.z=z;o.n=n;
+}
+// Five sizes of gravel in one loop: a compiler would copy this out for every separate call.
+void gravel(vec2 b0,inout Hit o){
+  for(int k=0;k<17;k++){
+    int size=k<4?0:k<8?1:k<12?2:k<15?3:4;
+    float cell=size==0?.019:size==1?.036:size==2?.070:size==3?.135:.260,deep=1.1-.1*float(size);
+    float fill=size==0?.80:size==1?.72:size==2?.55:size==3?.42:.30,tag=1.7+1.6*float(size);
+    float f=float(size<3?k-4*size:size==3?k-12:k-15),count=size<3?4.:size==3?3.:2.;
+    float zc=mix(-deep,deep,(f+.5)/count),drift=time*.0035*(1.+.6*zc);
+    vec2 b=b0-vec2(drift,0.),shiftBy=vec2(f*.37+tag,f*.61);
+    vec2 id=floor(b/cell+shiftBy);
+    vec3 key=vec3(id,f+tag*7.+seed),h=hash3(key);
+    vec2 mid=(id+.5+(h.xy-.5)*.30-shiftBy)*cell;
+    if(h.z>fill*crowd(mid+vec2(drift,0.)))continue;
+    float big=cell*(.055+.30*pow(hash(key+5.),3.4)),turn=hash(key+2.)*6.283,cc=cos(turn),ss=sin(turn);
+    vec2 q=(b-mid)/big;
+    q=vec2(cc*q.x+ss*q.y,cc*q.y-ss*q.x);q.y*=1.+.75*hash(key+8.);
+    float far=length(q);
+    if(far>1.32)continue;
+    vec2 way=q/max(far,1e-3);
+    float rim=.80+.20*raw(vec3(way*1.4,h.x*37.))+.12*raw(vec3(way*3.6,h.y*37.)),r=far/rim;
+    if(r>1.)continue;
+    float rise=sqrt(1.-r*r),z=zc+rise*big;
+    if(z<=o.z)continue;
+    vec3 n=vec3(q/rim*.92,rise);
+    n.xy+=.62*vec2(raw(vec3(q*1.9,h.x*51.)),raw(vec3(q*1.9,h.y*51.)))+.30*vec2(raw(vec3(q*5.,h.y*31.)),raw(vec3(q*5.,h.x*31.)));
+    n.xy=across(vec2(cc*n.x-ss*n.y,cc*n.y+ss*n.x));
+    n=normalize(n);
+    if(n.z<.02)n=normalize(vec3(n.xy,.02));
+    matter(hash(key+4.),clamp(.5+.6*raw(vec3(q*2.4,h.z*40.)),0.,1.),o.paint,o.gloss);
+    o.z=z;o.n=n;
+  }
+}
+// How much of the star reaches a point: large bodies cast long shafts of shade.
+float shade(vec3 at,float self){
+  float lit=1.;
+  for(int i=0;i<9;i++){
+    vec3 rel=at-rocks[i].xyz;
+    float r=rocks[i].w,t=-dot(rel,sun);
+    if(t<=0.||dot(rel,rel)<r*r*self)continue;
+    lit*=1.-.93*smoothstep(r*.98,r*.66,length(rel+sun*t))*exp(-t*.42);
+  }
+  return lit;
+}
+vec4 scene(vec2 p,float start){
+  Hit o=Hit(-9.,vec3(0.,0.,1.),vec3(0.),0.);
+  vec2 b=along(p),to=normalize(sun.xy+vec2(1e-4));
+  if(abs(b.y)<.85)gravel(b,o);
+  for(int i=0;i<9;i++)rock(p,rocks[i],marks[i].x,marks[i].y,o);
+  float a=o.z>-8.?1.:0.;
+  vec3 c=vec3(0.);
+  if(a>.5){
+    float day=max(0.,dot(o.n,sun))*shade(vec3(p,o.z)+o.n*.004,.98);
+    float spec=pow(max(0.,dot(o.n,normalize(sun+vec3(0.,0.,1.001)))),30.)*o.gloss;
+    float rim=pow(1.-o.n.z,2.4)*max(0.,-sun.z)*1.3*max(0.,dot(o.n.xy,to));
+    // Sunlit dust behind the rocks lights them softly when the star is beyond the belt.
+    vec3 dusk=warm*max(0.,-sun.z)*(.30+.55*pow(1.-o.n.z,1.5));
+    c=o.paint*(warm*(day*4.3+rim*2.6)+dusk+vec3(.050,.056,.070))+warm*spec*day*.9;
+  }
+  // Dust between us and the rocks, brightest towards the star and scored by shadows.
+  vec3 fog=vec3(0.);
+  float clear=1.,toward=.5+.5*clamp(dot(p,to)/1.6,-1.,1.)*length(sun.xy);
+  float forward=.30+1.55*pow(toward,2.4)*(1.+1.4*max(0.,-sun.z));
+  vec2 w=b*vec2(1.1,4.2)+.35*vec2(raw(vec3(b*2.1,seed+9.)),raw(vec3(b*2.1,seed+3.)))-vec2(time*.004,0.);
+  if(abs(b.y)<.85)for(int i=0;i<10;i++){
+    float z=1.-(float(i)+start)*.2;
+    if(z<o.z)break;
+    float sheet=exp(-sq((b.y-.05*sin(b.x*1.7+seed)+z*.10)/(.20+.05*abs(b.x))));
+    if(sheet<.01)continue;
+    float wisps=.30+1.9*layers(vec3(w,z*1.3+seed),5)+.5*layers(vec3(w*vec2(3.,5.),z*2.+seed),4);
+    float dens=sheet*pow(max(0.,wisps),1.35)*.189;
+    if(dens<.0015)continue;
+    fog+=clear*dens*forward*mix(vec3(.60,.56,.55),vec3(1.,.86,.68)*warm,toward)*(.12+.88*shade(vec3(p,z),0.));
+    clear*=1.-dens*.55;
+  }
+  c=(c*clear+fog)*(mix(.45,1.,smoothstep(-1.1,.1,o.z))*a+1.-a);
+  float l=max(c.r,max(c.g,c.b));
+  c=pow(c*((1.-exp(-l*1.15))/max(l,1e-4)),vec3(.86));
+  return vec4(c,clamp(max(a,1.-clear+max(fog.r,max(fog.g,fog.b))),0.,1.));
+}
+void main(){
+  vec4 sum=vec4(0.);
+  for(float i=0.;i<shots;i++)for(float j=0.;j<shots;j++){
+    vec2 p=((gl_FragCoord.xy-.5+(vec2(i,j)+.5)/shots)/size-.5)*vec2(4.1,2.5625);
+    sum+=scene(p,hash(vec3(gl_FragCoord.xy,i*3.+j)))*smoothstep(2.05,.95,abs(p.x)+.10*raw(vec3(p*2.2,seed)))
+      *smoothstep(1.28,1.05,abs(p.y));
+  }
+  frag=sum/(shots*shots);
+}`,
+    // The belt around a star, seen from far away. Every narrow lane keeps its own speed.
+    ring:soft+`
+uniform vec4 look;   // flattening, half width of the view, inner and outer edge
+const vec3 warm=vec3(1.,.90,.76);
+void main(){
+  vec2 at=(gl_FragCoord.xy/size-.5)*2.*look.y*vec2(1.,size.y/size.x);
+  float pix=look.y*2./size.x,hide=0.;
+  vec3 c=vec3(0.);
+  // Several sheets give the belt thickness.
+  for(int k=0;k<5;k++){
+    vec2 p=vec2(at.x,(at.y-(float(k)-2.)*.0065)/look.x);
+    float r=length(p),a=atan(p.y,p.x),x=(r-look.z)/(look.w-look.z);
+    if(r<look.z*.86||r>look.w*1.14)continue;
+    float gaps=1.-.92*exp(-sq((x-.36)/.030))-.70*exp(-sq((x-.58)/.020))-.82*exp(-sq((x-.80)/.026));
+    float wave=.05*raw(vec3(cos(a)*1.2,sin(a)*1.2,seed));
+    float band=smoothstep(-.10,.12,x+wave)*smoothstep(1.10,.72,x+wave)*max(.03,gaps);
+    // Large clumps turn as one so the pattern never winds up.
+    float turned=a-.034*time;
+    vec2 d=vec2(cos(turned),sin(turned));
+    float clump=.55+.95*layers(vec3(d*1.9,r*3.4+seed),4)+.35*layers(vec3(d*7.,r*13.+seed),3);
+    float dust=band*max(0.,clump),lit0=pow(look.z/r,1.3);
+    // Dust scatters light forward, so the near side is brighter.
+    c+=(1.-hide)*warm*vec3(.62,.50,.39)*dust*lit0*(p.y<0.?1.35:.80)*.115;
+    hide=min(.8,hide+dust*.050);
+    float cell=.0052;
+    for(int m=0;m<4;m++){
+      float lane=floor(r/cell),lr=(lane+.5)*cell,count=floor(6.2831853*lr/cell);
+      float slot=(a-.055*pow(look.z/lr,1.5)*time+hash(vec3(lane,float(m),seed))*6.2831853)/6.2831853*count,id=floor(slot);
+      vec3 key=vec3(mod(id,count),lane,float(m)*13.+float(k)*5.+seed),h=hash3(key);
+      if(h.z<=band*clamp(clump*1.1,0.,1.6)*(m==0?.55:m==1?.34:m==2?.15:.055)){
+        vec2 off=vec2((fract(slot)-.5-(h.x-.5)*.6)*cell,(r-lr)-(h.y-.5)*.6*cell),dir=vec2(cos(a),sin(a));
+        vec2 e=dir*off.y+vec2(-dir.y,dir.x)*off.x;
+        e.y*=look.x;
+        float rad=cell*(.05+.22*pow(hash(key+4.),3.));
+        float spot=smoothstep(rad+pix*.55,max(0.,rad-pix*.55),length(e))*min(1.,rad/pix*1.6);
+        vec3 n=normalize(vec3(e/max(rad,1e-4),.75));
+        float lit=.40+.75*max(0.,dot(n,normalize(vec3(-p.x,-p.y*look.x,.25*r))));
+        vec3 stone=mix(vec3(.46,.38,.31),vec3(.86,.74,.62),hash(key+6.));
+        if(hash(key+9.)>.955)stone=vec3(.95,1.04,1.15);
+        c=mix(c,warm*stone*lit*lit0*(m==0?.75:1.05),spot);
+        hide=max(hide,spot);
+      }
+      cell*=1.75;
+    }
+  }
+  c*=1.5;
+  float l=max(c.r,max(c.g,c.b));
+  c=pow(c*((1.-exp(-l*1.15))/max(l,1e-4)),vec3(.86));
+  frag=vec4(c,clamp(max(hide,max(c.r,max(c.g,c.b))),0.,1.));
+}`,
   };
   let device=null,broken=false;
   const programs=new Map();
@@ -446,7 +810,7 @@ void main(){
     if(device||broken)return device;
     try{
       const layer=document.createElement('canvas');
-      layer.width=1280;layer.height=800;
+      layer.width=1440;layer.height=1000;
       const gl=layer.getContext('webgl2',{alpha:true,premultipliedAlpha:true,antialias:false,depth:false});
       if(!gl)throw Error('WebGL 2 unavailable');
       layer.addEventListener('webglcontextlost',event=>{event.preventDefault();device=null;broken=true;programs.clear();});
@@ -458,13 +822,15 @@ void main(){
       gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
       gl.texImage3D(gl.TEXTURE_3D,0,gl.R8,64,64,64,0,gl.RED,gl.UNSIGNED_BYTE,samples);
       for(const p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_3D,p,gl.LINEAR);
+      gl.enable(gl.SCISSOR_TEST);
       device={layer,gl,parallel:gl.getExtension('KHR_parallel_shader_compile'),pictures:new Map()};
-    }catch(error){broken=true;console.warn('Using classic comet and wreck art',error);}
+    }catch(error){broken=true;console.warn('Using classic space art',error);}
     return device;
   }
   // Compile in the background where the browser can, so nothing hitches the first
-  // time a comet or wreck appears. Returns null until the program is usable.
-  function program({gl,parallel},name,wait){
+  // time a comet or wreck appears. Returns null until the program is usable, and
+  // announces it then, so still pictures can be drawn again.
+  function program({gl,parallel},name){
     let entry=programs.get(name);
     if(!entry){
       const handle=gl.createProgram(),parts=[];
@@ -481,7 +847,13 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       programs.set(name,entry);
     }
     if(!entry.uniforms){
-      if(!wait&&parallel&&!gl.getProgramParameter(entry.handle,parallel.COMPLETION_STATUS_KHR))return null;
+      const pending=()=>parallel&&!gl.isContextLost()&&!gl.getProgramParameter(entry.handle,parallel.COMPLETION_STATUS_KHR);
+      if(pending()){
+        const watch=()=>{if(pending())setTimeout(watch,150);else dispatchEvent(new Event('space-models-ready'));};
+        if(!entry.watched)setTimeout(watch,150);
+        entry.watched=true;
+        return null;
+      }
       if(!gl.getProgramParameter(entry.handle,gl.LINK_STATUS))
         throw Error(name+': '+(entry.parts.map(part=>gl.getShaderInfoLog(part)).join(' ')||gl.getProgramInfoLog(entry.handle)));
       for(const part of entry.parts)gl.deleteShader(part);
@@ -493,6 +865,10 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       gl.useProgram(entry.handle);
       const atlas=entry.uniforms.get('atlas');
       if(atlas)gl.uniform1i(atlas.at,1);
+      const paths=entry.uniforms.get('paths');
+      if(paths)gl.uniform1i(paths.at,2);
+      const pits=entry.uniforms.get('pits');
+      if(pits)gl.uniform1i(pits.at,3);
     }
     return entry;
   }
@@ -514,76 +890,118 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
   }
   // Render one shader into a canvas of its own. Returns null while it is still
   // compiling, and false when WebGL is out.
-  function render(name,target,values,wait=true){
+  function render(name,target,values,rows=null,timed=false){
     const tools=open();
     if(!tools)return false;
-    const {gl,layer}=tools,{width,height}=target;
+    const {gl,layer}=tools,{width,height}=target,[from,to]=rows??[0,height];
     try{
-      const entry=program(tools,name,wait);
+      const entry=program(tools,name);
       if(!entry)return null;
       const {handle,uniforms}=entry;
       gl.useProgram(handle);
       if(values.atlas)bindPicture(tools,values.atlas);
+      if(uniforms.has('paths'))values={...values,brink:bindPaths(tools)};
+      if(uniforms.has('pits'))bindPits(tools);
       gl.viewport(0,0,width,height);
+      gl.scissor(0,from,width,to-from);
       for(const [key,value] of Object.entries({size:[width,height],...values})){
         const uniform=uniforms.get(key);
         if(!uniform||key==='atlas')continue;
         if(uniform.type===gl.FLOAT_MAT3)gl.uniformMatrix3fv(uniform.at,false,value);
         else if(uniform.type===gl.INT)gl.uniform1i(uniform.at,value);
         else if(uniform.type===gl.FLOAT)gl.uniform1f(uniform.at,value);
-        else gl['uniform'+value.length+'fv'](uniform.at,value);
+        else gl['uniform'+(uniform.type-gl.FLOAT_VEC2+2)+'fv'](uniform.at,value);
       }
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.drawArrays(gl.TRIANGLES,0,3);
+      // Reading a pixel back waits for the graphics card, which shows what a picture really costs.
+      if(timed)gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4));
       if(gl.isContextLost())return false;
-    }catch(error){broken=true;device=null;console.warn('Using classic comet and wreck art',error);return false;}
+    }catch(error){broken=true;device=null;console.warn('Using classic space art',error);return false;}
     const paint=target.getContext('2d');
-    paint.globalCompositeOperation='copy';
-    paint.drawImage(layer,0,layer.height-height,width,height,0,0,width,height);
+    paint.globalCompositeOperation='source-over';
+    paint.clearRect(0,height-to,width,to-from);
+    paint.drawImage(layer,0,layer.height-to,width,to-from,0,height-to,width,to-from);
     return true;
   }
   const ready=()=>StellarPlasma.enabled&&!broken;
 
   // ---- Comets -------------------------------------------------------------
   const sprites=new Map();
-  // Redraw a cached picture only as often as this device can afford.
-  // A still picture waits for its shader. A moving one can catch up a frame later.
-  function sprite(name,key,width,height,time,minimum,values){
+  // How many milliseconds a whole moving picture takes on this device, from a
+  // quarter-size drawing less a tiny one, which is all waiting and no drawing.
+  const costs=new Map();
+  const blank=(width,height)=>Object.assign(document.createElement('canvas'),{width,height});
+  function costOf(name,width,height,time,values){
+    if(!time||width<=288)return 0;
+    if(!costs.has(name)){
+      const [tiny,quarter]=[blank(24,16),blank(width>>2,height>>2)].map(canvas=>{
+        if(!render(name,canvas,{time,...values}))return null;
+        return Math.min(...[1,2].map(()=>{
+          const start=performance.now();
+          render(name,canvas,{time,...values},null,true);
+          return performance.now()-start;
+        }));
+      });
+      if(tiny===null||quarter===null)return 0;
+      costs.set(name,Math.max(0,quarter-tiny)/((width>>2)*(height>>2)));
+    }
+    return costs.get(name)*width*height;
+  }
+  // Keep a picture and replace it as time passes. A costly one is drawn in bands over
+  // several frames, and gets smaller only if a new one would take longer than `patience`.
+  // Until its shader is ready a still picture gives way to the classic art, and a
+  // moving one is null: it can catch up a frame later.
+  function sprite(name,key,width,height,time,minimum,values,patience=.35,finish){
+    let cost=costOf(name,width,height,time,values);
+    const share=clamp(Math.sqrt(patience*500/cost),Math.min(1,288/width),1);
+    width=Math.round(width*share);height=Math.round(height*share);cost*=share*share;
     const id=[name,key,width,height].join('/');
-    let entry=sprites.get(id);
-    if(!entry){
-      const image=document.createElement('canvas');
-      image.width=width;image.height=height;
-      entry={image,last:-Infinity,interval:minimum};
+    const entry=remember(sprites,id,sprites.get(id)??{image:null,spare:null,last:-Infinity,interval:minimum,job:null,seen:0},18);
+    if(!time)entry.job=null;
+    if(!entry.job){
+      const watch=[values.vigor??0,values.front??1,...values.sun??[]];
+      const changed=!entry.watch||watch.some((value,i)=>Math.abs(value-entry.watch[i])>.025);
+      if(changed||Math.abs(time-entry.last)>=entry.interval)entry.job={watch,row:0,values:{time,...values}};
     }
-    remember(sprites,id,entry,18);
-    const changed=entry.vigor===undefined||Math.abs(entry.vigor-(values.vigor??0))>.02||
-      values.sun.some((value,i)=>Math.abs(value-entry.sun[i])>.03);
-    if(changed||Math.abs(time-entry.last)>=entry.interval){
-      const start=performance.now();
-      const drawn=render(name,entry.image,{time,...values},!time);
-      if(!drawn)return drawn;
-      entry.interval=clamp((performance.now()-start)/1000*3,minimum,.5);
-      entry.last=time;entry.vigor=values.vigor??0;entry.sun=values.sun;
+    const job=entry.job;
+    if(job){
+      const start=performance.now(),target=entry.spare??=blank(width,height);
+      // About a quarter of each frame: 14 ms, or more where frames are far apart anyway.
+      const budget=clamp((start-entry.seen)/4,14,400);
+      const to=time?Math.min(height,job.row+Math.ceil(height/Math.max(1,Math.ceil(cost/budget)))):height;
+      const drawn=render(name,target,job.values,[job.row,to]);
+      if(!drawn){
+        entry.job=null;
+        return drawn===false||!time?false:entry.image?entry:null;
+      }
+      job.row=to;
+      if(to===height){
+        finish?.(target,job.values);
+        [entry.image,entry.spare]=[target,entry.image];
+        entry.interval=clamp((performance.now()-start)/1000*3,minimum,.5);
+        entry.last=job.values.time;entry.watch=job.watch;entry.job=null;
+      }
     }
-    return entry.image;
+    entry.seen=performance.now();
+    return entry.image?entry:null;
   }
   const cometLight=unit([-.86,.22,.46]);
   function cometNucleus(ctx,r,id,time,activity,expose){
     const roll=tag=>random(id+'/nucleus/'+tag);
     const shown=8*r*pixelScale(ctx);
     const pixels=clamp(Math.ceil(shown/64)*64,64,704);
-    const image=sprite('nucleus',id,pixels,pixels,time,pixels<=128?.2:.04,{seed:roll('seed')*20,sun:cometLight,
+    const entry=sprite('nucleus',id,pixels,pixels,time,pixels<=128?.2:.04,{seed:roll('seed')*20,sun:cometLight,
       vigor:Math.sqrt(activity),expose,lobes:[.92+.2*roll('a'),.86+.3*roll('b'),roll('gap'),roll('bend')*2-1]});
-    if(image)ctx.drawImage(image,-4*r,-4*r,8*r,8*r);
-    return image;
+    if(entry)ctx.drawImage(entry.image,-4*r,-4*r,8*r,8*r);
+    return entry;
   }
   function cometTails(ctx,unitSize,id,time,activity){
     const shown=16*unitSize*pixelScale(ctx);
     const width=clamp(Math.ceil(shown/128)*128,128,1024);
-    const image=sprite('tail',id,width,width/2,time,width<=256?.16:.04,{seed:random(id+'/tails')*20,sun:cometLight,vigor:Math.sqrt(activity)});
-    if(image)ctx.drawImage(image,-2.4*unitSize,-4*unitSize,16*unitSize,8*unitSize);
-    return image;
+    const entry=sprite('tail',id,width,width/2,time,width<=256?.16:.04,{seed:random(id+'/tails')*20,sun:cometLight,vigor:Math.sqrt(activity)});
+    if(entry)ctx.drawImage(entry.image,-2.4*unitSize,-4*unitSize,16*unitSize,8*unitSize);
+    return entry;
   }
   // The caller supplies the direction away from the Sun as the angle.
   function comet(ctx,x,y,r,id,angle,time,activity,distant=false){
@@ -652,10 +1070,10 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       return true;
     }
     const shown=4.1*r*pixelScale(ctx),width=clamp(Math.ceil(shown/64)*64,64,1280),height=Math.round(width*.625);
-    const image=sprite('wreck',key,width,height,time,width<=256?.4:.08,{seed:roll('seed')*24,sun,atlas:picture,
-      set:[Math.cos(angle),Math.sin(angle),mirror],near:shown>420&&time?1:0});
-    if(image===false)return false;
-    if(image)ctx.drawImage(image,x-2.05*r,y-1.28125*r,4.1*r,2.5625*r);
+    const entry=sprite('wreck',key,width,height,time,width<=256?.4:.08,{seed:roll('seed')*24,sun,atlas:picture,
+      set:[Math.cos(angle),Math.sin(angle),mirror],near:shown>420&&time?1:0},.8);
+    if(entry===false)return false;
+    if(entry)ctx.drawImage(entry.image,x-2.05*r,y-1.28125*r,4.1*r,2.5625*r);
     if(time&&shown>420){
       ctx.save();
       ctx.translate(x,y);
@@ -665,5 +1083,175 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
     return true;
   }
 
-  return {magnetar,comet,wreck,render,shaders,get ready(){return ready();}};
+  // ---- Black holes --------------------------------------------------------
+  // Tilt, half width of the picture, and the disk's inner and outer edge in hole radii.
+  const holeViews={
+    core:[.15,17,2.5,15.5],'Supermassive black hole':[.28,13,2.5,11.5],
+    Quasar:[.24,15,2.4,13],'Binary black hole':[Math.asin(1/3),21,2,20],
+  };
+  const gasColors={
+    orange:[[1,.54,.17],[.84,.20,.055]],white:[[1,.90,.80],[.62,.50,.44]],
+    iceBlue:[[.50,.74,1],[.20,.34,.78]],palePurple:[[.78,.58,1],[.42,.24,.76]],
+  };
+  // Returns the picture and the moment it shows, so jets can stay on their holes.
+  function hole(ctx,span,type,id,time,palette,front=1){
+    if(!ready()||!open())return false;
+    const pair=type==='Binary black hole';
+    const view=holeViews[id==='0:0:520:0'?'core':type]??[.17,15,2.6,13];
+    const [mid,edge]=gasColors[palette]??gasColors.orange;
+    const half=span*view[1]/view[3],shown=2*half*pixelScale(ctx);
+    const width=clamp(Math.ceil(shown/72)*72,72,pair?1008:1440),height=width/36*25;
+    const values={seed:random(id+'/gas')*40,look:view,mid,edge,front,bloom:0,
+      flares:type==='Supermassive black hole'?6:3,expose:pair?.55:.72};
+    if(pair){
+      const {x,y}=binaryHoleOrbit(time);
+      values.pair=[-x*view[3],-y*view[3]/Math.sin(view[0]),1.25,.95];
+    }
+    const name=pair?'pair':'hole';
+    const entry=sprite(name,id+palette,width,height,time,width<=216?.12:.033,values,pair?.2:.35,(image,shown)=>bloom(name,image,shown));
+    if(entry===false)return false;
+    return {time:entry?.last??time,draw(){
+      if(entry)ctx.drawImage(entry.image,-half,-half*25/36,half*2,half*50/36);
+      else{
+        const {x,y}=binaryHoleOrbit(time),color='rgba('+mid.map(value=>Math.round(value*255)).join()+',.5)';
+        for(const [side,size] of pair?[[-1,.1625],[1,.1235]]:[[0,2.6/view[3]]]){
+          glow(ctx,side*x*span,side*y*span,span*size*3,color);
+          disc(ctx,side*x*span,side*y*span,span*size,'#020309');
+        }
+      }
+    }};
+  }
+  // Camera glow around the brightest gas: a small picture of it, spread by enlarging it.
+  let glare=null;
+  function bloom(name,image,values){
+    glare??=[6,24].map(shrink=>({shrink,canvas:document.createElement('canvas')}));
+    const g=image.getContext('2d');
+    let source=null;
+    for(const {shrink,canvas} of glare){
+      canvas.width=Math.max(12,Math.round(image.width/shrink));
+      canvas.height=Math.max(8,Math.round(image.height/shrink));
+      if(source)canvas.getContext('2d').drawImage(source,0,0,canvas.width,canvas.height);
+      else if(!render(name,canvas,{...values,bloom:1}))return;
+      source=canvas;
+      g.globalCompositeOperation='lighter';
+      g.globalAlpha=shrink===6?.24:.34;
+      g.imageSmoothingQuality='high';
+      g.drawImage(canvas,0,0,image.width,image.height);
+      g.globalAlpha=1;
+    }
+  }
+  // Around a single hole every light path stays in one plane, so a table of distance
+  // against angle, for each aim, replaces following the light pixel by pixel.
+  const pathTable=(()=>{
+    const cols=256,rows=384,far=36,turn=3*Math.PI/(cols-1);
+    const pull=u=>u*(1.5*u-1);
+    const advance=([u,v],h)=>{
+      const a=pull(u),b=pull(u+h/2*v),c=pull(u+h/2*(v+h/2*a)),d=pull(u+h*(v+h/2*b));
+      return [u+h*(v+h/6*(a+b+c)),v+h/6*(a+2*b+2*c+d)];
+    };
+    const aimed=rho=>{
+      const angle=Math.atan2(.7*rho,far),r=Math.hypot(.7*rho,far),spread=rho/(3.2*far);
+      const out=spread*Math.sin(angle)-Math.cos(angle),round=Math.sin(angle)+spread*Math.cos(angle);
+      return {angle,state:[1/r,-out/(round*r)]};
+    };
+    const falls=rho=>{
+      let {state}=aimed(rho);
+      for(let i=0;i<4000;i++){state=advance(state,.01);if(state[0]>1)return true;if(state[0]<0)return false;}
+      return true;
+    };
+    return ()=>{
+      let low=2,high=3.2;
+      for(let i=0;i<30;i++){const middle=(low+high)/2;if(falls(middle))low=middle;else high=middle;}
+      const brink=(low+high)/2,data=new Float32Array(cols*rows*2);
+      for(let row=0;row<rows;row++){
+        const t=row/(rows-1);
+        const rho=Math.max(.02,brink+(t<.25?-brink*(1-t/.25)**3:(30-brink)*((t-.25)/.75)**3));
+        const {angle,state}=aimed(rho),first=Math.ceil(angle/turn);
+        for(const way of [1,-1]){
+          let now=state,col=way>0?first:first-1,ended=null;
+          now=advance(now,col*turn-angle);
+          for(;col>=0&&col<cols;col+=way){
+            if(!ended&&(now[0]>1.2||now[0]<-.1))ended=now[0]>0?[1.5,0]:[-.1,0];
+            data.set(ended??now,(row*cols+col)*2);
+            if(!ended)for(let i=0;i<2;i++)now=advance(now,way*turn/2);
+          }
+        }
+      }
+      return {cols,rows,data,brink};
+    };
+  })();
+  function bindPaths(tools){
+    const {gl}=tools;
+    gl.activeTexture(gl.TEXTURE2);
+    if(!tools.paths){
+      const {cols,rows,data,brink}=pathTable();
+      tools.paths={texture:gl.createTexture(),brink};
+      gl.bindTexture(gl.TEXTURE_2D,tools.paths.texture);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RG16F,cols,rows,0,gl.RG,gl.FLOAT,data);
+      for(const p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,p,gl.LINEAR);
+      for(const p of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,p,gl.CLAMP_TO_EDGE);
+    }else gl.bindTexture(gl.TEXTURE_2D,tools.paths.texture);
+    gl.activeTexture(gl.TEXTURE0);
+    return tools.paths.brink;
+  }
+
+  // ---- Belts --------------------------------------------------------------
+  // Overlapping craters of every size in a cube that repeats, eight cells to a side.
+  function bindPits(tools){
+    const {gl}=tools;
+    gl.activeTexture(gl.TEXTURE3);
+    if(!tools.pits){
+      const cells=8,side=128,scale=side/cells,data=new Float32Array(side**3);
+      for(let cell=0;cell<cells**3;cell++){
+        const roll=tag=>random('pit/'+cell+'/'+tag);
+        if(roll('here')>.42)continue;
+        const radius=(.24+.34*roll('size'))*scale,reach=1.45*radius;
+        const [x,y,z]=[cell%cells,(cell/cells|0)%cells,cell/cells**2|0].map((at,i)=>(at+.25+.5*roll(i))*scale);
+        for(let k=Math.ceil(z-reach);k<z+reach;k++)for(let j=Math.ceil(y-reach);j<y+reach;j++)for(let i=Math.ceil(x-reach);i<x+reach;i++){
+          const e=Math.hypot(i-x,j-y,k-z)/radius;
+          if(e>1.45)continue;
+          const bowl=clamp((1-e)/.65,0,1),at=((k&127)*side+(j&127))*side+(i&127);
+          data[at]+=(.10*Math.exp(-(((e-1.02)/.16)**2))-.30*bowl*bowl*(3-2*bowl))*radius/scale;
+        }
+      }
+      tools.pits=gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_3D,tools.pits);
+      gl.texImage3D(gl.TEXTURE_3D,0,gl.R16F,side,side,side,0,gl.RED,gl.FLOAT,data);
+      for(const p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_3D,p,gl.LINEAR);
+    }else gl.bindTexture(gl.TEXTURE_3D,tools.pits);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+  // Few large bodies: each is about three quarters the size of the one before it.
+  const beltPlans=new Map();
+  function beltPlan(key){
+    const roll=tag=>random(key+'/belt/'+tag),angle=(roll('angle')-.5)*.9,mirror=roll('mirror')<.5?-1:1;
+    const c=Math.cos(angle),s=Math.sin(angle),rocks=[],marks=[];
+    for(let i=0;i<9;i++){
+      const u=mirror*(i===0?-.52+.2*roll('x0'):i===1?.62+.2*roll('x1'):(roll('x'+i)*2-1)*1.5);
+      const v=i===0?.02:(roll('y'+i)*2-1)*(.16+.10*i);
+      rocks.push(c*u-s*v,s*u+c*v,i===0?-.05:roll('z'+i)-.5,i===0?.33:.235*.74**(i-1)*(.85+.3*roll('size'+i)));
+      marks.push(roll('mark'+i)*60,i===4?.97:i===6?.93:.2);
+    }
+    return remember(beltPlans,key,{seed:roll('seed')*24,set:[c,s],rocks,marks},40);
+  }
+  function belt(ctx,x,y,r,key,time=0,pose=null){
+    if(!ready()||!open())return false;
+    const shown=4.1*r*pixelScale(ctx),width=clamp(Math.ceil(shown/64)*64,64,1280);
+    const entry=sprite('belt',key,width,width*.625,time,width<=256?.4:.08,{...beltPlans.get(key)??beltPlan(key),shots:width<=256?2:1,
+      sun:pose?.sun?unit([pose.sun.x,-pose.sun.y,pose.sun.z]):unit([-.80,.42,-.18])},2);
+    if(!entry)return false;
+    ctx.drawImage(entry.image,x-2.05*r,y-1.28125*r,4.1*r,2.5625*r);
+    return true;
+  }
+  // Drawn around the origin, already turned to the plane of the system.
+  function starBelt(ctx,r,id,time=0){
+    if(!ready()||!open())return false;
+    const shown=2.24*r*pixelScale(ctx),width=clamp(Math.ceil(shown/90)*90,90,1440);
+    const entry=sprite('ring',id,width,Math.round(width*.3125),time,width<=270?.2:.05,{seed:random(id+'/stellar-belt')*24,look:[.23,1.12,.72,1]},1);
+    if(!entry)return false;
+    ctx.drawImage(entry.image,-1.12*r,-.35*r,2.24*r,.7*r);
+    return true;
+  }
+
+  return {magnetar,comet,wreck,hole,belt,starBelt,render,shaders,get ready(){return ready();}};
 })();
