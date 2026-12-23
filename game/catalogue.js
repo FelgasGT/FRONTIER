@@ -130,6 +130,14 @@ function catalogueRange(values,unit){
   return catalogueValue(values[0])+(values[0]===values[1]?'':'–'+catalogueValue(values[1]))+' '+unit;
 }
 
+// Photographic stills cut from the event art, one for every signal and family of life.
+const catalogueSignalPhotos=new Set(['wreck','cache','beacon','dust','echo','rescue','ruins','fossil','relay',
+  'life-microbial','life-complex','life-territorial']);
+function catalogueSignalPhoto(signal){
+  const name=signal.kind==='bio'?'life-'+String(signal.life).toLowerCase():signal.kind;
+  return catalogueSignalPhotos.has(name)?'events/signal-'+name+'.jpg?v=1':signalPhotoSrc(signal);
+}
+
 const cataloguePreviews=new WeakMap();
 const cataloguePreviewSizes=new WeakMap();
 const catalogueImageObserver=new ResizeObserver(entries=>{
@@ -153,9 +161,6 @@ function cataloguePreview(element,entry){
     paintComet(ctx,x*.78,y,r*.54,object,star.id,-.28,0);
   }else if(entry.kind==='nebula'){
     paintNebulaCloud(ctx,object,x,y,r*1.55);
-  }else if(entry.kind==='signal'){
-    backdrop(ctx,width,height,45,object.id);
-    paintContact(ctx,width,height,object,false);
   }else{
     const type=object.type==='Ice moon'?'Ice world':object.type==='Rocky moon'?'Rocky':object.type;
     const compact=compactMotionType(type);
@@ -208,14 +213,15 @@ function renderCatalogue(){
     const sectionEntries=entries.filter(entry=>entry.kind===kind);
     if(!sectionEntries.length)continue;
     const section=document.createElement('section');
-    section.className='catalogue-group';
+    section.className='catalogue-group'+(kind==='signal'?' catalogue-signals':'');
     section.innerHTML='<h3>'+title+'</h3><div class="catalogue-grid"></div>';
     const grid=section.lastElementChild;
     root.append(section);
     for(const entry of sectionEntries){
       const reference=catalogueReference(entry),card=document.createElement('article');
       card.className='panel catalogue-card';
-      card.innerHTML='<canvas aria-hidden="true"></canvas><div class="catalogue-card-copy"><h4></h4><p class="catalogue-example"></p><p class="catalogue-credit"></p>'+
+      card.innerHTML=(kind==='signal'?'<img alt="" width="640" height="360" loading="lazy" decoding="async">':'<canvas aria-hidden="true"></canvas>')+
+        '<div class="catalogue-card-copy"><h4></h4><p class="catalogue-example"></p><p class="catalogue-credit"></p>'+
         '<p class="catalogue-description"></p><p class="catalogue-ingame"></p><dl></dl></div>';
       card.querySelector('h4').textContent=stellarDisplayType(entry.type);
       const {example}=entry;
@@ -251,9 +257,12 @@ function renderCatalogue(){
         card.querySelector('dl').append(row);
       });
       grid.append(card);
-      const preview=card.querySelector('canvas');
-      cataloguePreviews.set(preview,entry);
-      catalogueImageObserver.observe(preview);
+      if(kind==='signal')card.querySelector('img').src=catalogueSignalPhoto(example.object);
+      else{
+        const preview=card.querySelector('canvas');
+        cataloguePreviews.set(preview,entry);
+        catalogueImageObserver.observe(preview);
+      }
     }
   }
 }
