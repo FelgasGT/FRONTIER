@@ -13,4 +13,6 @@
 .system-art .surface-contact:disabled{opacity:.88}
 .surface-contact i{position:absolute;top:50%;left:0;width:var(--length);height:1px;transform-origin:left;transform:rotate(var(--angle));background:#b4eddfc9;pointer-events:none;box-shadow:0 1px 2px #071620}
 .surface-contact.west i{left:100%}
+.surface-contact.far-side i{visibility:hidden}
+.system-art :is(.surface-contact,.orbital-home-marker).far-side::after{content:'Far side';display:block;font-size:.83em;opacity:.76}
 .surface-contact i:after{content:'';position:absolute;right:-3px;top:-3px;width:7px;height:7px;border-radius:50%;background:#c9fff5;box-shadow:0 0 0 3px #0e222996,0 0 9px #88ffe8}

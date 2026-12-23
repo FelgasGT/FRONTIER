@@ -7,6 +7,10 @@
 
 Click a star or body in the orbital view to inspect its details. Planets with moons let you open those moons from the planet view. Open **Photo view** to see the current scene without the cockpit and overlays.
 
+The **Rotation** row shows seconds per turn at game speed. Prograde worlds spin with their orbit, and retrograde worlds spin against it. A tidally locked world turns once per orbit, so the same side always faces its parent. Try **M29915997-12 II** for a planet locked to its star or **Z29915997-10 IV-a** for a moon locked to its planet.
+
+Tidal locking is more common on close moons and inner rocky worlds around red and brown dwarfs. The game uses orbital order where physical distances are unavailable. Surface markers disappear behind a world as it turns, but you can still click the settlement or homebase name.
+
 The **Galaxy map** shows explored parts of [[Morrow Galaxy]]. The **Catalogue** records discovered object types, observed ranges, and first arrivals credited to your pilot. Exploration points reflect the rarity of the discoveries you have recorded. Check the in-game **Library** for reference material and faction dossiers.
 
 See [[Fuel and Heat]] before planning a long leg and [[Rings and Prospecting]] if a survey reveals rings.

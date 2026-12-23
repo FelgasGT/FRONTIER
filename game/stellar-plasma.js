@@ -19,7 +19,12 @@ const StellarPlasma=(()=>{
   const sprites=new Map(), worlds=new Map(), closeups=new Map();
   function select(mode){
     enabled=mode==='plasma';
-    if(!enabled){sprites.clear();worlds.clear();closeups.clear();}
+    if(!enabled){
+      for(const cache of [sprites,worlds,closeups]){
+        for(const sprite of cache.values())sprite.release?.();
+        cache.clear();
+      }
+    }
     try {localStorage.setItem(preference,enabled?'plasma':'classic');} catch {}
   }
   const fragment=`#version 300 es
@@ -320,7 +325,15 @@ float stream(vec2 p,float a,float tilt,float extent,float t,float z){
 // Sample the original seeded geography, then add illumination, weather and
 // terrain detail in sphere coordinates. The albedo is uploaded only on a cache miss.
 uniform sampler2D geography;
-uniform float coverage,planetTilt;
+uniform float coverage;
+uniform vec3 globeAngles;
+uniform bool litByParent;
+vec3 localNormal(vec3 v){
+  v.xy=rot(globeAngles.y)*v.xy;
+  v.yz=rot(-globeAngles.z)*v.yz;
+  v.xz=rot(-globeAngles.x)*v.xz;
+  return v;
+}
 vec3 craterCell(vec3 p){
   vec3 cell=floor(p);
   vec3 center=.50+.24*drift(cell*7.);
@@ -342,25 +355,32 @@ vec4 world(vec2 p,float t){
   bool sea=k==6||k==7, earth=k==7, bare=k>=8&&k<=10, alien=k==11;
   float z=sqrt(max(0.,1.-r*r));
   vec3 n=vec3(p,z);
+  vec3 local=localNormal(n);
   vec3 sun=normalize(vec3(-.72,.57,.60));
+  // A locked planet always presents the same meridian to its star.
+  if(litByParent){
+    sun=vec3(-cos(globeAngles.x),0.,-sin(globeAngles.x));
+    sun.yz=rot(globeAngles.z)*sun.yz;
+    sun.xy=rot(-globeAngles.y)*sun.xy;
+  }
   float mu=dot(n,sun);
-  vec3 pos=n+seed;
-  vec3 flow=drift(pos*2.7+.036*t);
+  vec3 pos=local+seed;
+  vec3 flow=drift(pos*2.7+((gas||toxic||sea)?.036*t:0.));
   vec3 q=pos*5.+flow*.83;
   float field1=fb(q+.42*drift(q*2.4));
   float field2=fb(3.2*q+1.5*field1+flow);
   float grain=fb(pos*83.+field2);
-  vec2 uv=vec2(p.x,-p.y)*.5;
-  float weather=gas?.014:toxic?.027:sea?.010:.003;
-  uv+=.5+weather*(flow.xy+.43*vec2(field1,field2)+grain*.12);
+  // Longitude wraps at the back meridian of the full surface atlas.
+  vec2 uv=vec2(.5+atan(local.x,local.z+1.e-7)*.159154943,.5-asin(clamp(local.y,-1.,1.))*.318309886);
+  float weather=gas?.010:toxic?.020:sea?.005:.0015;
+  uv+=weather*(flow.xy+.43*vec2(field1,field2)+grain*.12);
   vec3 col=texture(geography,uv).rgb;
   vec3 air=tintRGB,emit=vec3(0.);
   float relief=0.,sky=bare?0.:lava?.31:dry?.6:1.;
   float shine=pow(max(0.,dot(n,normalize(sun+vec3(0,0,1)))),48.);
   if(k==0){
-    float az=planetTilt;
-    vec2 b=rot(az)*p;
-    float lat=b.y+.028*sin(3.*b.x+seed)+.015*sin(6.*z+seed);
+    vec2 b=local.xy;
+    float lat=b.y+.028*sin(3.*b.x+seed)+.015*sin(6.*local.z+seed);
     vec2 offset=vec2(.84*(fract(seed*.77)-.5),.36*sin(seed*2.3));
     vec2 v=(b-offset)*vec2(1.,1.95);
     float eyeSize=.095+.14*pow(fract(seed*.43),2.);
@@ -370,15 +390,15 @@ vec4 world(vec2 p,float t){
     e.y+=.17*sin(e.x*2.35+seed)+.16*shear*e.x;
     e.x*=1.+.13*sin(e.y*2.+seed)+.055*field1;
     float d=length(e)+.086*field1+.06*field2;
-    float major=smoothstep(.15,.43,fract(seed*.27));float swirl=major*exp(-d*d*.59);
+    float major=smoothstep(.15,.43,fract(seed*.27))*smoothstep(.0,.32,local.z);float swirl=major*exp(-d*d*.59);
     vec2 curl=rot((3.9+.22*sin(t*.4))*swirl)*v;
     lat+=.49*(curl.y-v.y)+.018*field1+.008*field2;
-    vec3 airfield=vec3(b.x*5.+.14*t,lat*23.,z*4.)+seed;
+    vec3 airfield=vec3(b.x*5.+.14*t,lat*23.,local.z*4.)+seed;
     float belt=sin(lat*(24.+7.*sin(seed))+.76*sin(10.*lat+seed)+.46*field1);
     airfield.x+=1.3*belt;
     float spindrift=fb(airfield+drift(airfield*1.4)*.79);
     float clouds=.25*field1+.15*field2+.08*grain+.53*spindrift;
-    col=texture(geography,uv+vec2(.035*spindrift,.12*(curl.y-v.y)+.014*spindrift)).rgb;
+    col=texture(geography,uv+vec2(.016*spindrift,.085*(curl.y-v.y)+.009*spindrift)).rgb;
     col*=.84+.16*belt+.42*clouds+.042*sin(193.*lat+2.*spindrift);
     col=mix(col,vec3(1.,.96,.89),smoothstep(.26,.97,clouds)*.51);
     float w=d+3.*(1.-major)+.103*field2+.10*spindrift;
@@ -394,7 +414,7 @@ vec4 world(vec2 p,float t){
     air=mix(air,vec3(.56,.78,1.),.29);
     sky=1.55;
   }else if(gas){
-    float swirls=fb(vec3(pos.x*8.,n.y*50.,pos.z*6.)+vec3(field2,field1,flow.z)*1.6);
+    float swirls=fb(vec3(pos.x*8.,local.y*50.,pos.z*6.)+vec3(field2,field1,flow.z)*1.6);
     float clouds=.46*field1+.22*field2+.14*grain+.39*swirls;
     col*=.88+clouds*(k==0?.46:.28);
     col=mix(col,vec3(.95,.97,1.),smoothstep(.32,.89,clouds)*.46);
@@ -430,6 +450,7 @@ vec4 world(vec2 p,float t){
     float h=.56*field1+.30*field2+.21*grain;
     vec3 tangent=sun-n*mu;
     relief=.54*clamp((dFdx(h)*tangent.x+dFdy(h)*tangent.y)*side*.003,-.44,.44);
+    tangent=localNormal(tangent);
     relief+=impact(pos*3.4,tangent,field2)+.7*impact(pos*9.,tangent,grain)+.5*impact(pos*23.,tangent,field2);
     col*=.92+.46*h;
     if(k==10)col+=vec3(.57,.74,.96)*shine*(.36+.44*grain);
@@ -440,6 +461,7 @@ vec4 world(vec2 p,float t){
   float day=smoothstep(-.18,.43,mu);
   float rim=pow(1.-z,3.);
   float lighting=.109+(.36+.62*sqrt(max(.0,mu)))*day;
+  if(litByParent)lighting+=.095*(1.-day);
   col=col*(lighting+day*relief)+emit+vec3(.009,.013,.028)*(1.-day);
   col+=air*sky*(rim*.67+.095*pow(1.-z,1.35))*(.12+.88*day);
   float mask=1.-smoothstep(1.-1.1/side,1.+1.1/side,r);
@@ -610,16 +632,32 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
     gl.texImage3D(gl.TEXTURE_3D,0,gl.R8,128,128,128,0,gl.RED,gl.UNSIGNED_BYTE,samples);
     for(const p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_3D,p,gl.LINEAR);
     if(gl.getError()!==gl.NO_ERROR)throw Error('Stellar texture unavailable');
-    const albedo=gl.createTexture(),clouds=uniform('coverage'),planetTilt=uniform('planetTilt');
+    const albedo=gl.createTexture(),clouds=uniform('coverage'),angles=uniform('globeAngles'),parentLight=uniform('litByParent');
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D,albedo);
     gl.uniform1i(uniform('geography'),1);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
     const offset=uniform('cameraOffset');
-    let uploaded=null;
+    // Each rotating world keeps its atlas resident for the lifetime of its
+    // cached sprite. A restored WebGL context needs fresh texture handles.
+    function bindGlobe(sprite){
+      if(sprite.owner!==gl){
+        const map=gl.createTexture();
+        sprite.owner=gl;
+        sprite.map=map;
+        sprite.release=()=>{
+          gl.deleteTexture(map);
+          sprite.owner=sprite.map=sprite.release=null;
+        };
+        gl.bindTexture(gl.TEXTURE_2D,map);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,sprite.base);
+      }else gl.bindTexture(gl.TEXTURE_2D,sprite.map);
+    }
     // A small viewport avoids reallocation when rendering multiple stars at different scales.
     // Keep fine detail even on slower devices by throttling the star independently of orbital motion.
     return (sprite,t)=>{
@@ -638,7 +676,6 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       if(sprite.kind===27){
         gl.uniform1f(clouds,sprite.flash);
         gl.uniform2f(axis,sprite.x,sprite.y);
-        uploaded=null; // Restore geography coverage on the next planet draw.
       }
       if(sprite.kind===16){
         const orbit=binaryHoleOrbit(t);
@@ -646,13 +683,15 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       }
       gl.uniform3fv(tint,sprite.rgb);
       gl.uniform1f(orientation,sprite.orientation);
-      if(sprite.base&&uploaded!==sprite.base){
-        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,sprite.base);
+      if(sprite.base){
+        const pose=sprite.pose;
+        gl.uniform3f(angles,pose.angle,pose.tilt,pose.pitch);
+        gl.uniform1i(parentLight,pose.litByParent?1:0);
+        bindGlobe(sprite);
         gl.uniform1f(clouds,sprite.coverage);
-        gl.uniform1f(planetTilt,sprite.tilt??((sprite.seed*.319)%1-.5)*.51);
-        uploaded=sprite.base;
       }
       gl.drawArrays(gl.TRIANGLES,0,3);
+      if(sprite.base)gl.bindTexture(gl.TEXTURE_2D,albedo);
       if(gl.isContextLost())return;
       sprite.ctx.drawImage(layer,0,limit-height,size,height,0,0,size,height);
       const cost=(performance.now()-start)/1000;
@@ -682,7 +721,8 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       image.height=type.startsWith('Jet:')?size/4:size;
       const ctx=image.getContext('2d');
       ctx.globalCompositeOperation='copy';
-      const minimum=kind===17?.20:image.height!==size?1/32:size<=128?.12:.05;
+      const minimum=world?(size<=64?.32+.14*Frontier.random(id+'/refresh'):size<=128?.14:.05):
+        kind===17?.20:image.height!==size?1/32:size<=128?.12:.05;
       const rgb=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255);
       sprite={image,ctx,style,base:world?.paint(size),coverage:world?.coverage,tilt:world?.tilt,kind,shedding,rgb,orientation,seed:Frontier.random(id+'/texture')*26,last:-Infinity,minimum,interval:kind===16?0:minimum};
     }
@@ -692,7 +732,11 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
     }
     cache.delete(key);
     cache.set(key,sprite);
-    if(cache.size>(cache===worlds?56:9))cache.delete(cache.keys().next().value);
+    if(cache.size>(cache===worlds?56:9)){
+      const oldest=cache.keys().next().value;
+      cache.get(oldest).release?.();
+      cache.delete(oldest);
+    }
     // Sample just the visible patch during a close pass. Keep the patch anchored
     // to the body between GPU updates so the flight camera can move every frame.
     if(flight)return (ctx,x,y,time,r,width,height)=>{
@@ -715,14 +759,18 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       const view=sprite.view;
       ctx.drawImage(sprite.image,x+span*view.x,y+span*view.y,span*view.size,span*view.size);
     };
-    return (ctx,x,y,time,displayRadius=radius)=>{
+    return (ctx,x,y,time,displayRadius=radius,pose)=>{
       const t=time??0;
-      if(device&&Math.abs(t-sprite.last)>=sprite.interval){
+      const reoriented=pose&&(pose.tilt!==sprite.pose?.tilt||pose.pitch!==sprite.pose?.pitch||pose.litByParent!==sprite.pose?.litByParent);
+      const interval=world&&displayRadius<8?sprite.interval*2:sprite.interval;
+      if(device&&(reoriented||Math.abs(t-sprite.last)>=interval)){
+        if(world)sprite.pose=pose??WorldMotion.frame(world.motion,t);
         device(sprite,t);
         sprite.last=t;
       }
       const span=(world?2.18:3.54)*displayRadius;
       ctx.drawImage(sprite.image,x-span/2,y-span/2,span,span);
+      return sprite.pose;
     };
   }
   // Draw one reusable plume along local +x. Projection and spin remain on
