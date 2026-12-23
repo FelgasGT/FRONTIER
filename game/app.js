@@ -2814,7 +2814,20 @@ function orbitalMenusMarkup(star,sites,signals,hasFaint){
     panel('ports','Ports',siteRows);
 }
 
+// Baked wreck art arrives after the first paint. Redraw the still pictures of it.
+addEventListener('space-models-ready',()=>{
+  const thumbnails=document.querySelectorAll('[data-planet-thumb][data-painted]');
+  if(view!=='chart'||!thumbnails.length)return;
+  for(const thumbnail of thumbnails){
+    thumbnail.getContext('2d').clearRect(0,0,thumbnail.width,thumbnail.height);
+    delete thumbnail.dataset.painted;
+  }
+  paintPlanetList(chartStar);
+});
+
+let chartStar=null;
 function paintPlanetList(star){
+  chartStar=star;
   planetListObserver?.disconnect();
   planetListObserver=null;
   for(const thumb of document.querySelectorAll('canvas[data-station-thumb]')){
@@ -3539,7 +3552,7 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
     const type=moonSurface(object.type);
     const hits=new Map();
     const updateLabels=hasMoons?orbitalLabelTracker(art,hits,true,()=>true):null;
-    const rotation=bodyRotation(star,object);
+    const rotation=bodyLighting(star,object);
     const tracker=surfaceTracker(art,star,object,x,y,r,top,bottom);
     const satellites=hasMoons?object.moons.map((moon,j)=>bodyRotation(star,moon,object.key,j)):null;
     let bindMoons=true;
@@ -3562,7 +3575,15 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
 }
 
 function bodyRotation(star,body,key=body.key,moonIndex){
-  if(!worldSurfaces[moonSurface(body.type)])return null;
+  return worldSurfaces[moonSurface(body.type)]?bodyMotion(star,body,key,moonIndex):null;
+}
+
+// Wreckage has no turning surface to report, but the same star lights it.
+function bodyLighting(star,body,key){
+  return body.type==='Debris field'?bodyMotion(star,body,key):bodyRotation(star,body,key);
+}
+
+function bodyMotion(star,body,key=body.key,moonIndex){
   const match=/^(?:body|moon)-(\d+)(?:-(\d+))?$/.exec(key);
   const index=match?Number(match[1]):null;
   if(match?.[2]!=null)moonIndex=Number(match[2]);
@@ -3953,7 +3974,7 @@ function systemArt(star, surveyed) {
       : Math.min(Math.max(referenceRadius,orbitStart*.65),referenceRadius*displayRatio);
     const surface=objects?.bodies.find(body=>body.key==='body-'+i);
     return {planet,surface,index:i,orbit,radius,...WorldMotion.track(planet,i),
-      rotation:bodyRotation(star,planet,'body-'+i),px:0,py:0};
+      rotation:bodyLighting(star,planet,'body-'+i),px:0,py:0};
   });
   // Bind to stable body references before depth sorting changes the array order.
   const stationTracks=new Map(stations.map(({site,key},i)=>{
@@ -4072,7 +4093,7 @@ function systemArt(star, surveyed) {
         ctx.rotate(planeAngle);
         ctx.scale(orbitalScale,orbitalScale);
         const nucleus=(.85+.65*Math.sqrt(comet.diameterKm/28))/framing;
-        paintOrbitalComet(ctx,px,py,nucleus,star.id,Math.atan2(py,px),orbit.activity);
+        paintOrbitalComet(ctx,px,py,nucleus,star.id,Math.atan2(py,px),orbit.activity,time??0);
         mark('comet',px,py,6/framing);
         ctx.restore();
       }

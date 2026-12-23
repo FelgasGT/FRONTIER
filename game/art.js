@@ -525,34 +525,6 @@ function paintJetPair(ctx,plume,angle,time,root,length,width,depth=0){
   ctx.restore();
 }
 
-// Translucent streamers follow a rotating dipole. Bright knots trace each loop.
-function paintMagneticFlux(ctx,span,time,phase,color){
-  ctx.save();
-  ctx.globalCompositeOperation='lighter';
-  for(let i=0;i<14;i++){
-    const a=phase+time*8.4+i*Math.PI/7;
-    const reach=span*(.57+.40*(i%4)/3);
-    const depth=Math.sin(a),side=Math.cos(a);
-    const path=new Path2D();
-    for(let j=0;j<=72;j++){
-      const theta=Math.PI*j/72;
-      const s=Math.sin(theta),q=reach*s*s+7;
-      const x=side*q*s, y=-q*Math.cos(theta)*1.32;
-      const ripple=1+.009*s*Math.sin(19*theta+i+time*4);
-      if(!j)path.moveTo(x,y);else path.lineTo(x*ripple,y*ripple);
-      if(j===1+Math.floor(((i*.43+time*.67)%1)*70)){
-        ctx.globalAlpha=.48*s;
-        glow(ctx,x,y,span*.064,color);
-      }
-    }
-    path.closePath();
-    ctx.strokeStyle=color;
-    ctx.lineWidth=span*.038;ctx.globalAlpha=.06+.04*depth;ctx.stroke(path);
-    ctx.lineWidth=Math.max(.29,span*.007);ctx.globalAlpha=.42+.29*depth;ctx.stroke(path);
-  }
-  ctx.restore();
-}
-
 function paintSolarFlares(ctx,x,y,radius,flares,time,color) {
   if(StellarPlasma.enabled&&!StellarPlasma.failed)return paintPlasmaFlares(ctx,x,y,radius,flares,time,color);
   const coreColor = 'rgb(' + [1,3,5].map(offset => {
@@ -1813,8 +1785,9 @@ function renderDebrisFieldLayer(ctx,cx,cy,r,key,rich){
   ctx.restore();
 }
 
-function paintOrbitalFragments(ctx,x,y,r,type,key){
+function paintOrbitalFragments(ctx,x,y,r,type,key,time=0,pose=null){
   const belt=type==='Asteroid / Proto-belt';
+  if(!belt&&SpaceModels.wreck(ctx,x,y,r,key,time,pose))return;
   // Reuse the detailed wreckage and rock sprites at a readable scale.
   if(r<22){
     ctx.save();
@@ -2771,7 +2744,7 @@ function paintBody(ctx, x, y, r, type, key, rings, hideRings=false,time=0,pose=n
   const atmosphere=F.giantBody(type)?atmospherePalette(type,key):null;
   const planet=atmosphere?[atmosphere[0],atmosphere[2]]:planetTones[type];
   if(type==='Asteroid / Proto-belt'||type==='Debris field'){
-    paintOrbitalFragments(ctx,x,y,r,type,key);
+    paintOrbitalFragments(ctx,x,y,r,type,key,time,pose);
     return;
   }
   const bitten=type==='Anomalous / Ruin'&&anomalyLandform(key)==='missing chunk';
@@ -3772,35 +3745,6 @@ function paintCachedCoreDisk(ctx,span,phase,palette,frontOpacity) {
   ctx.drawImage(image,-width/2,-height/2,width,height);
 }
 
-function paintMagnetarJets(ctx,span,time,phase,color) {
-  if(StellarPlasma.enabled&&!StellarPlasma.failed)return paintMagneticFlux(ctx,span,time,phase,color);
-  const spin=phase+time*8.4;
-  ctx.save();
-  ctx.strokeStyle=color;
-  for(let thread=0;thread<12;thread++){
-    const azimuth=spin+thread*Math.PI*2/12;
-    const projection=Math.cos(azimuth);
-    const depth=Math.sin(azimuth);
-    const reach=span*(.88+.12*Math.cos(thread*Math.PI/3));
-    ctx.lineWidth=.85+(depth+1)*.27;
-    ctx.globalAlpha=.16+(depth+1)*.18;
-    ctx.beginPath();
-    for(let i=0;i<=64;i++){
-      const latitude=i*Math.PI/64;
-      const sine=Math.sin(latitude);
-      const distance=7+reach*sine*sine;
-      const x=distance*sine*projection;
-      const y=-distance*Math.cos(latitude);
-      if(i===0)ctx.moveTo(x,y);
-      else ctx.lineTo(x,y);
-    }
-    // Close through the stellar core, which is painted over the polar footpoints.
-    ctx.closePath();
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
 // Anchorage 520's neutron star orbits in the disk plane with the same law as the hot spots,
 // so it moves in the same direction and at the same speed as the disk around it.
 function coreInfallPosition(span,time=0,phase=0){
@@ -4003,28 +3947,23 @@ function paintCompactMotion(ctx, x, y, type, id, time, maxRadius, active = true,
       disc(ctx,0,0,span*.16,'#020309');
       paintPhotonRing(ctx,span*.167,false);
     }
+  } else if(mode==='magnetar'){
+    SpaceModels.magnetar(ctx,span,time||0,phase,palette,id);
   } else {
     const pulse = .5 + .5*Math.sin(phase + time*(type === 'Pulsar' ? 3.2 : 2.1));
     glow(ctx,0,0,span*(.39+pulse*.15),(palette?.jet??color)+'94');
-    const radius = mode === 'polar' ? 4.25 + pulse*.65 : 7.5 + pulse*1.35;
-    if (mode === 'polar') paintPolarBeams(ctx,type,id,time,phase,span,radius,palette);
-    else {
-      paintMagnetarJets(ctx,span,time,phase,palette?.jet??color);
-      ctx.globalAlpha = StellarPlasma.enabled&&!StellarPlasma.failed?0:.15 + pulse*.32;
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1.15;
-      ctx.beginPath(); ctx.arc(0,0,13+pulse*5,0,Math.PI*2); ctx.stroke();
-      ctx.globalAlpha = 1;
-    }
+    const radius = 4.25 + pulse*.65;
+    paintPolarBeams(ctx,type,id,time,phase,span,radius,palette);
     if(!plasmaCore(ctx,'Compact core',id,time,radius,palette.jet)){
       disc(ctx,0,0,radius,color);
-      disc(ctx,-1,-1.5,mode === 'polar' ? 1.8 : 3.55,'#f1ffff');
+      disc(ctx,-1,-1.5,1.8,'#f1ffff');
     }
   }
   ctx.restore();
 }
 const cometIce={hi:'#f3fcff',mid:'#9caeba',dark:'#374052',facetHi:'#deefff48',rim:'#d6faff90'};
-function paintOrbitalComet(ctx,x,y,r,id,angle,activity){
+function paintOrbitalComet(ctx,x,y,r,id,angle,activity,time=0){
+  if(SpaceModels.comet(ctx,x,y,r,id,angle,time,activity,true))return;
   const key='comet/'+id;
   let entry=fragmentFieldCache.get(key);
   if(!entry){
@@ -4074,6 +4013,7 @@ function paintOrbitalComet(ctx,x,y,r,id,angle,activity){
   ctx.restore();
 }
 function paintComet(ctx,x,y,r,comet,id,angle,time,activity=comet.active?1:0) {
+  if(SpaceModels.comet(ctx,x,y,r,id,angle,time,activity))return;
   const roll=tag=>F.random(id+'/comet-art/'+tag);
   ctx.save();
   ctx.translate(x,y);

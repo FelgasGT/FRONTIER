@@ -147,6 +147,16 @@ const catalogueImageObserver=new ResizeObserver(entries=>{
   }
 });
 
+// Wreck art loads on demand. Redraw the cards that first showed its stand-in.
+addEventListener('space-models-ready',()=>{
+  for(const element of document.querySelectorAll('.catalogue-card canvas')){
+    const entry=cataloguePreviews.get(element);
+    if(entry?.type!=='Debris field')continue;
+    cataloguePreviewSizes.delete(element);
+    cataloguePreview(element,entry);
+  }
+});
+
 function cataloguePreview(element,entry){
   if(!element.clientWidth||!element.clientHeight)return;
   const size=element.clientWidth+'/'+element.clientHeight+'/'+devicePixelRatio;
@@ -155,7 +165,7 @@ function cataloguePreview(element,entry){
   const art=canvas(element);
   if(!art)return;
   const {ctx,width,height}=art,{star,object}=entry.example;
-  const x=width/2,y=height/2,r=Math.min(width,height)*(object.type==='Wolf–Rayet'?.20:.29);
+  const x=width/2,y=height/2,r=Math.min(width,height)*(object.type==='Wolf–Rayet'?.20:object.type==='Debris field'&&object.key!=='disk'?.44:.29);
   backdrop(ctx,width,height,40,star.id+'/'+entry.type);
   if(object.key==='comet'){
     paintComet(ctx,x*.78,y,r*.54,object,star.id,-.28,0);
@@ -323,7 +333,7 @@ function debugCatalogue(root){
       field('secondaryType').onchange=generate;
     }
     if(compactMotionType(type)==='polar')property('polarVariant','Jet color',polarPaletteNames);
-    if(type==='Magnetar')property('polarVariant','Jet color',magnetarPaletteNames);
+    if(type==='Magnetar')property('polarVariant','Ring color',magnetarPaletteNames);
     if(type==='Binary neutron stars'){
       property('primaryColor','Primary jet color',polarPaletteNames);
       property('secondaryColor','Companion jet color',polarPaletteNames);
