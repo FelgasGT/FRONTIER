@@ -1843,7 +1843,7 @@ dialog.orbital-photo::backdrop { background:#03060e; }
 
 /* Top-down real-time combat */
 .ship-combat{position:fixed;inset:0;z-index:1000;background:#03050a;overscroll-behavior:none;touch-action:none;user-select:none;-webkit-user-select:none}
-.ship-combat .sc-view{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:none;outline:none}
+.ship-combat .sc-view{position:absolute;inset:0;width:100%;height:100%;display:block;outline:none}
 .ship-combat .sc-controls{position:absolute;right:.6rem;top:.6rem;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.35rem}
 .ship-combat .sc-controls button,.ship-combat .sc-panel button{background:#111a29d9;color:var(--ink);border:1px solid #3c4b63;border-radius:.4rem;padding:.35rem .6rem;font:600 .78rem system-ui,sans-serif;cursor:pointer}
 .ship-combat .sc-controls button[aria-pressed=true]{background:#5a4320;border-color:#ffc68c;color:#ffe2a8}

@@ -6138,8 +6138,13 @@ const ShipCombat = (() => {
       ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
     }
     if (g.flash > 0) { ctx.fillStyle = 'rgba(255,220,170,' + g.flash * .25 + ')'; ctx.fillRect(0, 0, w, h); g.flash = Math.max(0, g.flash - .03); }
+    // Hide the native pointer only when this frame draws its replacement.
+    // The full-screen canvas still receives hover outside the result panel.
+    const showReticle = !g.jumpExit && !g.ended && !g.paused && g.dom.panel.hidden;
+    const cursor = showReticle ? 'none' : 'default';
+    if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
     if (g.jumpExit) return;
-    hud(ctx, w, h);
+    hud(ctx, w, h, showReticle);
     if (g.operation && !g.ended) operationHud(ctx,w,h);
     warnings(ctx, w, h);
   }
@@ -7319,7 +7324,7 @@ const ShipCombat = (() => {
     }
     ctx.restore();
   }
-  function hud(ctx, w, h) {
+  function hud(ctx, w, h, showReticle) {
     const p = g.player, e = g.enemy, small = w < 640;
     // An online mining room keeps its code and pilots in sight at the top.
     if (g.mining && g.net) {
@@ -7393,7 +7398,7 @@ const ShipCombat = (() => {
       }
     }
     // Reticle
-    if (!g.ended && !g.paused) {
+    if (showReticle) {
       const { sx, sy } = g.pointer;
       ctx.strokeStyle = g.pointer.down || g.pointer.down2 ? hudTone('heading') : '#cfe0ff'; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.arc(sx, sy, 10, 0, TAU); ctx.moveTo(sx - 16, sy); ctx.lineTo(sx - 6, sy); ctx.moveTo(sx + 6, sy); ctx.lineTo(sx + 16, sy);

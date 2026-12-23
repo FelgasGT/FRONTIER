@@ -195,12 +195,26 @@ function cataloguePreview(element,entry){
 
 function renderCatalogue(){
   catalogueImageObserver.disconnect();
-  const root=$('catalogue');
-  root.innerHTML='<header class="catalogue-heading"><h2>Expedition Catalogue</h2><p class="subtle">Surveyed objects, classified primaries, and first arrivals. Reference ranges are approximate; observed ranges come from your surveys.</p>'+
+  // Polls and focus changes refresh the records. Keep the generator mounted
+  // so its preview, in-progress edits and keyboard focus survive those redraws.
+  const catalogue=$('catalogue');
+  let root=catalogue.querySelector('.catalogue-records');
+  if(!root){
+    catalogue.innerHTML='<header class="catalogue-heading"><h2>Expedition Catalogue</h2><p class="subtle">Surveyed objects, classified primaries, and first arrivals. Reference ranges are approximate; observed ranges come from your surveys.</p>'+
     '<p class="subtle"><a href="https://science.nasa.gov/universe/stars/types/" target="_blank" rel="noopener">NASA stellar types</a> · '+
-    '<a href="https://science.nasa.gov/exoplanets/planet-types/" target="_blank" rel="noopener">NASA planet types</a></p></header>';
-  catalogueDebugResize.disconnect();
-  debugCatalogue(root);
+    '<a href="https://science.nasa.gov/exoplanets/planet-types/" target="_blank" rel="noopener">NASA planet types</a></p></header><div class="catalogue-records"></div>';
+    root=catalogue.lastElementChild;
+  }
+  const header=catalogue.querySelector('header');
+  const panel=catalogue.querySelector('.debug-catalogue');
+  if(F.debugMode(state)){
+    if(!panel)debugCatalogue(catalogue,root);
+  }else if(panel){
+    catalogueDebugResize.disconnect();
+    panel.remove();
+  }
+  header.querySelector('.catalogue-summary')?.remove();
+  root.replaceChildren();
   const family=state.discoveries?.garden;
   if(family?.family){
     const row=document.createElement('p');
@@ -214,7 +228,7 @@ function renderCatalogue(){
     summary.className='catalogue-summary';
     summary.textContent=catalogueExploration.foundCount+' types recorded · '+catalogueExploration.totalPoints+
       ' exploration points · '+catalogueFirstDiscoveries.size+' first arrivals';
-    root.querySelector('header').append(summary);
+    header.append(summary);
   }
   if(!entries.length){
     const empty=document.createElement('p');empty.className='subtle';empty.textContent='Survey a system to start your catalogue.';root.append(empty);return;
@@ -277,8 +291,7 @@ function renderCatalogue(){
   }
 }
 
-function debugCatalogue(root){
-  if(!F.debugMode(state))return;
+function debugCatalogue(catalogue,records){
   const panel=document.createElement('details');
   panel.className='panel debug-catalogue';
   panel.innerHTML='<summary>Debug Catalogue</summary><div class="debug-catalogue-layout"><form>'+
@@ -287,7 +300,7 @@ function debugCatalogue(root){
     '<label>Generation seed<input name="seed" type="number" min="0" max="999999999" value="1" required></label>'+
     '<button type="submit">Generate</button> <button type="button" class="debug-reroll">Random seed</button>'+
     '</form><div class="debug-catalogue-viewport"><canvas aria-label="Generated object preview" role="img"></canvas><p role="status"></p></div></div>';
-  root.append(panel);
+  records.before(panel);
   const form=panel.querySelector('form'), field=name=>form.elements.namedItem(name);
   const surface=panel.querySelector('canvas'),status=panel.querySelector('[role=status]');
   const choices=panel.querySelector('.debug-catalogue-properties');
@@ -415,7 +428,7 @@ function debugCatalogue(root){
   }
   function render(){
     cancelAnimationFrame(frame);
-    if(!panel.open||!panel.isConnected)return;
+    if(!panel.open||catalogue.hidden||!panel.isConnected)return;
     const art=canvas(surface);
     if(!art||!sample)return;
     const animate=({ctx,width,height},draw)=>{
@@ -425,7 +438,7 @@ function debugCatalogue(root){
       background.getContext('2d').drawImage(surface,0,0);
       let last=-Infinity;
       const tick=time=>{
-        if(!panel.open||!panel.isConnected)return;
+        if(!panel.open||catalogue.hidden||!panel.isConnected)return;
         if(time-last>=32){
           ctx.drawImage(background,0,0,width,height);
           draw(time/1000);
@@ -450,7 +463,7 @@ function debugCatalogue(root){
     generate();
   };
   panel.ontoggle=()=>{
-    if(panel.open){if(sample)render();else configureTypes();}
+    if(panel.open){if(field('type').options.length)render();else configureTypes();}
     else cancelAnimationFrame(frame);
   };
   catalogueDebugResize.observe(surface);
