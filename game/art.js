@@ -802,7 +802,7 @@ function ringScanFragments(id,material,dense=false,rocky=false) {
   });
 }
 
-function prepareGasSkim(job) {
+function prepareGasSkim(job,spin=null,plane=0) {
   const palette=atmospherePalette(job.type,job.name);
   const darken=(hex,amount)=>'#'+[1,3,5].map(i=>
     Math.round(parseInt(hex.slice(i,i+2),16)*amount).toString(16).padStart(2,'0')).join('');
@@ -810,7 +810,7 @@ function prepareGasSkim(job) {
   planet.width=planet.height=540;
   const ctx=planet.getContext('2d');
   const world=worldSurface(ctx,300,job.type,job.name,palette,job.rings);
-  if(!world)paintBody(ctx,270,270,240,job.type,job.name,null,true);
+  if(!world&&!spin)paintBody(ctx,270,270,240,job.type,job.name,null,true);
   const roll=(index,tag)=>F.random(job.name+'/cloud-skim/'+index+'/'+tag);
   const clouds=Array.from({length:104},(_,i)=>({
     x:(roll(i,'x')-.5)*3.25,y:(roll(i,'y')-.37)*1.75,z:roll(i,'depth'),
@@ -825,7 +825,7 @@ function prepareGasSkim(job) {
     distant:skimWeatherSchedule(job.name+'/distant',.45,1.55,.18),
     hull:skimWeatherSchedule(job.name+'/hull',1.4,4.6,.24),
   };
-  return {palette:palette.map((color,i)=>darken(color,i===2?.55:.50)),planet,world,clouds,rain,weather,name:job.name,deck:StellarPlasma.cloudDeck(job.name,palette[1])};
+  return {palette:palette.map((color,i)=>darken(color,i===2?.55:.50)),planet,world,spin,plane,type:job.type,clouds,rain,weather,name:job.name,deck:StellarPlasma.cloudDeck(job.name,palette[1])};
 }
 
 function skimWeatherSchedule(key,min,max,lifetime) {
@@ -841,7 +841,7 @@ function skimWeatherSchedule(key,min,max,lifetime) {
   };
 }
 
-function paintGasSkim({ctx,width,height},{palette,planet,world,clouds,rain,weather,deck,name},elapsed,exitProgress,still,descent=elapsed,globeTime=elapsed) {
+function paintGasSkim({ctx,width,height},{palette,planet,world,spin,plane,type,clouds,rain,weather,deck,name},elapsed,exitProgress,still,descent=elapsed,globeTime=elapsed) {
   const smooth=t=>t*t*(3-2*t);
   const unit=t=>Math.max(0,Math.min(1,t));
   const exiting=exitProgress!=null;
@@ -857,7 +857,10 @@ function paintGasSkim({ctx,width,height},{palette,planet,world,clouds,rain,weath
     ctx.globalAlpha=planetAlpha;
     ctx.translate(cx,cy);
     ctx.rotate(exiting?.37*(1-exit):-.16-.46*depth);
-    if(world)world(ctx,0,0,still?0:globeTime,size*240/540);
+    const t=still?0:globeTime;
+    const pose=spin&&WorldMotion.frame(spin,t,plane);
+    if(world)world(ctx,0,0,t,size*240/540,pose);
+    else if(spin)paintBody(ctx,0,0,size*240/540,type,name,null,true,t,pose);
     else ctx.drawImage(planet,-size/2,-size/2,size,size);
     ctx.restore();
   }
@@ -1141,10 +1144,11 @@ function paintRingForeground(ctx,x,y,r,angle,flatten,bands,key) {
   ctx.restore();
 }
 
-function paintRings(ctx,x,y,r,kind,front,key,type) {
+function paintRings(ctx,x,y,r,kind,front,key,type,tilt) {
   const bands=ringBandLayout(kind,key,type);
   const name=key.split('/').at(-1);
-  const {angle,flatten}=kind==='debris'?{angle:-.32,flatten:.27}:planetRingPlane(key,type);
+  const plane=kind==='debris'?{angle:-.32,flatten:.27}:planetRingPlane(key,type);
+  const angle=tilt??plane.angle,flatten=plane.flatten;
   if(front)paintRingForeground(ctx,x,y,r,angle,flatten,bands,name);
   else paintRingBands(ctx,x,y,r,angle,flatten,bands,null,name);
 }
@@ -2712,14 +2716,38 @@ function canvasGlobe(ctx,x,y,r,type,key,planet,pose){
       const lat=Math.asin(Math.max(-1,Math.min(1,b*cp-Math.sqrt(z)*sp)));
       row[i]=Math.min(map.height-1,Math.floor((.5+lat/Math.PI)*map.height))*map.width;
     }
-    surface={image,g,data,u,row,width:map.width,src:new Uint32Array(pixels.data.buffer),out:new Uint32Array(data.data.buffer)};
+    surface={image,g,data,u,row,width:map.width,src:pixels.data};
     if(classicGlobes.size>=24)classicGlobes.delete(classicGlobes.keys().next().value);
     classicGlobes.set(id,surface);
   }
-  const {image,g,data,u,row,width,src,out}=surface;
+  const {image,g,data,u,row,width,src}=surface;
   const shift=Math.round(width*(1+pose.angle/(2*Math.PI)));
-  if(shift!==surface.shift){
-    for(let i=0;i<u.length;i++)if(row[i]>=0)out[i]=src[row[i]+(u[i]+shift)%width];
+  const sun=pose.sun;
+  const previous=surface.sun;
+  const relight=!!sun!==!!previous||(sun&&Math.hypot(sun.x-previous.x,sun.y-previous.y,sun.z-previous.z)>.006);
+  if(shift!==surface.shift||relight){
+    const out=data.data;
+    const floor=type==='Volcanic / Magma'?.68:.16;
+    const atmosphere=F.giantBody(type)||isOceanArt(type)||type==='Ice world'||type==='Toxic / Greenhouse';
+    for(let i=0;i<u.length;i++){
+      if(row[i]<0)continue;
+      const offset=4*(row[i]+(u[i]+shift)%width);
+      let light=1,rim=0;
+      if(sun){
+        const dx=(i%size+.5)*2/size-1,dy=(Math.floor(i/size)+.5)*2/size-1;
+        const z=Math.sqrt(1-dx*dx-dy*dy);
+        const mu=dx*sun.x+dy*sun.y+z*sun.z;
+        // Scatter on the sunward limb keeps narrow crescents legible.
+        if(atmosphere)rim=205*(1-z)**2*Math.max(0,Math.min(1,(mu+.12)*3.4));
+        const t=Math.max(0,Math.min(1,(mu+.18)/.61));
+        light=floor+(1-floor)*t*t*(3-2*t)*(.37+.69*Math.sqrt(Math.max(0,mu)));
+      }
+      out[i*4]=src[offset]*light+rim*.67;
+      out[i*4+1]=src[offset+1]*light+rim*.86;
+      out[i*4+2]=src[offset+2]*light+rim;
+      out[i*4+3]=src[offset+3];
+    }
+    surface.sun=sun;
     g.putImageData(data,0,0);
     surface.shift=shift;
   }
@@ -2752,7 +2780,7 @@ function paintBody(ctx, x, y, r, type, key, rings, hideRings=false,time=0,pose=n
   const compact = /hole|Quasar/.test(type);
   const beam = /Neutron|Magnetar|Pulsar|Quasar/.test(type);
   if (!planet) glow(ctx, x, y, r * 2, color + '86');
-  if (rings) paintRings(ctx,x,y,r,rings,false,key,type);
+  if (rings) paintRings(ctx,x,y,r,rings,false,key,type,pose?.tilt);
   const world=planet&&worldSurface(ctx,r,type,key,planet,surfaceRings);
   if(world)pose=world(ctx,x,y,time,r,pose);
   else if (compact) {
@@ -2774,17 +2802,19 @@ function paintBody(ctx, x, y, r, type, key, rings, hideRings=false,time=0,pose=n
     disc(ctx, x, y, r, shade);
     ctx.save();
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.clip();
-    if(pose&&worldSurfaces[type]&&r>=2)canvasGlobe(ctx,x,y,r,type,key,planet,pose);
+    const globe=pose&&worldSurfaces[type]&&r>=2;
+    const sun=globe&&pose.sun;
+    if(globe)canvasGlobe(ctx,x,y,r,type,key,planet,pose);
     else if(F.giantBody(type)||type==='Brown dwarf')paintAtmosphere(ctx,x,y,r,type,key,surfaceRings?planetRingPlane(key,type).angle:null);
     else if(planet)paintPlanetGeology(ctx,x,y,r,type,key);
-    if(type==='Toxic / Greenhouse'){
+    if(!sun&&type==='Toxic / Greenhouse'){
       const haze=ctx.createRadialGradient(x-r*.26,y-r*.29,0,x,y,r*1.14);
       haze.addColorStop(0,'#e1de9b3a');
       haze.addColorStop(.60,'#969b4870');
       haze.addColorStop(1,'#646f2dc9');
       disc(ctx,x,y,r,haze);
     }
-    if(F.giantBody(type)||isOceanArt(type)){
+    if(!sun&&(F.giantBody(type)||isOceanArt(type))){
       const haze=ctx.createRadialGradient(x-r*.28,y-r*.31,0,x,y,r*1.1);
       const tint=type==='Ice giant'?'#d8fff7':isOceanArt(type)?'#bddff6':'#fff0dd';
       haze.addColorStop(0,tint+'20');
@@ -2792,24 +2822,26 @@ function paintBody(ctx, x, y, r, type, key, rings, hideRings=false,time=0,pose=n
       haze.addColorStop(1,tint+'2b');
       disc(ctx,x,y,r,haze);
     }
-    if(type==='Ice world'){
+    if(!sun&&type==='Ice world'){
       const haze=ctx.createRadialGradient(x-r*.25,y-r*.32,0,x,y,r*1.08);
       haze.addColorStop(0,'#e6fbff42');
       haze.addColorStop(.63,'#bde6f82a');
       haze.addColorStop(1,'#a5e0f25c');
       disc(ctx,x,y,r,haze);
     }
-    const night = ctx.createLinearGradient(x - r * .2, y - r * .5, x + r, y + r);
-    night.addColorStop(0, 'transparent');
-    night.addColorStop(1, type==='Volcanic / Magma'?'#10071a72':planet?'#050919a8':'#1111256a');
-    disc(ctx, x, y, r, night);
+    if(!sun){
+      const night = ctx.createLinearGradient(x - r * .2, y - r * .5, x + r, y + r);
+      night.addColorStop(0, 'transparent');
+      night.addColorStop(1, type==='Volcanic / Magma'?'#10071a72':planet?'#050919a8':'#1111256a');
+      disc(ctx, x, y, r, night);
+    }
     ctx.restore();
   }
   if (beam) {
     ctx.strokeStyle = color + 'ba'; ctx.lineWidth = Math.max(1, r * .1);
     ctx.beginPath(); ctx.moveTo(x - r * .44, y + r * 1.55); ctx.lineTo(x + r * .44, y - r * 1.55); ctx.stroke();
   }
-  if(!world&&type==='Ice world'){
+  if(!world&&!pose?.sun&&type==='Ice world'){
     const limb=ctx.createRadialGradient(x,y,r*.92,x,y,r*1.06);
     limb.addColorStop(0,'#c6f4ff00');
     limb.addColorStop(.55,'#c6f4ff71');
@@ -2817,7 +2849,7 @@ function paintBody(ctx, x, y, r, type, key, rings, hideRings=false,time=0,pose=n
     limb.addColorStop(1,'#9bdef700');
     disc(ctx,x,y,r*1.06,limb);
   }
-  if(!world&&(F.giantBody(type)||isOceanArt(type))&&r>=5){
+  if(!world&&!pose?.sun&&(F.giantBody(type)||isOceanArt(type))&&r>=5){
     const tint=type==='Ice giant'?'#a1e5e9':isOceanArt(type)?'#99c9fc':'#f6d5bd';
     const haze=ctx.createRadialGradient(x,y,r*.94,x,y,r*1.036);
     haze.addColorStop(0,tint+'00');
@@ -2829,7 +2861,7 @@ function paintBody(ctx, x, y, r, type, key, rings, hideRings=false,time=0,pose=n
     ctx.restore();
     if(r>=5)paintAnomalyCut(ctx,x,y,r,key);
   }
-  if (rings) paintRings(ctx,x,y,r,rings,true,key,type);
+  if (rings) paintRings(ctx,x,y,r,rings,true,key,type,pose?.tilt);
   return pose;
 }
 function paintSurface(ctx, w, h, body, key) {

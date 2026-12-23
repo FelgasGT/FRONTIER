@@ -3384,15 +3384,16 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
       band,material:band.material,fragments:ringScanFragments(ringId+'/'+index,band.material,true),
     })):[{material:object.material,fragments:ringScanFragments(ringId,object.material,stellarDisk,asteroidBelt)}];
     const rotation=camera&&bodyRotation(star,camera.planet);
+    const viewTilt=camera?systemOrbitalAngle(star):0;
     if(camera){
       // The ring camera looks along a different axis. Keep the globe's
       // equator aligned and let the animation layer cache the rear bands.
       const {x,y,radius,angle,flatten,bands,planet}=camera;
-      if(rotation){rotation.tilt=angle;rotation.pitch=Math.asin(flatten);}
+      if(rotation){rotation.tilt=angle-viewTilt;rotation.pitch=Math.asin(flatten);}
       paintRingBands(ctx,x,y,radius,angle,flatten,bands,null,planet.name);
     }else if(stellarDisk)paintStellarDebrisBackdrop(ctx,width,height,star);
     const draw=time=>{
-      if(camera)paintPlanetRingBackdrop(ctx,camera,time,rotation&&WorldMotion.frame(rotation,time));
+      if(camera)paintPlanetRingBackdrop(ctx,camera,time,rotation&&WorldMotion.frame(rotation,time,viewTilt));
       for(const field of populations)paintRingCloseup(ctx,width,height,field.material,field.fragments,time,camera,field.band,stellarDisk,asteroidBelt);
     };
     if(slider)wireRingScanner(slider,populations,ringId,stellarDisk,ringScanLogger(star,object,ringId));
@@ -3414,15 +3415,16 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
   const bottom=framed?height-(panel.querySelector('.claude-dash')?.offsetHeight||height*.26):height;
   const x=width/2,y=framed?(top+bottom)/2:height*(panoramic?.40:.48);
   let r=Math.min(width,height)*((object.disk||object.rings)?.44/outer:hasMoons?.21:panoramic?.225:.28);
-  const plane=object.rings?planetRingPlane(object.name,object.type):null;
+  const tilt=systemOrbitalAngle(star);
+  const localRing=object.rings?planetRingPlane(object.name,object.type):null;
+  const plane=localRing?{...localRing,angle:localRing.angle+tilt}:null;
   if(framed){
     const extent=plane?outer*Math.hypot(Math.sin(plane.angle),plane.flatten*Math.cos(plane.angle)):1;
     r=Math.min(r,Math.max(1,(bottom-top)*.455)/Math.max(1,extent));
   }
   // Project the tilted ellipse onto the vertical screen axis, leaving room for the moon and its label.
-  const tilt=hasMoons?systemOrbitalAngle(star):0;
   const reach=hasMoons?Math.max(1,Math.min(width*.43,height*.56,
-    ((bottom-top)/2-25)/Math.hypot(Math.sin(tilt),.69*Math.cos(tilt)))):0;
+    ((bottom-top)/2-25)/Math.hypot(Math.sin(tilt),WorldMotion.moonFlatten*Math.cos(tilt)))):0;
   if(hasMoons){
     const spread=Math.min(.30,.055*(object.moons.length-1));
     r=Math.min(r,reach/(object.rings?outer*(1.17+spread):1.55+spread));
@@ -3542,7 +3544,7 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
     const satellites=hasMoons?object.moons.map((moon,j)=>bodyRotation(star,moon,object.key,j)):null;
     let bindMoons=true;
     const renderWorld=time=>{
-      const pose=rotation&&WorldMotion.frame(rotation,time);
+      const pose=rotation&&WorldMotion.frame(rotation,time,tilt);
       if(hasMoons){
         paintFocusedMoons(art,star,object,x,y,r,outer,time,bindMoons,hits,reach,pose,satellites,tracker);
         if(!orbitalPhoto)updateLabels(time);
@@ -3614,7 +3616,7 @@ function paintFocusedMoons(art,star,planet,x,y,r,outer,time,bind,hits,farthest,p
   const moons=planet.moons.map((moon,index)=>{
     const orbit=nearest+(farthest-nearest)*(index+.5)/planet.moons.length;
     const phase=moonPhase(planet,moon,index,time);
-    const dx=Math.cos(phase)*orbit,dy=Math.sin(phase)*orbit*.69;
+    const dx=Math.cos(phase)*orbit,dy=Math.sin(phase)*orbit*WorldMotion.moonFlatten;
     const radius=Math.min(13,Math.max(4,r*(moon.diameterKm/(planet.diameterKm||12742))**.45*.36));
     return {moon,index,orbit,radius,dy,x:x+dx*cos-dy*sin,y:y+dx*sin+dy*cos};
   });
@@ -3624,13 +3626,12 @@ function paintFocusedMoons(art,star,planet,x,y,r,outer,time,bind,hits,farthest,p
     ctx.lineWidth=.85;
     for(const {orbit} of moons){
       ctx.beginPath();
-      ctx.ellipse(x,y,orbit,orbit*.69,plane,0,Math.PI*2);
+      ctx.ellipse(x,y,orbit,orbit*WorldMotion.moonFlatten,plane,0,Math.PI*2);
       ctx.stroke();
     }
   }
   const paintMoon=({moon,index,radius,x,y})=>{
-    const moonPose=WorldMotion.frame(satellites[index],time);
-    moonPose.tilt+=plane;
+    const moonPose=WorldMotion.frame(satellites[index],time,plane);
     paintBody(ctx,x,y,radius,moonSurface(moon.type),moon.name,null,false,time,moonPose);
     const key=planet.key?.replace('body-','moon-')+'-'+index;
     hits.set(key,{x:x*scale,y:y*scale,r:Math.max(10,radius)*scale});
@@ -3801,7 +3802,9 @@ function systemArt(star, surveyed) {
     const gas=F.giantBody(collection.type);
     const method=F.fuelCollectionMethod(collection.type);
     const singularity=method==='Singularity tapping';
-    const scene=gas?prepareGasSkim(collection):singularity?prepareSingularityPass(collection,star):
+    const source=gas?star.planets.findIndex(p=>p.name===(collection.sourceId??collection.name)):-1;
+    const spin=source>=0?bodyRotation(star,star.planets[source],'body-'+source):null;
+    const scene=gas?prepareGasSkim(collection,spin,systemOrbitalAngle(star)):singularity?prepareSingularityPass(collection,star):
       prepareCoronaPass(collection,method==='Core siphoning');
     if(singularity&&!scene.hasJet)scene.lens=prepareHarvestLens(art);
     const latest={};
@@ -3897,7 +3900,7 @@ function systemArt(star, surveyed) {
   const orbitStart = Math.max(38,starRadius+12);
   const orbitStep = 20;
   const planeAngle=systemOrbitalAngle(star);
-  const projectedHeight = Math.hypot(Math.sin(planeAngle), .31*Math.cos(planeAngle));
+  const projectedHeight = Math.hypot(Math.sin(planeAngle), WorldMotion.planetFlatten*Math.cos(planeAngle));
   const outerOrbit = diskRadius || (star.planets.length ? orbitStart+(star.planets.length-1)*orbitStep+10 : 0);
   const companionOffset = Math.max(26,outerOrbit*.46,starRadius+12);
   const companionRise = Math.max(30,outerOrbit*projectedHeight+26);
@@ -3965,7 +3968,7 @@ function systemArt(star, surveyed) {
     for(const body of bodies){
       const angle=body.phase+time*body.rate;
       body.px=Math.cos(angle)*body.orbit;
-      body.py=Math.sin(angle)*body.orbit*.31;
+      body.py=Math.sin(angle)*body.orbit*WorldMotion.planetFlatten;
     }
     bodies.sort((a,b)=>a.py-b.py);
   };
@@ -3977,7 +3980,7 @@ function systemArt(star, surveyed) {
     const arcs=new Path2D();
     for(const {orbit} of bodies){
       arcs.moveTo(foreground?orbit:-orbit,0);
-      arcs.ellipse(0,0,orbit,orbit*.31,0,foreground?0:Math.PI,foreground?Math.PI:Math.PI*2);
+      arcs.ellipse(0,0,orbit,orbit*WorldMotion.planetFlatten,0,foreground?0:Math.PI,foreground?Math.PI:Math.PI*2);
     }
     if(track){
       let drawing=false;

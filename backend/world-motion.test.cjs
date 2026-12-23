@@ -25,7 +25,11 @@ function checkLock(star,index,moonIndex,flatten){
     near(pin.x,-Math.cos(theta));
     near(pin.y,-flatten*Math.sin(theta));
     near(pin.z,-Math.sqrt(1-flatten**2)*Math.sin(theta));
-    assert.equal(frame.litByParent,moonIndex==null);
+    if(moonIndex==null){
+      near(pin.x,frame.sun.x);
+      near(pin.y,frame.sun.y);
+      near(pin.z,frame.sun.z);
+    }
   }
 }
 checkLock(ocean,1,null,.31);
@@ -43,8 +47,41 @@ assert.equal(W.model({type:'Rogue system'},ocean.planets[1],1).locked,false);
 assert.equal(W.model(ocean,ocean.planets[1],1,null,rings).locked,false);
 const pin=t=>W.project(.15,.08,W.frame(free,t));
 const period=turn/Math.abs(free.rate);
-assert.ok(period>=32&&period<=54);
+assert.ok(period>=60&&period<=75);
 assert.ok(pin(0).z>0&&pin(period/2).z<0);
 for(const key of Object.keys(pin(0)))near(pin(0)[key],pin(period)[key]);
+// The camera may rotate, but the lit side always points back toward
+// the system center, even when the surface turns in the other direction.
+for(const star of [ocean,giant]){
+  star.planets.forEach((body,index)=>{
+    const spin=W.model(star,body,index);
+    const orbit=W.track(body,index);
+    for(const plane of [0,.38]){
+      for(const time of [0,122,367,1102]){
+        const theta=orbit.phase+time*orbit.rate;
+        const x=Math.cos(theta),y=Math.sin(theta)*.31;
+        const frame=W.frame(spin,time,plane);
+        const sun=frame.sun;
+        near(sun.x,-x*Math.cos(plane)+y*Math.sin(plane));
+        near(sun.y,-x*Math.sin(plane)-y*Math.cos(plane));
+        near(sun.z,-Math.sin(theta)*Math.sqrt(1-.31**2));
+        near(Math.hypot(sun.x,sun.y,sun.z),1);
+        if(spin.locked){
+          const pin=W.project(-1,0,frame);
+          near(pin.x,sun.x);
+          near(pin.y,sun.y);
+        }
+        body.moons?.forEach((moon,i)=>{
+          const satellite=W.model(star,moon,index,i);
+          assert.deepEqual(W.frame(satellite,time,plane).sun,sun);
+          assert.ok(Math.abs(satellite.rate)<=turn/60);
+        });
+      }
+    }
+    assert.ok(Math.abs(spin.rate)<=turn/60);
+  });
+}
+assert.equal(W.frame(W.model({type:'Rogue system'},planet,3),0).sun,null);
+assert.equal(W.frame(W.model(null,planet),0).sun,null);
 assert.equal(JSON.stringify([ocean,giant]),saved);
-console.log('Planet spin, locked orbits and surface marker projection passed');
+console.log('Planet spin, locked orbits, stellar illumination and marker projection passed');

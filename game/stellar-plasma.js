@@ -327,7 +327,7 @@ float stream(vec2 p,float a,float tilt,float extent,float t,float z){
 uniform sampler2D geography;
 uniform float coverage;
 uniform vec3 globeAngles;
-uniform bool litByParent;
+uniform vec3 sunlight;
 vec3 localNormal(vec3 v){
   v.xy=rot(globeAngles.y)*v.xy;
   v.yz=rot(-globeAngles.z)*v.yz;
@@ -356,13 +356,9 @@ vec4 world(vec2 p,float t){
   float z=sqrt(max(0.,1.-r*r));
   vec3 n=vec3(p,z);
   vec3 local=localNormal(n);
-  vec3 sun=normalize(vec3(-.72,.57,.60));
-  // A locked planet always presents the same meridian to its star.
-  if(litByParent){
-    sun=vec3(-cos(globeAngles.x),0.,-sin(globeAngles.x));
-    sun.yz=rot(globeAngles.z)*sun.yz;
-    sun.xy=rot(-globeAngles.y)*sun.xy;
-  }
+  // Zero means there is no orbital source (rogue worlds and previews).
+  bool hasSun=dot(sunlight,sunlight)>.5;
+  vec3 sun=hasSun?sunlight:normalize(vec3(-.72,.57,.60));
   float mu=dot(n,sun);
   vec3 pos=local+seed;
   vec3 flow=drift(pos*2.7+((gas||toxic||sea)?.036*t:0.));
@@ -461,7 +457,7 @@ vec4 world(vec2 p,float t){
   float day=smoothstep(-.18,.43,mu);
   float rim=pow(1.-z,3.);
   float lighting=.109+(.36+.62*sqrt(max(.0,mu)))*day;
-  if(litByParent)lighting+=.095*(1.-day);
+  if(hasSun)lighting+=.095*(1.-day);
   col=col*(lighting+day*relief)+emit+vec3(.009,.013,.028)*(1.-day);
   col+=air*sky*(rim*.67+.095*pow(1.-z,1.35))*(.12+.88*day);
   float mask=1.-smoothstep(1.-1.1/side,1.+1.1/side,r);
@@ -632,7 +628,7 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
     gl.texImage3D(gl.TEXTURE_3D,0,gl.R8,128,128,128,0,gl.RED,gl.UNSIGNED_BYTE,samples);
     for(const p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_3D,p,gl.LINEAR);
     if(gl.getError()!==gl.NO_ERROR)throw Error('Stellar texture unavailable');
-    const albedo=gl.createTexture(),clouds=uniform('coverage'),angles=uniform('globeAngles'),parentLight=uniform('litByParent');
+    const albedo=gl.createTexture(),clouds=uniform('coverage'),angles=uniform('globeAngles'),worldLight=uniform('sunlight');
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D,albedo);
     gl.uniform1i(uniform('geography'),1);
@@ -686,7 +682,9 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       if(sprite.base){
         const pose=sprite.pose;
         gl.uniform3f(angles,pose.angle,pose.tilt,pose.pitch);
-        gl.uniform1i(parentLight,pose.litByParent?1:0);
+        const sun=pose.sun;
+        if(sun)gl.uniform3f(worldLight,sun.x,-sun.y,sun.z);
+        else gl.uniform3f(worldLight,0,0,0);
         bindGlobe(sprite);
         gl.uniform1f(clouds,sprite.coverage);
       }
@@ -761,7 +759,7 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
     };
     return (ctx,x,y,time,displayRadius=radius,pose)=>{
       const t=time??0;
-      const reoriented=pose&&(pose.tilt!==sprite.pose?.tilt||pose.pitch!==sprite.pose?.pitch||pose.litByParent!==sprite.pose?.litByParent);
+      const reoriented=pose&&(pose.tilt!==sprite.pose?.tilt||pose.pitch!==sprite.pose?.pitch||!!pose.sun!==!!sprite.pose?.sun);
       const interval=world&&displayRadius<8?sprite.interval*2:sprite.interval;
       if(device&&(reoriented||Math.abs(t-sprite.last)>=interval)){
         if(world)sprite.pose=pose??WorldMotion.frame(world.motion,t);
