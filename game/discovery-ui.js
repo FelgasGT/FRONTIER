@@ -9,7 +9,9 @@ const DiscoveryUI=(()=>{
   let test=null,frame=0,busy=false;
   const destination=(s,t)=>t?.target?passengerStop(s,t.target):'';
   function cards(){
-    return Object.entries(D.names).map(([id,title])=>{
+    const bay=ShipWatch.incident(state);
+    const warning=bay?'<article class="panel mission-card"><small>Shipboard · Capacitor drain</small><h3>The Empty Bay</h3><p>Inspect '+esc(bay.room)+' on this ship.</p><button data-watch="open">Open decks</button></article>':'';
+    return warning+Object.entries(D.names).map(([id,title])=>{
       const q=D.entry(state,id);
       if(!q)return '';
       const task=D.describe(state,id);
@@ -61,8 +63,9 @@ const DiscoveryUI=(()=>{
   function lab(){
     test=structuredClone(state);
     test.discoveries={};delete test.mirrorMission;
-    shell('<h2>Discovery lab</h2><p>Simulates travel, equipment and cargo. Your pilot stays here.</p><div class="actions">'+
+    shell('<h2>Discovery lab</h2><p>Simulates travel, equipment and cargo. Your pilot stays here.</p><div class="actions"><button data-bay-drill>The Empty Bay · Deck drill</button>'+
       Object.entries(D.names).map(([id,title])=>'<button data-test="'+id+'">'+title+'</button>').join('')+'</div>');
+    dialog.querySelector('[data-bay-drill]').onclick=()=>{dialog.close();WatchUI.open(true);};
     dialog.querySelectorAll('[data-test]').forEach(b=>b.onclick=()=>{
       const id=b.dataset.test;
       D.begin(test,id,'Viridian I');
@@ -79,7 +82,8 @@ const DiscoveryUI=(()=>{
     const controls=choices.map(([a,label])=>'<button data-act="'+a+'">'+label+'</button>').join('');
     const travel=!test&&t?.target&&t.target!==s.location;
     const intro=t?.text||'Record closed'+(q.reward?' · '+q.reward+' Mr':'');
-    const play=(!travel||id==='mirror'&&q.step===1)?t?.game:null;
+    const needsDock=!test&&t?.needsDock;
+    const play=!needsDock&&(!travel||id==='mirror'&&q.step===1)?t?.game:null;
     const sortie=id==='convoy'&&['wreck','fleet'].includes(play);
     shell('<h2>'+D.names[id]+'</h2><small>'+esc(destination(s,t)||'Shipboard')+'</small>'+
       (q.notes.length?'<ol>'+q.notes.map(n=>'<li>'+esc(n)+'</li>').join('')+'</ol>':'')+
@@ -87,7 +91,7 @@ const DiscoveryUI=(()=>{
       (!sortie&&play&&play!=='name'?'<canvas width="640" height="210" tabindex="0"></canvas><div data-instrument></div>':'')+
       (play==='name'?'<input maxlength="32" aria-label="Family name" placeholder="Family name">':'')+
       '<p role="status"></p><div class="actions">'+(travel?'<button data-locate>Locate system</button>':'')+
-      (!travel||play?controls:'')+(test?(t&&!choices.length?'<button data-travel>Simulate three jumps</button>':'')+
+      (!travel&&needsDock?'<small>Land at '+(s.home?.system?'your homebase':'a port')+' to continue.</small>':!travel||play?controls:'')+(test?(t&&!choices.length?'<button data-travel>Simulate three jumps</button>':'')+
         '<button data-reset>Back to lab</button>':'')+'</div>');
     dialog.querySelector('[data-reset]')?.addEventListener('click',lab);
     dialog.querySelector('[data-travel]')?.addEventListener('click',()=>{
@@ -124,10 +128,10 @@ const DiscoveryUI=(()=>{
   }
   function instrument(mode,s,status){
     const canvas=dialog.querySelector('canvas'),c=canvas.getContext('2d');
-    const action=dialog.querySelector('[data-act]');
+    const actions=dialog.querySelectorAll('[data-act]');
     const game=['wreck','fleet','cloud','tune'].includes(mode);
     const wreck=mode==='wreck'||mode==='fleet',cloud=mode==='cloud',tune=mode==='tune';
-    if(game)action.disabled=true;
+    if(game)actions.forEach(b=>b.disabled=true);
     let x=65,y=104,tx=x,ty=y,progress=0;
     const start=performance.now();
     let last=start;
@@ -234,11 +238,16 @@ const DiscoveryUI=(()=>{
         progress=Math.max(0,Math.min(1,progress+dt*(locked?.62:-.08)));
         c.fillStyle='#7ef2cf';c.fillRect(0,205,640*progress,5);
         status.textContent=progress===1?'Signal locked':tip+' · '+Math.floor(progress*100)+'%';
-        action.disabled=progress<1;
+        actions.forEach(b=>b.disabled=progress<1);
       }
       frame=requestAnimationFrame(draw);
     }
     frame=requestAnimationFrame(draw);
   }
-  return {cards,contacts,open,arrive,manifest};
+  function berthDrill(s){
+    if(!F.debugMode(state)||!s?.discoveries?.berth)return;
+    test=structuredClone(s);
+    open('berth',true);
+  }
+  return {cards,contacts,open,arrive,manifest,berthDrill};
 })();

@@ -28,8 +28,16 @@ Selling the requested goods or escorting relief traffic replenishes the shared m
 
 Losing at least a quarter of maximum hull in one engagement can damage thrusters or shields. Output drops to 65%. Open Ship for a 90% bypass until the next jump, or spend 3 hull plates and 1 optical glass on a full field repair. Docked hull repair includes the subsystem for 30 Mr extra.
 
+## Ship trials
+
+Run `node backend/yard-trials.test.cjs --report` for the 25 stock fits. It tests all 300 unique pairs, empty and loaded movement, a generated trade route, automated freight, mining tool output and carrier timing. Each pair closes from 1,600 m to 200 m. The test uses the simulator’s guns, armor and damage model with simultaneous aimed volleys for up to 90 seconds. It leaves out spread, evasion, crew skills and fighter attacks.
+
+Stock forward weapons open at 385 m for scatterguns and 330 m for the Mule’s drill. Pulse arrays reach 900 m. The first unassisted launch takes 1.33 seconds on the Supercarrier, 1.60 on the Ark and 1.78 on the Gantry. Dedicated industrial hulls gain 4–18% cutting speed with their mining tools. The Bulk Hauler, Argosy and Mammoth carry their full collision mass while receiving handling assistance under load.
+
+See [[Deck Watch]] for wear and field repairs.
+
 ## Next tests
 
-- Compare losses and first-shot range across hull classes.
+- Compare the controlled trials with evasive fights and active fighter wings.
 - Check traffic around blockades and tune recovery against real deliveries.
 - Evaluate persistent changes of control after several consecutive watches.

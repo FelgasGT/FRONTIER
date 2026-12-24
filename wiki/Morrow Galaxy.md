@@ -25,7 +25,7 @@ These types appear only in systems nobody had charted before December 2026. Ever
 
 Moons take their type from their size and from the planet they circle. Asteroid moons are captured rubble under 300 km. Volcanic moons are kneaded by a giant planet. Ocean moons hide a sea under the ice and are a good place to look for life. Haze moons have thick orange air, two-faced moons are half dark and half bright, and living moons are very rare.
 
-The generator uses five spiral arms. Both the outward density drop and the difference between arms and gaps affect how many nearby jump targets you can find. Map overlays mark the alien activity zone, pirate activity near the Bubble, and the Hidden Mini-Bubble. The Rift Scar is a map landmark reserved for future gameplay.
+The generator uses five spiral arms. Both the outward density drop and the difference between arms and gaps affect how many nearby jump targets you can find. Map overlays mark the alien activity zone, pirate activity near the Bubble, and the Hidden Mini-Bubble. Travelling through the Rift Scar or one of its branches can start [[Discovery Chains|A Seam in the Sky]].
 
 The orbital backdrop draws decorative stars. It uses distance from Morrow's center to thin out the field toward the rim, with an extra boost that fades across the inner 35% of the radius. The center draws about 5,700 dots before adjusting for the window size. The extra stars become brighter and slightly larger toward the core so they remain visible at normal zoom. The system ID seeds their positions and brightness.
 

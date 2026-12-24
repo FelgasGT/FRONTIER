@@ -150,7 +150,7 @@ const DeckPlans=(()=>{
     }
     c.restore();
   }
-  function mount(canvas,dir,hull,src,{roomSheet='deck-rooms.png',level=0,exterior=false,onLevel}={}){
+  function mount(canvas,dir,hull,src,{roomSheet='deck-rooms.png',level=0,exterior=false,onLevel,onRoom,room,labels={}}={}){
     const decks=plans(hull);
     if(!decks.length)return;
     if(!decks[level])level=0;
@@ -166,7 +166,11 @@ const DeckPlans=(()=>{
       if(ship.naturalWidth&&atlas.naturalWidth)draw(ctx,canvas.width,canvas.height,ship,atlas,hull,level,hover<0?selected:hover,exterior);
     }
     function mark(i,lock=false){
-      if(lock)selected=i===selected?-1:i;
+      if(lock){
+        if(onRoom&&i<0)return;
+        selected=!onRoom&&i===selected?-1:i;
+        onRoom?.(decks[level].rooms[selected]?.title);
+      }
       if(hover===i&&!lock)return;
       hover=i;
       [...index.children].forEach((b,j)=>{
@@ -190,7 +194,12 @@ const DeckPlans=(()=>{
       index.replaceChildren();
       deck.rooms.forEach((room,j)=>{
         const b=document.createElement('button');
-        b.type='button';b.textContent=room.title;b.setAttribute('aria-pressed','false');
+        b.type='button';b.textContent=room.title;
+        if(labels[room.title]){
+          const note=document.createElement('span');
+          note.textContent=labels[room.title];b.append(note);
+        }
+        b.setAttribute('aria-pressed','false');
         b.onpointerenter=b.onfocus=()=>mark(j);
         b.onpointerleave=b.onblur=()=>mark(-1);
         b.onclick=()=>mark(j,true);
@@ -200,7 +209,7 @@ const DeckPlans=(()=>{
     }
     if(decks.length>1)decks.forEach(({name},i)=>{
       const b=document.createElement('button');
-      b.type='button';b.textContent=name;b.onclick=()=>{show(i);onLevel?.(i);};
+      b.type='button';b.textContent=name;b.onclick=()=>{show(i);onLevel?.(i);if(onRoom)mark(0,true);};
       tabs.append(b);
     });
     canvas.onpointermove=e=>mark(locate(e));
@@ -209,6 +218,7 @@ const DeckPlans=(()=>{
     ship.onload=atlas.onload=paint;
     ship.src=src;atlas.src=roomSheet;
     show(level);
+    if(room){const i=decks[level].rooms.findIndex(r=>r.title===room);if(i>=0)mark(i,true);}
   }
   return {plans,draw,mount};
 })();

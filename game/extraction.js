@@ -6,7 +6,7 @@
   else globalThis.FrontierExtraction=factory();
 })(function(){
   const tonnesPerArea=.001, geodeMultiplier=3, runCap=6000;
-  function profile(rock,tool,prospector=false){
+  function profile(rock,tool,prospector=false,miningFactor=1){
     const precision=rock.scanned?(prospector?2:1):0;
     const hard=rock.hardness>=1.8;
     const resistance=Math.max(.55,rock.hardness);
@@ -27,6 +27,11 @@
         break;
       case 'blast': recovery=.24; cut=.6/resistance; break;
       default: recovery=.23; cut=.19/resistance**1.4;
+    }
+    if(['laser','drill','charge'].includes(tool)){
+      cut*=miningFactor;
+      // Better separation rescues a fraction of the material normally lost to dust.
+      recovery+=(1-recovery)*(miningFactor-1);
     }
     return {recovery,cut};
   }

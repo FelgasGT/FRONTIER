@@ -281,12 +281,7 @@ function wireShipDeck() {
   };
   const canvas=grid.querySelector('.cutaway-model');
   if(canvas){
-    const hull=logistics.hulls[state.hull??0];
-    const dir=grid.querySelector('.cutaway-directory');
-    DeckPlans.mount(canvas,dir,hull,shipOverheadArt(state),{
-      level:shipBay.deckHull===hull.id?shipBay.floor:0,
-      onLevel:level=>{shipBay.deckHull=hull.id;shipBay.floor=level;}
-    });
+    WatchUI.mount(grid,canvas);
   }
   let source=null;
   const cell=event=>event.target.closest('.fit-cell');
@@ -362,6 +357,10 @@ function shipInstruments(stats){
 function shipBayStats(stats) {
   const grid = [['Thrust',stats.thrust??'–'],['Agility',stats.agility??'–'],['Route yield',(stats.efficiency??1)+'×'],
     ['Cargo mass',stats.cargoMass+' t'],['Bay mass',stats.bayMass+' t'],['Inventory slots',logistics.occupied(state)+' / '+stats.slots]];
+  if(stats.mining>1)grid.push(['Mining rate','+'+Math.round((stats.mining-1)*100)+'%']);
+  const shape=F.modules.hullSpec(state);
+  if(shape.freighter)grid.push(['Handling mass',Math.round(stats.driveMass)+' t']);
+  if(shape.flightCycle)grid.push(['Flight deck speed',Math.round(shape.flightCycle*100)+'%']);
   if(stats.boostRange)grid.push(['Drive stack','+'+stats.boostRange+' ly']);
   const capacity=F.modules.magazines(state),held=F.modules.ammoOf(state);
   for(const [type,label] of [['Kinetic','Rail slugs'],['Missile','Missiles']])
@@ -388,6 +387,7 @@ function shipRooms(hull) {
 }
 function shipBayAction(action,value) {
   if(action==='ship-deck'&&['interior','decks','exterior'].includes(value)){
+    if(value!=='decks')WatchUI.reset();
     shipBay.deck=value;
     renderShip();
     document.querySelector('.ship-deck-switch [aria-pressed=true]')?.focus({preventScroll:true});

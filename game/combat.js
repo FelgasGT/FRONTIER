@@ -1251,7 +1251,7 @@ const ShipCombat = (() => {
     return {
       side: 'player', utilityFactor:fit.utilityFactor, engine: assembly.engine, name: logisticsName(state), L: art.length || 104, art, img: image(art.src),
       x: 0, y: 260, vx: 0, vy: 0, a: -Math.PI / 2, va: 0,
-      ...drive(fit.mass || 40, fit.thrust || 10, art.length || 104), mass: fit.mass || 40, thrust: fit.thrust || 10,
+      ...drive(fit.driveMass || fit.mass || 40, fit.thrust || 10, art.length || 104), driveMass:fit.driveMass, miningFactor:fit.mining, mass: fit.mass || 40, thrust: fit.thrust || 10,
       hullMax: fit.hull, hull: clamp(hull, 1, fit.hull),
       armor: plating(F.modules.shipParts.armor, F.modules.armorOf(assembly)),
       shield: fit.shield ? { max: fit.shield * 4, hp: fit.shield * 4, regen: fit.recharge * 2.2, arc: fit.shieldArc || 360, up: true, dir: 0, overload: 0, flash: 0, lastHit: -9 } : null,
@@ -1275,7 +1275,7 @@ const ShipCombat = (() => {
     c.cap.regen *= (1 + (b.capRegen || 0)) * manned;
     if (c.shield) c.shield.regen *= 1 + (b.shieldRegen || 0);
     if (b.thrust || b.turn || b.short) {
-      Object.assign(c, drive(c.mass, c.thrust * (1 + (b.thrust || 0)) * manned, c.L));
+      Object.assign(c, drive(c.driveMass || c.mass, c.thrust * (1 + (b.thrust || 0)) * manned, c.L));
       c.turn *= 1 + (b.turn || 0); c.turnAccel *= 1 + (b.turn || 0);
     }
     return c;
@@ -1311,7 +1311,9 @@ const ShipCombat = (() => {
   // a long hull's moment of inertia grows with mass × length², so a loaded battleship swings round slowly and
   // drifts far once it stops thrusting.
   function drive(mass, thrust, length = 104) {
-    const ratio = clamp(thrust / mass, .03, 1.2), spin = thrust / (mass * (length / 104) ** 2);
+    // Ease toward minimum acceleration so power changes still matter under heavy freight.
+    const raw = thrust / mass, spin = raw / (length / 104) ** 2;
+    const ratio = raw < .06 ? .03 + raw * raw / .12 : Math.min(raw, 1.2);
     return { accel: 760 * ratio, top: 50 + 410 * Math.sqrt(ratio), turn: .3 + 3 * Math.sqrt(clamp(spin, .01, 1)),
       turnAccel: clamp(27 * spin, .45, 16) };
   }
@@ -2337,9 +2339,9 @@ const ShipCombat = (() => {
       if(!g||g.net||!g.paused||!Object.hasOwn(routes,select.value))return;
       const p=g.player,old=routes[g.tacticalPower||'Saved'],next=routes[select.value];
       const factor=i=>M.powerScale(next[i])/M.powerScale(old[i]);
-      const base=drive(p.mass,p.thrust,p.L);
+      const base=drive(p.driveMass||p.mass,p.thrust,p.L);
       p.thrust*=factor(0);
-      const tuned=drive(p.mass,p.thrust,p.L);
+      const tuned=drive(p.driveMass||p.mass,p.thrust,p.L);
       for(const field of ['accel','top','turn','turnAccel'])p[field]*=tuned[field]/base[field];
       p.cap.regen*=factor(1);
       if(p.shield)p.shield.regen*=factor(2);
@@ -2639,10 +2641,10 @@ const ShipCombat = (() => {
   const HANGAR = { first: 1.6, gap: 1.5, turnaround: 12, replace: 26, spares: 2, hurt: .35 };
   function openHangar(frame) {
     const type = FIGHTERS[frame.faction] || FIGHTERS.ironworks, name = globalThis.Frontier.logistics.hulls.find(h => h?.id === type.hull)?.name || 'Fighter';
-    const speed = 1 + (g.bonus.hangarTurnaround || 0);
+    const speed = (frame.flightCycle||1) * (1 + (g.bonus.hangarTurnaround || 0));
     image(fleetHullArt(type.hull).src);
     return { type, name, speed, repair: 1 + (g.bonus.wingmanRepair || 0),
-      bays: Array.from({ length: frame.hangar }, (_, index) => ({ index, craft: null, at: HANGAR.first + index * HANGAR.gap / speed, lost: 0 })) };
+      bays: Array.from({ length: frame.hangar }, (_, index) => ({ index, craft: null, at: (HANGAR.first + index * HANGAR.gap) / speed, lost: 0 })) };
   }
   const bayPoint = bay => { const p = g.player, spots = p.art.launch?.length ? p.art.launch : [[.5, .5]]; return artPoint(p, ...spots[bay.index % spots.length]); };
   function fighterCraft(bay) {
@@ -3813,7 +3815,7 @@ const ShipCombat = (() => {
   function biteRock(rock, x, y, damage, src = {}) {
     if (rock.gone || damage <= 0 || !rock.chunks.length) return;
     const tool=src.mining?(src.yieldBonus>=4?'drill':'laser'):src.blast?'blast':'gun';
-    const {cut,recovery}=Extraction.profile(rock,tool,src.from?.prospector);
+    const {cut,recovery}=Extraction.profile(rock,tool,src.from?.prospector,src.from?.miningFactor);
     let ch = chunkAt(rock, x, y);
     if (!ch) {
       const q = local(rock, x, y);
@@ -3928,7 +3930,7 @@ const ShipCombat = (() => {
   // A Seismic Charge pulverises the chunks round it and blows the rest apart into pieces, the softer the rock the
   // more. Small rocks go in one blast.
   function shatter(rock, x, y, from) {
-    const {recovery}=Extraction.profile(rock,'charge',from?.prospector);
+    const {recovery}=Extraction.profile(rock,'charge',from?.prospector,from?.miningFactor);
     if (rock.area < 3000 || rock.chunks.length < 4) { crumble(rock, recovery); return []; }
     const q = local(rock, x, y), core = 55 + 45 / rock.hardness;
     for (const ch of [...rock.chunks]) {
@@ -7578,7 +7580,7 @@ const ShipCombat = (() => {
     if(!tools.length)return 'Fit a cutting tool to extract ore';
     let best=null,keep=0;
     for(const tool of tools){
-      const {recovery}=Extraction.profile(rock,tool,p.prospector);
+      const {recovery}=Extraction.profile(rock,tool,p.prospector,p.miningFactor);
       if(recovery>keep){best=tool;keep=recovery;}
     }
     const label={laser:'Laser',drill:'Drill',gun:'Guns',charge:'Seismic'}[best];
@@ -7707,6 +7709,7 @@ const ShipCombat = (() => {
     if (!loadout) return state;
     const F = globalThis.Frontier, s = structuredClone(state);
     // A ship built in the fitting screen comes back whole, every module and part, while the frame still matches.
+    if(loadout.full||s.hull!==loadout.hull){delete s.shipWatch;delete s.systemFault;}
     if (loadout.full && loadout.full.hull === loadout.hull) { s.hull = loadout.full.hull; s.assembly = structuredClone(loadout.full.assembly); s.layout = structuredClone(loadout.full.layout); s.powerRouting = loadout.full.powerRouting || state.powerRouting; }
     if (loadout.hull !== (s.hull ?? 0) || !F.logistics.hulls[s.hull ?? 0]) {
       s.hull = loadout.hull; s.assembly = F.modules.presetAssembly(loadout.hull); s.layout = null;
@@ -7776,7 +7779,7 @@ const ShipCombat = (() => {
     root.dispatchEvent(new CustomEvent('practice-ship', {detail:subject}));
     const fit = F.modules.stats(subject), armor = F.modules.armorOf(F.modules.assemblyOf(subject)), parts = F.modules.shipParts.armor;
     const mounted = F.modules.mountedWeapons(subject).filter(({weapon})=>!weapon.fittingOnly);
-    const hullLength = (globalThis.fittingHullArt?.(subject) || {}).length || 104, handling = drive(fit.mass || 40, fit.thrust || 10, hullLength);
+    const hullLength = (globalThis.fittingHullArt?.(subject) || {}).length || 104, handling = drive(fit.driveMass || fit.mass || 40, fit.thrust || 10, hullLength);
     const L = loadout || loadoutFrom(state), hulls = F.logistics.hulls, specs = F.modules.specs;
     const select = (field, value, options, label) => '<label><span>' + label + '</span><select data-load="' + field + '">' +
       options.map(([v, text]) => '<option value="' + v + '"' + (String(v) === String(value) ? ' selected' : '') + '>' + text + '</option>').join('') + '</select></label>';
@@ -7872,9 +7875,12 @@ const ShipCombat = (() => {
     root.querySelectorAll('[data-load]').forEach(input => input.onchange = () => store(next => {
       const [field, sub] = input.dataset.load.split('.'), raw = input.value;
       if (field === 'hull') {
-        // A new frame starts from its own preset armor; turret picks carry over, forward mounts fill as far as they fit.
-        const hull = Number(raw), fresh = simSubject(state, { ...next, hull, armor: {} });
-        return { ...loadoutFrom(fresh), ballast: next.ballast };
+        // Use the actual yard fit, including the dedicated forward guns on turretless hulls.
+        const fresh = F.logistics.newShip('practice',Number(raw));
+        F.modules.sync(fresh);
+        return { ...loadoutFrom(fresh), ballast: next.ballast, full:{
+          hull:fresh.hull,assembly:F.modules.assemblyOf(fresh),layout:fresh.layout,powerRouting:[2,2,2,2]
+        } };
       }
       if (field === 'engine') next.engine = raw;
       if (field === 'shield') next.shield = raw === '' ? null : Number(raw);

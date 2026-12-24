@@ -650,7 +650,7 @@
   }
 
   // Helper: capture/restore active ship fields identically to logistics.js carriedShipFields.
-  const carriedShipFields = ['powerRouting', 'hull', 'drive', 'tank', 'weapon', 'cargoTier', 'fuel', 'cargo', 'layout', 'assembly', 'hullHP', 'passengerGroups', 'ammo', 'shipName', 'clanOrigin'];
+  const carriedShipFields = ['powerRouting', 'systemFault', 'shipWatch', 'hull', 'drive', 'tank', 'weapon', 'cargoTier', 'fuel', 'cargo', 'layout', 'assembly', 'hullHP', 'passengerGroups', 'ammo', 'shipName', 'clanOrigin'];
   function snapshotPilotShip(state) {
     const id = state.activeShip || 'P-01';
     const existing = state.home?.ships?.find(item => item.id === id);

@@ -11,9 +11,7 @@ const FlightPractice = (() => {
     if (selected) return structuredClone(selected);
     const s = Frontier.create();
     Frontier.logistics.init(s);
-    s.hull = Number(byId('sim-hull').value);
-    s.assembly = Frontier.modules.presetAssembly(s.hull);
-    s.layout = null;
+    Object.assign(s,Frontier.logistics.newShip('practice',Number(byId('sim-hull').value)));
     Frontier.modules.sync(s);
     return s;
   }

@@ -92,10 +92,11 @@
     const missing=Math.max(0,topUp?F.capacity(state)-state.fuel:hull-(state.hullHP??hull));
     const repairRate=Math.max(.65,Math.min(1.25,1-reputation/250));
     const fault=!topUp&&state.systemFault;
-    const cost=(fault?30:0)+(missing<=0?0:topUp?fuelCharge(missing):Math.max(1,Math.ceil(missing*repairRate/3)));
+    const upkeep=topUp?0:F.modules.serviceCost(state);
+    const cost=upkeep+(fault?30:0)+(missing<=0?0:topUp?fuelCharge(missing):Math.max(1,Math.ceil(missing*repairRate/3)));
     const error=reputation<=-25?'This port refuses your transponder.':
       state.scoop?'Finish fuel collection before using port services.':
-      !missing&&!fault?(topUp?'Fuel tank is full.':'Hull is intact.'):
+      !missing&&!fault&&!upkeep?(topUp?'Fuel tank is full.':'Hull is intact.'):
       wallet(state)<cost?'Requires '+cost+' Mr.':'';
     return {cost,error};
   }
@@ -339,8 +340,9 @@
       next.credits=wallet(next)-quote.cost;
       if(service==='refuel'){next.fuel=F.capacity(next);next.fuelled=true;}
       else if(service==='rearm')next.ammo={...(next.ammo??{}),...F.modules.magazines(next)};
-      else {next.hullHP=F.modules.stats(next).hull;delete next.systemFault;}
-      message=(service==='refuel'?'Fuel tank filled':service==='rearm'?'Magazines restocked':'Hull restored')+' for '+quote.cost+' Mr.';
+      else {next.hullHP=F.modules.stats(next).hull;delete next.systemFault;
+        if(next.shipWatch){delete next.shipWatch.wear;delete next.shipWatch.patch;}}
+      message=(service==='refuel'?'Fuel tank filled':service==='rearm'?'Magazines restocked':'Hull and systems serviced')+' for '+quote.cost+' Mr.';
     }else if(command.type==='port-survey-sale'){
       if(next.portDock!==site.id||!site.services.includes('market'))return failure('Dock at a market to sell survey data.');
       const sale=surveySale(next);

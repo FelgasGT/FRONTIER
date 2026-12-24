@@ -5,8 +5,28 @@
 })(function(F,ports,comet){
   const names={convoy:'The Silent Convoy',garden:'The First Garden',mirror:'Through the Mirror',passenger:'The Passenger',
     lighthouse:'The Lighthouse',hunger:'The Hunger Between Stars',
+    berth:'The Vacant Berth',chorus:'The Relief Keeper',skin:'Recall Notice',scar:'A Seam in the Sky',
     knock:'Three knocks',wake:'Trailing jump signature',flight:'Fleeing contact'};
   const whispers=['knock','wake','flight'];
+  // Normalized against the half-width and half-height of the chart. The atlas draws these same paths.
+  const scarPaths=[
+    [[-.42,-.19],[-.31,-.27],[-.24,-.29],[-.14,-.38],[-.09,-.39],[.01,-.48],[.055,-.49],[.15,-.60]],
+    [[-.31,-.27],[-.37,-.31],[-.40,-.36],[-.45,-.38]],
+    [[-.24,-.29],[-.19,-.25],[-.16,-.21],[-.13,-.20]],
+    [[-.14,-.38],[-.15,-.43],[-.12,-.49],[-.13,-.53]],
+    [[.01,-.48],[.075,-.45],[.105,-.40],[.15,-.38]],
+    [[.055,-.49],[.056,-.55],[.03,-.59]]
+  ];
+  function inScar(point){
+    if(!point)return false;
+    const {width,height}=F.primaryGalaxy;
+    return scarPaths.some((path,i)=>path.slice(1).some(([x,y],j)=>{
+      const [a,b]=path[j];
+      const u=(x-a)*width/2,v=(y-b)*height/2,dx=point.x-a*width/2,dy=point.y-b*height/2;
+      const t=Math.max(0,Math.min(1,(dx*u+dy*v)/(u*u+v*v)));
+      return Math.hypot(dx-t*u,dy-t*v)<(i?420:1100);
+    }));
+  }
   const neutron=r=>['Neutron star','Pulsar'].includes(r.type);
   function nearby(s,source,kind){
     const origin=F.worldPoint(F.recordAt(s.seed,source));
@@ -34,6 +54,26 @@
     if(s.interstice)return;
     const jumped=['jump','route','exit-interstice'].includes(cmd.type)&&before.location!==s.location;
     let id,body;
+    const landed=s.home?.system?s.home.docked&&!before.home?.docked:s.portDock&&!before.portDock;
+    if(landed){
+      const returns=[
+        ['berth',0,'Ground control has already cleared you to leave. Your voice is still asking to land.'],
+        ['skin',1,'Two knocks come from the sealed freight. The hangar answers.'],
+        ['scar',2,'The transmitter stopped counting down when your landing gear touched the pad. Now it is counting up.']
+      ];
+      for(const [key,step,line] of returns){
+        const q=entry(s,key);
+        if(!q||q.done||q.arrived||q.step!==step||q.load&&s.cargo?.evidence?.[key]!==q.load)continue;
+        q.arrived=true;q.notes.push(line);
+        notify(s,names[key]+' · '+line+' Open Missions.');
+      }
+    }
+    if(!entry(s,'scar')&&(jumped||cmd.type==='debug-teleport'||result.scanned?.id===s.location)){
+      const addr=F.address(s.location);
+      if(F.isMorrow(addr.galaxy,addr.sector)&&inScar(F.worldPoint(F.recordAt(s.seed,s.location)))){
+        begin(s,'scar');notify(s,'Rift Scar · The same star has risen on both sides of the ship. Open ORBIT.');
+      }
+    }
     if(result.scanned){
       const star=result.scanned;
       const ocean=star.planets.find(p=>p.type==='Ocean world'||p.type==='Earthlike world');
@@ -48,6 +88,15 @@
       else if(!entry(s,'hunger')&&remote&&F.random(s.seed+'/void/'+s.location)<.045)id='hunger';
     }
     if(jumped){
+      for(const [prior,follow] of [['lighthouse','chorus'],['hunger','skin']]){
+        const last=entry(s,prior);
+        if(!last?.done||entry(s,follow)||(prior==='hunger'&&!last.fed))continue;
+        last.since=(last.since||0)+1;
+        if(last.since>=2){
+          begin(s,follow);
+          notify(s,names[follow]+' · New recording in Missions.');
+        }
+      }
       if(!entry(s,'hunger')&&entry(s,'convoy')?.done)id='hunger';
       const passenger=entry(s,'passenger');
       if(passenger?.step===1&&!passenger.done&&s.cargo?.rescued){
@@ -72,6 +121,26 @@
     const here=s.location;
     const at=(target,text,choices,game='',extra={})=>({target,text,choices,game,...extra});
     const step=q.step;
+    const landing=s.home?.system||null;
+    const landingName=landing?'your homebase':'any port';
+    const atDock=(text,choices,game)=>at(landing,text,choices,game,{needsDock:!(landing?s.home.docked:s.portDock)});
+    if(id==='berth')return [
+      atDock('Land at '+landingName+' and compare both requests. The second version gives the right landing pad and a crew count one higher than yours.',{intercom:'Patch into the empty berth'},'tune'),
+      atDock('The airlock camera shows your ship departing. The pad is still holding your weight. Someone on the other side asks you to leave the door open.',{seal:'Seal the inner door',admit:'Grant the second ship clearance'})
+    ][step];
+    if(id==='chorus')return [
+      at(q.origin,entry(s,'lighthouse')?.lit?'The keeper has sent you a night shift. Every voice in the log belongs to someone on your ship.':'The beacon you silenced is still taking calls. They are all from the same empty bunk.',{splice:'Separate the voices'},'tune'),
+      at(q.target,'A relief boat hangs motionless. Its only cargo is a cradle of radios. Each is tuned to the last breath of a different pilot.',{unplug:'Unplug the array',relay:'Relay a rescue pattern'})
+    ][step];
+    if(id==='skin')return [
+      at(q.origin,'Two hull plates match the serials you fed to the dark. They are pressed against your hull from the outside. The welds are on the inside.',{peel:'Cut them free · 2 t',discard:'Cast them off'}),
+      atDock('Land at '+landingName+'. The plates have grown a door handle where the serial numbers used to be.',{melt:'Smelt the plates',listenIn:'Listen at the door'})
+    ][step];
+    if(id==='scar')return [
+      at(q.origin,'Rift Scar. A strip of sky is eleven seconds behind your clock. The stars inside it go dark in the order you scanned them.',{phase:'Compare both skies'},'tune'),
+      at(q.target,'An emergency transmitter is bolted to a wreck with your registry. Its distress call begins with the next system you intend to visit.',{erase:'Destroy the transmitter',lift:'Bring it aboard · 1 t'},'wreck'),
+      atDock('Land at '+landingName+'. The transmitter has been guiding something to your pad. A second landing light is moving under the concrete.',{disconnect:'Ground the antenna',transmit:'Send the call back'})
+    ][step];
     if(id==='lighthouse')return [
       at(q.origin,'A navigation beacon blinks in the empty sky. Its identifier belongs to a station that has never been built. Isolate the transmission.',{beacon:'Decode repeating pulse'},'tune'),
       at(q.target,'A second beacon blinks between the pulses of a neutron star. Its keeper reads your jump log backwards, then adds a destination.',{keeper:'Record the next coordinates'},'tune'),
@@ -135,6 +204,7 @@
       if(id==='mirror'&&q.step<2&&!F.surveys(s).includes(s.location))return fail('Finish spectrum tuning first.');
       if(['record','inspect'].includes(action)&&!F.modules.layout(s).grid.some(m=>m.kind==='survey'&&F.modules.specs.survey[m.tier]?.id==='prospector'))return fail('Fit a Prospector first.');
       if(['analyse','archive'].includes(action)&&!s.home?.docked)return fail('Land at your homebase first.');
+      if(task.needsDock)return fail('Land at '+(s.home?.system?'your homebase':'a port')+' first.');
       if(action==='analyse'&&!(s.home.v2?.levels?.lab??s.home.buildings?.lab))return fail('Build a laboratory at home.');
       if(action==='transfer'&&q.choice!=='home'&&!s.portDock)return fail('Dock at a port first.');
       if(action==='board'&&F.peopleAboard(s)+6>F.modules.stats(s).people)return fail('Six free passenger seats required.');
@@ -142,7 +212,7 @@
     const hold=s.cargo;
     hold.evidence??={};
     if(q.load&&hold.evidence[id]!==q.load||id==='passenger'&&q.step>0&&!hold.rescued)return fail('Board the ship carrying this discovery.');
-    const load={record:1,take:3,sample:1,accept:3}[action]||0;
+    const load={peel:2,lift:1,record:1,take:3,sample:1,accept:3}[action]||0;
     if(load&&!simulation&&load>F.logistics.roomFor(s,'e'+id))return fail('Free one inventory slot for the sealed cargo.');
     if(load)hold.evidence[id]=load;else delete hold.evidence[id];
     q.load=load;
@@ -150,6 +220,21 @@
     let note='',pay=0;
     const end=(text,mr=0)=>{q.done=true;note=text;pay=mr;};
     switch(action){
+      case 'intercom':note='Both arrival logs end with a different pilot saying “I’m home.”';break;
+      case 'seal':end('The other ship leaves. The same voice now answers from orbit.',180);break;
+      case 'admit':end('Clearance accepted. A spare key sits on the console. It is warm.',240);break;
+      case 'splice':q.target=nearby(s,q.origin,'source');note='A final transmission gives the relief boat’s last position.';break;
+      case 'unplug':end('The keeper can finally hear the sea. None of the recorded worlds had oceans.',300);break;
+      case 'relay':end('A dozen distress calls close together. The keeper gives you the morning shift.',450);break;
+      case 'peel':note='Two plates sealed in the hold. A handle turns on the workshop feed.';break;
+      case 'discard':end('Both plates stop moving as soon as you look away.');break;
+      case 'melt':end('The furnace reports two tonnes of metal and a pulse. Only the metal survives.',320);break;
+      case 'listenIn':end('You hear your crew on the far side discussing when to let you back in.',460);break;
+      case 'phase':q.target=nearby(s,q.origin,'source');note='The delay points to a wreck just off the seam.';break;
+      case 'erase':end('Your registry goes silent. One patch of sky never catches up.',380);break;
+      case 'lift':note='One transmitter sealed. The carrier is counting down the distance to your landing pad.';break;
+      case 'disconnect':end('The light stops just below your feet. Ground control leaves the pad closed.',680);break;
+      case 'transmit':end('The distress call starts again, eleven seconds earlier. This time you hear yourself rescue the pilot.',850);break;
       case 'beacon':q.target=nearby(s,q.origin,'mirror');note='A second carrier rises in the gap.';break;
       case 'keeper':q.source=nearby(s,q.target,'source');note='The keeper gave a course to a drifting ship.';break;
       case 'visit':note='Recovered a recording dated twelve years ahead.';break;
@@ -205,10 +290,11 @@
       case 'listen':end({knock:'The third knock came from inside.',wake:'The other wake ends here. Yours continues.',flight:'Contact lost. Its pursuer never appeared on radar.'}[id]);break;
     }
     if(id==='mirror'&&q.step<2)s.mirrorMission={...s.mirrorMission,stage:q.step+1,...(action==='compare'?{comparison:s.location}:{})};
+    if(q.done)q.ending=action;
     q.step++;q.notes.push(note);
     if(pay){s.credits=ports.wallet(s)+pay;q.reward=pay;}
     notify(s,names[id]+' · '+note);
     return {state:s,message:note};
   }
-  return {names,whispers,entry,begin,describe,act,observe};
+  return {names,whispers,entry,begin,describe,act,observe,scarPaths,inScar};
 });

@@ -88,9 +88,20 @@
       citadel:72, sovereign:100, foundry:240, mammoth:480,
       supercarrier:160, ark:208, gantry:320
     };
+    // Each yard trades off thrust, freight handling, extraction and flight-deck cycles.
+    const tuning={
+      wasp:{thrust:17},lark:{thrust:14},needle:{thrust:18},wraith:{thrust:17},spectre:{thrust:17},
+      vanguard:{frameThrust:6},bastion:{frameThrust:4},citadel:{thrust:22},
+      'bulk-hauler':{frameThrust:2,freighter:true},argosy:{thrust:17,freighter:true},
+      mammoth:{thrust:19,freighter:true},
+      mule:{mining:1.04},rivet:{mining:1.06},kiln:{mining:1.10},
+      smelter:{mining:1.14},foundry:{mining:1.18},
+      supercarrier:{frameThrust:4,flightCycle:1.2},ark:{flightCycle:1},gantry:{flightCycle:.9}
+    };
     hulls.forEach((hull,index)=>{
       if(index<6)Object.assign(hull,{id:hullIds[index],faction:'ironworks',sizeClass:[1,1,3,2,3,5][index],yard:index===5?4:index===4?3:index<2?1:2,hardpoints:index===5?8:2,
         largeHardpoints:[0,0,1,1,2,0][index],miningHardpoints:index===2?1:0,tag:index===2?'bulk':index>=3?'combat':'explore'});
+      Object.assign(hull,tuning[hull.id]);
       hull.inventorySlots=stockSlots[hull.id]??(20+10*hull.slots);
       const [required,max]=hull.crew;
       Object.assign(hull,{className:sizeNames[hull.sizeClass],maker:makers[hull.faction],tier:hull.yard,shipyardLevelReq:hull.yard,largeHardpoints:hull.largeHardpoints||0,
@@ -493,7 +504,7 @@
       state.hullHP=Math.max(1,Math.min(after,state.hullHP+Math.max(0,after-before)));
       return {message:'Refitted the hull'+(paid&&quote.removed.length?'. Removed sections are stored at the shipyard':'')+'.'};
     }
-    const carriedShipFields=['powerRouting','systemFault','hull','drive','tank','weapon','cargoTier','fuel','cargo','layout','assembly','hullHP','passengerGroups','ammo','shipName'];
+    const carriedShipFields=['powerRouting','systemFault','shipWatch','hull','drive','tank','weapon','cargoTier','fuel','cargo','layout','assembly','hullHP','passengerGroups','ammo','shipName'];
     function newShip(id,tier,name=hulls[tier].name) {
       const hull=hulls[tier];
       const ship={id,name,hull:tier,hullHP:hull.hull,drive:0,tank:hull.stockCell??0,weapon:0,cargoTier:0,fuel:42};
@@ -782,7 +793,7 @@
         default: return fail('Unknown homebase command.');
       }
     }
-    return { industry,buildings,hulls,recipes,items,rearmCost,init,advance,handle,docked,dockError,remoteError,remote,fittingError,
+    return { industry,buildings,hulls,newShip,recipes,items,rearmCost,init,advance,handle,docked,dockError,remoteError,remote,fittingError,
       components,migrateHold,adjustGood,spaces,used,occupied,hasCargo,unloadable,stackSize,counts,cells,roomFor,cargoError,addCargo,level,grid,buildCost,buildingQuote,constructionTime,jobDuration,productionQuote,hullQuote,fleet,routeEligibility,rates,routeGoods,
       beaconOffers,beaconRange,barterQuote,factorySlots,factoryCapacity,factoryUsed,availableItem,spendItem,
       plot,plotOf,footprints,synergies,linkBonus,maxLinks,colonyKit,rocks,layout,canPlace,links,linkFactor };

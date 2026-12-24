@@ -404,7 +404,7 @@ function displayPortContact(speak=false){
       const quote=FrontierPorts.serviceQuote(state,site,service);
       panel+=' <button data-port-command="port-maintenance" data-service="'+service+'"'+
         (!docked||quote.error?' disabled title="'+portEscape(quote.error||'Dock first.')+'"':'')+'>'+
-        (service==='refuel'?'Refuel':service==='rearm'?'Restock ammo':'Repair hull')+' · '+formatMorrows(quote.cost)+'</button>';
+        (service==='refuel'?'Refuel':service==='rearm'?'Restock ammo':'Repair hull & systems')+' · '+formatMorrows(quote.cost)+'</button>';
     }
   }
   if(portTab==='crew'){
@@ -2934,7 +2934,7 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
   const distance=Number.isFinite(distanceLy)?' – '+Number(distanceLy.toFixed(1))+' LY':'';
   const {sector}=F.address(star.id);
   const position=morrowPosition(star);
-  const region=position?F.regionName(position):F.sectors[sector];
+  const region=Discoveries.inScar(position)?'Rift Scar':position?F.regionName(position):F.sectors[sector];
   const classified=classifiedAt(star.id);
   const known=surveyed||classified;
   const status=star.id===state.location?'CURRENT SYSTEM':
@@ -7900,7 +7900,7 @@ function renderShip() {
     '<div class="bay-model">'+viewMarkup+'</div>'+
     '<div class="bay-summary">'+[['Jump range',stats.range+' ly'],['Mass',stats.mass+' t'],['Shield',stats.shield||'None'],['Seats',F.peopleAboard(state)+' / '+stats.people]].map(([key,v])=>'<span>'+key+'<b>'+v+'</b></span>').join('')+'</div></div>'+
     '<div class="bay-inspector">'+(deckMode==='decks'?
-      '<div class="bay-content"><div class="cutaway-directory"></div><h3>Storage</h3><div class="cutaway-storage">'+
+      '<div class="bay-content watch-panel"><div class="watch-status"></div><div class="watch-readout"></div><div class="cutaway-directory"></div><h3>Storage</h3><div class="cutaway-storage">'+
       '<span>Built-in slots <b>'+M.hullSpec(state).inventorySlots+'</b></span><span>Slots with current fit <b>'+stats.slots+'</b></span>'+
       '<span>Expansion cells <b>'+stats.cells+'</b></span></div></div>':
     '<div class="bay-tabs" role="group" aria-label="Ship information">'+tabs+'</div><div class="bay-content">'+
@@ -7909,7 +7909,7 @@ function renderShip() {
     (panel==='systems'?systems:panel==='cargo'?manifest:fitting)+'</div>')+'</div></div>';
   if(practiceFit)$('ship').insertAdjacentHTML('afterbegin','<div class="practice-fit-banner" role="status"><span><strong>Practice ship</strong> for the simulator. Fit anything for free: your real ship is not touched.</span>'+
     '<button type="button" class="primary" data-action="practice-fit-done">Back to the simulator</button></div>');
-  if(!practiceFit)$('ship').insertAdjacentHTML('afterbegin',FleetOps.service());
+  if(!practiceFit)$('ship').insertAdjacentHTML('afterbegin',WatchUI.banner()+FleetOps.service());
   wireShipDeck();
   if(state.scoop&&deckMode!=='decks')shipArt();
 }
@@ -8033,7 +8033,7 @@ function atlasLabel(ctx,text,x,y,color,align='left'){
   ctx.fillText(text,x,y);
 }
 
-const riftTrace=[[-.42,-.19],[-.31,-.27],[-.24,-.29],[-.14,-.38],[-.09,-.39],[.01,-.48],[.055,-.49],[.15,-.60]];
+const riftTrace=Discoveries.scarPaths[0];
 let atlasRiftTexture;
 
 function riftTexture(){
@@ -8042,14 +8042,7 @@ function riftTexture(){
   texture.width=1600;
   texture.height=1333;
   const ctx=texture.getContext('2d');
-  const traces=[
-    riftTrace,
-    [[-.31,-.27],[-.37,-.31],[-.40,-.36],[-.45,-.38]],
-    [[-.24,-.29],[-.19,-.25],[-.16,-.21],[-.13,-.20]],
-    [[-.14,-.38],[-.15,-.43],[-.12,-.49],[-.13,-.53]],
-    [[.01,-.48],[.075,-.45],[.105,-.40],[.15,-.38]],
-    [[.055,-.49],[.056,-.55],[.03,-.59]],
-  ];
+  const traces=Discoveries.scarPaths;
   for(const [index,trace] of traces.entries()){
     const points=trace.map(([x,y])=>[(1+x)*texture.width/2,(1+y)*texture.height/2]);
     for(let i=0;i<points.length-1;i++){
@@ -8355,7 +8348,7 @@ function renderAtlas(){
   const coordinate=value=>Math.round(value).toLocaleString('en-US');
   const location=position
     ? 'Current position: '+systemName(here)+' · '+F.regionName(position)+' · '+
-      (F.activityZone(here)?.name??F.galacticStructure(position).band)+
+      (Discoveries.inScar(position)?'Rift Scar':F.activityZone(here)?.name??F.galacticStructure(position).band)+
       ' · X '+coordinate(position.x)+' LY · Y '+coordinate(position.y)+' LY'
     : 'Pathfinder is outside the mapped starter region.';
   $('atlas').innerHTML='<div class="panel flight-atlas"><div class="panel-heading"><div><h2>Morrow galaxy</h2><p>'+location+
@@ -8820,7 +8813,7 @@ function renderFlightReadouts(){
 
 function renderActiveView(){
   if (view === 'chart') renderChart();
-  if (view === 'ship') renderShip();
+  if (view === 'ship') renderShip();else WatchUI.reset();
   if (view === 'homebase') renderHomebase();
   if (view === 'missions') renderMissions();
   if (view === 'atlas') renderAtlas();

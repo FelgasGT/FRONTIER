@@ -1,0 +1,216 @@
+'use strict';
+// State that travels with one hull. The roster and its bonuses still belong to Crew.
+(function(factory){
+  if(typeof module==='object')module.exports=factory;
+  else globalThis.ShipWatch=factory(Frontier,FrontierCrew,DeckPlans);
+})(function(F,C,D){
+  const hull=s=>F.logistics.hulls[s.hull??0];
+  const rooms=s=>D.plans(hull(s)).flatMap((deck,floor)=>deck.rooms.map(r=>({...r,floor})));
+  const posts={
+    pilot:/Bridge|Cockpit|Cab$|Pod$/,engineer:/Engineering|Reactor|Core|Furnace|Engine Room/,
+    gunner:/Armory|Tactical|Bridge/,quartermaster:/Cargo|Container|Hold|Vault|Silos|Loadmaster/,
+    explorer:/Science|Sensor|Telemetry|EW Ops|Survey/,medic:/Hospital|Medbay|Triage|Crew|Bunk/,
+    tactician:/Tactical|EW Ops|Sensor|Flight Control/,flight_chief:/Flight Control|Hangar|Launch|Drydock/
+  };
+  const roles={
+    pilot:['Checking the departure vector','Holding course','“No traffic on our vector. I’ve left the drive warm.”'],
+    engineer:['Running a pressure test','Balancing reactor loads','“I got that vibration out of the coolant line. Should be quieter back there.”'],
+    medic:['Restocking trauma packs','Checking crew vitals','“Everyone’s awake. One of us needs to go to sleep.”'],
+    gunner:['Servicing the turret feeds','Tracking contacts','“Mounts are tracking cleanly. Keeping them cold.”'],
+    quartermaster:['Checking the shipping seals','Securing the freight','“That’s the last of the loose cargo strapped down.”'],
+    tactician:['Updating threat charts','Comparing jump wakes','“Two wakes crossed ours. Neither turned to follow.”'],
+    explorer:['Labelling samples','Filtering background signals','“I’ve saved a clean spectrum. We can use it to subtract the engine noise.”'],
+    flight_chief:['Inspecting launch rails','Monitoring the flight deck','“Deck lights are green. The approach lane is clear.”']
+  };
+  const chatter={
+    pilot:'“Trim’s holding. I could land her with two fingers today.”',
+    engineer:'“I shut down pump two. Listen. That was the rattle.”',
+    medic:'“Next watch gets fresh sheets. I’ve hidden the good coffee in the infirmary.”',
+    gunner:'“There’s a scratch on the sight glass that looks exactly like a contact.”',
+    quartermaster:'“I found where the missing clamps went. Check your pockets.”',
+    tactician:'“Nearest ship changed course when we did. Keeping an eye on it.”',
+    explorer:'“Look aft when you get a second. I’ve never seen a sky like that.”',
+    flight_chief:'“Launch rails clear. I got the starboard latch to stop sticking.”'
+  };
+  function stations(s){
+    const deck=rooms(s);
+    const pick=(pattern,fallback=deck[0])=>deck.find(r=>pattern.test(r.title))||fallback;
+    const engineering=pick(posts.engineer);
+    return {helm:deck[0],thrusters:pick(/Engineering|Workshop|Engine Room/,engineering),
+      reactor:pick(/Reactor|Furnace/,engineering),shield:pick(/Shield/,pick(/Tactical|Armory/,engineering)),
+      bay:deck.find(r=>r.tile===3)||pick(/Ore Crusher|Tool Bay|Hangar Bay|Drydock|Armory/,engineering)};
+  }
+  const duties=[
+    'Watching flight instruments','Preparing bunks for the next watch','Checking coolant pressure',
+    'Testing the cargo restraints','Checking course changes','Counting meal packs',
+    'Sterilizing the treatment bay','Locking down ammunition','Cataloguing samples',
+    'Reviewing the watch log','Checking oxygen production','Checking the cabin seals',
+    'Inspecting launch clamps','Monitoring ore temperatures','Inspecting the tool racks',
+    'Testing the cell locks'
+  ];
+  function roster(s,now=Date.now()){
+    const at=stations(s),deck=rooms(s),list=C.crewAboard(s);
+    const docked=s.home?.docked||s.portDock||s.clanDocked;
+    const hurt=list.some(m=>C.injured(m,now));
+    const find=name=>deck.find(r=>r.title===name);
+    const assigned=list.map(m=>{
+      const injury=C.injured(m,now),custom=find(s.shipWatch?.posts?.[m.id]);
+      const post=custom||deck.find(r=>posts[m.role]?.test(r.title))||
+        ({quartermaster:at.bay,engineer:at.reactor,medic:deck.find(r=>r.tile===1)})[m.role]||at.helm;
+      const room=injury?.serious?deck.find(r=>r.tile===6)||deck.find(r=>r.tile===1)||post:post;
+      const duty=injury?.serious?'Off duty · '+C.injuryText(m,now):
+        hurt&&m.role==='medic'?'Treating injured crew':
+        active(s)&&room.title===incident(s).room?(s.shipWatch.echo.step?'Decoding the return current':'Tracing the unlisted power draw'):
+        room.title===at.bay.title&&s.cargo?.evidence?.skin?'Checking the seals on the two recovered plates':
+        room.title===at.bay.title&&s.cargo?.evidence?.scar?'Monitoring the transmitter in quarantine':
+        m.role==='engineer'&&s.systemFault?'Isolating the '+s.systemFault.part+' fault':
+        m.role==='engineer'&&s.scoop?'Regulating intake heat':
+        m.role==='gunner'&&(s.battle||s.sortie)?'Engaging hostiles':
+        custom&&!posts[m.role]?.test(custom.title)?duties[room.tile]||'Inspecting '+room.title:
+        m.role==='quartermaster'&&!F.logistics.used(s)?'Checking the empty racks':
+        roles[m.role]?.[docked?0:1]||'On watch';
+      return {id:m.id,name:C.displayName(m),role:C.ROLES[m.role]?.name||'Crew',room:room.title,duty,
+        manual:!!custom,off:!!injury?.serious,tending:m.role==='engineer'&&!injury?.serious&&tendsSystems(s,m.id)};
+    });
+    return [{name:'You',role:'Pilot',room:at.helm.title,duty:docked?'Docked':s.scoop?'Collecting fuel':'At the helm'},...assigned];
+  }
+  function report(s,text,kind='flight'){
+    const w=s.shipWatch??={};
+    w.last=text;
+    s.log=[{kind,text},...(s.log||[])].slice(0,60);
+  }
+  function trigger(s){
+    const w=s.shipWatch??={};
+    const m=C.crewAboard(s).find(m=>m.role==='engineer'&&!C.injured(m)?.serious);
+    const speaker=m?m.nick:'Power monitor';
+    w.echo={active:true,step:0};
+    delete w.countdown;
+    report(s,speaker+' · Empty cargo circuit live in '+stations(s).bay.title+'. Inspect Ship → Decks.','discovery');
+  }
+  const active=s=>!!s.shipWatch?.echo?.active;
+  function incident(s){
+    if(!active(s))return null;
+    const step=s.shipWatch.echo.step,at=stations(s);
+    return [
+      {room:at.bay.title,text:'An unused cargo socket is drawing 12% of capacitor recharge. The camera shows a hand unplugging the lead. Your hand. You are still on the bridge.',options:{trace:'Trace the current'}},
+      {room:at.reactor.title,text:'The current is flowing out of the ship and back in, eleven seconds early. A voice on the return line asks for landing clearance at home.',options:{cut:'Cut the circuit',keep:'Record the voice and restore power'}}
+    ][step];
+  }
+  function pushAssignment(s,cmd){
+    const m=C.crewAboard(s).find(person=>person.id===cmd.member);
+    if(!m||C.injured(m)?.serious)return {error:'Choose a crew member on duty aboard this ship.'};
+    if(cmd.room!==''&&!rooms(s).some(r=>r.title===cmd.room))return {error:'That room is not on this hull.'};
+    const w=s.shipWatch??={};
+    const posts=w.posts??={};
+    if(cmd.room)posts[m.id]=cmd.room;
+    else delete posts[m.id];
+    const destination=roster(s).find(v=>v.id===m.id).room;
+    return {state:s,message:m.nick+' reporting to '+destination+'.'};
+  }
+  function maintain(s,cmd){
+    const part=cmd.part;
+    if(!F.modules.serviceParts.includes(part)||cmd.room!==stations(s)[part].title)return {error:'Inspect the affected room first.'};
+    const status=F.modules.condition(s,part);
+    const w=s.shipWatch??={};
+    const stock=F.logistics.components(s.cargo);
+    if(cmd.op==='bypass'){
+      if(!status.fault||s.systemFault.bypass)return {error:'No fault to bypass.'};
+      s.systemFault.bypass=true;
+      report(s,'Emergency bypass · 90% output until the next jump.');
+    }else if(cmd.op==='brace'){
+      if(status.fault||status.patch||status.wear<=50)return {error:'No temporary repair needed.'};
+      (w.patch??={})[part]=3;
+      report(s,'Temporary repair · full output for three jumps. Wear will continue.');
+    }else{
+      if(!status.wear&&!status.fault)return {error:'Already serviced.'};
+      const cost=status.fault?[3,1,0]:[1,part==='thrusters'?0:1,0];
+      if(cost.some((n,i)=>n>(stock[i]||0)))return {error:'Load the listed repair materials into this ship first.'};
+      F.logistics.addCargo(s,cost.map(n=>-n));
+      if(status.fault)delete s.systemFault;
+      if(w.wear)delete w.wear[part];
+      if(w.patch)delete w.patch[part];
+      report(s,'Service complete · '+part+' restored.');
+    }
+    return {state:s,message:s.shipWatch.last};
+  }
+  const tendsSystems=(s,id)=>!s.shipWatch?.posts?.[id]||posts.engineer.test(s.shipWatch.posts[id]);
+  function age(before,s,cmd,jump,now){
+    const combat=['combat-resolve','front-end','ring-mine'].includes(cmd.type);
+    if(!jump&&!combat)return;
+    const w=s.shipWatch??={},wear=w.wear??={};
+    if(jump&&w.patch)for(const part of Object.keys(w.patch)){
+      if(--w.patch[part]<=0){
+        delete w.patch[part];
+        report(s,'Temporary repair expired · '+part+'. Check Ship → Decks.');
+      }
+    }
+    const loss=combat?Math.max(0,(before.hullHP||0)-(s.hullHP||0)):0;
+    const fit=F.modules.stats(s);
+    const load=loss?Math.ceil(25*loss/fit.hull):0;
+    const staffed=C.crewAboard(s).some(m=>m.role==='engineer'&&!C.injured(m,now)?.serious&&
+      tendsSystems(s,m.id));
+    const add=(part,n)=>{
+      if(!n)return;
+      const old=wear[part]||0;
+      wear[part]=Math.min(100,old+(staffed?n*.75:n));
+      if(old<=50&&wear[part]>50)report(s,'Service due · '+part+' in '+stations(s)[part].title+'.');
+    };
+    add('thrusters',jump?1:load);
+    add('reactor',jump ? .5 : (cmd.type==='ring-mine'?3:1)+load);
+    if(fit.shield&&combat)add('shield',2+load);
+  }
+  function act(state,cmd){
+    if(state.battle||state.sortie||state.interstice||state.scoop)return {error:'Finish the current flight action first.'};
+    if(cmd.ship!==state.activeShip)return {error:'Check the current ship.'};
+    const s=structuredClone(state);
+    if(['service','brace','bypass'].includes(cmd.op))return maintain(s,cmd);
+    if(cmd.op==='post')return pushAssignment(s,cmd);
+    const fault=incident(s);
+    if(!fault||cmd.room!==fault.room||!Object.hasOwn(fault.options,cmd.op))return {error:'That reading has changed.'};
+    const e=s.shipWatch.echo;
+    if(cmd.op==='trace'){
+      e.step=1;
+      report(s,'Return current located. Inspect '+incident(s).room+'.','discovery');
+    }else{
+      e.active=false;e.choice=cmd.op;
+      if(cmd.op==='keep'){
+        s.discoveries??={};
+        s.discoveries.berth??={origin:s.location,step:0,notes:['There are two versions of your request for landing clearance. You only sent one.']};
+        report(s,'Power restored. The other recording is in Missions · The Vacant Berth.','discovery');
+      }else report(s,'Power restored. Before the socket went dark, something knocked from inside the cable.','discovery');
+    }
+    return {state:s,message:s.shipWatch.last};
+  }
+  function observe(before,s,cmd,result,roll=Math.random,now=Date.now()){
+    if(s.interstice||before.activeShip!==s.activeShip)return;
+    const jump=['jump','route','exit-interstice'].includes(cmd.type)&&before.location!==s.location;
+    const last=s.shipWatch?.last;
+    age(before,s,cmd,jump,now);
+    const loot=result.eventOutcome;
+    const salvage=(['investigate','combat-resolve'].includes(cmd.type)&&['wreck','cache'].includes(loot?.kind)&&
+      (loot.good||!loot.overflow&&loot.materials?.some(n=>n>0)))||
+      (cmd.type==='receiver'&&cmd.op==='resolve'&&!cmd.pass&&before.radio?.track?.kind==='salvage')||
+      (s.cargo?.evidence?.convoy&&!before.cargo?.evidence?.convoy);
+    if(salvage&&!s.shipWatch?.echo&&!s.shipWatch?.countdown&&!s.discoveries?.berth&&roll()<.18){
+      (s.shipWatch??={}).countdown=2;
+    }
+    if(!jump)return;
+    if(s.shipWatch?.countdown&&--s.shipWatch.countdown===0){
+      trigger(s);
+      if(!result.encounter)result.message=s.shipWatch.last;
+      return;
+    }
+    const available=C.crewAboard(s).filter(m=>!C.injured(m,now)?.serious&&roles[m.role]);
+    if(!available.length||active(s)||result.encounter||s.log?.[0]?.kind==='discovery'||s.shipWatch?.last!==last||
+       now-(s.shipWatch?.saidAt||0)<120000||roll()>.2)return;
+    const m=available[Math.floor(roll()*available.length)];
+    const w=s.shipWatch??={};
+    const lines=[roles[m.role][2],chatter[m.role]];
+    const previous=w.lines?.[m.role];
+    const index=previous===undefined?Math.floor(roll()*lines.length):1-previous;
+    (w.lines??={})[m.role]=index;
+    w.saidAt=now;
+    report(s,m.nick+' · '+lines[index]);
+  }
+  return {rooms,stations,roster,active,incident,act,observe,trigger};
+});

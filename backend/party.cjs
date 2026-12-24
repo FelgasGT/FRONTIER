@@ -14,7 +14,7 @@ const Career = require('./game/career.js')(F);
 
 const CREW_MAX = 8, SQUAD_MAX = 4;
 // What a pilot at someone else's helm may not touch: the owner's base, clan, market prices and home naming.
-const OWNER_ONLY = /^(base-|clan-|economy-|name-home-system$)/;
+const OWNER_ONLY = /^(ship-watch$|base-|clan-|economy-|name-home-system$)/;
 // Movement a squadron makes together. Anything else that moves the leader is refused while in a squadron.
 const SQUAD_MOVES = new Set(['jump', 'route', 'debug-teleport']);
 const EXPLORATION_LISTS = ['visited', 'surveyed', 'faintScans', 'investigated'];

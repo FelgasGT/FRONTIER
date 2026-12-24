@@ -408,6 +408,18 @@
       state.powerRouting=r.slice();
       return {message:'Power routed · '+r.join(' / ')};
     }
+    // Wear never reduces drive range, tank capacity or the power available for fitting.
+    const serviceParts=['thrusters','reactor','shield'];
+    function condition(subject,part){
+      const wear=Math.min(100,Math.max(0,subject.shipWatch?.wear?.[part]||0));
+      const patch=subject.shipWatch?.patch?.[part]||0;
+      const fault=subject.systemFault?.part===part;
+      const factor=fault?(subject.systemFault.bypass ? .9 : .65):patch?1:1-Math.max(0,wear-50)*.004;
+      return {wear,patch,fault,factor,price:Math.ceil(wear/4)};
+    }
+    function serviceCost(subject){
+      return serviceParts.reduce((sum,key)=>sum+condition(subject,key).price,0);
+    }
     function calculateShipStats(subject, proposed=layout(subject)) {
       const {grid,weapons}=proposed;
       const driveTiers=grid.filter(item=>item.kind==='drive').map(item=>item.tier).sort((a,b)=>b-a);
@@ -425,7 +437,10 @@
       const cargoMass=[...Object.values(hold?.evidence??{}),...(hold?.materials??[]),...Object.values(hold?.items??{}),...Object.values(hold?.goods??{})]
         .reduce((sum,quantity)=>sum+(Number.isFinite(quantity)?Math.max(0,quantity):0),0);
       const mass=shape.mass+bayMass+cargoMass+hardware.reduce((sum,item)=>sum+(item.mass??0),0);
-      const hullSlots=shape.slots;
+      // Inertial compensation affects manoeuvres only. Collision and inventory mass remain literal tonnes.
+      const dry=mass-cargoMass;
+      const driveMass=shape.freighter?dry*(1+.55*Math.log1p(cargoMass/(.55*dry))):mass;
+      const hullSlots=shape.slots+(shape.freighter?Math.floor(shape.inventorySlots/5):0);
       const inventorySlots=shape.inventorySlots+cargo.reduce((sum,item)=>sum+item.itemSlots,0);
       const shield=grid.find(item=>item.kind==='shield');
       const arrays=grid.filter(item=>item.kind==='survey');
@@ -437,13 +452,14 @@
       const weaponPower=hardware.reduce((sum,item)=>sum+item.power,0);
       // Pilot career perks apply to the flown ship (the state carries the career; garage ships do not).
       const perk=id=>!!F.career?.has(subject,id);
-      const fault=subject.systemFault, derate=fault?.bypass ? .9 : .65;
+      const driveFactor=condition(subject,'thrusters').factor,shieldFactor=condition(subject,'shield').factor;
+      const generator=condition(subject,'reactor').factor*(subject.shipWatch?.echo?.active ? .88 : 1);
       const [engines,capacitors,shields,utility]=routingOf(subject);
-      const thrust=Number((shape.thrust*(fault?.part==='thrusters'?derate:1)*powerScale(engines)).toFixed(4));
+      const thrust=Number((shape.thrust*driveFactor*powerScale(engines)).toFixed(4));
       const output=supply+(perk('forge-master')?3:0);
-      const shieldValue=shield?Math.round((fault?.part==='shield'?derate:1)*(spec(shield).shield+(shape.shield||0))*(perk('shield-tuning')?1.1:1)):0;
+      const shieldValue=shield?Math.round(shieldFactor*(spec(shield).shield+(shape.shield||0))*(perk('shield-tuning')?1.1:1)):0;
       return { activeTags,capabilities:activeTags.filter(t=>tagLabels[t]).map(t=>tagLabels[t]),weaponPower,defenseScore:shieldValue+weaponPower, drive, tank:Math.max(0,...power.map(item=>item.tier)), weapon:weapons.find(tier=>tier!==null)??null,
-        utilityFactor:powerScale(utility),capRegen:(2+(output||6)*1.3)*powerScale(capacitors),
+        utilityFactor:powerScale(utility),capRegen:(2+(output||6)*1.3)*powerScale(capacitors)*generator,
         supply:output,draw,range:Math.round((F.drives[drive].range+boostRange+Math.max(0,power.length-1)*3+(shape.range||0))*(perk('range-extension')?1.1:1)),
         fuel:power.length?14+power.reduce((sum,item)=>sum+spec(item).capacity-14,0):0,
         routeSlots:hullSlots+cargo.reduce((sum,item)=>sum+2*item.itemSlots,0),
@@ -454,7 +470,7 @@
         survey:array?(spec(array).surveyLevel??array.tier+1):0,
         surveyRange:arrays.reduce((sum,item)=>sum+(spec(item).surveyRange??0),0),
         cells:shape.cells,hull:shape.hull,hullArmor:armorOf(assemblyOf(subject)),mass,bayMass,cargoMass,thrust,
-        agility:Math.round(thrust/mass*100)/100,efficiency:shape.efficiency,people:(shape.sizeClass?Math.max(6,shape.crew.max):shape.crew.max)+(shape.seats||0)+passengerBays.reduce((sum,item)=>sum+item.seats,0) };
+        driveMass,mining:shape.mining||1,agility:Math.round(thrust/driveMass*1000)/1000,efficiency:shape.efficiency,people:(shape.sizeClass?Math.max(6,shape.crew.max):shape.crew.max)+(shape.seats||0)+passengerBays.reduce((sum,item)=>sum+item.seats,0) };
     }
     const stats=calculateShipStats;
     // Kinetic slugs and missiles are carried between fights and restocked at homebase or a port. A type the ship has
@@ -650,7 +666,7 @@
       state.fuel=Math.min(state.fuel,current.fuel);
       return {message:result.name+'.'+(state.fuel<priorFuel?' Fuel adjusted to the new tank capacity.':'')};
     }
-    return {powerPresets,routingOf,setRouting,powerScale,categories,cells,specs,blueprints,covered,equipmentBays,layout,stats,largeWeaponSlots,mountedWeapons,miningTool,miningHardpoint,magazines,ammoOf,rearmNeed,calculateShipStats,shieldCovers,hasTag,sync,quote,apply,
+    return {condition,serviceCost,serviceParts,powerPresets,routingOf,setRouting,powerScale,categories,cells,specs,blueprints,covered,equipmentBays,layout,stats,largeWeaponSlots,mountedWeapons,miningTool,miningHardpoint,magazines,ammoOf,rearmNeed,calculateShipStats,shieldCovers,hasTag,sync,quote,apply,
       shipParts,frames,armorFacings,armorOf,paintPatterns,emblems,defaultPaint,presetAssembly,assemblyOf,assemblyParts,hullSpec,paintOf,paintUnlocked,assemblyError,refitQuote,paintQuote};
   }
   if (typeof module==='object') module.exports=attach;

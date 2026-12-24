@@ -11,3 +11,25 @@ canvas.cutaway-model, .bay-model canvas.cutaway-model{display:block;width:min(99
 .cutaway-storage{display:grid;gap:.7rem}
 .cutaway-storage span{display:flex;justify-content:space-between;color:var(--muted)}
 .cutaway-storage b{color:var(--amber)}
+
+.watch-panel{overflow:auto}
+.watch-panel .cutaway-rooms{grid-template-columns:repeat(auto-fit,minmax(min(158px,100%),1fr));gap:4px}
+.watch-panel .cutaway-rooms button{font-size:.84rem;gap:.45rem;min-height:44px;line-height:1.2}
+.watch-panel .cutaway-rooms button span{margin-left:auto;color:var(--amber);font-size:.72rem}
+.watch-panel .cutaway-rooms button[aria-pressed=true]{box-shadow:inset 3px 0 var(--amber)}
+.watch-room{padding:12px;border:1px solid var(--edge);background:#0003;border-radius:6px;margin-bottom:12px}
+.watch-room h3{margin:0 0 6px}
+.watch-post{font-size:.88rem;color:var(--muted);padding:4px 0}
+.watch-post b{color:var(--amber)}
+.watch-status p,.watch-room p{font-size:.86rem;margin:.5rem 0}
+.watch-call,.watch-select{display:flex;align-items:center;gap:8px;justify-content:space-between;margin:6px 0;color:var(--amber);font-size:.85rem}
+.watch-select select{flex:1;min-width:0}
+.watch-panel button[data-watch]{font-size:.82rem;padding:.4rem .55rem}
+.watch-post button{margin-left:8px}
+.watch-status [role=status]{color:#ffb285;font-size:.86rem}
+.watch-panel .cutaway-storage{font-size:.84rem;gap:.4rem;margin-bottom:.6rem}
+.watch-part{border-top:1px solid #8da3b62b;margin-top:8px;padding-top:8px;font-size:.84rem}
+.watch-part strong{text-transform:capitalize}
+.watch-part small{color:var(--amber)}
+.watch-panel .watch-part .actions:empty{display:none}
+.watch-panel .watch-call button{flex-shrink:0}

@@ -1,0 +1,31 @@
+# Deck watch
+
+Open **Ship → Decks**. Choose a deck on a larger hull, then select a room on the cutaway or in the room list. The readout shows who is there and what they are doing. **Assign** moves someone to the selected room. **Auto post** returns them to their usual role on this hull.
+
+The pilot keeps the helm. Unberthed crew stay ashore and mercenaries fly their own ships. Seriously injured crew go off duty and use the medical bay or quarters where available. Healthy crew occasionally send short messages after a jump. Their duty text changes with flight, docking, damage, injuries and cargo.
+
+## The Empty Bay
+
+Recovering physical salvage from a wreck, cache, salvage beacon or the Silent Convoy can start a two-jump countdown. Each eligible recovery has an 18% chance. Once a circuit is live that ship loses 12% of its capacitor recharge. An engineer or the power monitor reports the fault. The hold can be empty because it is the socket drawing power.
+
+1. Open the alert in **Missions** or select the flagged room in **Ship → Decks**.
+2. Trace the circuit. The readout switches to the ship’s power controls. Small craft can have both controls at the same console.
+3. Cutting the circuit or recording the voice restores power. Keeping the recording opens [[Discovery Chains|The Vacant Berth]].
+
+For an isolated test, turn on debug mode and choose **Ship → Decks → Debug · The Empty Bay**. The same drill is in **Pilot and settings → Discovery lab**. Choose **Follow recording** to try the second part. The drill uses a copy of the pilot and discards its changes.
+
+## Repairs
+
+Wear stays on the hull when changing ships. An engineer at their normal station or in an engineering room reduces new wear by 25%. This benefit does not stack. Reassigning an engineer elsewhere removes the wear benefit while leaving ordinary crew skills intact.
+
+| Component | Wear source | Affected output | Full field service |
+| --- | --- | --- | --- |
+| Thrusters | 1 point per jump plus hull damage | Thrust | 1 hull plate |
+| Reactor | Half a point per jump, 1 per fight or 3 per mining run plus hull damage | Capacitor recharge | 1 hull plate and 1 optical glass |
+| Shield generator | 2 points per fight or mining run plus hull damage when fitted | Shield capacity | 1 hull plate and 1 optical glass |
+
+Above 50% wear, performance falls gradually to 80% at full wear. Select **Patch for 3 jumps** to restore output temporarily. Wear continues during the patch. Jump range and tank capacity stay intact.
+
+A major impact can cause an immediate fault. Output drops to 65%. A bypass restores 90% until the next jump. A full field repair costs 3 hull plates and 1 optical glass. Dockside **Repair hull & systems** clears faults and wear. Each component costs 1 Mr per four points of wear, rounded up, in addition to hull repairs and 30 Mr per fault.
+
+See also [[Combat and Crew]], [[Fleet Operations]] and [[Ships and Economy]].

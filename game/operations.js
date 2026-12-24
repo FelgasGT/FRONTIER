@@ -24,7 +24,11 @@
       }
       const [plates,glass]=F.logistics.components(s.cargo);
       if(!(plates>=3&&glass>=1))return fail('Carry 3 hull plates and 1 optical glass for field repairs.');
-      F.logistics.addCargo(s,[-3,-1,0]);delete s.systemFault;
+      F.logistics.addCargo(s,[-3,-1,0]);
+      const part=s.systemFault.part;
+      if(s.shipWatch?.wear)delete s.shipWatch.wear[part];
+      if(s.shipWatch?.patch)delete s.shipWatch.patch[part];
+      delete s.systemFault;
       return finish('Subsystem restored.');
     }
     if(cmd.type==='front-start'&&cmd.side==='convoy'){
