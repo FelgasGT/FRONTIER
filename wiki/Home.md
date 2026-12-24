@@ -8,6 +8,8 @@ FRONTIER is a persistent industrial sci-fi exploration game set in the Morrow Ga
 
 - [[Fleet Operations]] covers the Bubble, war zones, relief flights and subsystem repairs.
 
+- [[Signal Receiver]] covers tuning, triangulation, array upgrades and testing all ten contacts.
+
 - [[Discovery Chains]] covers encounters, the debug lab and upcoming work.
 
 - [[Flight and Exploration]] explains navigation, surveys, and the Expedition Catalogue.

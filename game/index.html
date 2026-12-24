@@ -27,11 +27,11 @@
 <script src="shipview.js?v=21" defer></script>
 <script src="homebase-v2.js?v=6" defer></script>
 <script src="clanbase.js?v=13" defer></script>
-<script src="base.js?v=51" defer></script>
+<script src="base.js?v=52" defer></script>
 <script src="online.js?v=10" defer></script>
 <script src="dossiers.js?v=1" defer></script>
 <script src="mixer.js?v=3" defer></script>
-<script src="audio.js?v=32" defer></script>
+<script src="audio.js?v=33" defer></script>
 <script src="comets.js?v=1" defer></script>
 <script src="catalogue.js?v=22" defer></script>
 <script src="extraction.js?v=1" defer></script>
@@ -48,11 +48,11 @@
 <script src="practice.js?v=4" defer></script>
 <script src="port-comms.js?v=4" defer></script>
 <script src="discoveries.js?v=5" defer></script>
-<script src="discovery-ui.js?v=3" defer></script>
+<script src="discovery-ui.js?v=4" defer></script>
 <script src="operations.js?v=3" defer></script>
 <script src="fleet-ops.js?v=3" defer></script>
 <link rel="stylesheet" href="inventory.css?v=2">
-<script src="inventory.js?v=2" defer></script>
+<script src="inventory.js?v=3" defer></script>
 <link rel="stylesheet" href="power-routing.css?v=1">
 <script src="power-routing.js?v=1" defer></script>
 <link rel="stylesheet" href="industry.css?v=1">
@@ -60,7 +60,10 @@
 <link rel="stylesheet" href="flight-deck.css?v=1">
 <link rel="stylesheet" href="route-panel.css?v=1">
 <link rel="stylesheet" href="flight-keys.css?v=1">
-<script src="app.js?v=396" defer></script>
+<link rel="stylesheet" href="receiver.css?v=1">
+<script src="receiver.js?v=1" defer></script>
+<script src="receiver-ui.js?v=1" defer></script>
+<script src="app.js?v=397" defer></script>
 </head>
 <body>
 <button type="button" id="front-resume" data-resume hidden>Resume sortie / withdraw</button>
@@ -135,6 +138,7 @@
       <aside class="panel inspect" id="inspect" aria-label="Selected system"></aside>
       <div class="system-debug-controls"><button type="button" id="orbital-debug-mode" data-action="debug-mode" aria-pressed="false">Debug mode OFF</button><div id="orbital-debug-target"></div>
       <button hidden type="button" id="battle-lab">Fleet simulator</button>
+      <button hidden type="button" id="signal-lab">Signal lab</button>
       <button hidden type="button" id="discovery-lab">Discovery lab</button>
       <form id="debug-name-jump" class="debug-coordinate-jump" hidden>
         <label>System name <input name="systemName" type="text" required maxlength="100" style="width: 14rem"></label>

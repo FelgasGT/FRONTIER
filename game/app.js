@@ -932,9 +932,10 @@ async function change(command,retryConflict=true,stopJob=null) {
   else FlightAudio.play(command.type==='scan'?'survey-honk':commandSounds[command.type]);
   const collection=state.scoop;
   const beforeArrival={location:state.location,interstice:state.interstice,sighting:state.mirrorSighting};
-  const oldDiscoveries=state.discoveries;
+  const oldDiscoveries=state.discoveries,oldStories=state.radio?.stories;
   acceptServer(result);
   DiscoveryUI.arrive(oldDiscoveries);
+  ReceiverUI.arrive(oldStories);
   if(command.type==='scoop-start'){
     scoopCamera=true;
     scoopExit=null;
@@ -1884,6 +1885,7 @@ function renderMap(){
   for(let a=mod(y({y:0}),grid);a<height;a+=grid){ctx.moveTo(0,a);ctx.lineTo(width,a);}
   ctx.stroke();
   ctx.drawImage(fogLayer,(cached.center.x-center.x)*scale-cached.padX,(cached.center.y-center.y)*scale-cached.padY);
+  if(!flight)ReceiverUI.overlay(ctx,state,x,y,scale);
   const nodes = $('nodes');
   nodes.hidden = Boolean(flight);
   if(flight){
@@ -2279,10 +2281,12 @@ function claudeButtonsMarkup(menus){
   for(const [key,{label}] of Object.entries(claudeProxies)){
     controls.push('<button type="button" class="claude-key" aria-disabled="true" data-claude-proxy="'+key+'"><i aria-hidden="true"></i>'+label+'</button>');
   }
+  controls.push('<button type="button" class="claude-key ready receiver-trigger" data-receiver="scope"><i aria-hidden="true"></i>Signals</button>');
   controls.push('<button type="button" class="claude-key ready inventory-trigger" data-inventory><i aria-hidden="true"></i>Inventory</button>');
   return '<div class="claude-buttons" role="group" aria-label="Flight controls">'+controls.join('')+'</div>';
 }
 function flightKeyHint(key,control){
+  if(key.hasAttribute('data-receiver'))return 'Listen for transmissions and triangulate hidden locations.';
   if(key.hasAttribute('data-inventory'))return 'Inspect your cargo and free space.';
   if(key.dataset.orbitalMenuToggle==='ports')return 'Browse stations and settlements.';
   if(key.dataset.orbitalMenuToggle==='orbit')return 'Browse orbital bodies and local contacts.';
@@ -2965,6 +2969,7 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
   const canvas='<div class="system-art"><canvas id="system-art" role="img" aria-label="Orbital view"></canvas>'+
     // The camera keeps its slot before a survey (disabled) so the notification bar beside it does not shift.
     '<button type="button" class="orbital-photo-open" data-photo-open'+(surveyed?' title="Orbital photo"':' disabled title="Survey the system to take an orbital photo"')+' aria-label="Orbital photo"></button>'+
+    (!flight&&!orbitalFocus?ReceiverUI.observer(state,star.id):'')+
     (orbitalMenus?orbitalMenusMarkup(star,sites,signals,hasFaint):'')+'</div>';
   if(!surveyed){
     if(collection)return collectionView(systemReadout());
@@ -7499,7 +7504,7 @@ function renderChart() {
   debugToggle.setAttribute('aria-pressed',String(debug));
   orbitalDebugControls.querySelector('#orbital-debug-target').innerHTML=(quote?debugTeleportButton(star):'')+
     (canPreviewMirrorFlare(star)?button('Mirror-Flare','debug-mirror-flare',''):'');
-  $('discovery-lab').hidden=$('battle-lab').hidden=!debug;
+  $('signal-lab').hidden=$('discovery-lab').hidden=$('battle-lab').hidden=!debug;
   orbitalDebugControls.querySelector('#debug-name-jump').hidden=!debug;
   $('routes').innerHTML = [-1, 1].map(direction => {
     const route = F.route(state, direction);
@@ -8516,7 +8521,7 @@ function renderMissions() {
   const claimed=state.missionClaims||[];
   const complete=F.campaignComplete(state);
   const coreSurveyed=surveyedAt(anchorageCoreId);
-  const discoveryGoals=DiscoveryUI.cards();
+  const discoveryGoals=DiscoveryUI.cards()+ReceiverUI.cards();
   const eater=state.lightEaterMission;
   const eaterGoal=eater?'<article class="panel mission-card"><h3>The Light-Eater</h3><p>An inverted void star intercepted your jump toward '+
     portEscape(passengerStop(state,eater.destination))+'.</p><p>'+
@@ -8755,7 +8760,7 @@ $('deck-collapse').addEventListener('click',()=>{
   try{localStorage.setItem(railKey,compact?'1':'0');}catch{}
 });
 pilotTools.addEventListener('click',event=>{
-  if(event.target.closest('[data-view],#mix-open,#pilot-account,#battle-lab,#discovery-lab,[data-action="debug-teleport"],[data-action="debug-mirror-flare"]'))pilotTools.hidePopover();
+  if(event.target.closest('[data-view],#mix-open,#pilot-account,#battle-lab,#discovery-lab,#signal-lab,[data-action="debug-teleport"],[data-action="debug-mirror-flare"]'))pilotTools.hidePopover();
 });
 
 function placeDebugControls(){
@@ -9010,6 +9015,10 @@ document.addEventListener('click', async event => {
   if (target.hasAttribute('data-claude-notify')) {
     setClaudeNotify(!claudeNotifyOpen);
     document.querySelector('[data-claude-notify]')?.focus({ preventScroll: true });
+    return;
+  }
+  if(target.dataset.receiver||target.id==='signal-lab'){
+    ReceiverUI.open(target.dataset.receiver||'lab');
     return;
   }
   if (target.dataset.claudeProxy) {

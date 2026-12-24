@@ -1,0 +1,114 @@
+'use strict';
+const assert=require('node:assert/strict');
+const F=require('../game/engine.js'),ports=require('../game/ports.js')(F);
+const R=require('../game/receiver.js')(F,ports);
+function cmd(s,op,extra={},time=1000){
+  const t=s.radio?.track;
+  return R.act(s,{type:'receiver',op,id:t?.id,freq:t?.freq,...extra},time);
+}
+function ok(res){assert.ok(res.state,res.error);return res.state;}
+function record(s){
+  const a=ok(cmd(s,'begin'));
+  const early=cmd(a,'record',{},999+R.timeFor(a));
+  assert.match(early.error,/complete reading/);
+  const b=ok(cmd(a,'record',{},1000+R.timeFor(a)));
+  assert.ok(cmd(b,'begin').error);
+  assert.ok(cmd(b,'record').error);
+  return JSON.parse(JSON.stringify(b));
+}
+function trace(kind,tier){
+  let s=R.lab(kind,tier);
+  assert.match(cmd(s,'begin',{freq:-1}).error,/Tune/);
+  assert.ok(cmd(s,'resolve').error);
+  for(let i=0;i<3;i++){
+    s=record(s);
+    if(s.radio.track.locked)break;
+    const dest=R.suggestions(s,s.radio.track)[0];
+    assert.ok(dest&&dest.ly<=F.range(s));
+    s=R.travel(s,dest.id);
+  }
+  const t=s.radio.track;
+  assert.equal(t.readings.length,tier>=3?2:3);
+  assert.ok(F.distance(t,t.locked)<.00001);
+  if(R.approach(s,t).error)s=R.travel(s,R.suggestions(s,t)[0].id);
+  assert.equal(R.approach(s,t).error,'');
+  return s;
+}
+const contacts=new Set();
+for(const kind of Object.keys(R.kinds)){
+  for(const tier of [0,1,2,3,4]){
+    const s=trace(kind,tier),t=s.radio.track;
+    contacts.add(t.freq);
+    const trip=R.approach(s,t);
+    assert.ok(cmd({...s,fuel:0},'resolve').error);
+    assert.ok(cmd({...s,portDock:'Haven'},'resolve').error);
+    const passed=ok(cmd(s,'resolve',{pass:true}));
+    assert.equal(passed.credits,s.credits);
+    assert.equal(passed.radio.stories,undefined);
+    assert.equal(passed.fuel,s.fuel-trip.fuel);
+    const next=ok(cmd(s,'resolve'));
+    assert.equal(next.fuel,s.fuel-trip.fuel);
+    assert.equal(next.credits,s.credits+R.jobs[kind][1]);
+    assert.ok(cmd(next,'resolve',{id:t.id}).error);
+    assert.ok(!R.contacts(next).some(v=>v.id===t.id));
+    if(R.jobs[kind][3])assert.equal(next.cargo.goods[R.jobs[kind][3]],R.jobs[kind][4]);
+  }
+}
+assert.equal(contacts.size,10);
+function follow(kind,jumps){
+  let s=ok(cmd(trace(kind,0),'resolve'));
+  for(let i=0;i<jumps;i++){
+    const before=F.modules.stats(s).cargoMass;
+    s=R.travel(s,s.location==='0:0:2'?'0:0:1':'0:0:2');
+    if(kind==='organism')assert.equal(F.modules.stats(s).cargoMass,before+1);
+  }
+  return s;
+}
+let s=follow('organism',3);
+assert.equal(s.cargo.evidence.organism,4);
+const decide=(s,kind,action)=>cmd(s,'decide',{kind,action});
+assert.ok(decide(s,'organism','culture').error);
+assert.equal(ok(decide(s,'organism','vent')).cargo.evidence.organism,undefined);
+s=R.travel(s,s.home.system,true);
+assert.equal(s.cargo.evidence.organism,undefined);
+assert.equal(s.radio.stories.organism.mass,4);
+for(const action of ['burn','culture','contain']){
+  const closed=ok(decide(s,'organism',action));
+  assert.equal(R.timeFor(closed),action==='culture'?4600:5600);
+  assert.ok(decide(closed,'organism','culture').error);
+}
+s=follow('returning',5);
+assert.ok(s.radio.stories.returning.notes[0].includes('0 ly'));
+s=R.travel(s,s.home.system,true);
+assert.equal(s.radio.stories.returning.stage,'echo');
+assert.ok(ok(decide(s,'returning','answer')).radio.stories.returning.done);
+s=follow('cartographer',3);
+assert.equal(s.radio.stories.cartographer.map.at(-1).id,s.home.system);
+s=R.travel(s,s.home.system);
+assert.equal(s.radio.stories.cartographer.stage,'watching');
+assert.ok(ok(decide(s,'cartographer','watch')).radio.stories.cartographer.done);
+// Natural contacts, two-stage server clock, real travel, upgrades, no client-provided source.
+s=F.create();F.logistics.init(s);F.modules.sync(s);
+const a=R.contacts(s)[0];
+assert.ok(cmd(s,'begin',{id:'forged',freq:10}).error);
+assert.ok(cmd(s,'upgrade',{tier:1}).error);
+const started=ok(cmd(s,'begin',{id:a.id,freq:a.freq,kind:'organism',locked:true}));
+assert.equal(started.radio.track.kind,a.kind);
+assert.ok(!started.radio.track.locked);
+assert.equal(s.radio,undefined);
+s=ok(cmd(started,'record',{},6600));
+const dest=R.suggestions(s,s.radio.track)[0],jump={type:'jump',target:dest.id};
+s.surveyed=[...F.surveys(s),dest.id];
+const next=ok(F.act(s,jump,Date.now(),false));
+R.observe(s,next,jump);
+assert.equal(next.radio.track.readings.length,1);
+assert.equal(record(next).radio.track.readings.length,2);
+assert.equal(ok(cmd(s,'drop')).radio.track,undefined);
+s.portDock='station';s.credits=5000;
+for(let tier=1;tier<5;tier++){
+  const before=s.credits;
+  s=ok(cmd(s,'upgrade',{tier}));
+  assert.equal(s.credits,before-R.array(s).cost);
+  assert.ok(cmd(s,'upgrade',{tier}).error);
+}
+console.log('Signal receiver passed · 10 contacts × 5 arrays, live travel, rewards, quarantine, observer and echo.');

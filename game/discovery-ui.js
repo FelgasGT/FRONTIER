@@ -19,7 +19,7 @@ const DiscoveryUI=(()=>{
   }
   function manifest(){
     const c=state.cargo;
-    return Object.entries(c?.evidence||{}).map(([id,n])=>'<p>'+D.names[id]+' · Sealed freight · '+n+' t</p>').join('')+
+    return Object.entries(c?.evidence||{}).map(([id,n])=>'<p>'+(id==='organism'?'Living sample':D.names[id])+' · Sealed freight · '+n+' t</p>').join('')+
       (c?.rescued?'<p>Rescue cabin · Six survivors'+(D.entry(state,'passenger')?.step>=2?' · 7 vital signs':'')+'</p>':'')+
       (D.entry(state,'passenger')?.done&&D.entry(state,'passenger').choice==='keep'?'<p>Passenger 07 · No seat assigned</p>':'');
   }

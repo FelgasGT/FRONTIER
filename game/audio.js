@@ -581,5 +581,34 @@ const FlightAudio = (() => {
     return true;
   }
 
-  return { unlock, toggle, play, listenSkim, stopSkim, listenPulsar, stopPulsar, listenBlackHole, stopBlackHole, toggleCabin, get cabinEnabled() { return cabinEnabled; }, get enabled() { return enabled; }, supported: Boolean(Audio) };
+  // Six recorded five-second channels share one lazily decoded World bus asset.
+  let radioBuffer,radioLoad,radioSource,radioGain,radioClip=-1;
+  function receiver(clip=-1,level=0){
+    if(!enabled||document.hidden||!context)clip=-1;
+    if(radioClip!==clip&&radioSource){
+      radioGain.gain.setTargetAtTime(0,context.currentTime,.025);
+      radioSource.stop(context.currentTime+.14);
+      radioSource=null;
+    }
+    radioClip=clip;
+    if(clip<0)return;
+    if(!radioBuffer){
+      radioLoad??=fetch('receiver-bank.wav').then(r=>r.arrayBuffer()).then(b=>context.decodeAudioData(b))
+        .then(b=>{radioBuffer=b;}).catch(()=>{radioLoad=null;radioClip=-1;});
+      return;
+    }
+    if(!radioSource){
+      const a=radioSource=context.createBufferSource();
+      radioGain=context.createGain();
+      radioGain.gain.value=0;
+      a.buffer=radioBuffer;
+      a.loop=true;
+      a.loopStart=clip*5+.05;
+      a.loopEnd=a.loopStart+4.9;
+      a.connect(radioGain).connect(buses.world);
+      a.start(0,a.loopStart);
+    }
+    radioGain.gain.setTargetAtTime(Math.min(1,level)*[.9,.26,.75,.9,.95,.8][clip],context.currentTime,.055);
+  }
+  return { receiver, unlock, toggle, play, listenSkim, stopSkim, listenPulsar, stopPulsar, listenBlackHole, stopBlackHole, toggleCabin, get cabinEnabled() { return cabinEnabled; }, get enabled() { return enabled; }, supported: Boolean(Audio) };
 })();

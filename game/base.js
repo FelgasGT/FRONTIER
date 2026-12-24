@@ -4410,8 +4410,9 @@ function renderHomebase() {
       '<p class="subtle">Founding drops all 12 Level-1 prefabs on a 12×9 plot with ~40 colonists (under pressure domes on non-Earthlike worlds). Upgrade habitats, push population to your habitability cap, and terraform to unlock larger rings and higher building tiers.</p>');
     return;
   }
-  const nav = baseNav();
-  const key = baseView + '/' + home.planet;
+  const signalNotice = ReceiverUI.homeNotice(state);
+  const nav = baseNav() + signalNotice;
+  const key = baseView + '/' + home.planet + signalNotice;
   if (yard.structureKey !== key) { yard.userCamera = false; yard.camera = null; personalTfPreview = null; }
   if (baseView === 'factory' && yard.canvas?.isConnected && yard.structureKey === key) {
     renderYardPanels();

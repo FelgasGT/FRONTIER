@@ -21,7 +21,7 @@ const ShipInventory=(()=>{
   function details(key){
     const id=key.slice(1),good=key[0]==='g'?FrontierPorts.goods[id]:null;
     const evidence=key[0]==='e';
-    const name=good?.name||(evidence?Discoveries.names[id]:L.items[id])||'Unknown cargo';
+    const name=good?.name||(evidence?(id==='organism'?'Living sample':Discoveries.names[id]):L.items[id])||'Unknown cargo';
     const n=good?Number(id):-1;
     const kind=evidence?'Sealed evidence':!good?'Equipment':n<3?'Fabricated component':n<15||n>=30?'Mineral':good.rare?'High value':'Commodity';
     const tint=evidence?'#e1a4ff':['#e6aa73','#80e7ff','#d79bff'][n]||['#7bc9e6','#9ce6b8','#f4be73','#ee9384','#d2acf8'][(n+5)%5];
