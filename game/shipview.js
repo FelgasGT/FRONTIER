@@ -155,16 +155,17 @@ function chooseShipCategory(value){
 }
 
 function shipDeckMode() {
-  return shipBay.deck==='exterior'?'exterior':'interior';
+  return ['exterior','decks'].includes(shipBay.deck)?shipBay.deck:'interior';
 }
 
 function shipDeckSwitch() {
   return '<div class="ship-deck-switch" role="group" aria-label="Ship view">'+
-    [['interior','Interior'],['exterior','Exterior']].map(([mode,label])=>
+    [['interior','Fitting'],['decks','Decks'],['exterior','Exterior']].map(([mode,label])=>
       button(label,'ship-deck',mode,'','aria-pressed="'+(shipDeckMode()===mode)+'"')).join('')+'</div>';
 }
 
 function shipDeck(grid,rows,weapons,fit,equipment) {
+  if(shipDeckMode()==='decks')return '<canvas class="cutaway-model" role="img"></canvas>';
   const assembly=F.modules.assemblyOf(state);
   const scanner=fit.grid.find(item=>item.kind==='survey');
   const engine=deckEngines.indexOf(assembly.engine);
@@ -197,7 +198,7 @@ function shipDeck(grid,rows,weapons,fit,equipment) {
     (interior?armorSlots:'')+
     (interior
       ? '<div class="ship-deck-equipment">'+equipment+'</div>'+
-        '<div class="ship-deck-grid" aria-label="Cargo and passenger grid" style="--deck-rows:'+rows+'"><span class="ship-deck-cargo-label">'+(rows?'Cargo space':'No cargo bay')+'</span>'+grid+'</div>'+
+        '<div class="ship-deck-grid" aria-label="Cargo and passenger grid" style="--deck-rows:'+rows+'"><span class="ship-deck-cargo-label">'+(rows?'Expansion bays':'No expansion bays')+'</span>'+grid+'</div>'+
         '<div class="ship-deck-mounts" aria-label="Weapon hardpoints">'+weapons+'</div>'+
         '<div class="ship-engine-sockets" aria-label="Engine block">'+engineSocket+'</div>'
       : '')+'</div>';
@@ -278,6 +279,15 @@ function wireShipDeck() {
     }
     renderShip();
   };
+  const canvas=grid.querySelector('.cutaway-model');
+  if(canvas){
+    const hull=logistics.hulls[state.hull??0];
+    const dir=grid.querySelector('.cutaway-directory');
+    DeckPlans.mount(canvas,dir,hull,shipOverheadArt(state),{
+      level:shipBay.deckHull===hull.id?shipBay.floor:0,
+      onLevel:level=>{shipBay.deckHull=hull.id;shipBay.floor=level;}
+    });
+  }
   let source=null;
   const cell=event=>event.target.closest('.fit-cell');
   const target=event=>source===null||!cell(event)?null:source+'/'+fittingTileCell(cell(event),event.clientX);
@@ -377,7 +387,7 @@ function shipRooms(hull) {
     (hull.hangar?'<div><dt>Hangar</dt><dd>'+hull.hangar+' tiny craft</dd></div>':'')+'</dl>';
 }
 function shipBayAction(action,value) {
-  if(action==='ship-deck'&&['interior','exterior'].includes(value)){
+  if(action==='ship-deck'&&['interior','decks','exterior'].includes(value)){
     shipBay.deck=value;
     renderShip();
     document.querySelector('.ship-deck-switch [aria-pressed=true]')?.focus({preventScroll:true});

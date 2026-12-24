@@ -3290,7 +3290,7 @@ function shipyardOrderRows() {
     const mounts = [hull.hardpoints && hull.hardpoints + (hull.hardpoints === 1 ? ' turret' : ' turrets'),
       hull.largeHardpoints && hull.largeHardpoints + ' forward' + (hull.miningHardpoints ? ' (mining)' : '')].filter(Boolean).join(' · ');
     return '<div class="base-row hull-row"><img class="hull-thumb" src="' + hullSprite(hull.id) + '" alt="" loading="lazy"><div><strong>' + hull.name + '</strong><small class="hull-class">' + hull.className + ' · ' + hull.maker + '</small><p>' +
-      hull.role + ' · Shipyard L' + hull.shipyardLevelReq + ' · ' + hull.hull + ' hull · ' + hull.cells + ' cells · ' + (30+10*(hull.slots-1)) + ' inventory slots' +
+      hull.role + ' · Shipyard L' + hull.shipyardLevelReq + ' · ' + hull.hull + ' hull · ' + hull.cells + ' cells · ' + hull.inventorySlots + ' inventory slots' +
       '</p><p>' + (mounts || 'No mounts') + ' · Crew ' + hull.crew.required + ' needed, ' + hull.crew.max + ' seats' + (hull.stealth ? ' · Stealth hull' : '') +
       '</p><p>' + costText + ' · ' + durationText(logistics.jobDuration(state, 'shipyard', hull.time)) + '</p>' +
       reasonText(reason) + '</div>' +
@@ -4790,7 +4790,7 @@ function clanDrydockView() {
         '<p class="subtle">' + escClan(spec.summary) + '</p>' +
         '<dl class="drydock-specs">' +
         '<div><dt>Hull / Shield</dt><dd>' + logistics.hulls[tier].hull + ' / ' + (spec.shield || 0) + '</dd></div>' +
-        '<div><dt>Cells / Slots</dt><dd>' + spec.cells + ' / ' + (30+10*(spec.slots-1)) + '</dd></div>' +
+        '<div><dt>Cells / Slots</dt><dd>' + spec.cells + ' / ' + spec.inventorySlots + '</dd></div>' +
         '<div><dt>Mounts</dt><dd>' + spec.hardpoints + ' turrets' + (spec.largeHardpoints ? ' · ' + spec.largeHardpoints + ' forward' : '') + (isCarrier ? ' · ' + spec.hangar + ' hangar bays' : '') + '</dd></div>' +
         '<div><dt>Crew</dt><dd>' + spec.crew.required + ' needed · ' + spec.crew.max + ' seats</dd></div>' +
         '<div><dt>Build time</dt><dd>' + (debug ? 'Instant' : buildTime) + '</dd></div>' +

@@ -7899,15 +7899,19 @@ function renderShip() {
     '<div class="ship-stage"><div class="bay-tools-row">'+shipDeckSwitch()+hullPicker+'</div>'+
     '<div class="bay-model">'+viewMarkup+'</div>'+
     '<div class="bay-summary">'+[['Jump range',stats.range+' ly'],['Mass',stats.mass+' t'],['Shield',stats.shield||'None'],['Seats',F.peopleAboard(state)+' / '+stats.people]].map(([key,v])=>'<span>'+key+'<b>'+v+'</b></span>').join('')+'</div></div>'+
-    '<div class="bay-inspector"><div class="bay-tabs" role="group" aria-label="Ship information">'+tabs+'</div><div class="bay-content">'+
+    '<div class="bay-inspector">'+(deckMode==='decks'?
+      '<div class="bay-content"><div class="cutaway-directory"></div><h3>Storage</h3><div class="cutaway-storage">'+
+      '<span>Built-in slots <b>'+M.hullSpec(state).inventorySlots+'</b></span><span>Slots with current fit <b>'+stats.slots+'</b></span>'+
+      '<span>Expansion cells <b>'+stats.cells+'</b></span></div></div>':
+    '<div class="bay-tabs" role="group" aria-label="Ship information">'+tabs+'</div><div class="bay-content">'+
     (padActions?'<div class="actions">'+padActions+'</div>':'')+
     (state.scoop?'<canvas id="ship-art" role="img" aria-label="Fuel collection"></canvas>'+scoopPanel():'')+
-    (panel==='systems'?systems:panel==='cargo'?manifest:fitting)+'</div></div></div>';
+    (panel==='systems'?systems:panel==='cargo'?manifest:fitting)+'</div>')+'</div></div>';
   if(practiceFit)$('ship').insertAdjacentHTML('afterbegin','<div class="practice-fit-banner" role="status"><span><strong>Practice ship</strong> for the simulator. Fit anything for free: your real ship is not touched.</span>'+
     '<button type="button" class="primary" data-action="practice-fit-done">Back to the simulator</button></div>');
   if(!practiceFit)$('ship').insertAdjacentHTML('afterbegin',FleetOps.service());
   wireShipDeck();
-  if(state.scoop)shipArt();
+  if(state.scoop&&deckMode!=='decks')shipArt();
 }
 const atlasCamera={x:0,y:0,zoom:1};
 let atlasSelectedSystem=null;

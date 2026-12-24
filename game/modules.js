@@ -199,6 +199,7 @@
       const mass = own.mass + (base.frameMass || 0);
       return { ...base, frame,
         cells:Math.min(base.cells, own.cells + (base.fixedCargoCells || 0)), hull:Math.max(10, base.hull + delta('hull')), slots:Math.max(1, base.slots + delta('slots')),
+        inventorySlots:Math.max(1,base.inventorySlots+10*delta('slots')),
         shield:Math.max(0, (base.shield || 0) + delta('shield')), efficiency:Math.round((base.efficiency + delta('efficiency')) * 100) / 100,
         range:(base.range || 0) + delta('range') + Math.round((preset.mass - own.mass) / 10),
         mass, thrust:own.thrust + (base.frameThrust || 0), agility:Math.round((own.thrust + (base.frameThrust || 0)) / mass * 100) / 100 };
@@ -425,7 +426,7 @@
         .reduce((sum,quantity)=>sum+(Number.isFinite(quantity)?Math.max(0,quantity):0),0);
       const mass=shape.mass+bayMass+cargoMass+hardware.reduce((sum,item)=>sum+(item.mass??0),0);
       const hullSlots=shape.slots;
-      const inventorySlots=30+10*(hullSlots-1)+cargo.reduce((sum,item)=>sum+item.itemSlots,0);
+      const inventorySlots=shape.inventorySlots+cargo.reduce((sum,item)=>sum+item.itemSlots,0);
       const shield=grid.find(item=>item.kind==='shield');
       const arrays=grid.filter(item=>item.kind==='survey');
       const array=arrays.reduce((best,item)=>!best||(spec(item).surveyLevel??item.tier+1)>(spec(best).surveyLevel??best.tier+1)?item:best,null);

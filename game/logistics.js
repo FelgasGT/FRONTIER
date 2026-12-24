@@ -50,8 +50,7 @@
       // cluster is part of the hull: the basic ion drive, no engine swaps.
       { name:'Fleet Carrier',role:'Supercarrier',cells:16,fixedCargoCells:4,frameMass:60,hull:320,slots:4,efficiency:.5,time:5400000,cost:[900,560,140],parts:12,shield:30,range:-6,drydock:true,hangar:4,fixedEngine:'ion',
         crew:[10,16],stations:['gunner*4 engineer*3 flight_chief tactician','gunner*2 medic explorer quartermaster*2'],rooms:'Command Bridge, Flight Control, Hangar Bay 1, Hangar Bay 2, Hangar Bay 3, Hangar Bay 4, Main Reactor, Engineering, Crew Deck, Medbay, Mess Hall, Armory, Tactical Ops, Brig, Cargo Bay' },
-      // The fleet pack. Only the first 16 cargo cells take modules; `hold` cells are built-in inventory (already in
-      // `slots`). `mass` and `thrust` are the finished ship's on its stock ion drive, before cargo and weapons.
+      // The fleet pack. Only the first 16 cargo cells take modules. Built-in holds are part of the stock rating. `mass` and `thrust` are the finished ship's on its stock ion drive, before cargo and weapons.
       { id:'wasp',name:'Wasp',role:'Carrier interceptor',faction:'ironworks',sizeClass:0,cells:0,hull:18,slots:1,efficiency:0.6,time:360000,cost:[86,46,8],parts:1,shield:2,range:-3,mass:14,thrust:12,yard:1,hardpoints:0,largeHardpoints:2,stockGun:3,fixedEngine:'ion',tag:'combat',crew:[1,1],stations:['',''],rooms:'Cockpit' }, // 6
       { id:'citadel',name:'Citadel',role:'Dreadnought',faction:'ironworks',sizeClass:4,cells:12,hull:240,slots:3,efficiency:0.55,time:3600000,cost:[640,390,110],parts:9,shield:22,range:-5,mass:120,thrust:19,yard:4,hardpoints:4,largeHardpoints:2,fixedEngine:'ion',drydock:true,tag:'combat',crew:[6,11],stations:['gunner*3 engineer*2','gunner tactician medic quartermaster*2'],rooms:'CIC Bridge, Main Reactor, Engineering, Crew Quarters, Mess Hall, Medbay, Armory, Sensor Ops, Brig, Cargo Bay' }, // 7
       { id:'lark',name:'Lark',role:'Recon shuttle',faction:'halcyon',sizeClass:0,cells:0,hull:16,slots:1,efficiency:0.8,time:360000,cost:[92,60,10],parts:1,shield:4,range:3,mass:15,thrust:11,yard:1,hardpoints:0,largeHardpoints:1,stockGun:3,fixedEngine:'ion',tag:'explore',crew:[1,1],stations:['',''],rooms:'Cockpit' }, // 8
@@ -79,9 +78,20 @@
     const makers={ironworks:'Frontier Ironworks',halcyon:'Halcyon Starlines',krupp:'Vane-Krupp Heavy Yards',meridian:'Meridian Skunkworks'};
     // 'gunner*3 engineer' reads as three gunner seats and one engineer seat. The pilot's own seat is never listed.
     const seats=text=>Object.fromEntries(text.split(' ').filter(Boolean).map(part=>{const [role,n]=part.split('*');return [role,Number(n)||1];}));
+    // Stock inventory is separate from the module footprint and autonomous route rating.
+    // These are stack slots, not tonnes. External holds are included in each frame's total.
+    const stockSlots={
+      wasp:4, lark:8, mule:16, needle:2,
+      pathfinder:30, solstice:36, rivet:48, wraith:12,
+      vanguard:24, celeste:52, charter:32, kiln:80, spectre:18,
+      bastion:44, 'bulk-hauler':180, argosy:140, aurelia:64, smelter:132,
+      citadel:72, sovereign:100, foundry:240, mammoth:480,
+      supercarrier:160, ark:208, gantry:320
+    };
     hulls.forEach((hull,index)=>{
       if(index<6)Object.assign(hull,{id:hullIds[index],faction:'ironworks',sizeClass:[1,1,3,2,3,5][index],yard:index===5?4:index===4?3:index<2?1:2,hardpoints:index===5?8:2,
         largeHardpoints:[0,0,1,1,2,0][index],miningHardpoints:index===2?1:0,tag:index===2?'bulk':index>=3?'combat':'explore'});
+      hull.inventorySlots=stockSlots[hull.id]??(20+10*hull.slots);
       const [required,max]=hull.crew;
       Object.assign(hull,{className:sizeNames[hull.sizeClass],maker:makers[hull.faction],tier:hull.yard,shipyardLevelReq:hull.yard,largeHardpoints:hull.largeHardpoints||0,
         miningHardpoints:hull.miningHardpoints||0,hangar:hull.hangar||0,hold:hull.hold||0,grid:{rows:Math.ceil(hull.cells/4),cols:4},

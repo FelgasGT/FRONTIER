@@ -1,0 +1,215 @@
+'use strict';
+// A cutaway is independent of the fitting grid. Coordinates are percentages of hull
+// length, measured from the centreline and bow. The first field indexes hull.rooms.
+const DeckPlans=(()=>{
+  const layouts={
+    pathfinder:[
+      ['Main', [0,0,26,13,15],[2,-7.7,46,12,16],['Hold',7.7,46,12,16],[1,0,66.5,13,15]]
+    ],
+    'bulk-hauler':[
+      ['Freight', [0,0,15,12,13],[4,0,30,11,11],[5,0,55,23,29],[2,-11,80,10],[3,11,80,10],[1,0,81,10,12]]
+    ],
+    vanguard:[
+      ['Main', [0,0,30,12,13],[2,0,45,11,11],[3,-12,56,10,11],[4,12,56,10,11],['Hold',0,59,9,10],[1,0,74,10,12]]
+    ],
+    bastion:[
+      ['Main', [0,0,34,13,11],[6,-7.4,47,10,10],[4,7.4,47,10,10],[1,0,62,12,14],[3,-10,79,9],[5,10,79,9],[2,0,79,9]]
+    ],
+    supercarrier:[
+      ['Flight', [0,0,14,14,11],[1,0,26,11,9],[2,-6.7,41,11,14],[3,6.7,41,11,14],[4,-6.7,60,11,14],[5,6.7,60,11,14],[14,0,76,15,10]],
+      ['Support', [12,0,15,14,12],[8,-6.7,32,11,13],[10,6.7,32,11,13],[9,-6.7,48,11,12],[11,6.7,48,11,12],[13,-6.7,63,11,12],[7,6.7,63,11,12],[6,0,77,13,11]]
+    ],
+    wasp:[['Cockpit',[0,0,41,16,19]]],
+    citadel:[
+      ['Command',[0,0,34,14,12],[7,0,49,12,11],[6,-6.3,64,10,12],[8,6.3,64,10,12],[1,0,79,12,13]],
+      ['Service',[3,0,33,13,12],[4,0,49,13,12],[5,-6.3,64,10,11],[2,6.3,64,10,11],[9,0,79,13,13]]
+    ],
+    lark:[['Cockpit',[0,0,39,16.5,21]]],
+    solstice:[['Main',[0,0,27,11,14],[2,0,44,12,13],['Hold',-6.7,59,10],[1,6.7,59,10]]],
+    celeste:[['Main',[0,0,22,12,14],[2,0,39,12,13],[3,-6.4,54,10,11],[4,6.4,54,10,11],['Hold',-6.5,66.8,9.5],[1,6.5,66.8,9.5]]],
+    charter:[['Main',[0,0,27,12,15],[2,0,44,11,12],[3,-7,57,11,10],[4,7,57,11,10],['Hold',-7,70,10,11],[1,7,70,10,11]]],
+    argosy:[
+      ['Freight',[0,0,19,12,13],[4,-5.3,35.9,9],[5,5.3,35.9,9],['Hold',0,51,19,19],[2,-6,68,10],[3,6,68,10],[1,0,82,12,12]]
+    ],
+    aurelia:[
+      ['Passenger',[0,0,18,10,12],[3,0,34,12,13],[4,0,51,14,14],[5,0,68,12,13]],
+      ['Service',[2,0,21,11,13],[6,0,38,12,13],[7,0,55,13],[1,0,71,11,12]]
+    ],
+    sovereign:[
+      ['Diplomatic',[0,0,33,13,11],[1,0,47,13,12],[6,-5.9,59.8,9.2],[9,5.9,59.8,9.2],[5,0,72,10]],
+      ['Operations',[7,0,32,12,11],[8,-6.2,46,10],[10,6.2,46,10],[4,-6.2,59,10],[3,6.2,59,10],[2,0,72,10]]
+    ],
+    ark:[
+      ['Flight',[0,-12.7,17,9.5,12],[1,12.7,17,9.5,12],[2,0,34,10],[3,0,46,10],[4,0,58,10],[5,0,70,10],[12,-12.7,42,9.5,11],[13,12.7,42,9.5,11]],
+      ['Habitat',[8,-12.7,19,9.5,12],[9,12.7,19,9.5,12],[15,0,35,13,13],[10,-7.2,51,11.5,12],[11,7.2,51,11.5,12],[14,-7.2,66,11.5,12],[7,7.2,66,11.5,12],[6,0,80,12,10]]
+    ],
+    mule:[['Cab',[0,-3,36,13,15]]],
+    rivet:[['Salvage',[0,3,21,13,13],[2,3,38,13,13],['Hold',-11,60,16,17],[1,3,61,9,14]]],
+    kiln:[['Processing',[0,0,20,13,12],[2,0,35,12],[4,-13,52,10,13],[3,0,52,11,14],[1,0,72,13,15]]],
+    smelter:[
+      ['Processing',[0,0,19,11,11],[2,0,33,10,11],[5,-14,50,12,15],[3,0,48,11,12],[4,13.3,50,10,15],[6,0,63,10],[1,0,78,11,13]]
+    ],
+    foundry:[
+      ['Refinery',[0,-15,20,8.5,10],[5,15,20,8.5,10],[1,0,46,15,17],[6,-10,64,10,11],[3,9,64,10,11],[2,0,79,13,11]],
+      ['Support',[4,-7,42,11,12],[9,7,42,11,12],[7,-7,58,11,13],[8,7,58,11,13]]
+    ],
+    mammoth:[
+      ['Freight',[0,0,12,12,11],[3,0,26,11,11],[4,0,51,23,31],[8,-7,76,11,12],[1,7,76,11,12]],
+      ['Support',[2,-6.4,36,10,12],[6,6.4,36,10,12],[5,-6.4,53,10,12],[7,6.4,53,10,12]]
+    ],
+    gantry:[
+      ['Drydock',[0,-10,14,11,12],[1,-10,31,11,12],[2,9.1,30,13,10],[3,9.1,43,13,10],[4,9.1,56,13,10],[5,9.1,69,13,10],[6,-10,52,11,15],[14,-10,72,12,14]],
+      ['Service',[10,-10,20,11,13],[11,8,23,12,11],[12,-10,39,11,12],[13,8,39,12,12],[8,-10,56,11,12],[9,8,56,12,12],[7,0,74,13,13]]
+    ],
+    needle:[['Pod',[0,0,39,11,15]]],
+    wraith:[['Main',[0,0,36,11,15],[1,0,61,12,15]]],
+    spectre:[['Main',[0,0,30,10,13],[1,0,46,11,12],[3,-6.2,61,10,12],[2,6.2,61,10,12]]]
+  };
+  // Each room is a complete overhead sprite. The same cutaway is used in the bay and the fleet viewer.
+  const art=[
+    [/Hangar Bay|Launch Pad|Landing Pad/,12],[/Cargo Control|Manifest|Telemetry|Flight Control|Tactical|Loadmaster|Sensor|EW Ops|Crane Control/,9],
+    [/Cockpit|Cab$|Stealth Pod|^Bridge$|Armored Bridge|Tug Bridge/,0],[/Bridge/,4],
+    [/Medbay|Hospital|Triage/,6],[/Armory/,7],[/Science/,8],[/Atrium/,10],
+    [/Mess|Dining/,5],[/Security Brig|^Brig/,15],[/Suite|Stateroom|Diplomatic|Lounge/,11],
+    [/Crew|Habitation|Bunk/,1],[/Crucible|Furnace|Smelter|Refinery|Foundry/,13],
+    [/Workshop|Drydock|Crusher/,14],[/Engineering|Reactor|Core|Engine Room/,2],
+    [/Container|Ore|Hold|Vault|Cargo/,3]
+  ];
+  function plans(hull){
+    return (layouts[hull.id]||[]).map(([name,...tiles])=>({
+      name,rooms:tiles.map(([n,x,y,w,h=w])=>{
+        const title=typeof n==='number'?hull.rooms[n]:n;
+        const tile=title==='Engineering'&&hull.rooms.includes('Main Reactor')?14:art.find(([re])=>re.test(title))?.[1];
+        return {title,x,y,w,h,tile};
+      })
+    }));
+  }
+  function outline(c,x,y,w,h,r){
+    c.beginPath();c.moveTo(x+r,y);c.lineTo(x+w-r,y);c.lineTo(x+w,y+r);c.lineTo(x+w,y+h-r);
+    c.lineTo(x+w-r,y+h);c.lineTo(x+r,y+h);c.lineTo(x,y+h-r);c.lineTo(x,y+r);c.closePath();
+  }
+  // The split bows on capital hulls have no floor along the centreline.
+  function passage(c,id,rooms,level){
+    if(rooms.length<2)return;
+    const paths=[];
+    function connect(x,y,u,v){paths.push([x,y,u,v]);}
+    if(id==='ark'||(id==='foundry'&&!level)){
+      const join=id==='ark'?29:32;
+      for(const r of rooms.filter(a=>a.y<join))connect(r.x,r.y,r.x,join);
+      const arms=rooms.filter(a=>a.y<join).map(r=>r.x);
+      connect(Math.min(...arms),join,Math.max(...arms),join);
+      rooms=[{x:0,y:join},...rooms.filter(a=>a.y>=join)];
+    }
+    const mid=id==='gantry'?-1:id==='rivet'?3:0;
+    const ys=rooms.map(r=>r.y);
+    connect(mid,Math.min(...ys),mid,Math.max(...ys));
+    for(const r of rooms)if(r.x!==mid)connect(mid,r.y,r.x,r.y);
+    c.save();c.lineCap='square';c.lineJoin='round';
+    for(const [color,w] of [['#07090e',3.7],['#827565',3.1],['#1b2025',2.8],['#4a4640',2.1],['#2c2d2c',1.6]]){
+      c.strokeStyle=color;c.lineWidth=w;c.beginPath();
+      for(const [x,y,u,v] of paths){c.moveTo(x,y);c.lineTo(u,v);}
+      c.stroke();
+    }
+    c.lineCap='butt';c.setLineDash([.2,.52]);c.lineWidth=1.5;c.strokeStyle='#121415aa';
+    for(const [x,y,u,v] of paths){c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.stroke();}
+    c.restore();
+  }
+  function draw(c,width,height,ship,atlas,hull,level=0,highlight=-1,exterior=false){
+    c.clearRect(0,0,width,height);
+    const length=Math.min(height,width*ship.height/ship.width),scale=length/100;
+    const beam=100*ship.width/ship.height;
+    c.save();c.translate(width/2,(height-length)/2);c.scale(scale,scale);
+    c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';
+    c.drawImage(ship,-beam/2,0,beam,100);
+    if(!exterior){
+      const rooms=plans(hull)[level].rooms;
+      const frame={krupp:'#bb7952',ironworks:'#92989d',halcyon:'#dce3e3',meridian:'#587580'}[hull.faction];
+      passage(c,hull.id,rooms,level);
+      const sw=atlas.width/4,sh=atlas.height/4;
+      for(const [i,room] of rooms.entries()){
+        const {tile,w,h}=room,x=room.x-w/2,y=room.y-h/2,cut=Math.min(w,h)*.135;
+        const edge=c.createLinearGradient(x,y,x+w,y+h);
+        edge.addColorStop(0,frame);edge.addColorStop(.28,'#23272d');edge.addColorStop(.7,frame);edge.addColorStop(1,'#222327');
+        outline(c,x,y,w,h,cut);c.lineWidth=1.12;c.strokeStyle='#0a0a0be0';c.stroke();
+        c.lineWidth=.62;c.strokeStyle=edge;c.stroke();
+        c.save();c.clip();
+        // Keep individual crates small in the long container spines.
+        const cols=tile===3&&w>18?2:1,rows=hull.id==='mammoth'&&cols===2?3:cols;
+        for(let row=0;row<rows;row++)for(let col=0;col<cols;col++){
+          c.save();
+          c.translate(x+(col?2*w/cols:0),y+row*h/rows);
+          if(col)c.scale(-1,1);
+          c.drawImage(atlas,tile%4*sw+3,Math.floor(tile/4)*sh+3,sw-6,sh-6,0,0,w/cols,h/rows);
+          c.restore();
+        }
+        if(hull.faction==='meridian'){c.fillStyle='#06304247';c.fillRect(x,y,w,h);}
+        if(hull.faction==='halcyon'){c.fillStyle='#aed4eb0e';c.fillRect(x,y,w,h);}
+        c.restore();
+        if(highlight===i){c.strokeStyle='#ffe0a2';c.lineWidth=.52;c.stroke();}
+      }
+    }
+    c.restore();
+  }
+  function mount(canvas,dir,hull,src,{roomSheet='deck-rooms.png',level=0,exterior=false,onLevel}={}){
+    const decks=plans(hull);
+    if(!decks.length)return;
+    if(!decks[level])level=0;
+    const ship=new Image(),atlas=new Image(),ctx=canvas.getContext('2d');
+    canvas.width=1000;canvas.height=1200;
+    const heading=document.createElement('h3');
+    const tabs=document.createElement('div'),index=document.createElement('div');
+    dir.replaceChildren(heading,tabs,index);
+    tabs.className='cutaway-tabs';
+    index.className='cutaway-rooms';
+    let selected=-1,hover=-1;
+    function paint(){
+      if(ship.naturalWidth&&atlas.naturalWidth)draw(ctx,canvas.width,canvas.height,ship,atlas,hull,level,hover<0?selected:hover,exterior);
+    }
+    function mark(i,lock=false){
+      if(lock)selected=i===selected?-1:i;
+      if(hover===i&&!lock)return;
+      hover=i;
+      [...index.children].forEach((b,j)=>{
+        b.classList.toggle('pointed',j===(hover<0?selected:hover));
+        b.setAttribute('aria-pressed',j===selected);
+      });
+      paint();
+    }
+    function locate(e){
+      if(exterior||!ship.naturalWidth)return -1;
+      const rect=canvas.getBoundingClientRect(),length=Math.min(rect.height,rect.width*ship.naturalHeight/ship.naturalWidth);
+      const x=100*(e.clientX-rect.x-rect.width/2)/length,y=50+100*(e.clientY-rect.y-rect.height/2)/length;
+      return decks[level].rooms.findIndex(r=>Math.abs(x-r.x)<=r.w/2&&Math.abs(y-r.y)<=r.h/2);
+    }
+    function show(i){
+      level=i;selected=hover=-1;
+      const deck=decks[i];
+      canvas.setAttribute('aria-label',hull.name+' · '+(exterior?'Exterior':deck.name+' deck'));
+      heading.textContent=decks.length===1?'Rooms':'Decks';
+      [...tabs.children].forEach((b,j)=>b.setAttribute('aria-pressed',j===i));
+      index.replaceChildren();
+      deck.rooms.forEach((room,j)=>{
+        const b=document.createElement('button');
+        b.type='button';b.textContent=room.title;b.setAttribute('aria-pressed','false');
+        b.onpointerenter=b.onfocus=()=>mark(j);
+        b.onpointerleave=b.onblur=()=>mark(-1);
+        b.onclick=()=>mark(j,true);
+        index.append(b);
+      });
+      paint();
+    }
+    if(decks.length>1)decks.forEach(({name},i)=>{
+      const b=document.createElement('button');
+      b.type='button';b.textContent=name;b.onclick=()=>{show(i);onLevel?.(i);};
+      tabs.append(b);
+    });
+    canvas.onpointermove=e=>mark(locate(e));
+    canvas.onpointerleave=()=>mark(-1);
+    canvas.onclick=e=>mark(locate(e),true);
+    ship.onload=atlas.onload=paint;
+    ship.src=src;atlas.src=roomSheet;
+    show(level);
+  }
+  return {plans,draw,mount};
+})();
+if(typeof module==='object')module.exports=DeckPlans;

@@ -1,0 +1,36 @@
+'use strict';
+const assert=require('node:assert/strict');
+const F=require('../game/engine'),D=require('../game/deckplans'),M=F.modules,L=F.logistics;
+const slots={};
+L.hulls.forEach((hull,index)=>{
+  const decks=D.plans(hull),rooms=decks.flatMap(d=>d.rooms);
+  assert.ok(decks.length,hull.id);
+  assert.deepEqual(rooms.map(r=>r.title).filter(t=>t!=='Hold').sort(),[...hull.rooms].sort(),hull.id);
+  for(const deck of decks)deck.rooms.forEach((r,i)=>{
+    assert.ok(Number.isInteger(r.tile)&&r.tile>=0&&r.tile<16,hull.id+' '+r.title);
+    for(const b of deck.rooms.slice(i+1)){
+      assert.ok(Math.abs(r.x-b.x)*2>=r.w+b.w||Math.abs(r.y-b.y)*2>=r.h+b.h,hull.id+' '+r.title+' overlaps '+b.title);
+    }
+  });
+  const s=F.create();
+  L.init(s);s.hull=index;s.assembly=M.presetAssembly(index);s.layout=null;M.sync(s);
+  slots[hull.id]=M.stats(s).slots;
+  assert.equal(slots[hull.id],hull.inventorySlots,hull.id);
+  assert.equal(L.roomFor(s,'g0'),hull.inventorySlots*32,hull.id);
+  // A save with an overfull hold can unload existing freight, but cannot load more.
+  const quantity=hull.inventorySlots*32+1;
+  s.cargo.goods[0]=quantity;
+  M.sync(s);
+  assert.equal(L.roomFor(s,'g0'),0);
+  assert.equal(L.roomFor(s,'g1'),0);
+  assert.equal(s.cargo.goods[0],quantity);
+  if(hull.cells){
+    s.layout.grid.push({kind:'cargo',tier:1,at:0});
+    assert.equal(M.stats(s).slots,hull.inventorySlots+10,hull.id);
+    assert.equal(L.roomFor(s,'g0'),319,hull.id);
+  }
+});
+assert.equal(slots.pathfinder,30);
+assert.ok(slots.needle<slots.wasp&&slots.wasp<slots.mule&&slots.mule<slots.pathfinder);
+assert.ok(slots.bastion<slots['bulk-hauler']&&slots['bulk-hauler']<slots.mammoth);
+console.log('Fleet interiors and inventory checks passed.');

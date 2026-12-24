@@ -1,0 +1,13 @@
+
+canvas.cutaway-model, .bay-model canvas.cutaway-model{display:block;width:min(99cqw,80cqh);height:auto;aspect-ratio:5/6;max-height:96cqh}
+.cutaway-tabs{display:flex;gap:.45rem}
+.cutaway-tabs:not(:empty){margin:.7rem 0 1rem}
+.cutaway-tabs button{flex:1}
+.cutaway-tabs [aria-pressed=true]{color:var(--amber);border-color:currentColor}
+.cutaway-rooms{display:grid;counter-reset:room}
+.cutaway-rooms button{display:flex;align-items:center;text-align:left;gap:.9rem;counter-increment:room;background:none;border:0;border-bottom:1px solid #8da3b620;border-radius:0;padding:.65rem .5rem}
+.cutaway-rooms button:before{content:counter(room,decimal-leading-zero);font:12px monospace;color:var(--muted)}
+.cutaway-rooms button.pointed{color:var(--amber);background:#d4933020}
+.cutaway-storage{display:grid;gap:.7rem}
+.cutaway-storage span{display:flex;justify-content:space-between;color:var(--muted)}
+.cutaway-storage b{color:var(--amber)}
