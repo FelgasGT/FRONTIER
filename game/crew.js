@@ -1,7 +1,8 @@
 'use strict';
 // Crew and mercenaries, wanted pirate captains, and the rules for pirates who hail before they attack.
 // Crew sign on at ports for a weekly wage in Morrows. Each has a role with its own bonus that grows as they level up
-// alongside the pilot's career. A mercenary flies their own ship as a wingman (one at a time). Crew who have served a
+// alongside the pilot's career. Every hull has its own berths: some it needs to run properly, the rest optional, and
+// the player always takes the pilot's seat. A mercenary flies their own ship as a wingman (one at a time). Crew who have served a
 // while can be signed to the pilot's clan, which halves their wage. Shared by the client and the server: hiring,
 // wages and pirate demands are decided on the server with the same functions the client uses to show them.
 (function(factory){
@@ -9,7 +10,9 @@
   else globalThis.FrontierCrew=factory(Frontier);
 })(function(F){
   const DAY=86400000,WEEK=7*DAY;
-  const MAX_CREW=3,MAX_MERCS=1,MAX_LEVEL=10;
+  const MAX_MERCS=1,MAX_LEVEL=10;
+  // Each required seat left empty costs this much thrust, capacitor recharge and auto-turret fire, up to the cap.
+  const SHORT_SEAT=.12,SHORT_CAP=.5;
   // Career paths each role learns from: a member takes a share of the XP the pilot earns on those paths.
   const ROLES={
     gunner:{name:'Gunner',icon:'✛',color:'#ff7a5c',paths:['combat'],
@@ -27,7 +30,18 @@
     quartermaster:{name:'Quartermaster',icon:'⚖',color:'#c89bff',paths:['trade'],
       info:'Haggles everything. Bigger bounties, and pirates settle for less.',
       bonus:l=>({bounty:.06*l,tribute:.05*l}),line:l=>'+'+Math.round(6*l)+'% bounties · pirates ask '+Math.round(5*l)+'% less'},
+    medic:{name:'Medic',icon:'✚',color:'#ff7eb6',paths:['exploration','combat'],wage:6,
+      info:'Runs triage and the medbay. Fewer crew get hurt, and the hurt recover faster in flight without port fees.',
+      bonus:l=>({injuryResist:.07*l,healRate:.1*l,seriousMitigation:.05*l}),line:l=>'−'+Math.round(7*l)+'% injury risk · +'+Math.round(10*l)+'% in-flight recovery speed'},
+    tactician:{name:'Tactician',icon:'◈',color:'#5eead4',paths:['combat','exploration'],wage:8,
+      info:'Runs the sensors and electronic warfare. Longer radar, better odds of spotting trouble early, and jammed enemy aim.',
+      bonus:l=>({radarRange:.07*l,stealthDetect:.08*l,ewEvade:.03*l}),line:l=>'+'+Math.round(7*l)+'% radar range · +'+Math.round(8*l)+'% stealth detection · +'+Math.round(3*l)+'% jamming'},
+    flight_chief:{name:'Flight Chief',icon:'❖',color:'#fb923c',paths:['industry','combat'],wage:6,
+      info:'Commands the launch bays and deck cranes. Hangar craft launch and re-arm faster, wingmen are repaired sooner, and the tractor beam pulls harder.',
+      bonus:l=>({hangarTurnaround:.08*l,wingmanRepair:.06*l,tractorSpeed:.07*l}),line:l=>'+'+Math.round(8*l)+'% hangar launch and re-arm · +'+Math.round(6*l)+'% wingman repairs · +'+Math.round(7*l)+'% tractor speed'},
   };
+  // Any number of specialists stack in full, up to the point where a bonus would break what it touches.
+  const BONUS_CAP={thrust:1,turn:1,spool:.5,ore:1.5,scan:2.4,tribute:.5,injuryResist:.8,seriousMitigation:.9,ewEvade:.5,radarRange:1.5,stealthDetect:.8,hangarTurnaround:2,wingmanRepair:.75,tractorSpeed:1.5};
   // Mercenary hulls: the same frames pirates fly, bought second-hand and repainted.
   const MERC_SHIPS={
     corsair:{name:'Corsair interceptor',minLevel:1},
@@ -50,17 +64,29 @@
   const levelOf=xp=>clamp(1+Math.floor(Math.sqrt(Math.max(0,xp)/100)),1,MAX_LEVEL);
   const xpFor=level=>100*(level-1)**2;
   function wage(m){
-    const base=m.kind==='merc'?120+60*m.level:30+20*m.level+(m.role==='gunner'||m.role==='engineer'?6:0);
+    const base=m.kind==='merc'?120+60*m.level:30+20*m.level+(m.role==='gunner'||m.role==='engineer'?6:ROLES[m.role]?.wage||0);
     return Math.round(base*(m.clan?.5:1));
   }
   const fee=m=>wage(m);
   function roster(state){return state?.crew?.members??[];}
-  function crewAboard(state){return roster(state).filter(m=>m.kind!=='merc');}
+  const crewAll=state=>roster(state).filter(m=>m.kind!=='merc');
+  // Berths on the hull being flown, less the pilot's own seat. Anyone past them waits ashore: paid, but no help.
+  const seats=state=>F.logistics?.hulls?.[state?.hull??0]?.crew||{required:1,max:3};
+  const berths=state=>Math.max(0,seats(state).max-1);
+  function crewAboard(state){return crewAll(state).slice(0,berths(state));}
+  function crewAshore(state){return crewAll(state).slice(berths(state));}
+  // How well the ship is crewed. Anyone fit for duty can hold a required seat, whatever their role.
+  function manning(state,now=Date.now()){
+    const required=Math.max(0,seats(state).required-1),fit=crewAboard(state).filter(m=>!injured(m,now)?.serious).length;
+    const missing=Math.max(0,required-fit);
+    return {required,berths:berths(state),aboard:crewAboard(state).length,missing,penalty:Math.min(SHORT_CAP,missing*SHORT_SEAT)};
+  }
   function merc(state,now=Date.now()){return roster(state).find(m=>m.kind==='merc'&&!(m.downUntil>now))||null;}
   function mercAny(state){return roster(state).find(m=>m.kind==='merc')||null;}
   // Summed role bonuses for everyone aboard. Mercenaries fly their own ship and add none.
   function bonuses(state){
-    const out={autoDamage:0,autoRange:0,capRegen:0,shieldRegen:0,patch:0,thrust:0,turn:0,spool:0,ore:0,scan:0,bounty:0,tribute:0};
+    const out={autoDamage:0,autoRange:0,capRegen:0,shieldRegen:0,patch:0,thrust:0,turn:0,spool:0,ore:0,scan:0,bounty:0,tribute:0,
+      injuryResist:0,healRate:0,seriousMitigation:0,radarRange:0,stealthDetect:0,ewEvade:0,hangarTurnaround:0,wingmanRepair:0,tractorSpeed:0};
     const now=Date.now();
     for(const m of crewAboard(state)){
       const hurt=injured(m,now);
@@ -68,26 +94,28 @@
       const b=ROLES[m.role]?.bonus(m.level)||{};
       for(const [k,v] of Object.entries(b))out[k]=(out[k]||0)+v*(hurt?.5:1);
     }
+    for(const [k,cap] of Object.entries(BONUS_CAP))out[k]=Math.min(cap,out[k]);
     return out;
   }
   // ---------- Injuries ----------
   // A ship that takes a beating can hurt the people aboard: the worse the damage, the likelier and the longer. A light
-  // injury halves a member's bonus; a serious one takes them off duty. Both heal with time, faster with a fit engineer
+  // injury halves a member's bonus; a serious one takes them off duty. Both heal with time, faster with a fit engineer or medic
   // aboard, or at once in a port's infirmary for a fee.
   const INJURIES=['shrapnel wounds','plasma burns','a concussion','a broken arm','cracked ribs','flash blindness','a dislocated shoulder','smoke inhalation'];
   const HOUR=3600000;
   function injured(m,now=Date.now()){return m?.injury&&m.injury.until>now?m.injury:null;}
   function injuryChance(lost,defeat){return defeat?.5:lost<.35?0:Math.min(.5,(lost-.25)*.9);}
   function injure(next,{lost=0,defeat=false,now=Date.now(),roll=Math.random}={}){
-    const aboard=crewAboard(next),chance=injuryChance(lost,defeat);
+    const aboard=crewAboard(next),care=bonuses(next),chance=injuryChance(lost,defeat)*(1-care.injuryResist);
     if(!aboard.length||!chance)return [];
-    const medic=aboard.some(m=>m.role==='engineer'&&!injured(m,now));
+    const engineer=aboard.some(m=>m.role==='engineer'&&!injured(m,now));
     const out=[];
     for(const m of aboard){
       if(injured(m,now)||roll()>=chance)continue;
-      const serious=defeat?roll()<.6:lost>.7&&roll()<.5;
+      const serious=(defeat?roll()<.6:lost>.7&&roll()<.5)&&!(care.seriousMitigation&&roll()<care.seriousMitigation);
       let hours=serious?16+roll()*8:5+roll()*5;
-      if(medic&&m.role!=='engineer')hours*=.7;
+      if(engineer&&m.role!=='engineer')hours*=.7;
+      hours/=1+care.healRate;
       m.injury={until:now+Math.round(hours*HOUR),serious,what:INJURIES[Math.floor(roll()*INJURIES.length)%INJURIES.length]};
       out.push(m);
     }
@@ -125,7 +153,8 @@
     if(!site)return [];
     const day=dayOf(now),key=site.id+'/crew-board/'+day,bubble=F.regionName?.(F.worldPoint(star))==='Main Bubble';
     const list=[];
-    const count=site.category==='space_station'?3:2;
+    // Bigger ships need more hands, so their captains hear of more people looking for work.
+    const count=(site.category==='space_station'?3:2)+(berths(state)>=3?2:0);
     for(let i=0;i<count;i++){
       const m=rollMember(key+'/'+i,'crew',bubble?0:1);
       list.push({...m,id:key+'/'+i,wage:wage(m)});
@@ -141,7 +170,7 @@
     if(!offer)return 'That contract is gone.';
     const list=roster(state);
     if(offer.kind==='merc'&&list.filter(m=>m.kind==='merc').length>=MAX_MERCS)return 'You already have a mercenary wingman.';
-    if(offer.kind!=='merc'&&list.filter(m=>m.kind!=='merc').length>=MAX_CREW)return 'No free crew berths ('+MAX_CREW+' crew at most).';
+    if(offer.kind!=='merc'&&crewAll(state).length>=berths(state))return berths(state)?'No free crew berths on this ship ('+berths(state)+' beside the pilot).':'This ship only seats its pilot.';
     if(wallet(state)<fee(offer))return 'Requires '+fee(offer)+' Mr for the first week.';
     return '';
   }
@@ -166,6 +195,8 @@
       const member={...offer,id:'crew-'+now.toString(36)+'-'+Math.floor(F.random(offer.id+'/id')*1e6).toString(36),hiredAt:now,paidUntil:now+WEEK,from:ctx.site.name};
       delete member.wage;
       next.crew.members.push(member);
+      // A new medic sees to anyone already hurt.
+      if(member.role==='medic')for(const m of next.crew.members)if(injured(m,now))m.injury.until=now+Math.round((m.injury.until-now)/(1+ROLES.medic.bonus(member.level).healRate));
       next.crew.taken=[...next.crew.taken,offer.id].slice(-40);
       message=(offer.kind==='merc'?'Contracted mercenary ':'Signed on ')+displayName(member)+(offer.kind==='merc'?' and the '+member.ship.name:' as '+ROLES[member.role].name.toLowerCase())+
         ' · '+fee(offer)+' Mr for the first week.';
@@ -174,6 +205,14 @@
       if(!m)return fail('No such crew member.');
       next.crew.members=next.crew.members.filter(x=>x!==m);
       message=displayName(m)+(m.kind==='merc'?' takes the '+m.ship.name+' and leaves.':' packs a bag and leaves the ship.');
+    }else if(command.type==='crew-board'){
+      const m=find(command.id);
+      if(!m||m.kind==='merc')return fail('No such crew member.');
+      if(!berths(next))return fail('This ship only seats its pilot.');
+      if(crewAboard(next).includes(m))return fail(displayName(m)+' is already aboard.');
+      const out=crewAboard(next).at(-1);
+      next.crew.members=[m,...next.crew.members.filter(x=>x!==m)];
+      message=displayName(m)+' came aboard. '+displayName(out)+' waits ashore.';
     }else if(command.type==='crew-rename'){
       const m=find(command.id);
       if(!m)return fail('No such crew member.');
@@ -248,7 +287,9 @@
     const gained={};
     for(const path of Object.keys(now))gained[path]=Math.max(0,(now[path]||0)-(was[path]||0));
     if(!Object.values(gained).some(Boolean))return ups;
+    const working=new Set(crewAboard(after));
     for(const m of list){
+      if(m.kind!=='merc'&&!working.has(m))continue;
       const paths=m.kind==='merc'?['combat']:ROLES[m.role]?.paths||[];
       const hurt=injured(m);
       if(hurt?.serious)continue;
@@ -409,7 +450,7 @@
     return 'data:image/svg+xml;utf8,'+encodeURIComponent(svg);
   }
 
-  return {DAY,WEEK,MAX_CREW,MAX_MERCS,MAX_LEVEL,CLAN_DAYS,ROLES,MERC_SHIPS,levelOf,xpFor,wage,fee,roster,crewAboard,merc,mercAny,bonuses,displayName,
+  return {DAY,WEEK,MAX_MERCS,SHORT_SEAT,SHORT_CAP,berths,manning,crewAll,crewAshore,MAX_LEVEL,CLAN_DAYS,ROLES,MERC_SHIPS,levelOf,xpFor,wage,fee,roster,crewAboard,merc,mercAny,bonuses,displayName,
     offers,hireQuote,act,clanQuote,settle,award,hails,demand,haggleWorks,bluffWorks,bluffOdds,ignoreWorks,payTribute,demandText,threat,portrait,
     injured,injure,injuryChance,injuryText,healCost,wanted,weekOf,captainName,captainBounty,claimed,grudgeOf,zoneOf,captainFor,captainCheck,claimCaptain,grudge};
 });

@@ -1197,17 +1197,19 @@ const FrontierLanding = (() => {
     return c;
   }
   // Match parked hulls to the fitting art and keep a berth's neighbours on departure.
-  const fleet=['pathfinder-relief','vanguard-standard','bulk-hauler-standard','bastion-standard','pathfinder-heavy'];
-  // Scale fleet lengths together so even the 300-unit hull fits a 190-unit pad.
-  // The Fleet Carrier is 1150 long at true scale and no hangar bay takes that, so for now it docks squeezed.
-  const hullLengths={pathfinder:104,vanguard:200,'bulk-hauler':300,bastion:300,supercarrier:380};
+  const fleet=[['pathfinder'],['solstice'],['bulk-hauler'],['kiln'],['celeste'],['bastion'],['argosy'],['rivet'],['vanguard','heavy']];
+  // Scale fleet lengths together so even the 300-unit hull fits a 190-unit pad. Capital ships and carriers are far
+  // longer than any hangar bay, so they dock squeezed, and the tiny craft are drawn a little large to stay readable.
+  const hullLengths={pathfinder:104,vanguard:200,'bulk-hauler':300,bastion:300,supercarrier:380,wasp:66,lark:66,mule:70,needle:66,
+    solstice:108,rivet:104,wraith:100,celeste:200,charter:206,kiln:206,spectre:200,argosy:310,aurelia:314,smelter:304,
+    citadel:346,sovereign:326,foundry:346,mammoth:350,ark:376,gantry:362};
   const landingLength=id=>(hullLengths[id]??104)*.54;
   const deckZoom=1.43;
   const sprites=new Map();
   function parkedCraft(bay,index){
-    const {x,y,heading}=bay.pad,model=fleet[index];
-    if(!sprites.has(model))sprites.set(model,Object.assign(new Image(),{src:'fitting-'+model+'.webp'}));
-    const h=landingLength(model.slice(0,model.lastIndexOf('-'))),w=h*[.48,.56,.49,.62,.48][index];
+    const {x,y,heading}=bay.pad,[id,engine]=fleet[index],{src:model,ratio}=fleetHullArt(id,engine);
+    if(!sprites.has(model))sprites.set(model,Object.assign(new Image(),{src:model}));
+    const h=landingLength(id),w=h*ratio;
     return {bay,x,y,heading,image:sprites.get(model),h,w,hull:{x0:x-w/2,y0:y-h/2,x1:x+w/2,y1:y+h/2}};
   }
   function parkedShip(ctx,p,scale=1){

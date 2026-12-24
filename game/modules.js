@@ -3,7 +3,7 @@
     const categories = { cargo:'Cargo', drive:'Jump drive', power:'Power Cell', weapon:'Weaponry', largeWeapon:'Large weapons', scoop:'Scoop', shield:'Shield Generator', survey:'Survey Array', passenger:'Passenger Bay', countermeasure:'Countermeasures' };
     const cells = 16;
     const equipmentKinds=['drive','power','scoop','shield','survey','countermeasure'];
-    const equipmentWidths=[[1,2,2,1,1,1],[2,3,2,2,1,1],[3,4,2,2,2,2]];
+    const equipmentWidths=[[1,1,1,1,1,1],[1,2,2,1,1,1],[2,3,2,2,1,1],[3,4,2,2,2,2],[3,4,2,2,2,2],[3,4,2,2,2,2]]; // by size class, Tiny to Carrier
     const specs = {
       cargo:[
         {name:'Cargo rack',size:2,draw:0,mass:4,itemSlots:20,cost:[30,14,0]},
@@ -131,6 +131,17 @@
       { segments:[2,3], preset:{ bow:'armored-prow', spine:[{part:'armored',radial:'sponsons',hardpoint:'turret'},{part:'armored',radial:'sponsons',hardpoint:'turret'}], engine:'heavy', armor:{ front:'heavy',right:'heavy',rear:'standard',left:'heavy' } } },
       { segments:[3,3], preset:{ bow:'armored-prow', spine:[{part:'armored',radial:'sponsons',hardpoint:'turret'},{part:'armored',radial:'sponsons',hardpoint:'turret'},{part:'armored',radial:'sponsons',hardpoint:'turret'}], engine:'ion', armor:{ front:'heavy',right:'heavy',rear:'heavy',left:'heavy' } } },
     ];
+    // Every later hull lists its finished mass and thrust, so its frame is generated: a spine as long as the cargo deck
+    // needs, plating to suit the yard that built it.
+    F.logistics.hulls.forEach((hull,index)=>{
+      if(frames[index])return;
+      const rows=hull.sizeClass===0?1:hull.cells<=8?2:3, heavy=hull.faction==='krupp', big=hull.sizeClass>=4;
+      const plate=hull.stealth||hull.sizeClass===0&&!heavy?'light':(heavy&&hull.sizeClass>=2)||(big&&hull.faction!=='halcyon')?'heavy':'standard';
+      const part=heavy||big?'armored':hull.faction==='halcyon'?'light':'frame';
+      frames[index]={ segments:[rows,rows], preset:{ bow:hull.tag==='bulk'?'freight-bow':hull.tag==='combat'&&hull.sizeClass?'armored-prow':'scout-nose',
+        spine:Array.from({length:rows},()=>({part,radial:'none',hardpoint:'none'})), engine:'ion',
+        armor:{ front:plate,right:plate,rear:plate==='heavy'&&!big?'standard':plate,left:plate } } };
+    });
     const paintPatterns = {
       solid:{ name:'Solid', unlock:null }, split:{ name:'Two-tone split', unlock:null }, stripe:{ name:'Racing stripe', unlock:null },
       hazard:{ name:'Hazard bands', unlock:['victories',1,'Win an engagement'] },
@@ -174,6 +185,12 @@
       return total;
     }
     const presetTotals = frames.map(frame => contribution(frame.preset));
+    F.logistics.hulls.forEach((hull,index)=>{
+      if(hull.mass===undefined)return;
+      hull.frameMass=hull.mass-presetTotals[index].mass;
+      hull.frameThrust=hull.thrust-presetTotals[index].thrust;
+      hull.fixedCargoCells=Math.max(0,hull.cells-presetTotals[index].cells);
+    });
     function hullSpec(subject) {
       const frame = Math.min(frames.length - 1, Math.max(0, subject.hull ?? 0));
       const base = F.logistics.hulls[frame];
@@ -184,7 +201,7 @@
         cells:Math.min(base.cells, own.cells + (base.fixedCargoCells || 0)), hull:Math.max(10, base.hull + delta('hull')), slots:Math.max(1, base.slots + delta('slots')),
         shield:Math.max(0, (base.shield || 0) + delta('shield')), efficiency:Math.round((base.efficiency + delta('efficiency')) * 100) / 100,
         range:(base.range || 0) + delta('range') + Math.round((preset.mass - own.mass) / 10),
-        mass, thrust:own.thrust, agility:Math.round(own.thrust / mass * 100) / 100 };
+        mass, thrust:own.thrust + (base.frameThrust || 0), agility:Math.round((own.thrust + (base.frameThrust || 0)) / mass * 100) / 100 };
     }
     const progress = (state, kind) => kind === 'victories' ? (state.victories?.length || 0) : F.surveys(state).length;
     function paintUnlocked(state, entry) { return !entry?.unlock || progress(state, entry.unlock[0]) >= entry.unlock[1]; }
@@ -268,7 +285,7 @@
     const reinforcedShield=item=>item.kind==='shield'&&item.tier===1;
     function equipmentBays(subject) {
       const size=F.logistics.hulls[subject.hull??0].sizeClass;
-      return equipmentKinds.map((kind,index)=>({kind,start:cells+index*4,width:equipmentWidths[size-1][index]}));
+      return equipmentKinds.map((kind,index)=>({kind,start:cells+index*4,width:equipmentWidths[size][index]}));
     }
     function covered(item) {
       const width=item.debugCompact||item.legacyShieldFootprint||item.legacyDriveFootprint||item.kind==='scoop'&&item.tier===2&&item.legacyFootprint===true?1:spec(item).size;
@@ -292,9 +309,10 @@
     }
     function layout(subject) {
       let current = subject.layout || legacy(subject);
-      // Hulls with more than two turret hardpoints (the Fleet Carrier) get the extra points, empty.
+      // Hulls with more than two turret hardpoints get the extra points, empty. Hulls with fewer drop the spare ones.
       const mounts=F.logistics.hulls[subject.hull??0]?.hardpoints??2;
       if(Array.isArray(current.weapons)&&current.weapons.length<mounts)current={...current,weapons:[...current.weapons,...Array(mounts-current.weapons.length).fill(null)]};
+      else if(Array.isArray(current.weapons)&&current.weapons.length>mounts)current={...current,weapons:current.weapons.slice(0,mounts)};
       // The fourth cargo row takes the old equipment addresses. Shift saved sockets once, on every hull.
       if(current.equipmentLayout && !current.equipmentStart){
         current={...current,equipmentStart:cells,grid:current.grid.map(item=>
@@ -435,7 +453,7 @@
         survey:array?(spec(array).surveyLevel??array.tier+1):0,
         surveyRange:arrays.reduce((sum,item)=>sum+(spec(item).surveyRange??0),0),
         cells:shape.cells,hull:shape.hull,hullArmor:armorOf(assemblyOf(subject)),mass,bayMass,cargoMass,thrust,
-        agility:Math.round(thrust/mass*100)/100,efficiency:shape.efficiency,people:6+passengerBays.reduce((sum,item)=>sum+item.seats,0) };
+        agility:Math.round(thrust/mass*100)/100,efficiency:shape.efficiency,people:(shape.sizeClass?Math.max(6,shape.crew.max):shape.crew.max)+(shape.seats||0)+passengerBays.reduce((sum,item)=>sum+item.seats,0) };
     }
     const stats=calculateShipStats;
     // Kinetic slugs and missiles are carried between fights and restocked at homebase or a port. A type the ship has

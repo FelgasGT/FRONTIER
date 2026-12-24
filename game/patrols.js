@@ -16,7 +16,7 @@ const FrontierPatrols = (() => {
   const SHIPS = {
     tollkeeper: { name: 'VK-74 Tollkeeper', src: 'faction-vane-krupp-tollkeeper.webp', L: 310, hp: 140, speed: 120, chase: 190, accel: 150,
       glow: '#ffb257', gun: { sound: 'cannon', color: '#ffc46a', damage: 3.5, every: 1.3, speed: 620, range: 640, width: 3, length: 20 } },
-    charter: { name: 'FC-19 Charter', src: 'faction-freehold-compact-charter.webp', L: 225, hp: 90, speed: 160, chase: 240, accel: 220,
+    charter: { name: 'FC-19 Charter', src: 'ship-sprites/charter-ion.webp', L: 225, hp: 90, speed: 160, chase: 240, accel: 220,
       glow: '#7fd0ff', gun: { sound: 'laser', color: '#78f4ff', damage: 2, every: .7, speed: 560, range: 560, width: 2.2, length: 12 } },
     scrapfang: { name: 'IR-09 Scrapfang', src: 'faction-iron-reavers-scrapfang.webp', L: 240, hp: 110, speed: 150, chase: 230, accel: 200,
       glow: '#ff8a4a', gun: { sound: 'scatter', color: '#ff9a5a', damage: 3.2, every: .95, speed: 520, range: 520, width: 3, length: 9, pellets: 2 } },

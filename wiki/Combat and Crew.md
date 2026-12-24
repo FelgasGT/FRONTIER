@@ -64,7 +64,14 @@ Every outcome is fixed in advance by the system, its seed and your victory count
 
 ## Crew and mercenaries
 
-Every port has a **Crew & mercs** tab. Its board changes daily. You can carry up to 3 crew and 1 mercenary.
+Every port has a **Crew & mercs** tab. Its board changes daily. Each hull has its own number of seats, and you always take the pilot's. You can also contract 1 mercenary, who needs no seat.
+
+### Seats
+
+- Some seats are **required**. Each one left empty costs 12% thrust, capacitor recharge and auto-turret damage, up to 50%. Anyone fit for duty can fill a required seat, whatever their role.
+- The other seats are optional. Everyone aboard adds their full bonus, and people with the same role add up.
+- Move to a smaller ship and the extra crew **wait ashore**. They still draw wages but give no bonus and learn nothing. Use **Bring aboard** on their card to swap someone in.
+- Seat counts are in the ship table on [[Homebase and Fleet]].
 
 When you hire someone, you pay the first week's wage up front. After that, wages come out of your wallet once a week when your save loads. Anyone you can't pay leaves.
 
@@ -77,8 +84,11 @@ Crew learn alongside you. Each member takes 60% of the career XP you earn on the
 | Pilot | Exploration, trade | +4% thrust, +5% turn, 5% faster jump spool |
 | Explorer | Exploration, mining | +5% chance of an extra ore unit, 8% faster rock scans |
 | Quartermaster | Trade | +6% bounties, pirates ask 5% less |
+| Medic | Exploration, combat | 7% lower injury risk, 10% faster recovery, injuries less often serious |
+| Tactician | Combat, exploration | +7% radar range, +8% stealth detection, +3% jamming of enemy aim |
+| Flight Chief | Industry, combat | Hangar craft launch and re-arm 8% faster, mercenary ships repaired 6% sooner, +7% tractor speed |
 
-A mercenary flies their own ship as a wingman in pirate fights and on solo mining runs. Their guns and hull grow with each level. If their ship is destroyed, it is under repair for 8 hours.
+A mercenary flies their own ship as a wingman in pirate fights and on solo mining runs. Their guns and hull grow with each level. If their ship is destroyed, it is under repair for 8 hours, less with a flight chief aboard.
 
 ### Injuries
 
@@ -86,7 +96,7 @@ A hard beating can hurt the crew. After a fight in which you lose more than 35% 
 
 - **Light injury:** bonus halved and XP halved, for 5–10 hours.
 - **Serious injury** (heavy damage or an emergency jump): off duty, with no bonus and no XP, for 16–24 hours.
-- A fit engineer aboard cuts everyone else's healing time by 30%.
+- A fit engineer aboard cuts everyone else's healing time by 30%. A fit medic cuts it further.
 - Dock at any port and use the **Infirmary** button on the member's card to heal them at once. It costs 7 Mr per hour left for a light injury and 14 Mr per hour for a serious one (minimum 20 Mr).
 
 Mercenaries are never injured; their ship goes in for repairs instead.

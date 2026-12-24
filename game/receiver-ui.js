@@ -281,7 +281,7 @@ const ReceiverUI=(()=>{
       '<div class="rx-samples">'+Object.entries(kinds).map(([id,row])=>btn('sample','<small>'+row[1]+'</small><strong>'+row[0]+'</strong>',id)).join('')+'</div>'+
       '</div>';
   }
-  const sprites={mining:'fitting-bulk-hauler-standard',salvage:'wreck-1',returning:'wreck-2',distress:'wreck-3',military:'enemy-pirate-hammerhead-corvette',organism:'enemy-alien-bioship-leviathan'};
+  const sprites={mining:'ship-sprites/bulk-hauler',salvage:'wreck-1',returning:'wreck-2',distress:'wreck-3',military:'enemy-pirate-hammerhead-corvette',organism:'ship-sprites/bio-leviathan'};
   function visit(s){
     const t=s.radio.track,id=t.kind,[title,site,,text]=kinds[id],[label,pay]=R.jobs[id],trip=R.approach(s,t);
     sceneTime=performance.now();art=null;

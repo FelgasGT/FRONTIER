@@ -1388,7 +1388,7 @@ html[data-cockpit-layout] :is(.heading .tabs,.practice-head,#practice-fleet) but
 .practice-head {gap:1.5rem;padding-bottom:1rem;border-bottom:1px solid var(--border)}
 .practice-head h2 {margin:0}
 .practice-layout {display:grid;grid-template-columns:clamp(156px,14vw,218px) minmax(0,1fr);gap:1rem;margin-top:1rem;align-items:start}
-#practice-fleet {display:grid;gap:.45rem;position:sticky;top:.8rem}
+#practice-fleet {display:grid;gap:.45rem;position:sticky;top:.8rem;max-height:calc(100dvh - 1.6rem);overflow-y:auto;scrollbar-width:thin}
 #practice-fleet button {display:flex;align-items:center;text-align:left;gap:.6rem;font-weight:650;font-size:.92rem;padding:.65rem}
 #practice-fleet img {width:32%;height:72px;object-fit:contain;filter:drop-shadow(0 3px 3px #0009)}
 #practice-fleet small {display:block;color:var(--muted);font-weight:400;margin-top:.18rem}
@@ -1400,7 +1400,7 @@ html[data-cockpit-layout] :is(.heading .tabs,.practice-head,#practice-fleet) but
 #event-practice {border:1px solid var(--border);border-radius:.45rem;width:100%;height:max(640px,76vh)}
 @media(max-width:850px){
   .practice-layout {grid-template-columns:1fr}
-  #practice-fleet {position:static;grid-template-columns:repeat(2,minmax(0,1fr))}
+  #practice-fleet {position:static;grid-template-columns:repeat(2,minmax(0,1fr));max-height:min(46dvh,340px)}
   #practice-fleet img {height:46px}
 }
 

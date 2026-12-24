@@ -242,33 +242,63 @@
   // Large and capital hulls built collaboratively on the clan base slipway, including the Fleet Supercarrier.
   const capitalHulls = {
     3: {
-      hull: 3, id: 'vanguard', classTag: 'Escort Frigate', length: 200, shipyardLevel: 2, layer: 'outpost',
-      garrison: 6, art: 'fitting-vanguard-standard.webp',
+      hull: 3, id: 'vanguard', classTag: 'Escort Frigate', length: 137, shipyardLevel: 2, layer: 'outpost',
+      garrison: 6, art: 'ship-sprites/vanguard-ion.webp',
       summary: 'Fast multi-turret escort frigate with underslung heavy mount for clan patrol & raid screening.',
     },
     2: {
-      hull: 2, id: 'bulk-hauler', classTag: 'Fleet Freighter', length: 300, shipyardLevel: 2, layer: 'outpost',
-      garrison: 3, art: 'fitting-bulk-hauler-standard.webp',
+      hull: 2, id: 'bulk-hauler', classTag: 'Fleet Freighter', length: 172, shipyardLevel: 2, layer: 'outpost',
+      garrison: 3, art: 'ship-sprites/bulk-hauler.webp',
       summary: 'Heavy 16-cell bulk logistics freighter built to supply deep-rim clan operations and trade runs.',
     },
     4: {
-      hull: 4, id: 'bastion', classTag: 'Capital Battleship', length: 300, shipyardLevel: 3, layer: 'outpost',
-      garrison: 15, art: 'fitting-bastion-standard.webp',
+      hull: 4, id: 'bastion', classTag: 'Battleship', length: 169, shipyardLevel: 3, layer: 'outpost',
+      garrison: 15, art: 'ship-sprites/bastion-ion.webp',
       summary: 'Twin-mount capital warship with heavy armor facings and +15 orbital garrison defense when berthed.',
     },
     5: {
-      hull: 5, id: 'supercarrier', classTag: 'Capital Supercarrier', length: 1150, shipyardLevel: 3, layer: 'planet',
-      garrison: 40, art: 'fitting-supercarrier.webp', pads: 4,
-      summary: 'Colossal flattop mobile command carrier (3.83× Bastion length) with 4 flight pads, 6 turret sockets for multi-crew gunnery, 320 hull, and +40 orbital garrison defense when berthed.',
+      hull: 5, id: 'supercarrier', classTag: 'Fleet Carrier', length: 648, shipyardLevel: 3, layer: 'planet',
+      garrison: 40, art: 'ship-sprites/supercarrier.webp',
+      summary: 'Flattop command carrier, nearly four Bastions long. Launches four Wasps, and eight turrets give a whole clan something to shoot with.',
+    },
+    7: {
+      hull: 7, id: 'citadel', classTag: 'Dreadnought', length: 330, shipyardLevel: 3, layer: 'outpost',
+      garrison: 26, art: 'ship-sprites/citadel.webp',
+      summary: 'Ironworks line-breaker: twin rails on the keel, four turrets and heavy plating on every side.',
+    },
+    14: {
+      hull: 14, id: 'sovereign', classTag: 'Diplomatic Flagship', length: 330, shipyardLevel: 3, layer: 'outpost',
+      garrison: 22, art: 'ship-sprites/sovereign.webp',
+      summary: 'Halcyon flagship with the strongest shields in its class, a twin prow and room for guests.',
+    },
+    20: {
+      hull: 20, id: 'foundry', classTag: 'Refinery Dreadnought', length: 340, shipyardLevel: 3, layer: 'outpost',
+      garrison: 24, art: 'ship-sprites/foundry.webp',
+      summary: 'Vane-Krupp smelter with a warship built round it. Two forward mounts that take the largest mining tools.',
+    },
+    21: {
+      hull: 21, id: 'mammoth', classTag: 'Super-freighter', length: 360, shipyardLevel: 3, layer: 'outpost',
+      garrison: 14, art: 'ship-sprites/mammoth.webp',
+      summary: 'The biggest hold in the galaxy on a spine of girders, with four turrets to keep it.',
+    },
+    15: {
+      hull: 15, id: 'ark', classTag: 'Civic Carrier', length: 620, shipyardLevel: 3, layer: 'planet',
+      garrison: 36, art: 'ship-sprites/ark.webp',
+      summary: 'A twin-hulled Halcyon city ship. Launches four Larks, seats sixty passengers and mounts eight turrets.',
+    },
+    22: {
+      hull: 22, id: 'gantry', classTag: 'Drydock Carrier', length: 640, shipyardLevel: 3, layer: 'planet',
+      garrison: 34, art: 'ship-sprites/gantry.webp',
+      summary: 'A Vane-Krupp drydock that flies. Launches four Mules, with six turrets and a deep hold.',
     },
   };
-  const capitalOrder = [3, 2, 4, 5];
+  const capitalOrder = [3, 2, 4, 7, 14, 20, 21, 5, 15, 22];
 
   function capitalSpec(tier) {
     const meta = capitalHulls[tier];
     const baseHull = L.hulls[tier];
     if (!meta || !baseHull) return null;
-    return { ...baseHull, ...meta, cost: [...baseHull.cost] };
+    return { ...baseHull, ...meta, pads: baseHull.hangar || 0, cost: [...baseHull.cost] };
   }
 
   function fleetCapacity(base) {
@@ -317,10 +347,10 @@
       const powerBay = F.modules.equipmentBays(ship).find(bay => bay.kind === 'power');
       if (powerBay) {
         fit.grid.push({ kind: 'power', tier: 1, at: powerBay.start + 1 });
-        if (tier >= 4) fit.grid.push({ kind: 'power', tier: 1, at: powerBay.start + 2 });
-        if (tier >= 5 && powerBay.width >= 4) fit.grid.push({ kind: 'power', tier: 1, at: powerBay.start + 3 });
+        if (tier === 4 || hull.sizeClass >= 4) fit.grid.push({ kind: 'power', tier: 1, at: powerBay.start + 2 });
+        if (hull.sizeClass >= 4 && powerBay.width >= 4) fit.grid.push({ kind: 'power', tier: 1, at: powerBay.start + 3 });
       }
-      fit.grid.push({ kind: 'cargo', tier: tier === 2 ? 3 : 1, at: 0 });
+      fit.grid.push({ kind: 'cargo', tier: hull.tag === 'bulk' || tier === 2 ? 3 : 1, at: 0 });
       ship.layout = fit;
       ship.fuel = F.modules.stats(ship).fuel;
     }
@@ -350,7 +380,7 @@
     if (!debug) {
       if (!shipyardLvl) return 'Build a Shipyard on the clan base first.';
       if (shipyardLvl < spec.shipyardLevel) return 'Requires Clan Shipyard level ' + spec.shipyardLevel + '.';
-      if (spec.layer === 'planet' && layerOf(base) !== 'planet') return 'Reach Settlement tier (120+ pop) or expand to Planet scale to construct a Fleet Carrier.';
+      if (spec.layer === 'planet' && layerOf(base) !== 'planet') return 'Reach Settlement tier (120+ pop) or expand to Planet scale to construct a carrier.';
     } else if (!shipyardLvl) {
       return 'Build a Shipyard on the clan base first.';
     }
@@ -381,7 +411,7 @@
       contributors: project.contributors || {},
     });
     base.clanFleet = [...(base.clanFleet || []), ship];
-    if (!base.flagshipId && (project.hull === 5 || project.hull === 4)) {
+    if (!base.flagshipId && (project.hull === 4 || L.hulls[project.hull]?.sizeClass >= 4)) {
       base.flagshipId = ship.id;
     }
     base.log = [{ text: 'Capital Drydock launched ' + ship.name + ' (' + capitalSpec(project.hull).name + ') into the Clan Fleet.', kind: 'flight' }, ...(base.log || [])].slice(0, 20);
@@ -543,7 +573,7 @@
         base.layer = job.target;
         base.plot = { ...layers[job.target].plot };
         base.yieldAt = job.endsAt;
-        base.log = [{ text: 'The clan base expanded to the ' + layers[job.target].name + ' layer. Fleet Carrier drydock assembly is now unlocked.', kind: 'flight' }, ...(base.log || [])].slice(0, 20);
+        base.log = [{ text: 'The clan base expanded to the ' + layers[job.target].name + ' layer. Carrier drydock assembly is now unlocked.', kind: 'flight' }, ...(base.log || [])].slice(0, 20);
       } else if (job.kind === 'terraform') {
         base.terraform = job.stage;
         if (job.stage >= terraforming.stages) { base.originalWorld = base.world; base.world = terraforming.result; }
@@ -1170,7 +1200,7 @@
           }
           yardBase.yieldAt = now;
           record('expand');
-          return done('Expanded the clan colony to Planet scale. Fleet Carrier assembly is now unlocked.');
+          return done('Expanded the clan colony to Planet scale. Carrier assembly is now unlocked.');
         }
         yardBase.project = { kind: 'expand', target: 'planet', startedAt: now, endsAt: now + plan.time };
         record('expand');

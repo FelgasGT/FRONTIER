@@ -128,7 +128,7 @@ The Pathfinder starts with one item slot and separate holds for 100 alloy, 100 c
 | Garage | 35 / 18 / 0 | Roster of eight ships including your active ship and assigned traders. |
 | Factory | 18 / 10 / 0 | Makes tools in 2 min, components in 3 min, module chassis in 4 min, and packed depots in 6 min. |
 | Parts depot | 15 / 8 / 0 | Stores finished tools, parts, and packed depots. |
-| Shipyard | 80 / 44 / 8 | Builds Pathfinder, Bulk Hauler, Vanguard, and Bastion hulls. Bulk Hauler and Vanguard require level 2. Bastion requires level 3. |
+| Shipyard | 80 / 44 / 8 | Builds every hull up to Large: Tiny and Small at level 1, most Medium hulls at level 2, most Large hulls at level 3. Capital ships and carriers need a clan drydock. |
 | Power plant | 38 / 22 / 0 | Starts from a 2-power grid and adds 5 per plant level. |
 | Deep scanner | 110 / 65 / 14 | Twelve-minute searches classify rare atlas targets and yield 5 exotics for a search fee of 18 / 14 / 3. |
 | Trade dock | 52 / 26 / 5 per berth | One dedicated berth and one power per route. |

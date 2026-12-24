@@ -410,7 +410,7 @@ function displayPortContact(speak=false){
   if(portTab==='crew'){
     const C=globalThis.FrontierCrew,board=C?C.offers(state,star,site,Date.now()):[];
     panel='<p>Crew sign on for a weekly wage, paid from your wallet; the first week is paid up front. Each role adds its own bonus and levels up alongside your career. '+
-      'A mercenary flies their own ship on your wing in fights and on mining runs. Up to '+(C?.MAX_CREW??3)+' crew and '+(C?.MAX_MERCS??1)+' mercenary.</p>'+
+      'A mercenary flies their own ship on your wing in fights and on mining runs. This ship has '+(C?.berths(state)??0)+' crew berth'+(C?.berths(state)===1?'':'s')+' beside the pilot\'s seat, and you can keep '+(C?.MAX_MERCS??1)+' mercenary on contract.</p>'+
       '<div class="crew-grid">'+(board.map(offer=>crewCard(offer,{hire:true,docked})).join('')||'<p>Nobody is looking for work here today. The board changes daily.</p>')+'</div>'+
       (C?.roster(state).length?'<h4>Your crew</h4><div class="crew-grid">'+C.roster(state).map(m=>crewCard(m,{})).join('')+'</div>':'');
   }
@@ -2187,7 +2187,7 @@ cockpitPicker.addEventListener('change',()=>{
   if(serverReady&&view==='chart')renderChart();
 });
 const flightStrips=[['fuel','Fuel'],['hull','Hull'],['heat','Heat'],['hold','Hold']];
-const panoramicStrips=[...flightStrips,['power','Power'],['crew','Crew']];
+const panoramicStrips=[...flightStrips,['power','Power'],['crew','Seats']];
 function fuelRising(fraction){
   const job=state.scoop,now=harvestNow();
   return !!job&&job.location===state.location&&job.fuel>0&&fraction<1&&
@@ -7807,7 +7807,7 @@ function renderShip() {
   const legacyFit=fit.grid.filter(item=>item.at<M.cells
     ? M.covered(item).some(index=>index>=stats.cells)
     : !bays.some(bay=>bay.kind===item.kind&&M.covered(item).every(index=>index>=bay.start&&index<bay.start+bay.width))).map(item=>cell(item.at)).join('');
-  const hullArt=fittingHullArt(state);
+  const hullArt=fittingHullArt(state), anchors=shipDeckAnchors(hullArt,deckMode==='interior');
   const largeMounts=M.largeWeaponSlots(state,fit);
   const selectedPoint=slot==='largeWeapon'?'large/'+fitPoint:String(fitPoint);
   const hardpoints=(deck=false,kind='weapon')=>(kind==='weapon'?fit.weapons:largeMounts).map((tier,point)=>{
@@ -7818,7 +7818,7 @@ function renderShip() {
     const boxName=large?(M.miningHardpoint(state)?'Mining mount':'Large '+(point+1)):'Weapon '+(point+1);
     const location=large?'Forward mount '+(point+1):shipBayMount(point);
     const details='<small>'+boxName+' · '+location+'</small><b>'+label+'</b>';
-    const anchor=hullArt&&(large?[hullArt.underslung[point][0],.12]:[hullArt.shoulders[point][0],hullArt.shoulders[point][1]+(hullArt.id==='bulk-hauler'?.045:.018)]);
+    const anchor=anchors[kind][point];
     const position=deck&&anchor?' style="'+shipMountPosition(anchor)+'"':'';
     return button(deck?'<span class="ship-mount-label">'+boxName+'</span>'+art+(tier===null?'':'<span class="ship-mounted-name">'+label+'</span>'):art+details,'fit-point',target,'','class="hardpoint'+(large?' large-hardpoint':'')+'"'+position+' aria-pressed="'+
       (!shipBay.part&&slot===kind&&fitPoint===point)+'" title="'+boxName+' · '+location+' · '+label+'" aria-label="'+boxName+' · '+location+' · '+label+'"');
@@ -7877,7 +7877,7 @@ function renderShip() {
   const tabs=['fitting','systems','cargo'].map(key=>button(key[0].toUpperCase()+key.slice(1),'ship-panel',key,'',
     'aria-pressed="'+(panel===key)+'"')).join('');
   const hullPicker=debug?'<label class="frame-picker">Debug <select id="bay-frame" aria-label="Debug ship selection">'+
-    logistics.hulls.map((frame,i)=>'<option value="'+i+'"'+(i===state.hull?' selected':'')+'>'+frame.name+'</option>').join('')+'</select></label>':'';
+    logistics.hulls.map((frame,i)=>'<option value="'+i+'"'+(i===state.hull?' selected':'')+'>'+frame.name+' · '+frame.className+'</option>').join('')+'</select></label>':'';
   const categories='<select id="bay-category" aria-label="Module category">'+
     (partSelected?'<option disabled selected>'+ (partSelected==='engine'?'Engine block':armorFacingLabel[partSelected.split('/')[1]]+' armor')+'</option>':'')+
     Object.entries(M.categories).filter(([id])=>id!=='largeWeapon'||largeMounts.length).map(([id,name])=>
@@ -7890,7 +7890,7 @@ function renderShip() {
     (stats.capabilities.length?'<p class="bay-notice">'+stats.capabilities.join(' · ')+'</p>':'')+
     '<h3>Equipment</h3><div class="ship-equipment-panel">'+equipment+'</div>'+hullArmorControls()+
     (fixedEngine?'':button('Engine · '+M.shipParts.engine[M.assemblyOf(state).engine].name,'ship-part-select','engine'))+
-    '<h3>Hardpoints</h3><div class="hardpoint-row">'+hardpoints()+hardpoints(false,'largeWeapon')+'</div>';
+    '<h3>Hardpoints</h3><div class="hardpoint-row">'+hardpoints()+hardpoints(false,'largeWeapon')+'</div>'+shipRooms(logistics.hulls[state.hull??0]);
   const manifest=cargo+DiscoveryUI.manifest()+'<h3>People aboard · '+F.peopleAboard(state)+'/'+stats.people+
     '</h3><p class="subtle">1 pilot</p>'+state.passengerGroups.map(group=>'<p class="detail-note">'+group.people+
       (group.people===1?' survivor':' survivors')+' · Drop off at '+portEscape(group.name)+' · '+group.ly.toFixed(1)+' ly from pickup</p>').join('')+
@@ -8628,7 +8628,7 @@ function renderMissions() {
 }
 
 // Crew and mercenaries: one card each, with a stand-in portrait, role, level, wage and bonus.
-function crewCard(m,{hire=false,docked=false}={}){
+function crewCard(m,{hire=false,docked=false,ashore=false}={}){
   const C=globalThis.FrontierCrew;
   if(!C)return '';
   const merc=m.kind==='merc',role=merc?null:C.ROLES[m.role],name=C.displayName(m),wage=C.wage(m);
@@ -8642,6 +8642,7 @@ function crewCard(m,{hire=false,docked=false}={}){
     const clanWhy=m.clan?'':C.clanQuote(state,m,Date.now(),F.debugMode?.(state));
     const heal=C.injured?.(m)?C.healCost(m):0;
     if(heal)actions='<button data-crew-cmd="crew-heal" data-id="'+portEscape(m.id)+'"'+(state.portDock?'':' disabled title="Dock at a port to use its infirmary."')+'>Infirmary · '+formatMorrows(heal)+'</button>';
+    if(ashore&&C.berths(state))actions+='<button data-crew-cmd="crew-board" data-id="'+portEscape(m.id)+'">Bring aboard</button>';
     actions+='<button data-crew-cmd="crew-rename" data-id="'+portEscape(m.id)+'" data-nick="'+portEscape(m.nick)+'">Rename</button>'+
       (m.clan?'':'<button data-crew-cmd="crew-clan" data-id="'+portEscape(m.id)+'"'+(clanWhy?' disabled title="'+portEscape(clanWhy)+'"':'')+'>Sign to clan</button>')+
       '<button data-port-command="crew-dismiss" data-crew-cmd="crew-dismiss" data-id="'+portEscape(m.id)+'" data-name="'+portEscape(name)+'">Dismiss</button>';
@@ -8661,15 +8662,21 @@ function crewPanelMarkup(){
   const C=globalThis.FrontierCrew;
   if(!C)return '<p class="subtle">Crew data is not available yet.</p>';
   const list=C.roster(state),total=list.reduce((n,m)=>n+C.wage(m),0),b=C.bonuses(state);
+  const seats=C.manning(state),ashore=C.crewAshore(state),frame=logistics.hulls[state.hull??0],pct=n=>Math.round(n*100)+'%';
   const bonusLine=[b.autoDamage&&'+'+Math.round(b.autoDamage*100)+'% auto damage',b.autoRange&&'+'+Math.round(b.autoRange*100)+'% auto range',
     b.capRegen&&'+'+Math.round(b.capRegen*100)+'% capacitor',b.shieldRegen&&'+'+Math.round(b.shieldRegen*100)+'% shield regen',b.patch&&b.patch+' hull patched after fights',
     b.thrust&&'+'+Math.round(b.thrust*100)+'% thrust',b.spool&&Math.round(b.spool*100)+'% faster jump spool',b.ore&&'+'+Math.round(b.ore*100)+'% ore',
-    b.bounty&&'+'+Math.round(b.bounty*100)+'% bounties',b.tribute&&'pirates ask '+Math.round(b.tribute*100)+'% less'].filter(Boolean).join(' · ');
-  return '<section class="panel crew-panel"><div class="eyebrow">Crew · '+C.crewAboard(state).length+'/'+C.MAX_CREW+' berths · '+(C.mercAny(state)?1:0)+'/'+C.MAX_MERCS+' mercenary</div>'+
+    b.bounty&&'+'+Math.round(b.bounty*100)+'% bounties',b.tribute&&'pirates ask '+Math.round(b.tribute*100)+'% less',
+    b.injuryResist&&'−'+pct(b.injuryResist)+' injury risk',b.healRate&&'+'+pct(b.healRate)+' recovery speed',b.radarRange&&'+'+pct(b.radarRange)+' radar range',b.stealthDetect&&'+'+pct(b.stealthDetect)+' stealth detection',
+    b.ewEvade&&pct(b.ewEvade)+' jamming',b.hangarTurnaround&&'+'+pct(b.hangarTurnaround)+' hangar turnaround',b.wingmanRepair&&'+'+pct(b.wingmanRepair)+' wingman repairs',b.tractorSpeed&&'+'+pct(b.tractorSpeed)+' tractor speed'].filter(Boolean).join(' · ');
+  return '<section class="panel crew-panel"><div class="eyebrow">Crew · '+seats.aboard+'/'+seats.berths+' berths · '+(C.mercAny(state)?1:0)+'/'+C.MAX_MERCS+' mercenary</div>'+
     '<h2>Your crew</h2><p class="subtle">Hire crew and mercenaries from the Crew & mercs board at any port. Wages come out of your wallet weekly; anyone you can\'t pay leaves. '+
     'A hard beating can injure crew: hurt crew give half their bonus, or none while off duty, until they heal or a port infirmary patches them up. '+
     'After '+C.CLAN_DAYS+' days aboard, crew at level 2 or above will join your clan, and their wage halves.</p>'+
-    (list.length?'<p><b>Weekly wages:</b> '+formatMorrows(total)+(bonusLine?' · <b>Bonuses:</b> '+bonusLine:'')+'</p><div class="crew-grid">'+list.map(m=>crewCard(m)).join('')+'</div>':
+    '<p><b>'+portEscape(frame.name)+':</b> '+(seats.berths?seats.berths+' berth'+(seats.berths===1?'':'s')+' beside your pilot\'s seat, '+(seats.required?seats.required+' of them needed to run the ship properly.':'all optional.'):'a one-seat ship. Crew wait ashore while you fly it.')+'</p>'+
+    (seats.missing?'<p class="crew-down">Short-handed: '+seats.missing+' required seat'+(seats.missing===1?' is':'s are')+' empty or off duty. −'+pct(seats.penalty)+' thrust, capacitor recharge and automatic turret fire in combat until filled.</p>':'')+
+    (list.length?'<p><b>Weekly wages:</b> '+formatMorrows(total)+(bonusLine?' · <b>Bonuses:</b> '+bonusLine:'')+'</p><div class="crew-grid">'+list.filter(m=>!ashore.includes(m)).map(m=>crewCard(m)).join('')+'</div>'+
+      (ashore.length?'<h3>Waiting ashore</h3><p class="subtle">No berth for them on this ship. They draw their wage but add no bonus.</p><div class="crew-grid">'+ashore.map(m=>crewCard(m,{ashore:true})).join('')+'</div>':''):
       '<p>Nobody aboard but you. Visit a port\'s Crew & mercs board to sign someone on.</p>')+'</section>';
 }
 // Roster buttons outside the port dialog: rename, sign to clan, dismiss.

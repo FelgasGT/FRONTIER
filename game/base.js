@@ -2263,7 +2263,7 @@ function drawFacility(ctx, area, isWater) {
     const spec = FrontierClan.capitalSpec(dd.hull);
     const ddImg = spec ? getDrydockSprite(spec.art) : null;
     ctx.save();
-    const maxDim = Math.min(dw, dh) * (dd.hull === 5 ? 0.88 : 0.74);
+    const maxDim = Math.min(dw, dh) * (spec?.sizeClass >= 5 ? 0.88 : 0.74);
     if (ddImg && ddImg.naturalWidth && ddImg.naturalHeight) {
       const sc = Math.min(maxDim / ddImg.naturalWidth, maxDim / ddImg.naturalHeight);
       const sw = ddImg.naturalWidth * sc, sh = ddImg.naturalHeight * sc;
@@ -3188,7 +3188,7 @@ const hangarCapacity = (s = state) => {
 const clanBuildingMeta = {
   dock:     { name: 'Clan Command Dock', info: 'Free clan refueling, hull repair, and direct cargo unloading to the shared treasury.' },
   garage:   { name: 'Clan Fleet Hangar', info: 'Berths capital and escort vessels for the clan. Each level adds +2 Clan Fleet berths (up to 12).' },
-  shipyard: { name: 'Capital Shipyard', info: 'Constructs collaborative capital hulls (L2 Vanguard & Bulk Hauler · L3 Bastion & Fleet Carrier).' },
+  shipyard: { name: 'Capital Shipyard', info: 'Constructs collaborative capital hulls (L2 Vanguard & Bulk Hauler · L3 Bastion, capital ships & carriers).' },
   factory:  { name: 'Fleet Foundry', info: 'Manufactures Ship Components for capital drydock hulls and Defense Drones for base security.' },
   depot:    { name: 'Clan Vault & Depot', info: 'Shared storehouse for crafted Ship Components and Defense Drones.' },
   power:    { name: 'Fusion Power Grid', info: 'Supplies heavy reactor capacity (+5 grid power per level) for clan megastructures.' },
@@ -3249,6 +3249,7 @@ function shipyardHullQuote(index) {
   const hull = logistics.hulls[index];
   const err = logistics.remoteError(state);
   if (!hull) return 'Select a hull.';
+  if (hull.drydock) return 'Laid down at a clan Capital Drydock.';
   if (err) return err;
   if (!logistics.level(state, 'garage') || !logistics.level(state, 'shipyard')) return 'Build a hangar and shipyard.';
   if (!F.debugMode(state) && logistics.level(state, 'shipyard') < hull.shipyardLevelReq) return 'Requires shipyard level ' + hull.shipyardLevelReq + '.';
@@ -3271,16 +3272,26 @@ function shipyardHullQuote(index) {
 }
 
 function shipyardOrderRows() {
-  return logistics.hulls.map((hull, index) => {
-    if (!hull || hull.debugOnly) return '';
+  // Grouped by maker, smallest first.
+  const makers = [...new Set(logistics.hulls.filter(Boolean).map(hull => hull.faction))];
+  const order = [...logistics.hulls.keys()].filter(i => logistics.hulls[i]).sort((a, b) => {
+    const [x, y] = [logistics.hulls[a], logistics.hulls[b]];
+    return makers.indexOf(x.faction) - makers.indexOf(y.faction) || x.sizeClass - y.sizeClass || a - b;
+  });
+  return order.map(index => {
+    const hull = logistics.hulls[index];
+    if (hull.drydock) return '';
     const reason = shipyardHullQuote(index);
     const fees = typeof FrontierPorts !== 'undefined' ? FrontierPorts.shipyardFees(state, index) : { total: 0, license: 0, labor: 0 };
     const costText = F.debugMode(state)
       ? 'No materials'
       : materials(hull.cost) + ' · ' + hull.parts + ' ship ' + (hull.parts === 1 ? 'component' : 'components') +
         (fees.total ? ' · ' + fees.total + ' Mr.' + (fees.license ? ' (incl. license)' : '') : '');
-    return '<div class="base-row"><div><strong>' + hull.name + '</strong><p>' +
+    const mounts = [hull.hardpoints && hull.hardpoints + (hull.hardpoints === 1 ? ' turret' : ' turrets'),
+      hull.largeHardpoints && hull.largeHardpoints + ' forward' + (hull.miningHardpoints ? ' (mining)' : '')].filter(Boolean).join(' · ');
+    return '<div class="base-row hull-row"><img class="hull-thumb" src="' + hullSprite(hull.id) + '" alt="" loading="lazy"><div><strong>' + hull.name + '</strong><small class="hull-class">' + hull.className + ' · ' + hull.maker + '</small><p>' +
       hull.role + ' · Shipyard L' + hull.shipyardLevelReq + ' · ' + hull.hull + ' hull · ' + hull.cells + ' cells · ' + (30+10*(hull.slots-1)) + ' inventory slots' +
+      '</p><p>' + (mounts || 'No mounts') + ' · Crew ' + hull.crew.required + ' needed, ' + hull.crew.max + ' seats' + (hull.stealth ? ' · Stealth hull' : '') +
       '</p><p>' + costText + ' · ' + durationText(logistics.jobDuration(state, 'shipyard', hull.time)) + '</p>' +
       reasonText(reason) + '</div>' +
       button('Build', 'base-hull', String(index), reason, 'data-tier="' + index + '"') + '</div>';
@@ -3448,7 +3459,7 @@ function facilityPanel(id) {
           ? '<div class="yard-progress"><span>Assembling ' + escClan(dd.name) + '</span><progress max="1" value="' +
             clamp01((Date.now() - dd.startedAt) / Math.max(1, dd.endsAt - dd.startedAt)).toFixed(3) + '"></progress><strong data-base-clock="' + dd.endsAt + '">' + baseTime(dd.endsAt - Date.now()) + '</strong></div>'
           : '<p class="trade-rate">Funding keel · ' + escClan(dd.name) + ' (' + Math.round(FrontierClan.drydockProgress(dd).fundingPct * 100) + '%)</p>')
-        : '<p class="subtle">Slipway clear · ready for Vanguard, Bulk Hauler, Bastion, or Fleet Carrier keels.</p>';
+        : '<p class="subtle">Slipway clear · ready for a keel: Vanguard and Bulk Hauler up to capital ships and carriers.</p>';
       body = ddSummary + '<div class="actions">' + button('Open Capital Drydock', 'clan-tab', 'drydock', '', 'class="primary"') + '</div>';
     } else {
       body = (progressBar('shipyard', jobLabel('shipyard')) || '<p class="subtle">Slipway clear.</p>') +
@@ -3637,7 +3648,7 @@ function upgradeDeltaSummary(id, tier, v2) {
     if (id === 'depot') return '+24 support housing · higher part storage';
     if (id === 'dock') return '+24 support housing · faster dock servicing';
     if (id === 'shipyard') {
-      if (yardOwner) return next === 2 ? 'Unlocks Vanguard & Bulk Hauler keels' : next === 3 ? 'Unlocks Bastion & Fleet Carrier keels' : 'Faster capital assembly';
+      if (yardOwner) return next === 2 ? 'Unlocks Vanguard & Bulk Hauler keels' : next === 3 ? 'Unlocks Bastion, capital & carrier keels' : 'Faster capital assembly';
       return 'Faster hull assembly & higher tier hulls';
     }
     if (id === 'scanner') return 'Faster deep-space analysis';
@@ -3650,7 +3661,7 @@ function upgradeDeltaSummary(id, tier, v2) {
   if (id === 'trade') return 'Trade berths ' + tier + ' → ' + next;
   if (['rig', 'drill', 'atmos'].includes(id)) return 'Planetary extraction scales to L' + next;
   if (id === 'shipyard' && yardOwner) {
-    return next === 2 ? 'Unlocks Vanguard & Bulk Hauler keels' : next === 3 ? 'Unlocks Bastion & Fleet Carrier keels' : 'Faster capital assembly';
+    return next === 2 ? 'Unlocks Vanguard & Bulk Hauler keels' : next === 3 ? 'Unlocks Bastion, capital & carrier keels' : 'Faster capital assembly';
   }
   return '';
 }
@@ -4751,7 +4762,7 @@ function clanDrydockView() {
       '<div class="drydock-holo ' + (dd.phase === 'funding' ? 'phase-funding' : 'phase-building') + '">' +
       '<span class="drydock-holo-tag">' + (dd.phase === 'building' ? 'Assembly · ' + pct + '%' : 'Funding · ' + pct + '%') + '</span>' +
       '<img src="' + spec.art + '" alt="' + escClan(spec.name) + '">' +
-      '<span class="drydock-holo-meta">L = ' + spec.length + (spec.pads ? ' · ' + spec.pads + ' pads' : '') + ' · ' + spec.hardpoints + ' turrets</span>' +
+      '<span class="drydock-holo-meta">L = ' + spec.length + (spec.pads ? ' · ' + spec.pads + ' hangar bays' : '') + ' · ' + spec.hardpoints + ' turrets</span>' +
       '</div>' +
       '<div class="drydock-details">' +
       '<div class="eyebrow">Active Slipway · Started by ' + escClan(dd.startedBy || 'Clan') + '</div>' +
@@ -4765,7 +4776,7 @@ function clanDrydockView() {
       const reason = C.keelQuote(real, base, tier, { leader: clan.leader, role: clan.role, permissions: {} }) ||
         (!clanCan('shipyard') && !clanCan('build') ? 'Officers with shipyard authority lay down capital keels.' : '');
       const buildTime = durationText(logistics.jobDuration(stand, 'shipyard', spec.time));
-      const isCarrier = tier === 5;
+      const isCarrier = spec.hangar > 0;
       const reqs = [
         'Shipyard L' + spec.shipyardLevel,
         spec.layer === 'planet' ? 'Planet layer' : 'Outpost+',
@@ -4773,14 +4784,15 @@ function clanDrydockView() {
       ].filter(Boolean).join(' · ');
       return '<article class="drydock-card' + (isCarrier ? ' drydock-card-carrier' : '') + '">' +
         '<div class="drydock-card-art"><img src="' + spec.art + '" alt="' + escClan(spec.name) + '" draggable="false">' +
-        '<span class="drydock-scale-note">L = ' + spec.length + (isCarrier ? ' · 3.83× Bastion' : '') + '</span></div>' +
+        '<span class="drydock-scale-note">L = ' + spec.length + ' m · ' + spec.className + '</span></div>' +
         '<div class="drydock-card-head"><div><span class="drydock-role-tag">' + escClan(spec.classTag) + '</span><h4>' + escClan(spec.name) + '</h4></div>' +
         '<span class="drydock-req-note">' + reqs + '</span></div>' +
         '<p class="subtle">' + escClan(spec.summary) + '</p>' +
         '<dl class="drydock-specs">' +
-        '<div><dt>Hull / Shield</dt><dd>' + spec.hull + ' / ' + (spec.shield || 0) + '</dd></div>' +
+        '<div><dt>Hull / Shield</dt><dd>' + logistics.hulls[tier].hull + ' / ' + (spec.shield || 0) + '</dd></div>' +
         '<div><dt>Cells / Slots</dt><dd>' + spec.cells + ' / ' + (30+10*(spec.slots-1)) + '</dd></div>' +
-        '<div><dt>Hardpoints</dt><dd>' + (isCarrier ? '6 Turrets · 4 Pads' : spec.hardpoints + 'M' + (spec.largeHardpoints ? ' · ' + spec.largeHardpoints + 'L' : '')) + '</dd></div>' +
+        '<div><dt>Mounts</dt><dd>' + spec.hardpoints + ' turrets' + (spec.largeHardpoints ? ' · ' + spec.largeHardpoints + ' forward' : '') + (isCarrier ? ' · ' + spec.hangar + ' hangar bays' : '') + '</dd></div>' +
+        '<div><dt>Crew</dt><dd>' + spec.crew.required + ' needed · ' + spec.crew.max + ' seats</dd></div>' +
         '<div><dt>Build time</dt><dd>' + (debug ? 'Instant' : buildTime) + '</dd></div>' +
         '</dl>' +
         '<p class="drydock-cost"><strong>Cost:</strong> ' + materials(spec.cost) + ' · ' + spec.parts + ' ship parts</p>' +
@@ -4796,7 +4808,7 @@ function clanDrydockView() {
       '<header class="drydock-panel-head"><div><div class="eyebrow">Large Ship Builder</div><h3>Capital Drydock</h3>' +
       '<p class="subtle">Lay down a capital hull keel and fund it together from treasury, cargo, or personal stock.</p></div>' +
       '<div class="clan-meta-strip"><span>Shipyard L' + shipyardLvl + '/3</span><span>' + C.layers[layer].name + ' layer</span><span>' + fleetUsed + '/' + fleetCap + ' berths</span><span>' + partsOnHand + ' parts</span></div></header>' +
-      (!shipyardLvl ? '<div class="clan-raid alert" role="status"><b>Shipyard required</b><span>Build a Capital Shipyard on the Colony plot first (L2 unlocks Vanguard &amp; Bulk Hauler; L3 unlocks Bastion &amp; Fleet Carrier).</span>' +
+      (!shipyardLvl ? '<div class="clan-raid alert" role="status"><b>Shipyard required</b><span>Build a Capital Shipyard on the Colony plot first (L2 unlocks Vanguard &amp; Bulk Hauler; L3 unlocks Bastion, capital ships &amp; carriers).</span>' +
         '<div class="actions">' + button('Open Colony plot', 'clan-tab', 'plot', '', 'class="primary"') + '</div></div>' : '') +
       '<div class="drydock-grid">' + cards + '</div></section>';
   }
@@ -4827,7 +4839,7 @@ function clanDrydockView() {
   }).join('');
 
   const deployedRows = deployed.map(entry => {
-    const spec = C.capitalSpec(entry.hull) || { name: logistics.hulls[entry.hull]?.name || 'Vessel', art: 'fitting-supercarrier.webp' };
+    const spec = C.capitalSpec(entry.hull) || { name: logistics.hulls[entry.hull]?.name || 'Vessel', art: hullSprite(logistics.hulls[entry.hull]?.id) };
     const isFlagship = base.flagshipId === entry.id;
     return '<article class="clan-ship-card is-deployed">' +
       '<img class="clan-ship-thumb" src="' + spec.art + '" alt="' + escClan(entry.name) + '">' +
@@ -5335,7 +5347,7 @@ function renderClanBase() {
     yard.canvas = null; yard.structureKey = 'clan/none';
     const charter = FrontierClan.charter;
     $('homebase').innerHTML = switcher + card(escClan(clan.name) + ' · Clan Base', clan.members + ' member' + (clan.members === 1 ? '' : 's') + ' · not chartered yet.',
-      '<p>Shared clan colony on the Colony v2 architecture: 12 Level-1 prefabs, expanding colony rings, world-specific terraforming, Stellar Dyson Sphere, raid defense, and collaborative <strong>Capital Drydock</strong> including the Fleet Carrier.</p>' +
+      '<p>Shared clan colony on the Colony v2 architecture: 12 Level-1 prefabs, expanding colony rings, world-specific terraforming, Stellar Dyson Sphere, raid defense, and collaborative <strong>Capital Drydock</strong> including dreadnoughts and carriers.</p>' +
       '<p class="detail-note">' + (clan.leader ? 'Fly to an unclaimed surveyed system, pick an eligible terrestrial world, and choose “Found clan base”.' :
         'Only the clan leader can charter the clan base.') + ' Charter: ' + materials(charter.cost) + ' · ' + charter.members + ' members.</p>');
     return;

@@ -133,15 +133,34 @@ const ShipCombat = (() => {
         intro: 'Bastion marauder. A pirate battleship. Strip a side before you commit.' },
     ],
     Alien: [
-      { id: 'predator', name: 'Predator bioship', src: 'enemy-alien-bioship-predator.webp', L: 110, mass: 34, thrust: 17, hp: 2.8,
+      { id: 'mite', name: 'Spore mite', src: 'ship-sprites/bio-mite.webp', L: 42, mass: 9, thrust: 8.5, hp: .8, pack: 4,
+        armor: { front: 'light', right: 'light', left: 'light', rear: 'light' }, regrow: .5, cap: [20, 5], range: 300, odds: [2, 1, .5, .4, .4],
+        turrets: [['bile', [.5, .15]]], fixed: [], nozzles: [[.4, .92], [.6, .92]], flame: '#b6ff7a',
+        intro: 'Spore mites. Small, quick and never alone.' },
+      { id: 'predator', name: 'Predator bioship', src: 'ship-sprites/bio-predator.webp', L: 98, mass: 34, thrust: 17, hp: 2.8,
         armor: { front: 'standard', right: 'standard', left: 'standard', rear: 'light' }, regrow: 1.6, cap: [40, 8], range: 420, odds: [5, 4, 2, 1],
-        turrets: [['bile', [.31, .66]], ['bile', [.69, .66]], ['swarm', [.5, .45]]], fixed: [], nozzles: [[.31, .93], [.69, .93]], flame: '#ff5a5a',
+        turrets: [['bile', [.42, .33]], ['bile', [.58, .33]], ['swarm', [.5, .5]]], fixed: [], nozzles: [[.42, .94], [.58, .94]], flame: '#ff5a5a',
         intro: 'Predator bioship. It hunts close and spits acid that eats plating.' },
-      { id: 'leviathan', name: 'Leviathan bioship', src: 'enemy-alien-bioship-leviathan.webp', L: 175, mass: 190, thrust: 34, hp: 9,
-        armor: { front: 'heavy', right: 'heavy', left: 'heavy', rear: 'standard' }, regrow: 3.4, cap: [80, 14], range: 360, odds: [0, 1, 2, 4],
-        turrets: [['bile', [.12, .49]], ['bile', [.88, .49]], ['spore', [.25, .63]], ['spore', [.75, .63]], ['swarm', [.5, .62]]],
+      { id: 'stalker', name: 'Stalker bioship', src: 'ship-sprites/bio-stalker.webp', L: 142, mass: 72, thrust: 27, hp: 5,
+        armor: { front: 'heavy', right: 'standard', left: 'standard', rear: 'standard' }, regrow: 2.4, cap: [56, 11], range: 480, odds: [1, 3, 4, 3, 1],
+        turrets: [['bile', [.25, .53]], ['bile', [.75, .53]], ['swarm', [.5, .42]]], fixed: [['leech', [.5, .1]]], nozzles: [[.4, .95], [.6, .95]], flame: '#ff5a5a',
+        intro: 'Stalker bioship. It runs its prey down and does not let go.' },
+      { id: 'leviathan', name: 'Leviathan bioship', src: 'ship-sprites/bio-leviathan.webp', L: 192, mass: 190, thrust: 34, hp: 9,
+        armor: { front: 'heavy', right: 'heavy', left: 'heavy', rear: 'standard' }, regrow: 3.4, cap: [80, 14], range: 360, odds: [0, 1, 2, 4, 3],
+        turrets: [['bile', [.14, .5]], ['bile', [.86, .5]], ['spore', [.33, .3]], ['spore', [.67, .3]], ['swarm', [.5, .62]]],
         fixed: [['leech', [.5, .07]]], nozzles: [], flame: '#c58cff',
         intro: 'Leviathan bioship. Its tendril feeds on your hull to heal itself.' },
+      // The two giants only hunt capital hulls and carriers; a Bastion meets a behemoth once in a long while.
+      { id: 'behemoth', name: 'Behemoth bioship', src: 'ship-sprites/bio-behemoth.webp', L: 350, mass: 420, thrust: 46, hp: 15,
+        armor: { front: 'heavy', right: 'heavy', left: 'heavy', rear: 'heavy' }, regrow: 5, cap: [140, 22], range: 480, odds: [0, 0, 0, .25, 4],
+        turrets: [['bile', [.395, .66]], ['bile', [.605, .66]], ['spore', [.39, .76]], ['spore', [.62, .76]], ['swarm', [.45, .57]], ['swarm', [.55, .57]]],
+        fixed: [['leech', [.5, .2]]], nozzles: [], flame: '#ff5a5a',
+        intro: 'Behemoth bioship. A living dreadnought: strip one side and stay out of its jaws.' },
+      { id: 'broodmother', name: 'Broodmother', src: 'ship-sprites/bio-broodmother.webp', L: 650, mass: 780, thrust: 40, hp: 20, brood: { x: .19, y: .55, every: 13, alive: 4, total: 12 },
+        armor: { front: 'heavy', right: 'heavy', left: 'heavy', rear: 'heavy' }, regrow: 6, cap: [180, 28], range: 640, odds: [0, 0, 0, 0, 2],
+        turrets: [['spore', [.46, .31]], ['spore', [.56, .31]], ['bile', [.41, .5]], ['bile', [.47, .65]], ['swarm', [.5, .42]], ['swarm', [.5, .75]]],
+        fixed: [], nozzles: [], flame: '#c58cff',
+        intro: 'Broodmother. She hatches spore mites as long as she lives.' },
     ],
   };
   // Hostile crews fire the same weapons at a fraction of a player crew's output, so a fair fight against a
@@ -152,16 +171,17 @@ const ShipCombat = (() => {
   // Magazines are switched off for now: kinetic slugs and missiles never run out, for players or hostiles.
   const UNLIMITED_AMMO = true;
   // A seeded pick, so the same patrol is always the same ship.
-  const weightBand = state => { const mass = globalThis.Frontier?.modules.stats(state).mass || 40; return mass < 35 ? 0 : mass < 55 ? 1 : mass < 85 ? 2 : 3; };
+  const weightBand = state => { const mass = globalThis.Frontier?.modules.stats(state).mass || 40; return globalThis.Frontier?.logistics.hulls[state?.hull ?? 0]?.sizeClass >= 4 ? 4 : mass < 35 ? 0 : mass < 55 ? 1 : mass < 85 ? 2 : 3; };
+  const oddsOf = (c, band) => c.odds[band] ?? c.odds[c.odds.length - 1];
   function pickClass(kind, state, practice, salt = '', pool = null, shift = 0) {
     const list = pool || ENEMY_CLASSES[kind] || ENEMY_CLASSES.Pirate;
-    const band = clamp(weightBand(state) + shift, 0, 3);
+    const band = clamp(weightBand(state) + shift, 0, 4);
     let h = 2166136261;
     for (const ch of practice ? String(Math.random()) : JSON.stringify([state.location, state.sector, state.galaxy, kind, salt])) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
-    const total = list.reduce((sum, c) => sum + c.odds[band], 0);
+    const total = list.reduce((sum, c) => sum + oddsOf(c, band), 0);
     if (!total) return list[0];
     let roll = ((h >>> 0) / 4294967296) * total;
-    return list.find(c => (roll -= c.odds[band]) < 0) || list[0];
+    return list.find(c => (roll -= oddsOf(c, band)) < 0) || list[0];
   }
 
   // ---------- Sound ----------
@@ -1103,23 +1123,17 @@ const ShipCombat = (() => {
     return g.hudTones[name];
   }
   function hudInk(alpha) { return hudTone('panel') + alpha; }
-  const HULL_ART = {
-    ion: { src: 'fitting-pathfinder-relief.webp', nozzles: [[.22, .975], [.78, .975]], flame: '#ffb257' },
-    racer: { src: 'fitting-pathfinder-racer.webp', nozzles: [[.26, .955], [.74, .955]], flame: '#6fb6ff' },
-    heavy: { src: 'fitting-pathfinder-heavy.webp', nozzles: [[.25, .945], [.74, .945]], flame: '#ffa64a' },
-  };
-  // Weapon mounts on the Pathfinder art, as fractions of the image (matches the ship bay's exterior view).
-  const MOUNTS = [[.325, .19], [.675, .19]];
   // One scale for everything: every hull, player or hostile, is drawn at its listed length (one world unit per
   // metre), and a weapon is the same size whatever hull carries it. Turrets grow with their grade; forward
   // (large) mounts are bigger than any turret. Fauna follow their own scale chart.
   const TURRET_SIZE = [20, 23, 26], LAUNCHER_SIZE = 22, LARGE_WEAPON_SIZE = 28;
-  // Hull-art ships carry their guns at the ship bay's exterior proportions: a turret is 11% of the hull's width
-  // (15% on the Pathfinder) and a forward mount 17%, so a carrier's guns are big and a corsair's small.
-  // Sprite ships and living organs keep fixed sizes.
-  const turretSize = (c, weapon) => c.img && !weapon.organic ? widthOf(c) * (/^fitting-pathfinder/.test(c.art?.src || '') ? .15 : .11)
+  // Hull-art ships carry their guns at the ship bay's exterior proportions: each hull lists how wide its turret pads and
+  // forward mounts are drawn, so a carrier's guns are big and a corsair's small. Sprite ships keep fixed sizes, and
+  // living organs only outgrow theirs on the giants.
+  const turretSize = (c, weapon) => c.img && !weapon.organic ? widthOf(c) * (c.art?.turret || .11)
+    : weapon.organic ? TURRET_SIZE[0] * Math.max(1, c.L / 200)
     : weapon.mining || weapon.type === 'Missile' ? LAUNCHER_SIZE : TURRET_SIZE[weapon.tier] ?? TURRET_SIZE[0];
-  const largeSize = c => c.img ? widthOf(c) * .17 : LARGE_WEAPON_SIZE;
+  const largeSize = c => c.img ? widthOf(c) * (c.art?.gun || .17) : LARGE_WEAPON_SIZE;
   // Shield colours by type: a full 360° bubble is violet, a directional arc is red.
   const shieldRGB = s => s.arc >= 360 ? '178,132,255' : '255,86,86';
   const shieldHex = s => s.arc >= 360 ? '#b484ff' : '#ff5a5a';
@@ -1221,14 +1235,14 @@ const ShipCombat = (() => {
   function playerCraft(state, practice, mining) {
     const F = globalThis.Frontier;
     const fit = F.modules.stats(state), assembly = F.modules.assemblyOf(state);
-    const art = fittingHullArt(state) || HULL_ART[assembly.engine] || HULL_ART.ion;
+    const art = fittingHullArt(state) || fleetHullArt('pathfinder', assembly.engine);
     const hull = practice ? fit.hull : (state.battle?.hull ?? state.hullHP ?? fit.hull);
     const prefs = settings();
     // Mining hardware that only works on rock (the Seismic Charge) comes along on mining runs and stays home in a fight.
     const weapons = F.modules.mountedWeapons(state).filter(({weapon})=>!weapon.fittingOnly||mining&&weapon.miningHardware).map(({kind,tier,point,weapon:w}) => {
       const fixed=kind==='largeWeapon';
       const gun=fixed?{...LARGE_GUNS[tier],charge:w.charge,rounds:w.rounds}:w.miningYield?MINING_LASER:GUNS[w.type];
-      const mount=fixed?art.underslung[point]:(art.shoulders||MOUNTS)[point];
+      const mount=(fixed?art.underslung:art.shoulders)[point]||[.5,.1];
       return { tier,fixed,mining:Boolean(w.miningYield),miningYield:w.miningYield||0,name:w.name,type:w.type,gun,power:w.power*(F.career?.has(state,'weapons-tuning')?1.1:1),
         mount,angle:0,cooldown:rand(0,.2),flash:0,key:weaponKey(state,kind,point),...fireMode(prefs.fire[weaponKey(state,kind,point)]) };
     });
@@ -1249,17 +1263,19 @@ const ShipCombat = (() => {
       input: { thrust: 0, strafe: 0, turn: 0 }, prospector,
     };
   }
-  // Crew aboard: the engineer tunes regen, the pilot the drive. Gunner bonuses apply as auto weapons fire.
+  // Crew aboard: the engineer tunes regen, the pilot the drive. Gunner bonuses apply as auto weapons fire. A hull flown
+  // with required seats empty loses thrust, capacitor recharge and automatic turret fire (`short`).
   function crewBonus(state) {
     const C = globalThis.FrontierCrew;
-    return C && state ? C.bonuses(state) : {};
+    return C && state ? { ...C.bonuses(state), short: C.manning(state).penalty } : {};
   }
   function applyCrew(c, b) {
     if (!b) return c;
-    c.cap.regen *= 1 + (b.capRegen || 0);
+    const manned = 1 - (b.short || 0);
+    c.cap.regen *= (1 + (b.capRegen || 0)) * manned;
     if (c.shield) c.shield.regen *= 1 + (b.shieldRegen || 0);
-    if (b.thrust || b.turn) {
-      Object.assign(c, drive(c.mass, c.thrust * (1 + (b.thrust || 0)), c.L));
+    if (b.thrust || b.turn || b.short) {
+      Object.assign(c, drive(c.mass, c.thrust * (1 + (b.thrust || 0)) * manned, c.L));
       c.turn *= 1 + (b.turn || 0); c.turnAccel *= 1 + (b.turn || 0);
     }
     return c;
@@ -1320,7 +1336,7 @@ const ShipCombat = (() => {
   function enemyCraft(kind, cls) {
     const F = globalThis.Frontier, stats = F?.opponents?.[kind] || { hp: 36, weak: 'Disruption', resist: 'Energy' };
     const parts = { light: { name: 'Light plating', hull: 5 }, standard: { name: 'Standard plating', hull: 8 }, heavy: { name: 'Heavy plating', hull: 16 } };
-    const base = { side: 'enemy', kind, x: rand(-160, 160), y: -430, vx: 0, vy: 0, a: Math.PI / 2, va: 0, input: { thrust: 0, strafe: 0, turn: 0 },
+    const base = { side: 'enemy', kind, x: rand(-160, 160), y: -430 - Math.max(0, ((cls?.L || 0) - 200) * .8), vx: 0, vy: 0, a: Math.PI / 2, va: 0, input: { thrust: 0, strafe: 0, turn: 0 },
       weak: stats.weak, resist: stats.resist, counters: {}, missileCooldown: 6, orbit: Math.random() < .5 ? 1 : -1, orbitTimer: rand(4, 7), brain: 'close', brainTimer: 0 };
     if (kind === 'Dummy') return { ...base, name: 'Target dummy', L: 112, W: 112, sprite: dummySprite(), x: 0, y: -90, a: Math.PI / 2,
       accel: 0, top: 0, turn: .25, turnAccel: .5, mass: 220, thrust: 0, hullMax: 260, hull: 260, weak: null, resist: null,
@@ -1339,7 +1355,7 @@ const ShipCombat = (() => {
     const shieldSpec = alien || def.shield == null ? null : specs.shield[def.shield];
     const shieldMax = shieldSpec ? (shieldSpec.shield + (def.shieldBonus || 0)) * 4 : 0;
     return { ...base, cls: def.id, name: def.name, intro: def.intro, L: def.L, W: def.W,
-      img: def.src ? image(def.src) : null, sprite: def.src ? null : bioshipSprite(), art: { nozzles: def.nozzles || [], flame: def.flame },
+      img: def.src ? image(def.src) : null, sprite: def.src ? null : bioshipSprite(), art: { nozzles: def.nozzles || [], flame: def.flame, turret: def.turret, gun: def.gun }, brood: def.brood ? { ...def.brood, next: 7, hatched: 0 } : null,
       ...drive(def.mass, def.thrust, def.L), mass: def.mass, thrust: def.thrust,
       hullMax: Math.round(stats.hp * def.hp * HOSTILE_HULL), hull: Math.round(stats.hp * def.hp * HOSTILE_HULL), regrow: def.regrow, range: def.range,
       armor: plating(parts, def.armor, (.7 + def.hp / 10) * HOSTILE_PLATE),
@@ -1347,6 +1363,14 @@ const ShipCombat = (() => {
       weapons: [...def.turrets.map(t => weapon(t, false)), ...def.fixed.map(t => weapon(t, true))],
       cap: { max: def.cap[0], hp: def.cap[0], regen: def.cap[1], flash: 0 },
       ammo: { ...(def.ammo || {}) }, ammoMax: { ...(def.ammo || {}) } };
+  }
+  // Some classes never fly alone: a spore mite arrives with its pack, spread out so they do not stack.
+  function enemyGroup(kind, cls) {
+    return Array.from({ length: cls?.pack || 1 }, (_, i) => {
+      const c = enemyCraft(kind, cls);
+      if (i) { c.x += (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 120; c.y -= 60 * i; }
+      return c;
+    });
   }
   const widthOf = c => c.W || (c.img && ready(c.img) ? c.L * c.img.naturalWidth / c.img.naturalHeight : c.L * .61);
   // The body that takes hits can be narrower than the art: the World-Maw's fins are not hull.
@@ -1391,7 +1415,7 @@ const ShipCombat = (() => {
     const salvage=op.side==='convoy',escort=op.side==='escort';
     const team=salvage||escort?0:op.side;
     const m=g.operation={team,salvage,escort,arrivals:[],carriers:[],freighters:[],next:3,wave:0,scan:0,
-      names:salvage||escort?['Relief wing','Raiders']:op.sides.map(id=>Frontier.factionNames[id])};
+      fleets:salvage||escort?null:op.sides,names:salvage||escort?['Relief wing','Raiders']:op.sides.map(id=>Frontier.factionNames[id])};
     g.player.team=team;
     m.ships=[g.player];
     g.zoom=salvage ? .55 : .44;
@@ -1422,23 +1446,34 @@ const ShipCombat = (() => {
     }
     g.enemy=focus();
   }
+  // Each power in the war flies its own yards' hulls. Everyone else buys Frontier Ironworks frames.
+  const FACTION_FLEET={
+    vane_krupp:{scout:'rivet',frigate:'kiln',capital:'foundry',carrier:'gantry'},
+    freehold:{scout:'celeste',frigate:'charter',capital:'sovereign',carrier:'ark'},
+    meridian_drift:{scout:'wraith',frigate:'spectre',capital:'citadel',carrier:'supercarrier'},
+  };
+  const OTHER_FLEETS=[{scout:'pathfinder',frigate:'vanguard',capital:'citadel',carrier:'supercarrier'},{scout:'solstice',frigate:'vanguard',capital:'citadel',carrier:'supercarrier'}];
   function operationShip(team,role,x,y){
     const m=g.operation;
     const defs=ENEMY_CLASSES.Pirate;
     const carrier=role==='carrier',transport=role==='transport',capital=role==='capital';
     const spec={...defs[carrier||capital?3:role==='frigate'?1:0]};
     if(!m.escort&&!m.salvage||transport){
-      spec.src=carrier?'fitting-supercarrier.webp':capital?'fitting-bastion-standard.webp':
-        transport?'fitting-bulk-hauler-standard.webp':role==='frigate'?'fitting-vanguard-standard.webp':
-        team?'faction-freehold-compact-charter.webp':'faction-vane-krupp-tollkeeper.webp';
+      const fleet=FACTION_FLEET[m.fleets?.[team]]||OTHER_FLEETS[team]||OTHER_FLEETS[0];
+      const art=fleetHullArt(transport?'bulk-hauler':fleet[role]), pads=[...art.shoulders,...art.underslung];
+      Object.assign(spec,{src:art.src,nozzles:art.nozzles,flame:art.flame,turret:art.turret,gun:art.gun});
+      // The class's guns, moved on to this hull's own pads.
+      if(carrier)Object.assign(spec,{L:art.length,mass:560,thrust:34,hp:18,range:850,cap:[200,35],fixed:[],ammo:{Kinetic:160},
+        turrets:art.shoulders.map((pad,i)=>[i===2||i===3?1:0,pad])});
+      else if(!transport)Object.assign(spec,{turrets:spec.turrets.slice(0,Math.max(2,art.shoulders.length)).map(([tier],i)=>[tier,pads[i%pads.length]]),
+        fixed:art.underslung.length?spec.fixed.map(([tier],i)=>[tier,art.underslung[i%art.underslung.length]]):[]});
+      if(capital)spec.L=art.length;
     }
-    if(carrier)Object.assign(spec,{L:648,mass:560,thrust:34,hp:18,range:850,cap:[200,35],
-      turrets:[[0,[.30,.19]],[0,[.70,.19]],[1,[.13,.30]],[1,[.87,.30]],[0,[.13,.63]],[0,[.87,.63]]],
-      fixed:[],ammo:{Kinetic:160},nozzles:[.26,.405,.55,.72].map(v=>[v,.94])});
-    if(capital)spec.L=300;
     if(role==='frigate')spec.L=200;
     if(transport)Object.assign(spec,{L:300,hp:7,turrets:[],fixed:[],mass:115,thrust:24});
     const c=enemyCraft('Pirate',spec);
+    // Eight turrets hit no harder than the six these carriers used to have.
+    if(carrier)for(const w of c.weapons)w.power*=6/c.weapons.length;
     const friendly=team===m.team;
     Object.assign(c,{x,y,team,role,npc:true,side:friendly?'player':'enemy',
       name:transport?'Relief freighter':m.names[team]+' · '+role,a:transport?-Math.PI/2:Math.atan2(g.player.y-y,g.player.x-x)});
@@ -1581,7 +1616,7 @@ const ShipCombat = (() => {
     } else if (options.ambush && kind === 'Pirate') hostiles = ambushParty(options.state, options.ambush, options.practice);
     else if (kind) {
       const cls = kind === 'Dummy' ? null : ENEMY_CLASSES[kind].find(c => c.id === options.enemyClass) || pickClass(kind, options.state, options.practice);
-      hostiles = [enemyCraft(kind, cls)];
+      hostiles = enemyGroup(kind, cls);
     }
     // A squadron meets one more hostile for every ship past the first.
     const party = options.party || null;
@@ -1603,11 +1638,15 @@ const ShipCombat = (() => {
     };
     // A capital hull starts further back with the camera pulled out, so its nose doesn't sit on the opponent.
     if (g.player.L > 400) { g.player.y += g.player.L / 2 - 52; g.zoom = .55; }
+    else if (Math.max(g.player.L, ...hostiles.filter(h => !h.fauna).map(h => h.L)) > 250) g.zoom = .7;
     if (options.operation) startOperation(options.operation);
     if (mining) setupMining(mining);
     if (DRIFTER[options.scene?.nebula] && !mining?.showcase) setupDrifters(options.scene.nebula);
     if (g.ambush) setupAmbush();
-    const F0 = globalThis.Frontier, st = options.state || {}, C = globalThis.FrontierCrew;
+    const F0 = globalThis.Frontier, st = options.state || {}, C = globalThis.FrontierCrew, frame = F0.logistics.hulls[st.hull ?? 0];
+    // A stealth hull makes less noise and is harder to hold in a gunsight; a tactician jams whatever is left.
+    g.hush = frame?.stealth || 1;
+    g.jam = Math.min(.6, (g.bonus.ewEvade || 0) + (frame?.stealth ? .12 : 0));
     const real = !options.practice && !options.net && !party && !arena;
     // A patrol sometimes flies with a wingman, and more often when it sees a mercenary riding escort.
     const wingman = real && !mining ? C?.merc(st) : null;
@@ -1640,6 +1679,10 @@ const ShipCombat = (() => {
       if (mining) { ally.x = g.player.x - 260; ally.y = g.player.y + 120; }
       g.allies.push(ally);
     }
+    // Carriers bring their own fighters, in real fights and in the simulator's sparring matches.
+    if (frame?.hangar && !options.net && !party && !arena && !g.operation && !mining?.showcase && options.practice !== 'dummy') g.hangar = openHangar(frame);
+    // A sharp-eyed tactician sees an ambush before it is ready.
+    if (g.ambush && g.bonus.stealthDetect) for (const h of g.hostiles) for (const w of h.weapons) w.cooldown += 5 * g.bonus.stealthDetect;
     // Some pirates open a channel before they open fire.
     if (real && !mining && kind === 'Pirate' && options.hail) g.hail = { ...options.hail, stage: 'demand', haggled: false };
     if (arena || options.net?.host) Object.assign(g.player, { nid: 1, score: { kills: 0, deaths: 0 } });
@@ -2408,6 +2451,8 @@ const ShipCombat = (() => {
     if (g.autoMine) autoMineStep(dt);
     if (g.crew) for (const c of g.crew) c.input = c.hull > 0 && c.net ? c.net.input : { thrust: 0, strafe: 0, turn: 0 };
     if (g.operation) operationStep(dt);
+    if (g.hangar) hangarStep(dt);
+    broodStep(dt);
     const crew = pilots(), allies = g.allies || [], all = [...crew, ...allies, ...g.hostiles];
     if (g.operation) {
       g.operation.ships = all;
@@ -2461,6 +2506,7 @@ const ShipCombat = (() => {
     }
     for (const a of allies) if (a.hull <= 0 && !a.gone) {
       if (g.operation) { a.gone=true; boom(a.x,a.y,1); wreck(a,1); continue; }
+      if (a.bay) { a.gone = true; boom(a.x, a.y, .4); wreck(a, .6); continue; }
       a.gone = true; g.mercDown = true;
       boom(a.x, a.y, clamp(a.L / 200, .5, 1.4)); wreck(a, 1); g.shake = Math.max(g.shake, .6);
       say(a.merc.nick + ': "I\'m hit, I\'m hit! Punching out!"');
@@ -2563,9 +2609,10 @@ const ShipCombat = (() => {
   }
   // Big words over the fight: SHIELD DOWN, PLATING STRIPPED, DESTROYED.
   function label(x, y, text, color) { g.texts.push({ x, y, label: text, color, life: 1.4, max: 1.4, value: 0 }); }
-  // A mercenary wingman: picks the hostile nearest the pilot, closes to its gun range and circles it.
+  // A wingman or carrier fighter: picks the hostile nearest the pilot, closes to its gun range and circles it.
   function allyThink(a, dt) {
     const p = g.player;
+    if (a.bay?.homing) { homeThink(a); return; }
     let best = null, near = Infinity;
     for (const h of g.hostiles) {
       if (!live(h) || h.fled) continue;
@@ -2575,10 +2622,90 @@ const ShipCombat = (() => {
     a.target = best;
     if (best) { a.brain = a.hull < a.hullMax * .3 ? 'evade' : a.brain; think(a, best, dt); return; }
     // Nothing to shoot: hold station off the pilot's flank.
-    const side = p.a + Math.PI * .75, sx = p.x + Math.cos(side) * 230, sy = p.y + Math.sin(side) * 230;
+    const side = p.a + Math.PI * (a.bay ? .55 + .3 * a.bay.index : .75), out = Math.max(230, p.L * .6), sx = p.x + Math.cos(side) * out, sy = p.y + Math.sin(side) * out;
     const dx = sx - a.x, dy = sy - a.y, dist = Math.hypot(dx, dy), face = dist > 60 ? Math.atan2(dy, dx) : p.a, err = wrap(face - a.a);
     a.input = { thrust: dist > 90 ? 1 : 0, strafe: 0, turn: Math.abs(err) < .05 ? 0 : Math.sign(err) * Math.min(1, Math.abs(err) * 2), boost: dist > 900 };
     if (dist < 160) { a.vx += (p.vx - a.vx) * dt * 2; a.vy += (p.vy - a.vy) * dt * 2; }
+  }
+  // ---------- Carrier hangars ----------
+  // A carrier launches its maker's tiny craft from the bays drawn on its deck. A shot-up fighter flies home, is patched
+  // and goes back out; a lost one is replaced from the spares. A flight chief speeds up every step.
+  const FIGHTERS = {
+    ironworks: { hull: 'wasp', hp: .85, mass: 12, thrust: 9.5, power: .34, turrets: [[0, [.43, .03]], [0, [.575, .03]]] },
+    halcyon: { hull: 'lark', hp: .75, mass: 10, thrust: 9.5, power: .4, turrets: [[1, [.5, .03]]] },
+    krupp: { hull: 'mule', hp: 1.25, mass: 16, thrust: 9, power: .36, turrets: [[0, [.36, .16]], [0, [.55, .16]]] },
+    meridian: { hull: 'needle', hp: .7, mass: 9, thrust: 9.5, power: .4, turrets: [[2, [.5, .1]]] },
+  };
+  const HANGAR = { first: 1.6, gap: 1.5, turnaround: 12, replace: 26, spares: 2, hurt: .35 };
+  function openHangar(frame) {
+    const type = FIGHTERS[frame.faction] || FIGHTERS.ironworks, name = globalThis.Frontier.logistics.hulls.find(h => h?.id === type.hull)?.name || 'Fighter';
+    const speed = 1 + (g.bonus.hangarTurnaround || 0);
+    image(fleetHullArt(type.hull).src);
+    return { type, name, speed, repair: 1 + (g.bonus.wingmanRepair || 0),
+      bays: Array.from({ length: frame.hangar }, (_, index) => ({ index, craft: null, at: HANGAR.first + index * HANGAR.gap / speed, lost: 0 })) };
+  }
+  const bayPoint = bay => { const p = g.player, spots = p.art.launch?.length ? p.art.launch : [[.5, .5]]; return artPoint(p, ...spots[bay.index % spots.length]); };
+  function fighterCraft(bay) {
+    const { type, name } = g.hangar, art = fleetHullArt(type.hull), p = g.player, at = bayPoint(bay);
+    const c = enemyCraft('Pirate', { id: type.hull, name, src: art.src, L: art.length, mass: type.mass, thrust: type.thrust, hp: type.hp, turret: art.gun, flame: art.flame,
+      armor: { front: 'light', right: 'light', left: 'light', rear: 'light' }, cap: [30, 7], range: 300, turrets: type.turrets, fixed: [], ammo: { Kinetic: 40 }, nozzles: art.nozzles });
+    for (const w of c.weapons) w.power = w.power / HOSTILE_POWER * type.power;
+    const hull = Math.round(c.hullMax / HOSTILE_HULL);
+    return Object.assign(c, { side: 'player', kind: 'Fighter', npc: true, bay, name: name + ' ' + (bay.index + 1), hullMax: hull, hull, weak: null, resist: null,
+      x: at.x, y: at.y, a: p.a, vx: p.vx + Math.cos(p.a) * 140, vy: p.vy + Math.sin(p.a) * 140 });
+  }
+  function hangarStep(dt) {
+    const H = g.hangar, p = g.player;
+    g.allies = g.allies.filter(a => !a.bay || a.hull > 0 && !a.landed);
+    const threat = g.hostiles.some(h => live(h) && !h.fled && (!g.mining || Math.hypot(h.x - p.x, h.y - p.y) < 2200));
+    for (const bay of H.bays) {
+      const c = bay.craft;
+      if (c && c.hull <= 0) {
+        bay.craft = null; bay.lost++; bay.homing = false;
+        bay.at = bay.lost > HANGAR.spares ? Infinity : g.t + HANGAR.replace / H.speed;
+        if (!g.ended) say(c.name + ' is gone. ' + (bay.lost > HANGAR.spares ? 'That bay is out of spares.' : 'The deck crew is readying another.'));
+      } else if (c) {
+        if (!bay.homing && (c.hull < c.hullMax * HANGAR.hurt || !threat)) bay.homing = true;
+        const at = bayPoint(bay);
+        if (bay.homing && Math.hypot(c.x - at.x, c.y - at.y) < 70) {
+          const hurt = c.hull < c.hullMax * .8;
+          c.landed = true; bay.craft = null; bay.homing = false;
+          bay.at = g.t + (hurt ? HANGAR.turnaround / H.speed / H.repair : 3 / H.speed);
+        }
+      } else if (threat && !g.ended && p.hull > 0 && g.t >= bay.at) {
+        bay.craft = fighterCraft(bay);
+        g.allies.push(bay.craft);
+        if (!H.called) { H.called = true; say(H.name + ' flight away.'); }
+        sfx('boost', bay.craft.x, bay.craft.y, 1, bay.craft);
+      }
+    }
+    g.allies = g.allies.filter(a => !a.landed);
+  }
+  // Homing: straight for the bay, matching the carrier's own speed on the way in.
+  function homeThink(a) {
+    const p = g.player, at = bayPoint(a.bay), dx = at.x - a.x, dy = at.y - a.y, d = Math.hypot(dx, dy) || 1, err = wrap(Math.atan2(dy, dx) - a.a), pace = Math.min(a.top, 90 + d * .9);
+    a.target = null;
+    a.input = { thrust: Math.abs(err) < 1 ? 1 : 0, strafe: 0, turn: Math.abs(err) < .05 ? 0 : Math.sign(err) * Math.min(1, Math.abs(err) * 2) };
+    a.vx += (p.vx + dx / d * pace - a.vx) * .06; a.vy += (p.vy + dy / d * pace - a.vy) * .06;
+  }
+  // A broodmother hatches mites from her egg sac for as long as she lives, a few at a time.
+  function broodStep(dt) {
+    for (const h of g.hostiles) {
+      const b = h.brood;
+      if (!b || h.hull <= 0 || g.ended || (b.next -= dt) > 0) continue;
+      b.next = b.every;
+      const mites = g.hostiles.filter(m => m.mother === h && m.hull > 0).length;
+      if (mites >= b.alive || b.hatched >= b.total || g.arena && g.hostiles.length >= ARENA_MAX) continue;
+      const cls = ENEMY_CLASSES.Alien.find(c => c.id === 'mite'), at = artPoint(h, b.x, b.y);
+      for (let i = 0; i < 2 && mites + i < b.alive; i++) {
+        const m = enemyCraft('Alien', cls);
+        Object.assign(m, { mother: h, x: at.x + rand(-20, 20), y: at.y + rand(-20, 20), a: h.a - Math.PI / 2 + rand(-.5, .5), vx: h.vx, vy: h.vy });
+        if (h.nid != null) m.nid = ++g.nidSeq;
+        b.hatched++; g.hostiles.push(m);
+      }
+      spark(at.x, at.y, '#b6ff7a', 12, 0, 0);
+      if (!b.told) { b.told = true; say('The Broodmother is hatching. Mites incoming.'); }
+    }
   }
   // Pirates who have lost a ship weigh up the fight; a side that is clearly losing breaks off and runs for it.
   const RUN_LINES = ['Fall back! Fall back!', 'This one bites. Burn for the jump point!', 'Cut your losses, we\'re out!', 'Not worth it. Scatter!', 'Abort, abort! Break off!'];
@@ -2636,7 +2763,7 @@ const ShipCombat = (() => {
   function playerTarget() {
     const e = g.enemy;
     if (g.pvp) return targetFor(g.player);
-    if (live(e) && (!g.mining || Math.hypot(e.x - g.player.x, e.y - g.player.y) < 1300)) return e;
+    if (live(e) && (!g.mining || Math.hypot(e.x - g.player.x, e.y - g.player.y) < reachOf(1300))) return e;
     return g.mining ? g.lock : null;
   }
 
@@ -2905,7 +3032,7 @@ const ShipCombat = (() => {
       // The drill head swivels a little in its mount, so it keeps on the rock without lining up the whole ship.
       else if (gun.drill) w.angle = toward(w.angle, clamp(wrap(want), -.35, .35), 3 * dt);
       const reach = Math.hypot(target ? target.x - base.x : 0, target ? target.y - base.y : 0);
-      const inRange = target && reach < range + (gun.ram ? target.L * .5 : target.rock ? target.r * .45 : 0);
+      const inRange = target && reach < range + (gun.ram ? target.L * .5 : target.rock ? target.r * .45 : Math.max(0, target.L / 2 - 100) * .6);
       // The Seismic Charge is thrown one at a time from its own key, never by holding the mouse or on auto.
       const trigger = gun.seismic ? player && k.throwCharge : auto ? inRange : (g.gunner != null && c === g.player ? k.down || k.down2 : held(w, k)) && (!gun.ram || inRange);
       if (gun.missile && guest()) continue;
@@ -2915,11 +3042,13 @@ const ShipCombat = (() => {
       const requiresAlignment = (!w.fixed || auto || gun.ram) && !gun.seismic;
       if (!trigger || w.cooldown > 0 || requiresAlignment && Math.abs(wrap(want - w.angle)) > (gun.ram ? .26 : .14)) continue;
       if (!feed(c, w)) continue;
-      const dir = c.a + w.angle;
+      // Jammed: the shot goes wide, or the missile never gets its lock.
+      const jammed = g.jam > 0 && c.side === 'enemy' && target === g.player && Math.random() < g.jam;
+      const dir = c.a + w.angle + (jammed && !gun.missile ? (Math.random() < .5 ? -1 : 1) * rand(.16, .34) : 0);
       w.cooldown = 1 / gun.rate * (player ? 1 : rand(.9, 1.15) * HOSTILE_PACE);
       if (gun.missile) {
         if (player) noise(VIS.missile);
-        for (let i = 0; i < (gun.volley || 1); i++) launch(c, target, base, dir + (gun.volley ? (i - (gun.volley - 1) / 2) * .28 : 0), gun.damage(w.power), gun);
+        for (let i = 0; i < (gun.volley || 1); i++) launch(c, jammed ? null : target, base, dir + (gun.volley ? (i - (gun.volley - 1) / 2) * .28 : 0), gun.damage(w.power), gun);
         if (c.side !== 'player') say(gun.volley ? 'Barb swarm inbound.' : 'Missile inbound.', target);
         continue;
       }
@@ -2928,7 +3057,7 @@ const ShipCombat = (() => {
       const muzzle = { x: base.x + Math.cos(dir) * 13, y: base.y + Math.sin(dir) * 13 };
       // The Chain Bumper hits with the ship behind it: heavier hulls ram harder and shove the target further.
       const heft = gun.ram ? clamp(Math.sqrt(c.mass / 50), .75, 2) : 1;
-      const damage = gun.damage(w.power) * heft * (1 + (crew?.autoDamage || 0)), knock = (KNOCK[w.type] || 0) * (gun.ram ? 3.5 * heft : 1);
+      const damage = gun.damage(w.power) * heft * (1 + (crew?.autoDamage || 0)) * (1 - (crew?.short || 0)), knock = (KNOCK[w.type] || 0) * (gun.ram ? 3.5 * heft : 1);
       // A spore pod bursts where the target will be, or on contact.
       const life = gun.burst ? clamp(reach / gun.speed, .25, range / gun.speed) : range / gun.speed;
       // Muzzle flash: a short bright cone out of the barrel.
@@ -3053,7 +3182,8 @@ const ShipCombat = (() => {
     const face = Math.atan2(aim.y - e.y, aim.x - e.x);
     const turnErr = wrap(face - e.a);
     e.input.turn = Math.abs(turnErr) < .05 ? 0 : Math.sign(turnErr) * Math.min(1, Math.abs(turnErr) * 2);
-    const want = e.brain === 'evade' ? e.range * 1.8 : e.range;
+    // Ranges run centre to centre, so two very long hulls stand further off.
+    const want = (e.brain === 'evade' ? e.range * 1.8 : e.range) + Math.max(0, (e.L + (p.L || 0)) / 2 - 180) * .7;
     e.input.thrust = dist > want + 90 ? 1 : dist < want - 90 ? -1 : 0;
     e.input.strafe = e.orbit;
     if (p.hull <= 0 || g.ended) e.input = { thrust: 0, strafe: 0, turn: 0 };
@@ -3206,6 +3336,8 @@ const ShipCombat = (() => {
   // ---------- Mining ----------
   // A rock is a cluster of chunks packed together. Every hit wears down the chunk it lands on; a chunk worn through
   // breaks off and tumbles away. Knock out the chunks that hold a rock together and it falls apart into pieces.
+  // A tactician's radar work stretches both.
+  const reachOf = metres => Math.round(metres * (1 + (g?.bonus?.radarRange || 0)));
   const PROSPECTOR_RANGE = 950, SCAN_RANGE = 900, SCAN_TIME = 1.1, BITE = 150;
   const hardWord = h => h < .5 ? 'crumbly' : h < .9 ? 'soft' : h < 1.45 ? 'firm' : h < 2 ? 'hard' : h < 2.7 ? 'very hard' : 'extremely hard';
   const mix = (a, b, k) => '#' + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - k) + parseInt(b.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('');
@@ -4024,7 +4156,7 @@ const ShipCombat = (() => {
       for (const q of takers) { const e = Math.hypot(q.x - o.x, q.y - o.y); if (e < d) { d = e; c = q; } }
       const reach = c ? c.L * .9 + 160 : 0, mouth = c ? Math.min(c.L, hitWidth(c)) * .5 + 8 : 0, takes = c && (c !== p || holdTakes(o.mineral));
       if (takes && d < reach && o.t > .35) {
-        const dx = c.x - o.x, dy = c.y - o.y, k = d || 1, pull = 900 * (1 - d / reach) + 220;
+        const dx = c.x - o.x, dy = c.y - o.y, k = d || 1, pull = (900 * (1 - d / reach) + 220) * (1 + (c === p && g.bonus?.tractorSpeed || 0));
         o.vx += dx / k * pull * dt; o.vy += dy / k * pull * dt; o.vx *= 1 - dt * 2; o.vy *= 1 - dt * 2;
       } else { o.vx *= 1 - dt * .6; o.vy *= 1 - dt * .6; }
       o.x += o.vx * dt; o.y += o.vy * dt;
@@ -4153,7 +4285,7 @@ const ShipCombat = (() => {
     if (goal === r) {
       g.aim = { x: r.x, y: r.y };
       const gap = d - r.r;
-      if (!r.scanned) a.scan = gap < SCAN_RANGE;
+      if (!r.scanned) a.scan = gap < reachOf(SCAN_RANGE);
       // Slow and steady: bursts with rests between them.
       else { a.t += dt; a.fire = gap < range + r.r * .4 && a.t % (AUTO_BURST + AUTO_REST) < AUTO_BURST; }
     }
@@ -4441,7 +4573,7 @@ const ShipCombat = (() => {
       const rock = g.lock, d = rock ? Math.hypot(rock.x - p.x, rock.y - p.y) - rock.r : Infinity;
       if (!rock) { if (!g.scanHint) { g.scanHint = true; say('Point the reticle at a rock to scan it.'); } g.scan = null; }
       else if (rock.scanned) { if (g.scan?.rock !== rock) say(describe(rock)); g.scan = { rock, t: SCAN_TIME, done: true }; }
-      else if (d > SCAN_RANGE) { if (g.scan?.rock !== rock || !g.scan.far) say('Too far to scan. Close to within ' + SCAN_RANGE + ' m.'); g.scan = { rock, t: 0, far: true }; }
+      else if (d > reachOf(SCAN_RANGE)) { if (g.scan?.rock !== rock || !g.scan.far) say('Too far to scan. Close to within ' + reachOf(SCAN_RANGE) + ' m.'); g.scan = { rock, t: 0, far: true }; }
       else {
         if (g.scan?.rock !== rock || g.scan.far || g.scan.done) g.scan = { rock, t: 0 };
         if ((g.scan.t += dt * (p.utilityFactor ?? 1) * (1 + (g.bonus?.scan || 0))) >= SCAN_TIME) { reveal(rock); g.scan.done = true; runStats().scans++; }
@@ -4454,12 +4586,12 @@ const ShipCombat = (() => {
     }
     for (const q of g.pulses) {
       q.r += 420 * dt;
-      for (const rock of g.rocks) if (!rock.scanned && Math.hypot(rock.x - q.x, rock.y - q.y) - rock.r < q.r && q.r < PROSPECTOR_RANGE) {
+      for (const rock of g.rocks) if (!rock.scanned && Math.hypot(rock.x - q.x, rock.y - q.y) - rock.r < q.r && q.r < reachOf(PROSPECTOR_RANGE)) {
         reveal(rock, true); q.found++; if (rock.minerals.length) q.ore++; runStats().scans++;
       }
-      if (q.r >= PROSPECTOR_RANGE && !q.told && q.ore) { q.told = true; say('Prospector: ' + q.found + (q.found === 1 ? ' rock' : ' rocks') + ' read, ' + q.ore + ' carrying ore.'); }
+      if (q.r >= reachOf(PROSPECTOR_RANGE) && !q.told && q.ore) { q.told = true; say('Prospector: ' + q.found + (q.found === 1 ? ' rock' : ' rocks') + ' read, ' + q.ore + ' carrying ore.'); }
     }
-    g.pulses = g.pulses.filter(q => q.r < PROSPECTOR_RANGE + 200);
+    g.pulses = g.pulses.filter(q => q.r < reachOf(PROSPECTOR_RANGE) + 200);
   }
   // A guest's rock: the host's copy moves it and wears it down; here it drifts on between updates and bumps our ship.
   function guestMine(dt) {
@@ -4478,6 +4610,8 @@ const ShipCombat = (() => {
     runStep();
   }
   const RAID_WARNING = 15, RAID_POWER = .65;
+  // A tactician picks up the drive flares sooner.
+  const raidWarning = () => RAID_WARNING * (1 + (g.bonus?.stealthDetect || 0));
   // ---------- Visibility ----------
   // Guns and blasts show on long-range scan. The meter climbs while the ship fires and with every charge that goes
   // off, and slowly drains in quiet. Past 80% each second carries a chance that pirates notice; at 100% they are
@@ -4486,7 +4620,7 @@ const ShipCombat = (() => {
   function noise(amount) {
     const m = g.mining;
     if (!m || g.ended || !m.pirates) return;
-    m.vis = clamp(m.vis + amount, 0, 1);
+    m.vis = clamp(m.vis + amount * (g.hush || 1), 0, 1);
     m.loudT = g.t;
   }
   function scheduleRaid(at) {
@@ -4496,7 +4630,7 @@ const ShipCombat = (() => {
     const classes = Array.from({ length: count }, (_, i) => i ? ENEMY_CLASSES.Pirate[0] : pickClass('Pirate', g.options.state, g.practice));
     // Load their art now, so they never arrive as blank shapes.
     for (const cls of classes) image(cls.src);
-    m.raid = { at: Math.max(at, g.t + RAID_WARNING + 1), count, classes };
+    m.raid = { at: Math.max(at, g.t + raidWarning() + 1), count, classes };
   }
   function visibilityStep(dt) {
     const m = g.mining;
@@ -4523,7 +4657,7 @@ const ShipCombat = (() => {
   function raidStep() {
     const m = g.mining, raid = m.raid, p = g.player;
     if (!raid || raid.done || g.ended || p.hull <= 0) return;
-    if (!raid.warned && g.t >= raid.at - RAID_WARNING) {
+    if (!raid.warned && g.t >= raid.at - raidWarning()) {
       raid.warned = true; raid.from = rand(0, TAU);
       say('Drive flare on long-range scan: ' + (raid.count > 1 ? 'pirates' : 'a pirate') + ' inbound. Jump out or get ready to fight.');
       for (let i = 0; i < 3; i++) setTimeout(() => g && !g.ended && Sound.tone(880, 620, .32, 'square', .07), i * 420);
@@ -5067,18 +5201,19 @@ const ShipCombat = (() => {
     if (!['Pirate', 'Alien', 'Fauna'].includes(kind)) return;
     const here = g.hostiles.filter(h => h.hull > 0), maw = kind === 'Fauna' && id === 'maw';
     if (maw && here.some(h => h.fauna === 'maw')) { say('The World-Maw is already here.'); return; }
-    const count = kind === 'Fauna' && !maw ? 5 : 1;
+    const cls = kind === 'Fauna' ? null : ENEMY_CLASSES[kind].find(c => c.id === id) || ENEMY_CLASSES[kind][0];
+    const count = kind === 'Fauna' && !maw ? 5 : cls?.pack || 1;
     if (here.length + count > ARENA_MAX) { say('The arena is full. Clear some hostiles first.'); return; }
     const p = near.hull > 0 ? near : nearestPilot(near.x, near.y) || near, ring = rand(0, TAU), d = maw ? 1500 : rand(800, 1050);
     const fresh = kind === 'Fauna' ? Array.from({ length: count }, (_, i) => faunaCraft(maw ? 'maw' : 'gnawer', i, count))
-      : [enemyCraft(kind, ENEMY_CLASSES[kind].find(c => c.id === id) || ENEMY_CLASSES[kind][0])];
+      : enemyGroup(kind, cls);
     fresh.forEach(h => {
       const spread = count > 1 ? 140 : 0;
       h.x = p.x + Math.cos(ring) * d + rand(-spread, spread); h.y = p.y + Math.sin(ring) * d + rand(-spread, spread);
       h.a = ring + Math.PI; h.vx = h.vy = 0; h.nid = ++g.nidSeq;
     });
     g.hostiles.push(...fresh);
-    if (!quiet) say(count > 1 ? count + ' Ferrite Gnawers incoming.' : fresh[0].intro || fresh[0].name + ' incoming.');
+    if (!quiet) say(kind === 'Fauna' && count > 1 ? count + ' Ferrite Gnawers incoming.' : fresh[0].intro || fresh[0].name + ' incoming.');
     arenaTally();
   }
   // Wave n: more hostiles and heavier classes as it climbs. Every fifth wave brings a gnawer pack along. Online, a
@@ -6601,7 +6736,7 @@ const ShipCombat = (() => {
     ctx.save();
     // Feathered Prospector radar waves
     for (const q of g.pulses) {
-      const k = clamp(1 - q.r / PROSPECTOR_RANGE, 0, 1), r = Math.min(q.r, PROSPECTOR_RANGE);
+      const far = reachOf(PROSPECTOR_RANGE), k = clamp(1 - q.r / far, 0, 1), r = Math.min(q.r, far);
       if (r > 6) {
         const band = Math.min(r * .35, 95);
         const rg = ctx.createRadialGradient(q.x, q.y, Math.max(0, r - band), q.x, q.y, r);

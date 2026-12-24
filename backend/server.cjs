@@ -163,7 +163,11 @@ function combatResolve(state,command){
  }
  // A mercenary whose ship went down sits out while it is rebuilt.
  const wing=Crew.mercAny(next);
- if(wing&&command.mercDown===true&&!talk){wing.downUntil=Date.now()+8*3600000;extra+=' '+Crew.displayName(wing)+'\'s '+wing.ship.name+' is in for repairs for 8 hours.';}
+ if(wing&&command.mercDown===true&&!talk){
+  // A flight chief gets the wingman's ship back in the air sooner.
+  const hours=Math.round(80/(1+crew.wingmanRepair))/10;
+  wing.downUntil=Date.now()+hours*3600000;extra+=' '+Crew.displayName(wing)+'\'s '+wing.ship.name+' is in for repairs for '+hours+' hours.';
+ }
  // The engineer patches the hull once the shooting stops.
  if(crew.patch>0&&outcome!=='defeat'){const max=F.modules.stats(next).hull,before=next.hullHP;next.hullHP=Math.min(max,next.hullHP+crew.patch);if(next.hullHP>before)extra+=' Your engineer patched '+(next.hullHP-before)+' hull.';}
  if(talk){
@@ -780,6 +784,7 @@ function hangarCapacity(s){const tier=F.logistics.level(s,'garage');return tier?
 function buildHullWithHangar(s,command,now){
  const idx=Number(command.tier),hull=F.logistics.hulls[idx],err=F.logistics.remoteError(s);
  if(!hull)return {error:'Select a hull.'};
+ if(hull.drydock)return {error:'Laid down at a clan Capital Drydock.'};
  if(err)return {error:err};
  if(!F.logistics.level(s,'garage')||!F.logistics.level(s,'shipyard'))return {error:'Build a hangar and shipyard.'};
  if(!F.debugMode(s)&&F.logistics.level(s,'shipyard')<hull.shipyardLevelReq)return {error:'Requires shipyard level '+hull.shipyardLevelReq+'.'};

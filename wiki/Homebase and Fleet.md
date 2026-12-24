@@ -7,13 +7,69 @@
 
 Ship power and base power are separate. A second ship needs its own viable module fit. The Pathfinder is a general-purpose hull, the Bulk Hauler favors cargo, and the Vanguard and Bastion favor combat.
 
+## Ship makers
+
+Four makers build hulls. A personal shipyard builds everything up to Large. Capital ships and carriers are laid down at a clan's Capital Drydock (shipyard level 3; carriers also need a planet-scale base).
+
+**Frontier Ironworks**
+
+| Hull | Class | Role | Hull | Cells | Mounts | Crew needed / seats | Built at |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Wasp | Tiny | Carrier interceptor | 18 | 0 | 2 forward | 1 / 1 | Shipyard 1 |
+| Pathfinder | Small | Scout | 40 | 4 | 2 turrets | 1 / 3 | Shipyard 1 |
+| Vanguard | Medium | Combat escort | 60 | 8 | 2 turrets, 1 forward | 2 / 4 | Shipyard 2 |
+| Bulk Hauler | Large | Freighter | 44 | 16 | 2 turrets, 1 forward (mining) | 3 / 6 | Shipyard 2 |
+| Bastion | Large | Battleship | 104 | 8 | 2 turrets, 2 forward | 4 / 7 | Shipyard 3 |
+| Citadel | Capital | Dreadnought | 240 | 12 | 4 turrets, 2 forward | 6 / 11 | Clan drydock |
+| Fleet Carrier | Carrier | Supercarrier | 320 | 16 | 8 turrets | 10 / 16 | Clan drydock |
+
+**Halcyon Starlines**
+
+| Hull | Class | Role | Hull | Cells | Mounts | Crew needed / seats | Built at |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Lark | Tiny | Recon shuttle | 16 | 0 | 1 forward | 1 / 1 | Shipyard 1 |
+| Solstice | Small | Explorer clipper | 38 | 6 | 1 turret | 1 / 3 | Shipyard 1 |
+| Celeste | Medium | Multi-role cruiser | 58 | 10 | 2 turrets, 1 forward | 2 / 4 | Shipyard 2 |
+| Charter | Medium | Patrol corvette | 66 | 8 | 2 turrets, 1 forward | 2 / 4 | Shipyard 2 |
+| Argosy | Large | Fast container hauler | 56 | 16 + 4 built in | 2 turrets | 3 / 6 | Shipyard 3 |
+| Aurelia | Large | Luxury liner | 62 | 16 + 2 built in | 2 turrets | 3 / 7 | Shipyard 3 |
+| Sovereign | Capital | Diplomatic flagship | 210 | 16 + 4 built in | 4 turrets, 2 forward | 6 / 12 | Clan drydock |
+| Ark | Carrier | Civic fleet carrier | 290 | 16 + 6 built in | 8 turrets | 10 / 18 | Clan drydock |
+
+**Vane-Krupp Heavy Yards**
+
+| Hull | Class | Role | Hull | Cells | Mounts | Crew needed / seats | Built at |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Mule | Tiny | Armored ore tug | 24 | 0 | 1 forward (mining) | 1 / 1 | Shipyard 1 |
+| Rivet | Small | Salvage prospector | 52 | 6 | 1 turret, 1 forward (mining) | 1 / 3 | Shipyard 1 |
+| Kiln | Medium | Ring miner | 78 | 12 | 2 turrets, 1 forward (mining) | 2 / 4 | Shipyard 2 |
+| Smelter | Large | Deep-core mining barge | 112 | 16 + 2 built in | 2 turrets, 2 forward (mining) | 3 / 6 | Shipyard 3 |
+| Foundry | Capital | Refinery dreadnought | 270 | 16 + 8 built in | 4 turrets, 2 forward (mining) | 6 / 11 | Clan drydock |
+| Mammoth | Capital | Capital super-freighter | 230 | 16 + 20 built in | 4 turrets | 5 / 10 | Clan drydock |
+| Gantry | Carrier | Drydock carrier | 360 | 16 + 12 built in | 6 turrets | 10 / 16 | Clan drydock |
+
+**Meridian Skunkworks**
+
+| Hull | Class | Role | Hull | Cells | Mounts | Crew needed / seats | Built at |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Needle | Tiny | Stealth micro-assassin | 14 | 0 | 1 forward | 1 / 1 | Shipyard 2 |
+| Wraith | Small | Stealth strike dart | 42 | 4 | 2 forward | 1 / 1 | Shipyard 2 |
+| Spectre | Medium | Stealth ambush craft | 64 | 6 | 2 forward | 2 / 3 | Shipyard 3 |
+
+- **Tiny** hulls seat one pilot and have no cargo cells.
+- **Stealth** hulls (Needle, Wraith, Spectre) are picked up at half the usual range.
+- **Carriers** launch four of their maker's Tiny craft in solo fights. A damaged craft flies home to re-arm, and each bay has two spares.
+- Built-in cells add inventory slots but take no modules.
+
+## Fitting
+
 On Beta, the Pathfinder has an overhead **Exterior** and a matching **Interior** fitting view. Select an installed block to inspect it. Drag a block to a compatible open position, or choose **Move module** and select a highlighted cell. The two weapon hardpoints sit on the forward shoulders. Use **3D Assembly** to inspect the hull and the models of the fitted weapons.
 
 Jump drives, power cells, scoops, shields, and survey arrays use individual equipment bays. Larger frames support more reactor cells and larger shield bays. The central cargo grid is for cargo and passenger modules. An older fit that has more equipment than its new bay can hold keeps its extra equipment installed until you refit it.
 
 Small ships have a one-cell jump bay, medium ships have two cells, and large ships have three. The two-cell Slipstream Drive has a base range of 125 ly. Jumps beyond the 100 ly chart reveal radius are possible to already surveyed or classified systems. On a ship with multiple drives, the strongest drive sets base range and each secondary drive adds 35% of its own rated range, rounded to the nearest light-year. Every fitted drive draws power.
 
-Hull armor has four independent slots for the front, left, right, and back. Light plating contributes 5 hull at 4 t, Standard 8 hull at 6 t, and Heavy 16 hull at 10 t. Each ship has a single engine block. Armor and engine refits require a docked ship and Shipyard during normal play. The Pathfinder, Vanguard, Bulk Hauler, and Bastion swap their complete overhead art when the engine changes. Fitted survey arrays show as side-mounted antenna farms.
+Hull armor has four independent slots for the front, left, right, and back. Light plating contributes 5 hull at 4 t, Standard 8 hull at 6 t, and Heavy 16 hull at 10 t. Each ship has a single engine block. Armor and engine refits require a docked ship and Shipyard during normal play. Most hulls up to Large swap their complete overhead art when the engine changes. Tiny craft, capital ships and carriers have a fixed engine. Fitted survey arrays show as side-mounted antenna farms.
 
 Trade infrastructure lets you put a fitted ship to work. A home trade route reserves a berth. Use the actual ship's range and cargo capacity when planning it. Check the job's route and status before refitting or reassigning a dispatched ship.
 
@@ -23,7 +79,7 @@ Full shields cover 360°. Directional shields cover a 120° forward arc. They ab
 
 Debug fitting ignores power and equipment-count limits. Occupied cells can be replaced. The Reinforced Shield still requires a larger frame and two adjacent cells. Homebase buildings and upgrades finish immediately in debug. Construction, fabrication, hull builds, and refits are free. In the Ship panel, select any hull directly to board it. The game preserves the fittings, cargo, and ammunition of the ship you leave behind.
 
-Cargo and passenger modules fit any ship with enough adjacent cells in the same row, including in debug mode. Small ships have four cargo cells, medium ships can have eight, and the Bulk Hauler can fit sixteen. Where possible, existing bays move into the smaller deck. Any remaining overflow appears under **Legacy fittings** and keeps working until moved or removed. Each unit of material, commodity, or item cargo adds one tonne to loaded mass and reduces agility.
+Cargo and passenger modules fit any ship with enough adjacent cells in the same row, including in debug mode. Small ships have four cargo cells, medium ships can have eight, and the largest hulls can fit sixteen. Where possible, existing bays move into the smaller deck. Any remaining overflow appears under **Legacy fittings** and keeps working until moved or removed. Each unit of material, commodity, or item cargo adds one tonne to loaded mass and reduces agility.
 
 | Footprint | Cargo capacity | Passenger seats | Cargo bay / passenger bay empty mass |
 | --- | --- | --- | --- |
@@ -45,7 +101,7 @@ The dedicated countermeasures bay fits a **Chaff Dispenser** for 25% less kineti
 
 ### Large weapons
 
-The Vanguard has one fixed forward mount. The Bastion has two. Both mount beneath the bow and aim with the ship. The Bulk Hauler can fit four cargo rows and has a dedicated large mining mount alongside its standard weapon mounts. The Bastion reserves more room for combat fittings and heavier armor.
+The Vanguard has one fixed forward mount. The Bastion has two. Both mount beneath the bow and aim with the ship. The ship table above lists the other hulls. The Bulk Hauler can fit four cargo rows and has a dedicated large mining mount alongside its standard weapon mounts. The Bastion reserves more room for combat fittings and heavier armor.
 
 | Weapon | Mass | Fitting power | Cost per shot |
 | --- | --- | --- | --- |

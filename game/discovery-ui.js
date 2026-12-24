@@ -151,8 +151,8 @@ const DiscoveryUI=(()=>{
     const peak=215+Math.floor(F.random(s.location+'/carrier')*325);
     const pilot=new Image(),derelict=new Image();
     if(wreck||mode==='flight'){
-      pilot.src=fittingHullArt(s)?.src||pathfinderHulls[F.modules.assemblyOf(s).engine]||pathfinderHulls.ion;
-      derelict.src='fitting-bulk-hauler-standard.webp';
+      pilot.src=shipOverheadArt(s);
+      derelict.src=hullSprite('bulk-hauler');
     }
     const art=document.createElement('canvas');
     art.width=640;art.height=210;

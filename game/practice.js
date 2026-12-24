@@ -2,8 +2,9 @@
 
 const FlightPractice = (() => {
   const byId = id => document.getElementById(id);
-  // The Fleet Carrier (5) is sim and debug only for now.
-  const ships = [0,3,2,4,5];
+  // Every hull, smallest first within each maker.
+  const ships = Frontier.logistics.hulls.map((hull,i) => hull ? i : -1).filter(i => i >= 0)
+    .sort((a,b) => { const [x,y] = [a,b].map(i => Frontier.logistics.hulls[i]), makers = ['ironworks','halcyon','krupp','meridian']; return makers.indexOf(x.faction)-makers.indexOf(y.faction) || x.sizeClass-y.sizeClass || a-b; });
   let selected;
 
   function pilot() {
@@ -43,7 +44,8 @@ const FlightPractice = (() => {
     byId('sim-land').onclick = () => launch(false);
     byId('sim-depart').onclick = () => launch(true);
     if (!fleet) {
-      for (const i of ships) byId('sim-hull').append(new Option(F.logistics.hulls[i].name,i));
+      for (const i of ships) byId('sim-hull').append(new Option(F.logistics.hulls[i].name+' · '+F.logistics.hulls[i].className,i));
+      byId('sim-hull').value = '0';
       return;
     }
     const combat = byId('combat-practice'), events = byId('event-practice');
@@ -55,8 +57,7 @@ const FlightPractice = (() => {
     for (const i of ships) {
       const h = F.logistics.hulls[i], button = document.createElement('button');
       button.value = i;
-      const art = h.id === 'pathfinder' ? 'pathfinder-relief' : h.fixedEngine ? h.id : h.id+'-standard';
-      button.innerHTML = '<img alt="" src="fitting-'+art+'.webp"><span>'+h.name+'<small>'+h.role+'</small></span>';
+      button.innerHTML = '<img alt="" loading="lazy" src="'+hullSprite(h.id)+'"><span>'+h.name+'<small>'+h.className+' · '+h.role+'</small></span>';
       button.onclick = () => {
         const input = combat.querySelector('[data-load="hull"]');
         if (input.value === button.value) return;

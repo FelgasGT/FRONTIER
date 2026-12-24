@@ -7,24 +7,74 @@ const moduleArtCells = {
 };
 const armorFacingLabel={front:'Front',left:'Left',right:'Right',rear:'Back'};
 const equipmentLabels={drive:'Jump drive',power:'Power',scoop:'Scoop',shield:'Shield',survey:'Survey',countermeasure:'Countermeasures'};
-const pathfinderHulls={ion:'fitting-pathfinder-relief.webp',racer:'fitting-pathfinder-racer.webp',heavy:'fitting-pathfinder-heavy.webp'};
 const deckEngines = ['ion','racer','heavy'];
-const hullEngineArt={ion:'standard',racer:'compact',heavy:'heavy'};
-const fittedHullGeometry={
-  vanguard:{shoulders:[[.32,.333],[.68,.333]],underslung:[[.5,.056]],thrusters:[.32,.68],nozzleY:{ion:.936,racer:.855,heavy:.925},length:137},
-  'bulk-hauler':{shoulders:[[.27,.152],[.73,.152]],underslung:[[.5,.052]],thrusters:[.27,.42,.58,.73],nozzleY:{ion:.968,racer:.889,heavy:.976},length:172},
-  bastion:{shoulders:[[.31,.255],[.69,.255]],underslung:[[.402,.058],[.598,.058]],thrusters:[.33,.5,.67],nozzleY:{ion:.964,racer:.885,heavy:.977},length:169},
-  // One fixed engine cluster, so one image. 3.83 Bastion lengths, six turret sockets.
-  supercarrier:{src:'fitting-supercarrier.webp',shoulders:[[.298,.189],[.701,.189],[.127,.303],[.859,.303],[.127,.628],[.859,.628]],underslung:[],
-    thrusters:[.259,.405,.552,.718],nozzleY:{ion:.944,racer:.944,heavy:.944},length:648},
+// Where each hull's art carries its guns and engines, as percentages of the sprite (across, down from the bow).
+// pads: turret pads, in hardpoint order. bow: forward mounts. jets: engine nozzles, one list for a single-sprite hull or
+// one per fitted engine. turret and gun: mount size as a share of the sprite's width. length: combat length in metres.
+// launch: where a carrier's fighters lift off. art: engine blocks the hull has its own sprite for.
+const fleetGeometry={
+  pathfinder:{length:104,ratio:.678,turret:.17,pads:[[16,56.5],[84,56.5]],bow:[],flame:'#ffb257',
+    jets:{ion:[[36,99],[64,99]],racer:[[36.5,99],[63.5,99]],heavy:[[36,99],[50,99],[64,99]]}},
+  vanguard:{length:137,ratio:.62,turret:.17,gun:.17,pads:[[18.5,54],[81.5,54]],bow:[[50,3]],
+    jets:{ion:[[28.5,98.5],[71.5,98.5]],racer:[[29,98.5],[71.5,98.5]],heavy:[[11.5,98.5],[29,98.5],[71.5,98.5],[88.5,98.5]]}},
+  'bulk-hauler':{length:172,ratio:.497,turret:.19,gun:.2,pads:[[16.5,28.5],[83.5,28.5]],bow:[[50,2.5]],jets:[[22.5,98.5],[40,97.5],[60,97.5],[77.5,98.5]]},
+  bastion:{length:169,ratio:.53,turret:.21,gun:.18,pads:[[20.5,62],[79.5,62]],bow:[[36,5],[64,5]],art:{racer:'ion'},
+    jets:{ion:[[27.5,98.5],[50,98.5],[73,98.5]],racer:[[27.5,98.5],[50,98.5],[73,98.5]],heavy:[[18,98],[39,98.5],[61,98.5],[82,98]]}},
+  supercarrier:{length:648,ratio:.496,turret:.12,pads:[[18.5,25.5],[81,25.5],[8,40.5],[92,40.5],[8,60],[92,60],[8,74],[92,74]],bow:[],
+    jets:[[27,99],[41.5,97],[58.5,97],[73,99]],launch:[[40,40],[60,40],[40,60.5],[60,60.5]]},
+  wasp:{length:44,ratio:.766,gun:.17,pads:[],bow:[[43,3],[57.5,3]],jets:[[39,98.5],[64.5,98.5]]},
+  citadel:{length:330,ratio:.521,turret:.17,gun:.15,pads:[[24.5,41.5],[76,41.5],[24.5,71.5],[76,71.5]],bow:[[46,9],[54,9]],
+    jets:[[24,97],[37,97],[50,99.5],[64,97],[76,97]]},
+  lark:{length:46,ratio:.828,gun:.16,pads:[],bow:[[50,3]],flame:'#7fe9ff',jets:[[37,97.5],[63,97.5]]},
+  solstice:{length:108,ratio:.664,turret:.15,pads:[[50,50]],bow:[],flame:'#7fe9ff',
+    jets:{ion:[[36,99],[64,99]],racer:[[36.5,93],[63.5,93]],heavy:[[35,98],[65,98]]}},
+  celeste:{length:140,ratio:.7,turret:.115,gun:.14,pads:[[50,49],[50,58]],bow:[[50,3]],flame:'#7fe9ff',
+    jets:{ion:[[36,98.5],[64.5,98.5]],racer:[[36,95],[64.5,95]],heavy:[[33,98.5],[68,98.5]]}},
+  charter:{length:148,ratio:.653,turret:.13,gun:.14,pads:[[36.7,29],[63.3,29]],bow:[[50,3]],flame:'#7fe9ff',
+    jets:{ion:[[33.4,87],[42.2,91.5],[57.8,91.5],[67.7,87]],racer:[[33,86.5],[42,86.5],[58,86.5],[67,86.5]],heavy:[[32.5,92.5],[67.5,92.5]]}},
+  argosy:{length:190,ratio:.625,turret:.15,pads:[[20,24],[80,24]],bow:[],flame:'#7fe9ff',
+    jets:{ion:[[20,99],[80,99]],racer:[[20,99],[80,99]],heavy:[[20,99],[40.5,99],[60.5,99],[80,99]]}},
+  aurelia:{length:195,ratio:.569,turret:.115,pads:[[50,18],[50,24.7]],bow:[],flame:'#7fe9ff',
+    jets:{ion:[[31,97.5],[50,99],[68.5,97.5]],racer:[[31.5,97],[50,98.5],[68.5,97]],heavy:[[14.5,98],[31,97],[50,98.5],[69,97],[85.5,98]]}},
+  sovereign:{length:330,ratio:.704,turret:.125,gun:.12,pads:[[33.5,34.5],[66.5,34.5],[19.5,54],[80,54]],bow:[[42.5,3],[57.5,3]],flame:'#7fe9ff',
+    jets:[[29,99],[40.5,98.5],[59.5,98.5],[71.5,99]]},
+  ark:{length:620,ratio:.489,turret:.12,pads:[[9,29],[91,29],[9,43.5],[92,43.5],[8,59.5],[92,59.5],[9,72.5],[92,72.5]],bow:[],flame:'#7fe9ff',
+    jets:[[13,98],[28,98],[50,99],[72,98],[87,98]],launch:[[50,34.5],[50,46],[50,58.5],[50,70]]},
+  mule:{length:48,ratio:.61,gun:.26,pads:[],bow:[[45,14]],flame:'#ffa64a',jets:[[28,99],[62,99]]},
+  rivet:{length:102,ratio:.575,turret:.21,gun:.2,pads:[[88,65]],bow:[[57,3]],flame:'#ffa64a',
+    jets:{ion:[[33,99],[67,99]],racer:[[32.5,99],[68.5,99]],heavy:[[28,99],[73,99]]}},
+  kiln:{length:145,ratio:.523,turret:.2,gun:.2,pads:[[50,36],[50,71.5]],bow:[[50,8]],flame:'#ffa64a',
+    jets:{ion:[[22,96],[37,99],[63,99],[78,96]],racer:[[39,97.5],[65,97.5]],heavy:[[19,99],[81,99]]}},
+  smelter:{length:188,ratio:.484,turret:.21,gun:.2,pads:[[51,33],[51,65.5]],bow:[[43,5],[57.5,5]],flame:'#ffa64a',
+    jets:{ion:[[22,99],[40,99],[61,99],[79,99]],racer:[[20,99],[42.5,99],[61,99],[81.5,99]],heavy:[[30,99],[76,99]]}},
+  foundry:{length:340,ratio:.583,turret:.16,gun:.18,pads:[[22.5,25.5],[81,25.5],[14,77.5],[89,77.5]],bow:[[41,14],[62.5,14]],flame:'#ffa64a',
+    jets:[[20.5,99],[36,96.5],[51.5,99],[67,96.5],[83,99]]},
+  mammoth:{length:360,ratio:.589,turret:.15,pads:[[8.5,39],[91.5,39],[8.5,75.5],[92,75.5]],bow:[],flame:'#ffa64a',
+    jets:[[26,97.5],[40,99],[60,99],[74,97.5]]},
+  gantry:{length:640,ratio:.615,turret:.11,pads:[[13,29],[90.5,31.5],[9,50],[92,50],[7,71.5],[93.5,71.5]],bow:[],flame:'#ffa64a',
+    jets:[[14.5,99],[34,99],[50,99],[65,99],[86,99]],launch:[[65,30],[65,43],[65,56.5],[65,71]]},
+  needle:{length:45,ratio:.705,gun:.15,pads:[],bow:[[50,10]],flame:'#6fffe0',jets:[[50,94]]},
+  wraith:{length:96,ratio:.766,gun:.12,pads:[],bow:[[43.5,3.5],[56.5,3.5]],flame:'#6fffe0',
+    jets:{ion:[[40.5,94.5],[58,94.5]],racer:[[41.5,96],[59,96]],heavy:[[36.5,98],[63.5,98]]}},
+  spectre:{length:138,ratio:.707,gun:.13,pads:[],bow:[[45.5,3.5],[55,3.5]],flame:'#6fffe0',
+    jets:{ion:[[40,96],[60.5,96]],racer:[[39,97],[61,97]],heavy:[[39.5,98.5],[60.5,98.5]]}},
 };
-function fittingHullArt(subject) {
-  const id=F.logistics.hulls[subject.hull??0].id;
-  const engine=F.modules.assemblyOf(subject).engine;
-  const geometry=fittedHullGeometry[id];
+const unit=points=>(points||[]).map(([x,y])=>[x/100,y/100]);
+function hullSprite(id,engine='ion') {
+  const geometry=fleetGeometry[id];
+  if(!geometry)return 'ship-sprites/pathfinder-ion.webp';
+  return 'ship-sprites/'+id+(Array.isArray(geometry.jets)?'':'-'+(geometry.art?.[engine]||engine))+'.webp';
+}
+// Art and mount points for a hull by id: the ship being flown, a clan capital or a warship in a faction fleet.
+function fleetHullArt(id,engine='ion') {
+  const geometry=fleetGeometry[id];
   if(!geometry)return null;
-  return {...geometry,id,src:geometry.src||'fitting-'+id+'-'+hullEngineArt[engine]+'.webp',
-    nozzles:geometry.thrusters.map(x=>[x,geometry.nozzleY[engine]]),flame:'#66beff'};
+  return {id,length:geometry.length,ratio:geometry.ratio,turret:geometry.turret||.11,gun:geometry.gun||.17,src:hullSprite(id,engine),
+    shoulders:unit(geometry.pads),underslung:unit(geometry.bow),launch:unit(geometry.launch),
+    nozzles:unit(Array.isArray(geometry.jets)?geometry.jets:geometry.jets[engine]),flame:geometry.flame||'#66beff'};
+}
+function fittingHullArt(subject) {
+  return fleetHullArt(F.logistics.hulls[subject.hull??0].id,F.modules.assemblyOf(subject).engine);
 }
 function shipMountPosition(point) {
   return '--mount-x:'+point[0]*100+'%;--mount-y:'+point[1]*100+'%';
@@ -50,9 +100,30 @@ function fittingModuleArt(kind,tier) {
     Math.floor(index/4)*100/3+'%"></span>';
 }
 
+// The deck view is one fixed frame for every hull, with the art fitted inside it. These turn a point on the sprite
+// into a point in that frame.
+const DECK_RATIO=.7;
+function shipDeckPoint(hull,[x,y]) {
+  return hull.ratio<=DECK_RATIO?[.5+(x-.5)*hull.ratio/DECK_RATIO,y]:[x,.5+(y-.5)*DECK_RATIO/hull.ratio];
+}
+// Where the hardpoint buttons go. Outside they sit on their pads. Inside, equipment and cargo fill the middle of the
+// hull, so turret buttons move to rails on either side, spaced so none overlap.
+function shipDeckAnchors(hull,interior) {
+  const bow=hull.underslung.map(point=>shipDeckPoint(hull,point)), spread=bow.length>1?Math.max(.075,Math.abs(bow[0][0]-bow[1][0])/2):0;
+  const large=bow.map(([x,y],i)=>[bow.length>1?(bow[0][0]+bow[1][0])/2+(i?spread:-spread):x,Math.max(.06,y)]);
+  const pads=hull.shoulders.map(point=>shipDeckPoint(hull,point));
+  if(!interior)return {weapon:pads,largeWeapon:large};
+  const rail=pads.map(([x,y],i)=>[x<.495||Math.abs(x-.5)<=.005&&i%2===0?.07:.93,y]);
+  for(const side of [.07,.93]){
+    const column=rail.filter(point=>point[0]===side).sort((a,b)=>a[1]-b[1]);
+    column.forEach((point,i)=>{point[1]=Math.max(point[1],i?column[i-1][1]+.135:.2);});
+  }
+  return {weapon:rail,largeWeapon:large};
+}
+
 function shipOverheadArt(subject) {
   const ship=subject??state;
-  return fittingHullArt(ship)?.src||pathfinderHulls[F.modules.assemblyOf(ship).engine]||pathfinderHulls.ion;
+  return fittingHullArt(ship)?.src||hullSprite('pathfinder');
 }
 
 function shipDisplayName() {
@@ -117,7 +188,8 @@ function shipDeck(grid,rows,weapons,fit,equipment) {
   const surveyArt=scanner&&F.modules.specs.survey[scanner.tier].art;
   const antennae=surveyArt?'<img class="ship-prospector-radar" src="'+surveyArt+'" alt="" draggable="false">':
     scanner?'<div class="ship-antenna-farms survey-'+scanner.tier+'" aria-hidden="true"><i></i><i></i></div>':'';
-  const exteriorMount=(kind,tier,point)=>'<span class="ship-exterior-weapon '+(kind==='largeWeapon'?'underslung':'')+'"'+(point?' style="'+shipMountPosition(point)+'"':'')+'>'+(tier===null?'':fittingModuleArt(kind,tier))+'</span>';
+  const exteriorMount=(kind,tier,point)=>'<span class="ship-exterior-weapon '+(kind==='largeWeapon'?'underslung':'')+'"'+(point?' style="'+shipMountPosition(shipDeckPoint(hull,point))+';--mount-size:'+
+    (100*(kind==='largeWeapon'?hull.gun:hull.turret)*Math.min(1,hull.ratio/DECK_RATIO)).toFixed(1)+'%"':'')+'>'+(tier===null?'':fittingModuleArt(kind,tier))+'</span>';
   const underslung=hull?F.modules.largeWeaponSlots(state,fit).map((tier,point)=>exteriorMount('largeWeapon',tier,hull.underslung[point])).join(''):'';
   return '<div class="ship-deck"'+(hull?' data-frame="'+hull.id+'"':'')+' data-deck="'+shipDeckMode()+'">'+underslung+'<img class="ship-deck-hull" src="'+shipOverheadArt(state)+'" alt="'+portEscape(shipDisplayName())+' viewed from above" draggable="false">'+
     antennae+
@@ -125,7 +197,7 @@ function shipDeck(grid,rows,weapons,fit,equipment) {
     (interior?armorSlots:'')+
     (interior
       ? '<div class="ship-deck-equipment">'+equipment+'</div>'+
-        '<div class="ship-deck-grid" aria-label="Cargo and passenger grid" style="--deck-rows:'+rows+'"><span class="ship-deck-cargo-label">Cargo space</span>'+grid+'</div>'+
+        '<div class="ship-deck-grid" aria-label="Cargo and passenger grid" style="--deck-rows:'+rows+'"><span class="ship-deck-cargo-label">'+(rows?'Cargo space':'No cargo bay')+'</span>'+grid+'</div>'+
         '<div class="ship-deck-mounts" aria-label="Weapon hardpoints">'+weapons+'</div>'+
         '<div class="ship-engine-sockets" aria-label="Engine block">'+engineSocket+'</div>'
       : '')+'</div>';
@@ -256,7 +328,7 @@ function shipBayHead(name, stats) {
       '<button type="submit">Save</button>' + button('Cancel', 'ship-rename-cancel', '', '', 'type="button"') + '</form>'
     : '<h2>' + name + (paint.registry ? ' <span class="bay-registry">' + paint.registry + '</span>' : '') +
       ' ' + button('✎', 'ship-rename-open', '', '', 'class="bay-rename-open" aria-label="Rename ship" title="Rename ship"') + '</h2>';
-  return '<header class="bay-head"><div><div class="eyebrow">' + ['Small','Medium','Large'][frame.sizeClass-1] + ' frame · ' + frame.role + '</div>' + title + '</div>' +
+  return '<header class="bay-head"><div><div class="eyebrow">' + frame.className + ' frame · ' + frame.role + ' · ' + frame.maker + '</div>' + title + '</div>' +
     '<span class="bay-status ' + tone + '">' + text + '</span></header>';
 }
 function shipFitImpact(current,candidate){
@@ -288,7 +360,21 @@ function shipBayStats(stats) {
 }
 // Weapon points mount on the ship's turret hardpoints (alternating), so name where each one sits.
 function shipBayMount(point) {
-  return point===0?'Port shoulder':'Starboard shoulder';
+  const pads=fittingHullArt(state)?.shoulders||[], [x,y]=pads[point]||[0,0];
+  if(pads.length===1)return Math.abs(x-.5)<.1?'Spine mount':x<.5?'Port mount':'Starboard mount';
+  if(pads.length===2)return Math.abs(x-.5)<.1?(point?'Aft spine mount':'Forward spine mount'):point===0?'Port shoulder':'Starboard shoulder';
+  const side=pads.filter(pad=>(pad[0]<.5)===(x<.5)).sort((a,b)=>a[1]-b[1]), place=side.findIndex(pad=>pad[1]===y);
+  return (x<.5?'Port ':'Starboard ')+(side.length===1?'mount':place===0?'forward':place===side.length-1?'aft':side.length===3?'midships':'midships '+place);
+}
+// What the hull is built around: its rooms, and who has to sit in them.
+function shipRooms(hull) {
+  if(!hull?.rooms?.length)return '';
+  const seats=hull.stations||{}, name=role=>role==='pilot'?'Pilot':globalThis.FrontierCrew?.ROLES[role]?.name||role;
+  const list=roles=>Object.entries(roles||{}).map(([role,count])=>name(role)+(count>1?' ×'+count:'')).join(', ');
+  return '<h3>Rooms</h3><ul class="ship-rooms">'+hull.rooms.map(room=>'<li>'+portEscape(room)+'</li>').join('')+'</ul>'+
+    '<dl class="bay-stats ship-stations"><div><dt>Required crew</dt><dd>'+(list(seats.required)||'Pilot')+'</dd></div>'+
+    '<div><dt>Optional berths</dt><dd>'+(list(seats.optional)||'None')+'</dd></div>'+
+    (hull.hangar?'<div><dt>Hangar</dt><dd>'+hull.hangar+' tiny craft</dd></div>':'')+'</dl>';
 }
 function shipBayAction(action,value) {
   if(action==='ship-deck'&&['interior','exterior'].includes(value)){

@@ -102,9 +102,11 @@
   function shipyardFees(state,index){
     const hull=F.logistics.hulls[index];
     if(!hull||F.debugMode(state))return {labor:0,license:0,total:0};
-    const labor=25+index*20;
+    // The first five hulls keep the fees they always had; the rest are charged by size.
+    const rank=index<6?index:[0,1,3,4,5,6][hull.sizeClass]??3;
+    const labor=25+rank*20;
     const owned=state.hull===index||state.home?.ships?.some(ship=>ship.hull===index)||state.hullLicenses?.includes(index);
-    const license=owned?0:35+index*30;
+    const license=owned?0:35+rank*30;
     return {labor,license,total:labor+license};
   }
   function marketBudget(star,site,ledger={},now=Date.now()){

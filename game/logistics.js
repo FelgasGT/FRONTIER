@@ -37,17 +37,57 @@
     const linkBonus = .12, maxLinks = 3;
     const colonyKit = [30,16,0];
     const hulls = [
-      { name:'Pathfinder',role:'Scout',cells:4,hull:40,slots:1,efficiency:1,time:360000,cost:[55,26,0],parts:1 },
+      { name:'Pathfinder',role:'Scout',cells:4,hull:40,slots:1,efficiency:1,time:360000,cost:[55,26,0],parts:1,
+        crew:[1,3],stations:['','explorer engineer'],rooms:'Bridge, Engineering, Crew Quarters' },
       , // Retired hull ID 1. Keep later IDs stable for saves and licenses.
-      { name:'Bulk Hauler',role:'Freighter',cells:16,fixedCargoCells:4,frameMass:15,hull:44,slots:3,efficiency:1.1,time:1080000,cost:[155,90,18],parts:3,range:-2 },
-      { name:'Vanguard',role:'Combat escort',cells:8,hull:60,slots:1,efficiency:.85,time:1200000,cost:[170,90,24],parts:3,shield:4 },
-      { name:'Bastion',role:'Battleship',cells:8,hull:104,slots:2,efficiency:.65,time:1800000,cost:[295,180,52],parts:5,shield:12,range:-4 },
-      // Debug only for now: reachable through the debug ship switch, never built at a shipyard. Its four-nozzle cluster
-      // is fixed: the basic ion drive, no engine swaps.
-      { name:'Fleet Carrier',role:'Supercarrier',cells:16,frameMass:60,hull:320,slots:4,efficiency:.5,time:5400000,cost:[900,560,140],parts:12,shield:30,range:-6,debugOnly:true,fixedEngine:'ion' },
+      { name:'Bulk Hauler',role:'Freighter',cells:16,fixedCargoCells:4,frameMass:15,hull:44,slots:3,efficiency:1.1,time:1080000,cost:[155,90,18],parts:3,range:-2,
+        crew:[3,6],stations:['engineer quartermaster','gunner*2 flight_chief'],rooms:'Bridge, Engineering, Crew Quarters, Medbay, Cargo Control, Main Container Spine' },
+      { name:'Vanguard',role:'Combat escort',cells:8,hull:60,slots:1,efficiency:.85,time:1200000,cost:[170,90,24],parts:3,shield:4,
+        crew:[2,4],stations:['engineer','gunner medic'],rooms:'Bridge, Engineering, Crew Quarters, Armory, Triage Bay' },
+      { name:'Bastion',role:'Battleship',cells:8,hull:104,slots:2,efficiency:.65,time:1800000,cost:[295,180,52],parts:5,shield:12,range:-4,
+        crew:[4,7],stations:['gunner*2 engineer','tactician medic quartermaster'],rooms:'CIC Bridge, Main Reactor, Engineering, Crew Quarters, Armory, Medbay, Tactical Ops' },
+      // Capital hulls and carriers are laid down at a clan's Capital Drydock, never at a personal shipyard. Their nozzle
+      // cluster is part of the hull: the basic ion drive, no engine swaps.
+      { name:'Fleet Carrier',role:'Supercarrier',cells:16,fixedCargoCells:4,frameMass:60,hull:320,slots:4,efficiency:.5,time:5400000,cost:[900,560,140],parts:12,shield:30,range:-6,drydock:true,hangar:4,fixedEngine:'ion',
+        crew:[10,16],stations:['gunner*4 engineer*3 flight_chief tactician','gunner*2 medic explorer quartermaster*2'],rooms:'Command Bridge, Flight Control, Hangar Bay 1, Hangar Bay 2, Hangar Bay 3, Hangar Bay 4, Main Reactor, Engineering, Crew Deck, Medbay, Mess Hall, Armory, Tactical Ops, Brig, Cargo Bay' },
+      // The fleet pack. Only the first 16 cargo cells take modules; `hold` cells are built-in inventory (already in
+      // `slots`). `mass` and `thrust` are the finished ship's on its stock ion drive, before cargo and weapons.
+      { id:'wasp',name:'Wasp',role:'Carrier interceptor',faction:'ironworks',sizeClass:0,cells:0,hull:18,slots:1,efficiency:0.6,time:360000,cost:[86,46,8],parts:1,shield:2,range:-3,mass:14,thrust:12,yard:1,hardpoints:0,largeHardpoints:2,stockGun:3,fixedEngine:'ion',tag:'combat',crew:[1,1],stations:['',''],rooms:'Cockpit' }, // 6
+      { id:'citadel',name:'Citadel',role:'Dreadnought',faction:'ironworks',sizeClass:4,cells:12,hull:240,slots:3,efficiency:0.55,time:3600000,cost:[640,390,110],parts:9,shield:22,range:-5,mass:120,thrust:19,yard:4,hardpoints:4,largeHardpoints:2,fixedEngine:'ion',drydock:true,tag:'combat',crew:[6,11],stations:['gunner*3 engineer*2','gunner tactician medic quartermaster*2'],rooms:'CIC Bridge, Main Reactor, Engineering, Crew Quarters, Mess Hall, Medbay, Armory, Sensor Ops, Brig, Cargo Bay' }, // 7
+      { id:'lark',name:'Lark',role:'Recon shuttle',faction:'halcyon',sizeClass:0,cells:0,hull:16,slots:1,efficiency:0.8,time:360000,cost:[92,60,10],parts:1,shield:4,range:3,mass:15,thrust:11,yard:1,hardpoints:0,largeHardpoints:1,stockGun:3,fixedEngine:'ion',tag:'explore',crew:[1,1],stations:['',''],rooms:'Cockpit' }, // 8
+      { id:'solstice',name:'Solstice',role:'Explorer clipper',faction:'halcyon',sizeClass:1,cells:6,hull:38,slots:1,efficiency:1,time:540000,cost:[96,58,8],parts:2,shield:8,range:4,mass:26,thrust:12,yard:1,hardpoints:1,tag:'explore',crew:[1,3],stations:['','explorer engineer'],rooms:'Bridge, Engineering, Stateroom' }, // 9
+      { id:'celeste',name:'Celeste',role:'Multi-role cruiser',faction:'halcyon',sizeClass:2,cells:10,hull:58,slots:2,efficiency:1,time:1260000,cost:[190,112,28],parts:3,shield:10,range:3,mass:52,thrust:13,yard:2,hardpoints:2,largeHardpoints:1,tag:'explore',crew:[2,4],stations:['engineer','explorer gunner'],rooms:'Bridge, Engineering, Crew Suites, Science Lab, Medbay' }, // 10
+      { id:'charter',name:'Charter',role:'Patrol corvette',faction:'halcyon',sizeClass:2,cells:8,hull:66,slots:1,efficiency:0.85,time:1200000,cost:[185,105,26],parts:3,shield:12,mass:50,thrust:14,yard:2,hardpoints:2,largeHardpoints:1,tag:'combat',crew:[2,4],stations:['gunner','engineer tactician'],rooms:'Bridge, Engineering, Crew Quarters, Armory, Security Brig' }, // 11
+      { id:'argosy',name:'Argosy',role:'Fast container hauler',faction:'halcyon',sizeClass:3,cells:16,hold:4,hull:56,slots:7,efficiency:1.2,time:1560000,cost:[220,140,34],parts:4,shield:10,range:1,mass:66,thrust:14,yard:3,hardpoints:2,tag:'bulk',crew:[3,6],stations:['engineer quartermaster','gunner flight_chief medic'],rooms:'Forward Bridge, Aft Engineering, Crew Quarters, Medbay, Cargo Manifest Office, Clamp Telemetry' }, // 12
+      { id:'aurelia',name:'Aurelia',role:'Luxury liner',faction:'halcyon',sizeClass:3,cells:16,hold:2,hull:62,slots:4,efficiency:1.1,time:1680000,cost:[250,170,44],parts:5,shield:14,range:5,mass:64,thrust:14,yard:3,hardpoints:2,seats:40,tag:'explore',crew:[3,7],stations:['engineer quartermaster','medic explorer gunner*2'],rooms:'Bridge, Engineering, Crew Deck, Observation Lounge, Passenger Suites, Dining Hall, Medbay, Secure Vault' }, // 13
+      { id:'sovereign',name:'Sovereign',role:'Diplomatic flagship',faction:'halcyon',sizeClass:4,cells:16,hold:4,hull:210,slots:7,efficiency:0.8,time:3600000,cost:[620,430,130],parts:9,shield:36,range:6,mass:108,thrust:20,yard:4,hardpoints:4,largeHardpoints:2,seats:20,fixedEngine:'ion',drydock:true,tag:'combat',crew:[6,12],stations:['gunner*2 engineer*2 tactician','gunner*2 medic explorer quartermaster*2'],rooms:'Grand Bridge, Conservatory Atrium, Main Reactor, Engineering, Crew Quarters, Medbay, Diplomatic Deck, Tactical Ops, Science Lab, Mess Hall, Armory' }, // 14
+      { id:'ark',name:'Ark',role:'Civic fleet carrier',faction:'halcyon',sizeClass:5,cells:16,hold:6,hull:290,slots:10,efficiency:0.6,time:5400000,cost:[880,640,160],parts:12,shield:42,range:-3,mass:150,thrust:12,yard:4,hardpoints:8,hangar:4,seats:60,fixedEngine:'ion',drydock:true,tag:'combat',crew:[10,18],stations:['gunner*4 engineer*3 flight_chief medic','gunner*2 quartermaster*2 tactician explorer flight_chief*2'],rooms:'Command Bridge, Flight Control, Launch Pad 1, Launch Pad 2, Launch Pad 3, Launch Pad 4, Shield Core, Engineering, Habitation Deck, Hospital, Mess Hall, Science Wing, Tactical Ops, Armory, Cargo Bay, Botanical Atrium' }, // 15
+      { id:'mule',name:'Mule',role:'Armored ore tug',faction:'krupp',sizeClass:0,cells:0,hull:24,slots:1,efficiency:0.7,time:360000,cost:[96,50,10],parts:1,range:-3,mass:24,thrust:12,yard:1,hardpoints:0,largeHardpoints:1,miningHardpoints:1,stockGun:4,stockCell:1,fixedEngine:'ion',tag:'explore',crew:[1,1],stations:['',''],rooms:'Armored Cab' }, // 16
+      { id:'rivet',name:'Rivet',role:'Salvage prospector',faction:'krupp',sizeClass:1,cells:6,hull:52,slots:2,efficiency:0.95,time:540000,cost:[104,46,4],parts:2,range:-1,mass:38,thrust:13,yard:1,hardpoints:1,largeHardpoints:1,miningHardpoints:1,tag:'explore',crew:[1,3],stations:['','engineer explorer'],rooms:'Armored Bridge, Engine Room, Bunk & Tool Bay' }, // 17
+      { id:'kiln',name:'Kiln',role:'Ring miner',faction:'krupp',sizeClass:2,cells:12,hull:78,slots:3,efficiency:0.95,time:1320000,cost:[210,100,22],parts:4,shield:4,range:-2,mass:74,thrust:14,yard:2,hardpoints:2,largeHardpoints:1,miningHardpoints:1,tag:'explore',crew:[2,4],stations:['engineer','explorer gunner'],rooms:'Bridge, Furnace / Engineering, Crew Bunks, Ore Crusher, Airlock Workshop' }, // 18
+      { id:'smelter',name:'Smelter',role:'Deep-core mining barge',faction:'krupp',sizeClass:3,cells:16,hold:2,hull:112,slots:6,efficiency:1,time:1800000,cost:[300,150,40],parts:5,shield:6,range:-4,mass:96,thrust:14,yard:3,hardpoints:2,largeHardpoints:2,miningHardpoints:2,tag:'explore',crew:[3,6],stations:['engineer explorer','explorer gunner medic'],rooms:'Bridge, Main Engineering, Crew Quarters, Smelter Bay, Ore Silos, Workshop, Medbay' }, // 19
+      { id:'foundry',name:'Foundry',role:'Refinery dreadnought',faction:'krupp',sizeClass:4,cells:16,hold:8,hull:270,slots:13,efficiency:0.8,time:3960000,cost:[700,380,110],parts:10,shield:18,range:-6,mass:140,thrust:16,yard:4,hardpoints:4,largeHardpoints:2,miningHardpoints:2,fixedEngine:'ion',drydock:true,tag:'combat',crew:[6,11],stations:['gunner*2 engineer*2 explorer','engineer explorer gunner medic*2'],rooms:'Port Citadel Bridge, Slag Crucible Bay, Main Reactor, Engineering, Crew Quarters, Refinery Floor, Ore Vault, Medbay, Armory, Mess Hall' }, // 20
+      { id:'mammoth',name:'Mammoth',role:'Capital super-freighter',faction:'krupp',sizeClass:4,cells:16,hold:20,hull:230,slots:25,efficiency:1.3,time:3600000,cost:[600,320,80],parts:10,shield:14,range:-5,mass:130,thrust:15,yard:4,hardpoints:4,fixedEngine:'ion',drydock:true,tag:'bulk',crew:[5,10],stations:['gunner*2 engineer quartermaster','quartermaster flight_chief gunner engineer*2'],rooms:'Tug Bridge, Heavy Engineering, Crew Quarters, Loadmaster Control, Container Spine, Medbay, Mess Hall, Armory, Workshop' }, // 21
+      { id:'gantry',name:'Gantry',role:'Drydock carrier',faction:'krupp',sizeClass:5,cells:16,hold:12,hull:360,slots:17,efficiency:0.6,time:5400000,cost:[960,520,140],parts:13,shield:24,range:-7,mass:170,thrust:11,yard:4,hardpoints:6,hangar:4,fixedEngine:'ion',drydock:true,tag:'combat',crew:[10,16],stations:['gunner*3 engineer*4 flight_chief*2','gunner*2 medic explorer quartermaster*2'],rooms:'Port Spine Bridge, Gantry Crane Control, Landing Pad 1, Landing Pad 2, Landing Pad 3, Landing Pad 4, Drydock Deck, Main Reactor, Heavy Foundry, Engineering, Crew Deck, Medbay, Mess Hall, Armory, Bulk Vault' }, // 22
+      { id:'needle',name:'Needle',role:'Stealth micro-assassin',faction:'meridian',sizeClass:0,cells:0,hull:14,slots:1,efficiency:0.6,time:540000,cost:[118,88,22],parts:2,shield:6,range:1,mass:13,thrust:12,yard:2,hardpoints:0,largeHardpoints:1,stockGun:3,stealth:0.5,fixedEngine:'ion',tag:'combat',crew:[1,1],stations:['',''],rooms:'Stealth Pod' }, // 23
+      { id:'wraith',name:'Wraith',role:'Stealth strike dart',faction:'meridian',sizeClass:1,cells:4,hull:42,slots:1,efficiency:0.7,time:960000,cost:[160,115,34],parts:3,shield:12,range:1,mass:24,thrust:13,yard:2,hardpoints:0,largeHardpoints:2,stockGun:3,stealth:0.5,tag:'combat',crew:[1,1],stations:['',''],rooms:'Stealth Cockpit, Heat-Sink Core' }, // 24
+      { id:'spectre',name:'Spectre',role:'Stealth ambush craft',faction:'meridian',sizeClass:2,cells:6,hull:64,slots:1,efficiency:0.7,time:1680000,cost:[245,170,60],parts:4,shield:18,mass:44,thrust:14,yard:3,hardpoints:0,largeHardpoints:2,stockGun:3,stealth:0.5,tag:'combat',crew:[2,3],stations:['engineer','tactician'],rooms:'Stealth Bridge, EW Ops, Silent Reactor, Crew Bunks' }, // 25
     ];
     const hullIds=['pathfinder',,'bulk-hauler','vanguard','bastion','supercarrier'];
-    hulls.forEach((hull,index)=>Object.assign(hull,{id:hullIds[index],sizeClass:[1,1,3,2,3,3][index],tier:index===5?4:index===4?3:index<2?1:2,shipyardLevelReq:index===5?4:index===4?3:index<2?1:2,hardpoints:index===5?6:2,largeHardpoints:[0,0,1,1,2,0][index],miningHardpoints:index===2?1:0,grid:{rows:hull.cells/4,cols:4},tags:[index===2?'bulk_freighter':index>=3?'combat_hull':'exploration_hull']}));
+    // Size classes, smallest first. Tiny craft are single-seaters that fit a carrier's hangar bay.
+    const sizeNames=['Tiny','Small','Medium','Large','Capital','Carrier'];
+    const makers={ironworks:'Frontier Ironworks',halcyon:'Halcyon Starlines',krupp:'Vane-Krupp Heavy Yards',meridian:'Meridian Skunkworks'};
+    // 'gunner*3 engineer' reads as three gunner seats and one engineer seat. The pilot's own seat is never listed.
+    const seats=text=>Object.fromEntries(text.split(' ').filter(Boolean).map(part=>{const [role,n]=part.split('*');return [role,Number(n)||1];}));
+    hulls.forEach((hull,index)=>{
+      if(index<6)Object.assign(hull,{id:hullIds[index],faction:'ironworks',sizeClass:[1,1,3,2,3,5][index],yard:index===5?4:index===4?3:index<2?1:2,hardpoints:index===5?8:2,
+        largeHardpoints:[0,0,1,1,2,0][index],miningHardpoints:index===2?1:0,tag:index===2?'bulk':index>=3?'combat':'explore'});
+      const [required,max]=hull.crew;
+      Object.assign(hull,{className:sizeNames[hull.sizeClass],maker:makers[hull.faction],tier:hull.yard,shipyardLevelReq:hull.yard,largeHardpoints:hull.largeHardpoints||0,
+        miningHardpoints:hull.miningHardpoints||0,hangar:hull.hangar||0,hold:hull.hold||0,grid:{rows:Math.ceil(hull.cells/4),cols:4},
+        crew:{required,max},stations:{required:seats(hull.stations[0]),optional:seats(hull.stations[1])},rooms:hull.rooms.split(', '),
+        tags:[{bulk:'bulk_freighter',combat:'combat_hull',explore:'exploration_hull'}[hull.tag]]});
+    });
     const recipes = {
       tools: { lane: 'factory', name: 'Tool kit', cost: [12,0,0], time: 120000, item: 'tools' },
       parts: { lane: 'factory', name: 'Ship components', cost: [18,8,0], time: 180000, item: 'parts' },
@@ -287,7 +327,7 @@
       const hull = hulls[index];
       const error = remoteError(state);
       if (!hull) return 'Select a hull.';
-      if (hull.debugOnly) return 'Not available at the shipyard yet.';
+      if (hull.drydock) return 'Laid down at a clan Capital Drydock.';
       if (error) return error;
       if (!level(state,'garage') || !level(state,'shipyard')) return 'Build a garage and shipyard.';
       if (!F.debugMode(state)&&level(state,'shipyard') < hull.shipyardLevelReq) return 'Requires shipyard level '+hull.shipyardLevelReq+'.';
@@ -445,17 +485,26 @@
     }
     const carriedShipFields=['powerRouting','systemFault','hull','drive','tank','weapon','cargoTier','fuel','cargo','layout','assembly','hullHP','passengerGroups','ammo','shipName'];
     function newShip(id,tier,name=hulls[tier].name) {
-      const ship={id,name,hull:tier,hullHP:hulls[tier].hull,drive:0,tank:0,weapon:0,cargoTier:0,fuel:42};
-      if(hulls[tier].sizeClass===1)return ship;
+      const hull=hulls[tier];
+      const ship={id,name,hull:tier,hullHP:hull.hull,drive:0,tank:hull.stockCell??0,weapon:0,cargoTier:0,fuel:42};
+      // Hulls with no turret pads leave the yard with a gun (or a drill) in the first forward mount.
+      const arm=()=>{
+        if(hull.stockGun===undefined)return;
+        ship.layout??=F.modules.layout(ship);
+        ship.layout.largeWeapons=Array.from({length:hull.largeHardpoints},(_,i)=>i?null:hull.stockGun);
+        ship.fuel=F.modules.stats(ship).fuel;
+      };
+      if(hull.sizeClass<=1){arm();return ship;}
       ship.assembly=F.modules.presetAssembly(tier);
       ship.assembly.engine='ion';
       ship.hullHP=F.modules.hullSpec(ship).hull;
       const fit=F.modules.layout(ship);
       const power=F.modules.equipmentBays(ship).find(bay=>bay.kind==='power').start;
-      fit.grid.push({kind:'power',tier:1,at:power+1},{kind:'cargo',tier:tier===2?3:1,at:0});
-      if(tier>=4)fit.grid.push({kind:'power',tier:1,at:power+2});
+      fit.grid.push({kind:'power',tier:1,at:power+1},{kind:'cargo',tier:hull.tag==='bulk'?3:1,at:0});
+      if(tier===4||hull.sizeClass>=4)fit.grid.push({kind:'power',tier:1,at:power+2});
       ship.layout=fit;
       ship.fuel=F.modules.stats(ship).fuel;
+      arm();
       return ship;
     }
     function board(state,ships,ship) {
