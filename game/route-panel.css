@@ -1,0 +1,132 @@
+/* Destination panel on the panoramic deck. */
+#inspect .orbit-cockpit .cockpit-system-label.split-plate {
+  grid-template-rows: 35% minmax(0,1fr);
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+#inspect .split-plate .plate-current [data-current-dock] {
+  align-items: flex-start;
+  text-align: left;
+  padding: 2px 30px 2px 10px;
+}
+#inspect .plate-current [data-current-dock] > span {white-space:nowrap}
+#inspect .plate-current strong {max-width:100%}
+#inspect .plate-current .plate-tools {top:5px;right:6px;gap:3px}
+#inspect .split-plate .plate-target {
+  gap: 3px;
+  min-height: 0;
+  padding: 4px 10px;
+  color: var(--pan-heading);
+  font-size: .73rem;
+  line-height: 1.2;
+}
+#inspect .split-plate :is(.cockpit-system-status,.cockpit-system-region) {text-align:left}
+#inspect .plate-target .cockpit-name-row {justify-content:space-between}
+#inspect .plate-target .cockpit-system-name {text-align:left;font-size:.95rem;line-height:1.15}
+#inspect .split-plate :is(.cockpit-system-status,.route-heading) {
+  display:block;
+  color: var(--pan-muted);
+  font-size: .625rem;
+  font-weight: 700;
+  letter-spacing: .075em;
+  text-transform: uppercase;
+}
+#inspect .split-plate .cockpit-system-region {font-size:.64rem;letter-spacing:.025em}
+#inspect .plate-target .route-hint {color:var(--pan-heading);line-height:1.4}
+#inspect .plate-target .route-action {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:4px;
+  margin-top:3px;
+}
+#inspect .plate-target .route-action:empty {display:none}
+#inspect .split-plate .plate-target .route-action .cockpit-jump {
+  flex:0 0 42% !important;
+  width:auto !important;
+  height:31px;
+  margin:0 !important;
+  font-size:.73rem !important;
+}
+.route-fuel {display:flex;flex-direction:column;gap:1px}
+.route-fuel b,.route-goal b {color:var(--pan-accent)}
+#inspect .route-goal span {margin-left:3px;vertical-align:-2px;color:var(--pan-muted)}
+.route-fuel [data-route-cost],.route-estimate {font-size:.68rem;color:var(--pan-muted)}
+.route-fuel [data-route-cost].short {color:#ff9979}
+.route-progress {display:grid;position:relative;padding-right:24px;gap:2px;grid-template-columns:minmax(0,1fr)}
+.remote .route-progress {border-top:1px solid var(--pan-trim-soft);padding-top:4px;margin-top:1px}
+#inspect .split-plate :is(.route-goal,.route-next,.cockpit-system-name span) {
+  display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+#inspect .split-plate .route-action .route-fuel {white-space:nowrap}
+#inspect .split-plate .plate-target .cockpit-system-name {min-width:0}
+#inspect .plate-current [data-current-dock] {overflow:hidden}
+.route-goal {color:var(--pan-muted)}
+#inspect .route-progress button {
+  text-align:left;
+  background:none;
+  color:var(--pan-heading);
+  border:0;
+  min-height:0;
+  font-size:inherit;
+  line-height:1.25;
+  padding:0;
+}
+.route-next b {color:var(--pan-muted);font-weight:500}
+html[data-cockpit-layout] #chart #itinerary:popover-open {
+  display:block !important;
+  position:fixed;inset:auto 16px clamp(155px,28vh,235px) auto;
+  width:min(340px,90vw);max-height:58dvh;margin:0;padding:13px;
+  background:var(--pan-crt);color:var(--pan-ink);font-size:.84rem;
+  border:1px solid var(--pan-trim);border-radius:8px;
+  box-shadow:0 6px 24px #000b,inset 0 1px var(--pan-trim-sheen);
+  scrollbar-width:thin;font-variant-numeric:tabular-nums;
+}
+#itinerary header {display:flex;align-items:center;justify-content:space-between;color:var(--pan-heading)}
+#itinerary header strong {color:var(--pan-accent)}
+#itinerary button {
+  min-height:0;padding:6px 10px;background:var(--pan-btn-bg);border:1px solid var(--pan-trim-soft);
+  color:var(--pan-ink);font-size:.78rem;
+}
+#itinerary header button {font-size:1.05rem;padding:1px 6px;border-color:transparent;background:none}
+#itinerary button:hover {color:var(--pan-accent);border-color:var(--pan-trim)}
+#itinerary ol {padding:0 0 0 24px;margin:6px 0 12px}
+#itinerary li {padding:7px 0;border-top:1px solid var(--pan-trim-soft)}
+#itinerary li::marker {color:var(--pan-accent)}
+#itinerary small {display:block;font-size:.73rem;color:var(--pan-muted);margin-top:3px}
+#itinerary .detail-note {margin:10px 0}
+#inspect .route-progress .route-clear {
+  position:absolute;
+  right:-4px;
+  top:50%;
+  transform:translateY(-50%);
+  width:24px;
+  height:24px;
+  font-size:1rem;
+  text-align:center;
+}
+#inspect .route-progress button:hover {color:var(--pan-accent);background:var(--pan-row-stripe)}
+#inspect .has-route .plate-target .cockpit-system-region {display:none}
+#inspect .split-plate .route-goal {font-weight:500}
+#inspect .split-plate .route-progress button {border-radius:3px}
+#inspect .split-plate button.route-next {color:var(--pan-accent)}
+#inspect .split-plate .route-progress button.route-goal {font-size:.72rem}
+@container plate (height < 191px) {
+  #inspect .split-plate .plate-target {gap:2px;padding-block:2px}
+  #inspect .has-route .route-action {margin-top:0}
+  #inspect .has-route .remote .route-progress {padding-top:2px;gap:0}
+  #inspect .plate-current [data-current-dock] {gap:1px}
+}
+@container plate (height < 164px) {
+  #inspect .split-plate .plate-target .route-action .cockpit-jump {height:23px}
+  #inspect .has-route .remote .route-progress {padding-top:0;border-top:0}
+  #inspect .has-route .remote .route-fuel {line-height:1.04}
+  #inspect .has-route .plate-target {gap:1px}
+  #inspect .has-route .plate-target .cockpit-system-name {font-size:.77rem}
+  #inspect .split-plate .plate-current [data-current-dock] {gap:0}
+  #inspect .split-plate .plate-current [data-current-dock] > span {display:none}
+  #inspect .split-plate .plate-target,
+  #inspect .split-plate .route-goal,
+  #inspect .route-fuel [data-route-cost] {font-size:.63rem}
+  #inspect .split-plate .cockpit-system-region {display:none}
+}

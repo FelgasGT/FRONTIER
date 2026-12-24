@@ -57,7 +57,6 @@ const bookmarkIcon = (add=false,saved=false) =>
   '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+
     '<path d="M5 3.5h11v17l-5.5-3.75L5 20.5z"'+(saved?' fill="currentColor"':'')+'/>'+
     (add?'<path d="M20 6v6m-3-3h6"/>':'')+'</svg>';
-$('systems-toggle').querySelector('span').innerHTML=bookmarkIcon();
 const orbitalDebugControls=document.querySelector('.system-debug-controls');
 
 function saveFlight() {
@@ -2273,24 +2272,77 @@ const claudeProxies={
   home:{label:'Home',find:()=>document.querySelector('#chart [data-action="plan-mode"][data-value="home"]:not(:disabled)')},
 };
 function claudeButtonsMarkup(menus){
-  const controls=Object.entries(claudeProxies).map(([key,{label}])=>
-    '<button type="button" class="claude-key" data-claude-proxy="'+key+'"><i aria-hidden="true"></i>'+label+'</button>');
-  if(menus)controls.splice(0,0,orbitalMenuButton(menus,'orbit'),orbitalMenuButton(menus,'ports'));
+  // Keep the key matrix stable even before a system is scanned. Unavailable
+  // keys stay focusable so keyboard pilots can read the reason.
+  const controls=['orbit','ports'].map(kind=>menus?orbitalMenuButton(menus,kind):
+    '<button type="button" class="claude-key" aria-disabled="true" data-locked-menu="'+kind+'"><i aria-hidden="true"></i>'+(kind==='orbit'?'Orbit':'Ports')+'</button>');
+  for(const [key,{label}] of Object.entries(claudeProxies)){
+    controls.push('<button type="button" class="claude-key" aria-disabled="true" data-claude-proxy="'+key+'"><i aria-hidden="true"></i>'+label+'</button>');
+  }
   controls.push('<button type="button" class="claude-key ready inventory-trigger" data-inventory><i aria-hidden="true"></i>Inventory</button>');
   return '<div class="claude-buttons" role="group" aria-label="Flight controls">'+controls.join('')+'</div>';
 }
+function flightKeyHint(key,control){
+  if(key.hasAttribute('data-inventory'))return 'Inspect your cargo and free space.';
+  if(key.dataset.orbitalMenuToggle==='ports')return 'Browse stations and settlements.';
+  if(key.dataset.orbitalMenuToggle==='orbit')return 'Browse orbital bodies and local contacts.';
+  const proxy=key.dataset.claudeProxy;
+  const local=selected===state.location;
+  if(proxy==='home')return control?'Plot a route to your homebase.':state.home?'Return to the chart to plan your route.':'Establish a homebase first.';
+  if(control){
+    if(proxy==='scan')return local?'Tune the local spectrum.':'Survey the selected system.';
+    if(proxy==='land')return logistics.docked(state)?'Launch from your homebase.':control.dataset.action==='clan-base-land'?'Land at your clan base.':'Land at your homebase.';
+    return control.title||'Start fuel collection.';
+  }
+  if(flight)return 'Wait until the jump is complete.';
+  if(state.battle)return 'Finish the engagement first.';
+  if(state.scoop)return 'Finish collecting fuel first.';
+  if(proxy==='scan'){
+    const disabled=document.querySelector('#chart [data-action="puzzle-open"][data-value="deep"]:disabled');
+    if(disabled?.title)return disabled.title;
+    if(surveyedAt(selected))return 'This system is fully scanned.';
+    return !local&&classifiedAt(selected)?'Jump here to finish scanning.':'Select a system to survey.';
+  }
+  if(key.dataset.lockedMenu)return 'Complete the system scan to unlock '+key.textContent.toLowerCase()+'.';
+  if(proxy==='land'){
+    const block=homeFlightBlock();
+    if(block)return block;
+    if(!local)return 'Return to your current system to land.';
+    if(!surveyedAt(selected))return 'Finish the system scan to locate landing sites.';
+    return 'Open your base planet, or request docking through Ports.';
+  }
+  if(!local)return 'Select a fuel source in your current system.';
+  const source=document.querySelector('#chart [data-action="scoop-start"]:disabled');
+  if(source?.title)return source.title;
+  if(state.fuel>=F.capacity(state))return 'Fuel tank is full.';
+  if(!surveyedAt(selected))return 'Finish the system scan to find fuel sources.';
+  return 'Open a compatible star or gas giant to collect fuel.';
+}
 function syncClaudeCockpit(){
-  for(const key of document.querySelectorAll('[data-claude-proxy]')){
-    const ready=Boolean(claudeProxies[key.dataset.claudeProxy].find());
-    key.classList.toggle('ready',ready);
-    key.setAttribute('aria-disabled',String(!ready));
+  for(const key of document.querySelectorAll('.claude-buttons .claude-key')){
+    const proxy=claudeProxies[key.dataset.claudeProxy];
+    const control=proxy?.find();
+    if(proxy){
+      key.classList.toggle('ready',Boolean(control));
+      key.setAttribute('aria-disabled',String(!control));
+    }
+    key.setAttribute('aria-label',key.textContent);
+    key.setAttribute('aria-description',flightKeyHint(key,control));
   }
 }
+document.addEventListener('keydown',event=>{
+  if(event.key!=='Escape')return;
+  for(const key of document.querySelectorAll('.claude-buttons .claude-key:is(:hover,:focus-visible)'))key.dataset.hintDismissed='';
+});
+for(const name of ['focusin','pointerover'])document.addEventListener(name,event=>{
+  const key=event.target.closest?.('.claude-buttons .claude-key');
+  if(key&&!key.contains(event.relatedTarget))delete key.dataset.hintDismissed;
+});
 let claudeSyncFrame=0;
 new MutationObserver(()=>{
   if(claudeSyncFrame)return;
   claudeSyncFrame=requestAnimationFrame(()=>{claudeSyncFrame=0;syncClaudeCockpit();});
-}).observe(document.getElementById('chart')||document.body,{childList:true,subtree:true});
+}).observe(document.getElementById('chart')||document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['disabled']});
 // Notifications come from the flight log; "seen" is the newest entry the pilot has opened the panel on.
 const claudeSeenKey='frontier.notify-seen';
 const claudeNotifyKinds={career:['#c89bff','Level up'],discovery:['#7ee0a6','Discovery'],combat:['#ff7a5c','Combat'],flight:['#5fd6ff','Flight'],warning:['#ffb347','Alert'],error:['#ff7a5c','Alert']};
@@ -2398,7 +2450,7 @@ function syncCockpitMap(){
   const docked=wide&&Boolean(slot);
   if(docked){
     if(mapSurface.parentElement!==slot)slot.prepend(mapSurface);
-    if(chartMapPanel.parentElement!==orbitalDebugControls.parentElement)orbitalDebugControls.after(chartMapPanel);
+    if(chartMapPanel.parentElement!==$('sidebar-status'))$('sidebar-status').append(chartMapPanel);
     bindCockpitNav(slot.closest('.cockpit-nav-unit'));
   }else{
     restoreChartPanel();
@@ -2644,11 +2696,13 @@ function locationPlate(system,controls,status,region){
     (place?'<span>'+place+'</span>':!remote?region:'')+'</button>'+
     '<div class="plate-tools"><button type="button" data-copy-system="'+here+'" aria-label="Copy current system name" title="Copy '+here+'">⧉</button>'+
     (!remote?controls.bookmark||'':'')+'</div></div>';
+  const progress=routeProgress();
   const destination=remote?status+
     '<span class="cockpit-name-row"><button type="button" class="cockpit-system-name" data-copy-system title="Copy '+system+'">'+
-    '<span>'+system+'</span></button>'+(controls.bookmark||'')+'</span>'+region:'';
-  return '<div class="cockpit-system-label split-plate">'+current+
-    '<div class="plate-target" aria-label="Selected system">'+destination+(controls.jump||'')+'</div></div>';
+    '<span>'+system+'</span></button>'+(controls.bookmark||'')+'</span>'+region+destinationDetails(controls):
+    state.interstice?'<span class="interstice-route"></span>'+(controls.jump||''):progress?'':'<small class="route-heading">Destination</small><span class="route-hint">Select a system on the map</span>';
+  return '<div class="cockpit-system-label split-plate'+(progress?' has-route':'')+'">'+current+
+    '<div class="plate-target'+(remote?' remote':'')+'" aria-label="Selected system">'+destination+progress+'</div></div>';
 }
 
 function cockpitConsole(name,content,controls={}) {
@@ -2661,7 +2715,7 @@ function cockpitConsole(name,content,controls={}) {
   const fallback=menus?'<div class="orbit-list-fallback">'+orbitalMenuButton(menus,'orbit')+orbitalMenuButton(menus,'ports')+'</div>':'';
   const console='<div class="'+frameClass+'"'+attributes+'>'+claudeCockpitMarkup(menus)+fallback+cockpitStatusMarkup()+cockpitFuelMarkup(controls.fuelCost)+'<div class="cockpit-console-base">'+
     '<div class="cockpit-frame-art" aria-hidden="true"><i></i><i></i><i></i></div>'+
-    '<aside class="cockpit-screen cockpit-readout" aria-label="Cockpit readout">'+nextSystemMarkup()+content+'</aside>'+
+    '<aside class="cockpit-screen cockpit-readout" aria-label="Cockpit readout">'+content+'</aside>'+
     locationPlate(system,controls,status,region)+
     (controls.nav?'<div class="cockpit-nav-unit"><div class="cockpit-nav-track"><div class="cockpit-nav-carriage">'+
       '<div class="cockpit-nav-art" aria-hidden="true"></div>'+
@@ -2746,6 +2800,12 @@ function cockpitFuelMarkup(cost){
 function updateCockpitFuel(now){
   const fuel=shownFuel(now),capacity=F.capacity(state);
   updateClaudeStrips();
+  for(const readout of document.querySelectorAll('[data-route-cost]')){
+    const cost=Number(readout.dataset.routeCost);
+    const balance=jumpBalance(fuel,cost);
+    if(readout.textContent!==balance)readout.textContent=balance;
+    readout.classList.toggle('short',fuel<cost);
+  }
   for(const meter of document.querySelectorAll('.cockpit-fuel')){
     meter.querySelector('.cockpit-fuel-value').textContent=fuel+' / '+capacity;
     const track=meter.querySelector('.cockpit-meter-track');
@@ -2888,7 +2948,7 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
     (scoopExit?'':stopCollectionButton(F.giantBody(collection.type)?'Stop skimming':'Stop collection','class="scoop-stop"'))+'</div>'+coreTuningMarkup(collection)+'</div>';
   const orbitalMenus=surveyed&&!collection?star.id:null;
   const beyondRange=quote&&!F.debugJumps(state)&&quote.ly>F.range(state);
-  const cockpitControls={...cockpitContext,orbitalMenus,bookmark,jump:beyondRange?
+  const cockpitControls={...cockpitContext,orbitalMenus,bookmark,beyondRange,ly:quote?.ly,jump:beyondRange?
     button('PLAN','plan-mode','target','','class="cockpit-jump" aria-label="Plan route to selected system"'):quote&&known?button('JUMP','jump',star.id,state.battle?'Finish the engagement first.':quote.error,
     'class="cockpit-jump" aria-label="Jump to selected system"'):''};
   const systemReadout=(nav=false)=>cockpitConsole(systemName(star),orbitalStats([
@@ -2994,9 +3054,12 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
     const screenControls='<div class="cockpit-screen-actions"><button type="button" data-orbital="overview">◎ Orbital plane</button>'+
         (parent?'<button type="button" data-orbital="'+parent+'">Back to planet</button>':'')+'</div>'+
         (planetOps.get(object.name)?'<div class="cockpit-planet-ops">'+planetOps.get(object.name)+'</div>':'');
-    const readout=flight?'':cockpitConsole(systemName(star),(starSelector||'<h3 tabindex="-1">'+object.name+'</h3>')+'<small>'+
-      stellarDisplayType(oceanDisplayType(cometDetails?'Comet':readoutStar.type,readoutStar.name))+'</small>'+
-      (planetaryDetails?orbitalBodyMeasurements(object,ringDetails,star):measurements)+
+    const typeLabel=stellarDisplayType(oceanDisplayType(cometDetails?'Comet':readoutStar.type,readoutStar.name));
+    const display=planetaryDetails&&/^(body|moon)-/.test(object.key)
+      ? planetSheet(object,ringDetails,star,typeLabel)
+      : (starSelector||'<h3 tabindex="-1">'+object.name+'</h3>')+'<small>'+typeLabel+'</small>'+
+        (planetaryDetails?orbitalBodyMeasurements(object,ringDetails,star):measurements);
+    const readout=flight?'':cockpitConsole(systemName(star),display+
       (diskDetails?'<small>'+diskDetails+'</small>':'')+screenControls,cockpitControls);
     if(collection)return collectionView(readout);
     return '<section class="orbital-focus">'+canvas.replace('</canvas>','</canvas>'+overlay+detail+moons+ringControls+fuelCallouts+surfaceLabels+homeMarker+readout)+'</section>';
@@ -6943,7 +7006,7 @@ function orbitalBodyMeasurements(body,bands,star) {
   const measure=orbitalStat;
   return orbitalStats([
     body.diameterKm&&measure('↔','Diameter',km(body.diameterKm)),
-    body.massEarth!=null&&measure('◈','Mass',Number(body.massEarth.toPrecision(3)).toLocaleString('en-US')+' M⊕'),
+    body.massEarth!=null&&measure('◈','Mass',body.massEarth.toLocaleString('en-US',{maximumSignificantDigits:3})+' M⊕'),
     rotation&&measure('↻','Rotation',rotation.locked?
       'Tidally locked to '+(rotation.moon?'planet':'star'):direction+' · '+Math.round(2*Math.PI/Math.abs(rotation.rate))+' s/turn'),
     body.orbitKm&&measure('⟳','Orbital radius',km(body.orbitKm)),
@@ -6951,6 +7014,34 @@ function orbitalBodyMeasurements(body,bands,star) {
     ...bands.map(band=>measure('⊚',band.material+' ring',body.diameterKm?
       km(body.diameterKm*(band.radius+band.width/2))+' across':'Diameter unknown')),
   ]);
+}
+
+function planetSheet(body,bands,star,typeLabel){
+  const icon=id=>'<svg aria-hidden="true" class="deck-icon"><use href="deck-icons.svg#'+id+'"></use></svg>';
+  const arrow=icon('chevron-right');
+  const moons=body.moons??[];
+  const local=star.id===state.location&&!state.battle;
+  const rings=bands.map(band=>{
+    const diameter=body.diameterKm&&Math.round(body.diameterKm*(band.radius+band.width/2));
+    return '<span class="planet-band">'+icon('layers')+band.material+' ring'+
+      '<span>'+(diameter?'Ø '+diameter.toLocaleString('en-US')+' km':'')+'</span></span>';
+  }).join('');
+  const ringLink=rings?'<button type="button" class="planet-rings" data-orbital="ring-'+body.key+
+    '" title="Scan rings">'+rings+arrow+'</button>':'';
+  const contacts=(body.settlements??[]).map(({site,index})=>
+    '<button type="button" class="planet-site" data-action="port-contact" data-value="'+index+'"'+
+    (local?'':' disabled title="Visit this system to make contact"')+'>'+icon('house')+
+    '<span>'+portEscape(site.name)+'</span>'+arrow+'</button>').join('');
+  const moonLinks=moons.map((moon,i)=>'<button type="button" data-orbital="'+body.key.replace('body-','moon-')+
+    '-'+i+'" title="'+portEscape(moon.name)+'" aria-label="View '+portEscape(moon.name)+'">'+String.fromCharCode(97+i)+'</button>').join('');
+  const satellites=moons.length?'<div class="planet-moons">'+icon('moon')+moons.length+
+    (moons.length===1?' moon':' moons')+'<div>'+moonLinks+'</div></div>':'';
+  const parent=body.parent?'<button type="button" class="planet-site" data-orbital="body-'+body.key.split('-')[1]+
+    '">'+icon('orbit')+'<span>'+portEscape(body.parent)+'</span>'+arrow+'</button>':'';
+  const links=ringLink+satellites+contacts+parent;
+  return '<div class="planet-sheet"><div class="planet-physical"><div class="planet-title"><h3 tabindex="-1">'+
+    portEscape(body.name)+'</h3><span>'+typeLabel+'</span></div>'+orbitalBodyMeasurements(body,[],star)+'</div>'+
+    (links?'<div class="planet-links">'+links+'</div>':'')+'</div>';
 }
 
 function saveItinerary(next){
@@ -6961,39 +7052,80 @@ function saveItinerary(next){
     else localStorage.removeItem(itineraryStorageKey);
   }catch{}
 }
-// The first jump of the active plan, shown under the region in the cockpit label.
-// renderItinerary runs before the cockpit is drawn, so itinerarySteps holds the current plan.
-function nextSystemMarkup(){
-  if(!itinerary)return '';
-  const next=itinerarySteps?.find(step=>step.kind==='jump');
-  const label=next
-    ? '<button type="button" data-action="select" data-value="'+next.id+'" title="Select '+portEscape(next.name)+'">NEXT: <b>'+portEscape(next.name)+'</b></button>'
-    : '<span class="cockpit-next-note">'+(!itinerarySteps?'PLAN: NO KNOWN ROUTE':itinerarySteps.length
-      ?'NEXT: '+(itinerarySteps[0].kind==='scoop'?'COLLECT FUEL':'REFUEL'):'PLAN: ARRIVED')+'</span>';
-  return '<span class="cockpit-next-system">'+label+
-    '<button type="button" class="cockpit-next-clear" data-action="clear-path" data-value="" aria-label="Clear planned path" title="Clear planned path">×</button></span>';
+function jumpBalance(fuel,cost){
+  const balance=Math.round((fuel-cost)*10)/10;
+  return balance<0?Math.abs(balance)+' short':balance+' left';
+}
+
+function routeFuelMarkup(cost){
+  if(!Number.isFinite(cost))return '';
+  const fuel=shownFuel();
+  return '<span class="route-fuel"><span>Fuel cost <b>'+cost+'</b></span>'+
+    '<span data-route-cost="'+cost+'" class="'+(fuel<cost?'short':'')+'">'+jumpBalance(fuel,cost)+'</span></span>';
+}
+
+// The planner recalculates the remaining legs after every arrival. A home
+// route can be a partial plan to a waypoint or a regional transfer.
+function routeProgress(){
+  if(!itinerary||state.interstice||flight)return '';
+  const goal=itinerary.mode==='home'?state.home?.system:itinerary.target;
+  const goalName=goal?portEscape(systemName(F.recordAt(state.seed,goal))):'Home';
+  const legs=itinerarySteps?.filter(step=>step.kind==='jump')||[];
+  const first=itinerarySteps?.[0],next=legs[0];
+  const partial=legs.length&&legs.at(-1).id!==goal;
+  const progress=!itinerarySteps?'No route':!legs.length?(first?'Refuel':goal===state.location?'Arrived':'Transfer'):
+    legs.length+(legs.length===1?' jump':' jumps')+(partial?' to waypoint':' left');
+  const prompt=!next?'':first.kind==='scoop'?'Scoop →':first.kind==='refuel'?'Refuel →':'Next';
+  const nextName=next&&portEscape(systemName(F.recordAt(state.seed,next.id)??next));
+  const select=next&&next.id!==selected?'<button type="button" class="route-next" data-action="select" data-value="'+next.id+
+    '" title="Select '+nextName+'"><b>'+prompt+'</b> '+nextName+'</button>':
+    '<span class="route-next" title="'+goalName+'"><b>To</b> '+goalName+'</span>';
+  return '<div class="route-progress"><button type="button" class="route-goal" popovertarget="itinerary" aria-haspopup="dialog" '+
+    'title="View route to '+goalName+'"><b>'+progress+'</b> <span aria-hidden="true">⌃</span></button>'+
+    select+'<button type="button" class="route-clear" data-action="clear-path" data-value="" aria-label="Clear planned path" title="Clear planned path">×</button></div>';
+}
+
+function destinationDetails(controls){
+  if(flight)return '';
+  let details='';
+  if(controls.beyondRange){
+    if(itinerary?.target===selected&&itinerarySteps?.length)return '';
+    const hops=Math.ceil(controls.ly/F.range(state));
+    details='<span class="route-estimate">'+(Number.isFinite(hops)?'At least '+hops+' jumps':'Out of range')+'</span>';
+  }else if(Number.isFinite(controls.fuelCost)){
+    details=routeFuelMarkup(controls.fuelCost);
+  }
+  return '<div class="route-action">'+details+(controls.jump||'')+'</div>';
 }
 function renderItinerary(star){
   const panel=$('itinerary');
   $('nav-chart-plans').innerHTML=
     '<span class="nav-plan-right">'+button('Plan home','plan-mode','home',state.home?'':'Found a homebase first.','class="nav-plan-home"')+
     '<button type="button" class="nav-chart-galaxy" data-view="atlas" aria-label="Open the galaxy map" title="Galaxy map">MAP</button></span>';
-  const controls=itinerary?'<div class="actions">'+button('Clear path','clear-path','')+'</div>':'';
   itinerarySteps=null;
-  if(!itinerary){panel.innerHTML='';return;}
+  if(!itinerary){
+    if(panel.matches(':popover-open'))panel.hidePopover();
+    panel.innerHTML='';
+    return;
+  }
   const isHome=itinerary.mode==='home';
   const destination=isHome?(state.home?.system&&F.recordAt(state.seed,state.home.system)):F.recordAt(state.seed,itinerary.target);
   const home=isHome?F.planner.homePlan(state):null;
   const steps=itinerarySteps=destination?(isHome?home?.steps:F.planner.plan(state,destination.id)):null;
   let list=!steps?'<p class="detail-note">No known path with this range and fuel. Survey possible fuel stops or change your fit.</p>':
-    steps.length?'<ol>'+steps.map(step=>'<li>'+(
-      step.kind==='jump'?'Jump to <b>'+step.name+'</b> · '+step.ly.toFixed(1)+' ly · '+step.fuel+' fuel · '+step.left+' left'+
-        (step.depot?' · Refuel available':step.scoop?' · Fuel source known':''):
-      step.kind==='scoop'?(step.scan?'Survey, then ':'')+'collect fuel at <b>'+step.name+'</b> · '+step.source:
-        'Refuel at <b>'+step.name+'</b>'+(step.dock?' · Land at homebase':''))+'</li>').join('')+'</ol>':
-        '<p class="detail-note">Already at '+(home?home.arrival:systemName(destination))+'.</p>';
-  if(steps&&home?.instructions)list+='<p class="detail-note">'+home.instructions+'</p>';
-  panel.innerHTML=controls+'<p class="route-destination">Path to '+systemName(destination)+'</p>'+list;
+    steps.length?'<ol>'+steps.map(step=>{
+      const name=portEscape(systemName(step));
+      if(step.kind==='jump')return '<li><b>'+name+'</b> · '+step.ly.toFixed(1)+' ly'+
+        '<small>Fuel cost '+step.fuel+' · '+step.left+' left'+(step.depot?' · Refuel available':step.scoop?' · Fuel source known':'')+'</small></li>';
+      return '<li>'+(step.kind==='scoop'?(step.scan?'Survey, then collect':'Collect')+' fuel at <b>'+name+'</b> · '+portEscape(step.source):
+        'Refuel at <b>'+name+'</b>'+(step.dock?' · Land at homebase':''))+'</li>';
+    }).join('')+'</ol>':
+        '<p class="detail-note">Already at '+portEscape(home?home.arrival:systemName(destination))+'.</p>';
+  if(steps&&home?.instructions)list+='<p class="detail-note">'+portEscape(home.instructions)+'</p>';
+  const content='<header><div>Route to <strong>'+portEscape(destination?systemName(destination):'Home')+'</strong></div>'+
+    '<button type="button" popovertarget="itinerary" popovertargetaction="hide" aria-label="Close route">×</button></header>'+
+    list+button('Clear path','clear-path','');
+  panel.innerHTML=content;
 }
 function closeOrbitalPhoto(){
   orbitalPhoto=null;
@@ -7281,6 +7413,8 @@ function updateIntersticeDestination(){
   const quote=destination&&F.intersticeQuote(state,destination.id);
   $('interstice-destination').textContent=destination?systemName(destination):'Select a system on the nav chart';
   $('interstice-vector').textContent=quote?(quote.error||(destination.id===original?'0 fuel · prepaid jump':quote.ly.toFixed(1)+' ly · '+quote.fuel+' fuel')):'';
+  const route=scene.querySelector('.interstice-route');
+  if(route)route.innerHTML=destination?'<strong>'+portEscape(systemName(destination))+'</strong>'+routeFuelMarkup(quote?.fuel):'Select a system on the map';
   exit.hidden=!destination;
   exit.disabled=!destination||Boolean(quote?.error)||exit.hasAttribute('data-leaving');
 }
@@ -8600,10 +8734,32 @@ function renderProfile() {
 const desktopSidebar=matchMedia('(min-width:681px)');
 const flightHeader=$('flight-header');
 const flightBrand=flightHeader.querySelector('.brand');
-const flightStatus=[$('telemetry'),flightHeader.querySelector('.top-controls'),$('install')];
+const pilotTools=$('pilot-tools');
+const pilotControls=[flightHeader.querySelector('.top-controls'),$('install')];
+const railKey='frontier.compactSidebar';
+function setCompactSidebar(compact){
+  document.documentElement.classList.toggle('deck-compact',compact);
+  const toggle=$('deck-collapse');
+  toggle.title=compact?'Expand sidebar':'Collapse sidebar';
+  toggle.setAttribute('aria-label',toggle.title);
+  for(const item of $('deck-nav').querySelectorAll('button')){
+    if(compact)item.title=item.getAttribute('aria-label');
+    else item.removeAttribute('title');
+  }
+}
+try{setCompactSidebar(localStorage.getItem(railKey)==='1');}catch{}
+$('deck-collapse').addEventListener('click',()=>{
+  const compact=!document.documentElement.classList.contains('deck-compact');
+  setCompactSidebar(compact);
+  requestAnimationFrame(resizeFlightView);
+  try{localStorage.setItem(railKey,compact?'1':'0');}catch{}
+});
+pilotTools.addEventListener('click',event=>{
+  if(event.target.closest('[data-view],#mix-open,#pilot-account,#battle-lab,#discovery-lab,[data-action="debug-teleport"],[data-action="debug-mirror-flare"]'))pilotTools.hidePopover();
+});
 
 function placeDebugControls(){
-  const target=desktopSidebar.matches?$('sidebar-status'):$('inspect');
+  const target=desktopSidebar.matches?pilotTools:$('inspect');
   if(orbitalDebugControls.parentElement!==target)target.append(orbitalDebugControls);
 }
 
@@ -8612,7 +8768,11 @@ function placeFlightHeader() {
   const brandTarget=sidebar?$('sidebar-brand'):flightHeader;
   const statusTarget=sidebar?$('sidebar-status'):flightHeader;
   if(flightBrand.parentElement!==brandTarget)brandTarget.prepend(flightBrand);
-  if(flightStatus[0].parentElement!==statusTarget)statusTarget.append(...flightStatus);
+  if($('telemetry').parentElement!==statusTarget)statusTarget.append($('telemetry'));
+  const toolsTarget=sidebar?pilotTools:flightHeader;
+  if(pilotControls[0].parentElement!==toolsTarget)toolsTarget.append(...pilotControls);
+  if(sidebar)$('pilot-name').textContent=$('pilot-account')?.textContent||'Profile';
+  else if(pilotTools.matches(':popover-open'))pilotTools.hidePopover();
   if(serverReady)placeDebugControls();
   flightHeader.hidden=sidebar;
 }
@@ -8752,6 +8912,7 @@ debugNameJump.addEventListener('submit', event => {
   event.preventDefault();
   const name=debugNameJump.elements.systemName.value.trim().replace(/\s+/g,' ').toLowerCase();
   if(name==='in-between'||name==='in between'){
+    if(pilotTools.matches(':popover-open'))pilotTools.hidePopover();
     change({type:'debug-interstice'});
     return;
   }
@@ -8779,6 +8940,7 @@ debugNameJump.addEventListener('submit', event => {
     $('feedback').textContent = target ? 'You are already in that system.' : 'Choose a chart for that system.';
     return;
   }
+  if(pilotTools.matches(':popover-open'))pilotTools.hidePopover();
   change({type:'debug-teleport',target:target.id});
 });
 const debugFuelDialog=$('debug-fuel-dialog');
@@ -8851,6 +9013,7 @@ document.addEventListener('click', async event => {
     return;
   }
   if (target.dataset.claudeProxy) {
+    if(target.getAttribute('aria-disabled')==='true')return;
     const proxy = claudeProxies[target.dataset.claudeProxy], control = proxy?.find();
     if (!control) return;
     if (proxy.go) proxy.go(control); else control.click();
@@ -9055,7 +9218,7 @@ document.addEventListener('click', async event => {
   } else if(action==='plan-mode'||action==='clear-path'){
     saveItinerary(action==='clear-path'?null:{mode:value,target:value==='target'?selected:null});
     renderChart();
-    document.querySelector(action==='clear-path'?'[data-action=plan-mode]':'[data-action=clear-path]')?.focus();
+    document.querySelector(action==='clear-path'?'#inspect [data-action=plan-mode],#inspect [data-current-dock]':'#inspect .route-next,#inspect .route-clear')?.focus({preventScroll:true});
   } else if (action?.startsWith('yard-')) {
     yardAction(action, value);
     if (!['yard-blueprint','yard-move'].includes(action))
@@ -9095,7 +9258,7 @@ document.addEventListener('submit', event => {
   const name = form.elements.shipName ? String(form.elements.shipName.value || '').trim() : '';
   change({ type: 'clan-base-keel', tier, name });
 });
-new ResizeObserver(() => {
+function resizeFlightView(){
   if (!serverReady) return;
   if (view === 'chart') {
     if(state.interstice&&!flight){
@@ -9113,7 +9276,8 @@ new ResizeObserver(() => {
   } else if (view === 'ship') { if ($('ship-art')) shipArt(); }
   else if (view === 'homebase') baseArt();
   else if (view === 'atlas') galaxyArt();
-}).observe(document.querySelector('main'));
+}
+new ResizeObserver(resizeFlightView).observe(document.querySelector('main'));
 // Passive production is advanced transactionally by the server.
 let lastLogisticsTick=Date.now();
 let lastJobPoll=0;

@@ -57,7 +57,10 @@
 <script src="power-routing.js?v=1" defer></script>
 <link rel="stylesheet" href="industry.css?v=1">
 <script src="industry-ui.js?v=1" defer></script>
-<script src="app.js?v=395" defer></script>
+<link rel="stylesheet" href="flight-deck.css?v=1">
+<link rel="stylesheet" href="route-panel.css?v=1">
+<link rel="stylesheet" href="flight-keys.css?v=1">
+<script src="app.js?v=396" defer></script>
 </head>
 <body>
 <button type="button" id="front-resume" data-resume hidden>Resume sortie / withdraw</button>
@@ -79,12 +82,40 @@
 <div id="passenger-notice" class="passenger-notice" role="status" aria-live="polite" hidden></div>
 <main hidden>
   <div class="heading">
-    <div id="sidebar-brand"></div>
-    <nav class="tabs" aria-label="Console views">
-      <button data-view="chart" aria-pressed="true">Star chart</button><button data-view="ship" aria-pressed="false">Ship</button><button data-view="homebase" aria-pressed="false">Homebase</button><button data-view="missions" aria-pressed="false">Missions</button><button data-view="economy" aria-pressed="false">Economy</button><button data-view="library" aria-pressed="false">Library</button><button data-view="catalogue" aria-pressed="false">Catalogue</button><button data-view="arena" aria-pressed="false">Simulator</button><button data-view="profile" aria-pressed="false">Profile</button><button id="systems-toggle" type="button" aria-haspopup="dialog" aria-controls="bookmarks-dialog"><span aria-hidden="true"></span>Bookmarks</button>
-    </nav>
-    <div id="sidebar-dock"></div>
-    <div id="sidebar-status"></div>
+    <div id="sidebar-brand">
+      <button type="button" id="deck-collapse" aria-label="Collapse sidebar" title="Collapse sidebar" aria-controls="deck-nav"><svg class="deck-icon" aria-hidden="true"><use href="deck-icons.svg#panel-left-close"></use></svg></button>
+    </div>
+    <div class="deck-rail-content">
+      <nav class="tabs" id="deck-nav" aria-label="Console views">
+        <div class="deck-nav-group" role="group" aria-label="Navigation">
+          <span class="deck-nav-caption" aria-hidden="true">Navigation</span>
+          <button type="button" data-view="chart" aria-pressed="true" aria-label="Star chart"><svg class="deck-icon" aria-hidden="true"><use href="deck-icons.svg#orbit"></use></svg><span>Star chart</span></button>
+          <button type="button" id="systems-toggle" aria-haspopup="dialog" aria-controls="bookmarks-dialog" aria-label="Bookmarks"><svg class="deck-icon" aria-hidden="true"><use href="deck-icons.svg#bookmark"></use></svg><span>Bookmarks</span></button>
+        </div>
+        <div class="deck-nav-group" role="group" aria-label="Operations">
+          <span class="deck-nav-caption" aria-hidden="true">Operations</span>
+          <button type="button" data-view="ship" aria-pressed="false" aria-label="Ship"><svg class="deck-icon" aria-hidden="true"><use href="deck-icons.svg#rocket"></use></svg><span>Ship</span></button>
+          <button type="button" data-view="homebase" aria-pressed="false" aria-label="Homebase"><svg class="deck-icon" aria-hidden="true"><use href="deck-icons.svg#warehouse"></use></svg><span>Homebase</span></button>
+          <button type="button" data-view="missions" aria-pressed="false" aria-label="Missions"><svg class="deck-icon" aria-hidden="true"><use href="deck-icons.svg#clipboard-list"></use></svg><span>Missions</span></button>
+          <button type="button" data-view="economy" aria-pressed="false" aria-label="Economy"><svg class="deck-icon" aria-hidden="true"><use href="deck-icons.svg#chart-no-axes-combined"></use></svg><span>Economy</span></button>
+        </div>
+        <div class="deck-nav-group" role="group" aria-label="Reference">
+          <span class="deck-nav-caption" aria-hidden="true">Reference</span>
+          <button type="button" data-view="library" aria-pressed="false" aria-label="Library"><svg class="deck-icon" aria-hidden="true"><use href="deck-icons.svg#book-open"></use></svg><span>Library</span></button>
+          <button type="button" data-view="catalogue" aria-pressed="false" aria-label="Catalogue"><svg class="deck-icon" aria-hidden="true"><use href="deck-icons.svg#telescope"></use></svg><span>Catalogue</span></button>
+          <button type="button" data-view="arena" aria-pressed="false" aria-label="Simulator"><svg class="deck-icon" aria-hidden="true"><use href="deck-icons.svg#gamepad-2"></use></svg><span>Simulator</span></button>
+        </div>
+      </nav>
+      <div id="sidebar-dock"></div>
+      <div id="sidebar-status"></div>
+    </div>
+    <button type="button" id="pilot-toggle" popovertarget="pilot-tools" aria-haspopup="dialog" aria-controls="pilot-tools" aria-label="Pilot and settings">
+      <svg class="deck-icon" aria-hidden="true"><use href="deck-icons.svg#circle-user-round"></use></svg><span><small>Pilot</small><strong id="pilot-name"></strong></span><svg class="deck-icon" aria-hidden="true"><use href="deck-icons.svg#settings-2"></use></svg>
+    </button>
+    <div id="pilot-tools" popover="auto" role="dialog" aria-label="Pilot and settings">
+      <div class="pilot-tools-heading">Pilot &amp; settings<button type="button" popovertarget="pilot-tools" popovertargetaction="hide" aria-label="Close settings"><svg class="deck-icon" aria-hidden="true"><use href="deck-icons.svg#x"></use></svg></button></div>
+      <button type="button" data-view="profile" aria-pressed="false"><svg class="deck-icon" aria-hidden="true"><use href="deck-icons.svg#user-round"></use></svg>Pilot profile</button>
+    </div>
   </div>
   <section id="chart" class="view chart-layout" data-mobile-pane="chart">
     <div class="mobile-chart-switch" role="group" aria-label="Flight view">
@@ -98,8 +129,8 @@
         <div id="nav-chart-plans" class="nav-chart-plans"></div>
       </div>
       <div class="route-bar" id="routes"></div>
-      <div class="itinerary" id="itinerary"></div>
     </div>
+    <div id="itinerary" popover="auto" role="dialog" aria-label="Planned route"></div>
     <div class="system-column">
       <aside class="panel inspect" id="inspect" aria-label="Selected system"></aside>
       <div class="system-debug-controls"><button type="button" id="orbital-debug-mode" data-action="debug-mode" aria-pressed="false">Debug mode OFF</button><div id="orbital-debug-target"></div>
