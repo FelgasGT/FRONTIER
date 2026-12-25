@@ -11,13 +11,15 @@ Ship power and base power are separate. A second ship needs its own viable modul
 
 Four makers build hulls. A personal shipyard builds everything up to Large. Capital ships and carriers are laid down at a clan's Capital Drydock (shipyard level 3; carriers also need a planet-scale base).
 
+The crew counts include your pilot seat. A **2 / 3** ship comes with one essential crewmate and has room for one optional hire. See [[Combat and Crew]] for hiring and assignments.
+
 **Frontier Ironworks**
 
 | Hull | Class | Role | Hull | Cells | Mounts | Crew needed / seats | Built at |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Wasp | Tiny | Carrier interceptor | 18 | 0 | 2 forward | 1 / 1 | Shipyard 1 |
-| Pathfinder | Small | Scout | 40 | 4 | 2 turrets | 1 / 3 | Shipyard 1 |
-| Vanguard | Medium | Combat escort | 60 | 8 | 2 turrets, 1 forward | 2 / 4 | Shipyard 2 |
+| Pathfinder | Small | Scout | 40 | 4 | 2 turrets | 2 / 3 | Shipyard 1 |
+| Vanguard | Medium | Combat escort | 60 | 8 | 2 turrets, 1 forward | 3 / 4 | Shipyard 2 |
 | Bulk Hauler | Large | Freighter | 44 | 16 | 2 turrets, 1 forward (mining) | 3 / 6 | Shipyard 2 |
 | Bastion | Large | Battleship | 104 | 8 | 2 turrets, 2 forward | 4 / 7 | Shipyard 3 |
 | Citadel | Capital | Dreadnought | 240 | 12 | 4 turrets, 2 forward | 6 / 11 | Clan drydock |
@@ -28,9 +30,9 @@ Four makers build hulls. A personal shipyard builds everything up to Large. Capi
 | Hull | Class | Role | Hull | Cells | Mounts | Crew needed / seats | Built at |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Lark | Tiny | Recon shuttle | 16 | 0 | 1 forward | 1 / 1 | Shipyard 1 |
-| Solstice | Small | Explorer clipper | 38 | 6 | 1 turret | 1 / 3 | Shipyard 1 |
+| Solstice | Small | Explorer clipper | 38 | 6 | 1 turret | 2 / 3 | Shipyard 1 |
 | Celeste | Medium | Multi-role cruiser | 58 | 10 | 2 turrets, 1 forward | 2 / 4 | Shipyard 2 |
-| Charter | Medium | Patrol corvette | 66 | 8 | 2 turrets, 1 forward | 2 / 4 | Shipyard 2 |
+| Charter | Medium | Patrol corvette | 66 | 8 | 2 turrets, 1 forward | 3 / 4 | Shipyard 2 |
 | Argosy | Large | Fast container hauler | 56 | 16 + 4 built in | 2 turrets | 3 / 6 | Shipyard 3 |
 | Aurelia | Large | Luxury liner | 62 | 16 + 2 built in | 2 turrets | 3 / 7 | Shipyard 3 |
 | Sovereign | Capital | Diplomatic flagship | 210 | 16 + 4 built in | 4 turrets, 2 forward | 6 / 12 | Clan drydock |
@@ -41,7 +43,7 @@ Four makers build hulls. A personal shipyard builds everything up to Large. Capi
 | Hull | Class | Role | Hull | Cells | Mounts | Crew needed / seats | Built at |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Mule | Tiny | Armored ore tug | 24 | 0 | 1 forward (mining) | 1 / 1 | Shipyard 1 |
-| Rivet | Small | Salvage prospector | 52 | 6 | 1 turret, 1 forward (mining) | 1 / 3 | Shipyard 1 |
+| Rivet | Small | Salvage prospector | 52 | 6 | 1 turret, 1 forward (mining) | 2 / 3 | Shipyard 1 |
 | Kiln | Medium | Ring miner | 78 | 12 | 2 turrets, 1 forward (mining) | 2 / 4 | Shipyard 2 |
 | Smelter | Large | Deep-core mining barge | 112 | 16 + 2 built in | 2 turrets, 2 forward (mining) | 3 / 6 | Shipyard 3 |
 | Foundry | Capital | Refinery dreadnought | 270 | 16 + 8 built in | 4 turrets, 2 forward (mining) | 6 / 11 | Clan drydock |

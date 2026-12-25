@@ -451,8 +451,8 @@ function shipRooms(hull) {
   return '<h3>Rooms</h3><ul class="ship-rooms">'+DeckPlans.directory(hull).map(({room,name})=>
     '<li><button type="button" data-watch="room" data-room="'+portEscape(room.title)+'">'+portEscape(room.title)+
     '<small>'+portEscape(name)+' deck</small></button></li>').join('')+'</ul>'+
-    '<dl class="bay-stats ship-stations"><div><dt>Required crew</dt><dd>'+(list(seats.required)||'Pilot')+'</dd></div>'+
-    '<div><dt>Optional berths</dt><dd>'+(list(seats.optional)||'None')+'</dd></div>'+
+    '<dl class="bay-stats ship-stations"><div><dt>Included crew</dt><dd>'+(list(seats.required)||'Pilot only')+'</dd></div>'+
+    '<div><dt>Optional berths</dt><dd>'+(hull.crew.max-hull.crew.required)+'</dd></div>'+
     (hull.hangar?'<div><dt>Hangar</dt><dd>'+F.modules.hangarSlots(state).filter(Boolean).length+'/'+hull.hangar+' pads occupied</dd></div>':'')+'</dl>';
 }
 function shipBayAction(action,value) {

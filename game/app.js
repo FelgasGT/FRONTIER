@@ -407,13 +407,7 @@ function displayPortContact(speak=false){
         (service==='refuel'?'Refuel':service==='rearm'?'Restock ammo':'Repair hull & systems')+' · '+formatMorrows(quote.cost)+'</button>';
     }
   }
-  if(portTab==='crew'){
-    const C=globalThis.FrontierCrew,board=C?C.offers(state,star,site,Date.now()):[];
-    panel='<p>Crew sign on for a weekly wage, paid from your wallet; the first week is paid up front. Each role adds its own bonus and levels up alongside your career. '+
-      'A mercenary flies their own ship on your wing in fights and on mining runs. This ship has '+(C?.berths(state)??0)+' crew berth'+(C?.berths(state)===1?'':'s')+' beside the pilot\'s seat, and you can keep '+(C?.MAX_MERCS??1)+' mercenary on contract.</p>'+
-      '<div class="crew-grid">'+(board.map(offer=>crewCard(offer,{hire:true,docked})).join('')||'<p>Nobody is looking for work here today. The board changes daily.</p>')+'</div>'+
-      (C?.roster(state).length?'<h4>Your crew</h4><div class="crew-grid">'+C.roster(state).map(m=>crewCard(m,{})).join('')+'</div>':'');
-  }
+  if(portTab==='crew')panel=CrewRoster.hiring(state,star,site,docked);
   const scroll=content.querySelector('.port-market-scroll')?.scrollTop;
   content.innerHTML=nav+'<section class="port-workspace" aria-label="'+tabs[portTab]+'">'+panel+'</section>';
   if(scroll)content.querySelector('.port-market-scroll')?.scrollTo(0,scroll);
@@ -469,6 +463,11 @@ function contactPort(index,tab='missions'){
   $('port-contact-dialog').showModal();
 }
 FlightPractice.install();
+$('port-contact-dialog').addEventListener('change',event=>{
+  if(!event.target.matches('[data-hire-seat]'))return;
+  const row=event.target.closest('.roll-offer');
+  if(!row.querySelector('[data-blocked]'))row.querySelector('button').disabled=!event.target.value;
+});
 $('port-contact-dialog').addEventListener('click',async event=>{
   const control=event.target.closest('button');
   if(!control)return;
@@ -488,7 +487,13 @@ $('port-contact-dialog').addEventListener('click',async event=>{
     const command={type:control.dataset.portCommand,site:portContactId};
     const docking=command.type==='port-dock';
     for(const field of ['side','goods','offer','service','id'])if(control.dataset[field])command[field]=control.dataset[field];
-    if(command.type==='crew-dismiss'&&!confirm('Dismiss '+control.dataset.name+'? They leave the ship for good.'))return;
+    if(command.type==='crew-hire'){
+      const seat=control.closest('.roll-offer').querySelector('[data-hire-seat]');
+      if(seat){
+        if(!seat.value)return;
+        command.berth=Number(seat.value);
+      }
+    }
     if(command.type==='port-trade')command.quantity=Number($('port-quantity').value);
     if(command.type==='port-freight-dispatch')Object.assign(command,{
       ship:$('freight-ship').value,destination:$('freight-destination').value,goods:$('freight-goods').value,
@@ -810,6 +815,7 @@ function practiceChange(command){
   const result=F.act(state,command);
   if(result.error){$('feedback').textContent=result.error;return false;}
   state=result.state;state.hullHP=F.modules.stats(state).hull;moving=null;
+  FrontierCrew.commission(state);
   $('feedback').textContent=result.message||'';
   renderShip();
   return true;
@@ -7541,7 +7547,8 @@ function renderChart() {
   debugToggle.setAttribute('aria-pressed',String(debug));
   orbitalDebugControls.querySelector('#orbital-debug-target').innerHTML=(quote?debugTeleportButton(star):'')+
     (canPreviewMirrorFlare(star)?button('Mirror-Flare','debug-mirror-flare',''):'');
-  $('signal-lab').hidden=$('discovery-lab').hidden=$('battle-lab').hidden=!debug;
+  $('debug-chatter').hidden=$('signal-lab').hidden=$('discovery-lab').hidden=$('battle-lab').hidden=!debug;
+  if(!debug)$('debug-chatter-status').hidden=true;
   orbitalDebugControls.querySelector('#debug-name-jump').hidden=!debug;
   $('routes').innerHTML = [-1, 1].map(direction => {
     const route = F.route(state, direction);
@@ -7944,7 +7951,7 @@ function renderShip() {
     '<div class="bay-model">'+viewMarkup+'</div>'+
     '<div class="bay-summary">'+[['Jump range',stats.range+' ly'],['Mass',stats.mass+' t'],['Shield',stats.shield||'None'],deckMode==='decks'?['Crew aboard',(FrontierCrew.crewAboard(state).length+1)+' / '+logistics.hulls[state.hull??0].crew.max]:['Seats',F.peopleAboard(state)+' / '+stats.people]].map(([key,v])=>'<span>'+key+'<b>'+v+'</b></span>').join('')+'</div></div>'+
     '<div class="bay-inspector">'+(deckMode==='decks'?
-      '<div class="bay-content watch-panel"><div class="watch-status"></div><div class="watch-readout"></div><div class="cutaway-directory"></div><h3>Storage</h3><div class="cutaway-storage">'+
+      '<div class="bay-content watch-panel">'+(practiceFit?'':'<button data-view="profile" data-open-crew>Manage crew</button>')+'<div class="watch-status"></div><div class="watch-readout"></div><div class="cutaway-directory"></div><h3>Storage</h3><div class="cutaway-storage">'+
       '<span>Built-in slots <b>'+M.hullSpec(state).inventorySlots+'</b></span><span>Slots with current fit <b>'+stats.slots+'</b></span>'+
       '<span>Expansion cells <b>'+stats.cells+'</b></span></div></div>':
     '<div class="bay-tabs" role="group" aria-label="Ship information">'+tabs+'</div><div class="bay-content">'+
@@ -8777,73 +8784,36 @@ function renderMissions() {
     (school.redeemed&&missionTab==='campaign'?'<p class="subtle mission-footnote">Flight school complete.</p>':'');
 }
 
-// Crew and mercenaries: one card each, with a portrait, role, level, wage and bonus.
-function crewCard(m,{hire=false,docked=false,ashore=false}={}){
-  const C=globalThis.FrontierCrew;
-  if(!C)return '';
-  const merc=m.kind==='merc',role=merc?null:C.ROLES[m.role],name=C.displayName(m),wage=C.wage(m);
-  const next=m.level>=C.MAX_LEVEL?null:C.xpFor(m.level+1),floor=C.xpFor(m.level);
-  const color=merc?'#d6a24a':role.color;
-  let actions='';
-  if(hire){
-    const reason=C.hireQuote(state,m)||(docked?'':'Dock first.');
-    actions='<button data-port-command="crew-hire" data-offer="'+portEscape(m.id)+'"'+(reason?' disabled title="'+portEscape(reason)+'"':'')+'>'+(merc?'Contract':'Sign on')+' · '+formatMorrows(C.fee(m))+'</button>';
-  }else{
-    const clanWhy=m.clan?'':C.clanQuote(state,m,Date.now(),F.debugMode?.(state));
-    const heal=C.injured?.(m)?C.healCost(m):0;
-    if(heal)actions='<button data-crew-cmd="crew-heal" data-id="'+portEscape(m.id)+'"'+(state.portDock?'':' disabled title="Dock at a port to use its infirmary."')+'>Infirmary · '+formatMorrows(heal)+'</button>';
-    if(ashore&&C.berths(state))actions+='<button data-crew-cmd="crew-board" data-id="'+portEscape(m.id)+'">Bring aboard</button>';
-    actions+='<button data-crew-cmd="crew-rename" data-id="'+portEscape(m.id)+'" data-nick="'+portEscape(m.nick)+'">Rename</button>'+
-      (m.clan?'':'<button data-crew-cmd="crew-clan" data-id="'+portEscape(m.id)+'"'+(clanWhy?' disabled title="'+portEscape(clanWhy)+'"':'')+'>Sign to clan</button>')+
-      '<button data-port-command="crew-dismiss" data-crew-cmd="crew-dismiss" data-id="'+portEscape(m.id)+'" data-name="'+portEscape(name)+'">Dismiss</button>';
-  }
-  const status=!hire&&m.downUntil>Date.now()?'<p class="crew-down">Ship in repair until '+new Date(m.downUntil).toLocaleTimeString()+'</p>':
-    !hire&&C.injured?.(m)?'<p class="crew-down crew-hurt">✚ '+portEscape(C.injuryText(m))+'</p>':'';
-  return '<article class="crew-card'+(merc?' merc':'')+(m.clan?' clan':'')+(!hire&&C.injured?.(m)?' hurt':'')+'" style="--crew:'+color+'">'+
-    '<img class="crew-face" alt="" width="72" height="72" src="'+C.portrait(m)+'">'+
-    '<div class="crew-body"><header><strong>'+portEscape(name)+'</strong>'+(m.clan?' <span class="crew-badge" title="'+portEscape(m.clanName||'Clan')+'">Clan</span>':'')+
-    '<small>'+(merc?'Mercenary · '+portEscape(m.ship?.name||'')+' ('+portEscape(C.MERC_SHIPS[m.ship?.cls]?.name||'')+')':role.icon+' '+role.name)+' · Level '+m.level+'</small></header>'+
-    (hire?'':'<progress max="1" value="'+(next===null?1:((m.xp-floor)/(next-floor))).toFixed(3)+'" aria-label="Progress to the next level"></progress>')+
-    '<p class="crew-bonus">'+(merc?'Flies on your wing in fights and mining runs. Stronger guns and hull with each level.':role.line(m.level))+'</p>'+
-    '<p class="crew-wage">'+formatMorrows(wage)+' a week'+(m.clan?' (clan rate)':'')+(!hire&&m.paidUntil?' · paid until '+new Date(m.paidUntil).toLocaleDateString():'')+'</p>'+status+
-    '<div class="crew-actions">'+actions+'</div></div></article>';
-}
-function crewPanelMarkup(){
-  const C=globalThis.FrontierCrew;
-  if(!C)return '<p class="subtle">Crew data is not available yet.</p>';
-  const list=C.roster(state),total=list.reduce((n,m)=>n+C.wage(m),0),b=C.bonuses(state);
-  const seats=C.manning(state),ashore=C.crewAshore(state),frame=logistics.hulls[state.hull??0],pct=n=>Math.round(n*100)+'%';
-  const bonusLine=[b.autoDamage&&'+'+Math.round(b.autoDamage*100)+'% auto damage',b.autoRange&&'+'+Math.round(b.autoRange*100)+'% auto range',
-    b.capRegen&&'+'+Math.round(b.capRegen*100)+'% capacitor',b.shieldRegen&&'+'+Math.round(b.shieldRegen*100)+'% shield regen',b.patch&&b.patch+' hull patched after fights',
-    b.thrust&&'+'+Math.round(b.thrust*100)+'% thrust',b.spool&&Math.round(b.spool*100)+'% faster jump spool',b.ore&&'+'+Math.round(b.ore*100)+'% ore',
-    b.bounty&&'+'+Math.round(b.bounty*100)+'% bounties',b.tribute&&'pirates ask '+Math.round(b.tribute*100)+'% less',
-    b.injuryResist&&'−'+pct(b.injuryResist)+' injury risk',b.healRate&&'+'+pct(b.healRate)+' recovery speed',b.radarRange&&'+'+pct(b.radarRange)+' radar range',b.stealthDetect&&'+'+pct(b.stealthDetect)+' stealth detection',
-    b.ewEvade&&pct(b.ewEvade)+' jamming',b.hangarTurnaround&&'+'+pct(b.hangarTurnaround)+' hangar turnaround',b.wingmanRepair&&'+'+pct(b.wingmanRepair)+' wingman repairs',b.tractorSpeed&&'+'+pct(b.tractorSpeed)+' tractor speed'].filter(Boolean).join(' · ');
-  return '<section class="panel crew-panel"><div class="eyebrow">Crew · '+seats.aboard+'/'+seats.berths+' berths · '+(C.mercAny(state)?1:0)+'/'+C.MAX_MERCS+' mercenary</div>'+
-    '<h2>Your crew</h2><p class="subtle">Hire crew and mercenaries from the Crew & mercs board at any port. Wages come out of your wallet weekly; anyone you can\'t pay leaves. '+
-    'A hard beating can injure crew: hurt crew give half their bonus, or none while off duty, until they heal or a port infirmary patches them up. '+
-    'After '+C.CLAN_DAYS+' days aboard, crew at level 2 or above will join your clan, and their wage halves.</p>'+
-    '<p><b>'+portEscape(frame.name)+':</b> '+(seats.berths?seats.berths+' berth'+(seats.berths===1?'':'s')+' beside your pilot\'s seat, '+(seats.required?seats.required+' of them needed to run the ship properly.':'all optional.'):'a one-seat ship. Crew wait ashore while you fly it.')+'</p>'+
-    (seats.missing?'<p class="crew-down">Short-handed: '+seats.missing+' required seat'+(seats.missing===1?' is':'s are')+' empty or off duty. −'+pct(seats.penalty)+' thrust, capacitor recharge and automatic turret fire in combat until filled.</p>':'')+
-    (list.length?'<p><b>Weekly wages:</b> '+formatMorrows(total)+(bonusLine?' · <b>Bonuses:</b> '+bonusLine:'')+'</p><div class="crew-grid">'+list.filter(m=>!ashore.includes(m)).map(m=>crewCard(m)).join('')+'</div>'+
-      (ashore.length?'<h3>Waiting ashore</h3><p class="subtle">No berth for them on this ship. They draw their wage but add no bonus.</p><div class="crew-grid">'+ashore.map(m=>crewCard(m,{ashore:true})).join('')+'</div>':''):
-      '<p>Nobody aboard but you. Visit a port\'s Crew & mercs board to sign someone on.</p>')+'</section>';
-}
-// Roster buttons outside the port dialog: rename, sign to clan, dismiss.
+// Profile and the port use the same roster, duty stations and crew commands.
 document.addEventListener('click',async event=>{
+  if(event.target.closest('[data-crew-shop]')&&state.portDock){
+    const index=FrontierPorts.sites(state.seed,portContactSystem(),state.warFront).findIndex(site=>site.id===state.portDock);
+    if(index>=0)contactPort(index,'crew');
+    return;
+  }
   const control=event.target.closest('button[data-crew-cmd]');
-  if(!control||control.closest('#port-contact-dialog')&&control.dataset.crewCmd==='crew-dismiss')return;
-  const type=control.dataset.crewCmd,command={type,id:control.dataset.id};
+  if(!control)return;
+  const {crewCmd:type,id,nick,berth}=control.dataset;
+  const command={type,id};
+  const choice=control.parentElement.querySelector('select')?.value;
   if(type==='crew-rename'){
-    const nick=prompt('New nickname (up to 18 characters):',control.dataset.nick||'');
-    if(nick===null||!nick.trim())return;
-    command.nick=nick.trim();
+    const value=prompt('New nickname (up to 18 characters)',nick);
+    if(!value?.trim())return;
+    command.nick=value.trim();
+  }
+  if(type==='ship-watch')Object.assign(command,{op:'post',member:id,room:choice,ship:state.activeShip});
+  if(type==='crew-board'){
+    command.berth=Number(berth??choice);
+    if(berth!==undefined)command.id=choice;
   }
   if(type==='crew-dismiss'&&!confirm('Dismiss '+control.dataset.name+'? They leave the ship for good.'))return;
   control.disabled=true;
-  await change(command);
-  if($('profile-crew')&&!$('profile-crew').hidden)$('profile-crew').innerHTML=crewPanelMarkup();
-  if($('port-contact-dialog')?.open)displayPortContact();
+  const accepted=await change(command);
+  if(control.isConnected)control.disabled=false;
+  if($('port-contact-dialog')?.open){
+    FrontierPortComms.result(command,accepted,$('feedback').textContent);
+    displayPortContact();
+  }
 });
 
 // Pilot career ranks: one card per path with its level, progress and perks.
@@ -8883,7 +8853,7 @@ function renderProfile() {
       (StellarPlasma.failed&&StellarPlasma.enabled?'<p>WebGL 2 unavailable. Using Classic.</p>':'');
   }
   if(profileTab==='ranks')$('profile-ranks').innerHTML=careerPanelMarkup();
-  if(profileTab==='crew')$('profile-crew').innerHTML=crewPanelMarkup();
+  if(profileTab==='crew')$('profile-crew').innerHTML=CrewRoster.list(state);
   if(profileTab==='social')FrontierSocial.mount($('profile-social'));
   if(profileTab==='exploration'){
     const pane=$('profile-exploration'), data=FrontierOnline.exploration?.();
@@ -8916,7 +8886,9 @@ $('deck-collapse').addEventListener('click',()=>{
   requestAnimationFrame(resizeFlightView);
   try{localStorage.setItem(railKey,compact?'1':'0');}catch{}
 });
+pilotTools.addEventListener('toggle',()=>{$('debug-chatter-status').hidden=true;});
 pilotTools.addEventListener('click',event=>{
+  if(event.target.closest('#crew-voice-toggle'))$('debug-chatter-status').hidden=true;
   if(event.target.closest('[data-view],#mix-open,#pilot-account,#battle-lab,#discovery-lab,#signal-lab,[data-action="debug-teleport"],[data-action="debug-mirror-flare"]'))pilotTools.hidePopover();
 });
 
@@ -9174,6 +9146,15 @@ document.addEventListener('click', async event => {
     document.querySelector('[data-claude-notify]')?.focus({ preventScroll: true });
     return;
   }
+  if(target.id==='debug-chatter'){
+    if(!F.debugMode(state)||view!=='chart')return;
+    const reason=CrewComms.preview();
+    const status=$('debug-chatter-status');
+    status.textContent=reason||'';
+    status.hidden=!reason;
+    if(!reason&&pilotTools.matches(':popover-open'))pilotTools.hidePopover();
+    return;
+  }
   if(target.dataset.receiver||target.id==='signal-lab'){
     ReceiverUI.open(target.dataset.receiver||'lab');
     return;
@@ -9218,6 +9199,7 @@ document.addEventListener('click', async event => {
   }
   if (target.dataset.view) {
     view = target.dataset.view;
+    if(target.hasAttribute('data-open-crew'))profileTab='crew';
     if(view==='economy')loadEconomy();
     $('mobile-menu').hidden=true;
     $('mobile-more').setAttribute('aria-expanded','false');

@@ -7802,6 +7802,7 @@ const ShipCombat = (() => {
     s.cargo = { goods: loadout.ballast ? {0:loadout.ballast} : {}, items: {} };
     delete s.ammo;
     F.modules.sync(s);
+    globalThis.FrontierCrew?.commission(s);
     return s;
   }
   // The practice ship refitted in the real fitting screen becomes the simulator loadout.

@@ -200,8 +200,8 @@
       recent.unshift(line);recent.length=Math.min(8,recent.length);
       return line;
     }
-    function conversation(team,key){
-      if(!team.length||key==='casual'&&team.length<2)return;
+    function conversation(team,key,preview){
+      if(!team.length||key==='casual'&&team.length<2&&!preview)return;
       const scripts=conversations[key].filter(([role,line])=>
         (!role||team.some(m=>m.role===role))&&(team.length>1||!line.includes('{other}')));
       // Cycle through eligible exchanges in each scene before repeating one.
@@ -228,7 +228,10 @@
       // The scripted sightings run once at the reveal, even if a routine call
       // just played. Casual exchanges never delay a real flight report.
       if(key!=='mirror'&&key!=='between'&&now<next.get(key))return;
-      if(!uncanny){
+      // A manual preview can play after a recent call, including with one
+      // crewmate addressing the pilot. Leave live radio cooldowns intact.
+      const preview=key==='casual'&&data.preview;
+      if(!uncanny&&!preview){
         if(now-lastAt<(key==='critical'?2800:duration)||(!urgent&&now<quietUntil))return;
         if(key!=='casual'){
           next.set(key,now+9000);
@@ -238,7 +241,7 @@
       const team=onWatch(s);
       let msg;
       if(conversations[key]){
-        msg=conversation(team,key);
+        msg=conversation(team,key,preview);
         if(!msg)return;
       }else{
         const linesByRole=key==='rockScan'&&data.material?calls.find:calls[key];
@@ -321,12 +324,12 @@
     return !enabled||doc.hidden||sortie||doc.getElementById('chart').hidden||
       (root===chart?doc.querySelector('dialog[open]'):!root.open);
   }
-  function quiet(s){
-    return !blocked(chart)&&freeFlight()&&!s.interstice&&!s.portDock&&!s.home?.docked&&!s.clanDocked&&
-      !s.battle&&!s.sortie&&!s.scoop&&!doc.querySelector(':popover-open');
+  function quiet(s,preview=false){
+    return !blocked(chart)&&freeFlight()&&!s.interstice&&!s.battle&&!s.sortie&&!s.scoop&&
+      (preview||!s.portDock&&!s.home?.docked&&!s.clanDocked&&!doc.querySelector(':popover-open'));
   }
-  function exchange(root,s,event,delay){
-    const first=pick(s,event);
+  function exchange(root,s,event,delay,preview=false){
+    const first=pick(s,event,{preview});
     if(!first)return;
     show(root,first);
     if(!first.reply)return;
@@ -334,7 +337,7 @@
       pending=null;
       const live=current();
       if(blocked(root)||s.location!==live.location||s.activeShip!==live.activeShip)return;
-      if(event==='casual'&&!quiet(live))return;
+      if(event==='casual'&&!quiet(live,preview))return;
       show(root,reply(live,first));
     },delay);
   }
@@ -350,6 +353,14 @@
       if(blocked(root)||s.location!==live.location||s.activeShip!==live.activeShip)return;
       exchange(root,live,event,replyAfter);
     },event==='between'?1650:650);
+  }
+  function preview(){
+    const s=current();
+    if(!enabled)return 'Turn on Crew callouts to test chatter.';
+    if(!quiet(s,true))return 'Wait for a quiet moment on the star chart.';
+    if(!onWatch(s).length)return 'No crew on duty. Assign a crewmate first.';
+    exchange(chart,s,'casual',duration+300,true);
+    quietTicks=Math.max(quietTicks,10);
   }
   function listen(readState,isFreeFlight){
     current=readState;
@@ -388,5 +399,5 @@
     if(!sortie&&active?.dataset.call==='casual')dismiss();
   }
   doc.addEventListener('visibilitychange',()=>{if(doc.hidden)dismiss();});
-  return {pilot,say,enter,hideChart,encounter,listen,interruptCasual};
+  return {pilot,say,enter,hideChart,encounter,listen,interruptCasual,preview};
 });

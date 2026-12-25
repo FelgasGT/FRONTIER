@@ -7,6 +7,7 @@ const state=F.create();
 F.logistics.init(state);
 state.credits=50000;
 state.portDock='test';
+C.commission(state);
 const ctx={star:F.generateSystem(state.seed,F.recordAt(state.seed,state.location)),
   site:{id:state.portDock,name:'Shipyard',category:'space_station'}};
 const assets=new Set();
@@ -34,7 +35,11 @@ for(let day=1;day<=45;day++){
   }
   checkBoard(C.wanted(ctx.now,day));
 }
-F.logistics.hulls.forEach((_,hull)=>checkBoard(C.testHands({...state,hull})));
+F.logistics.hulls.forEach((_,hull)=>{
+  const s={...state,hull,shipWatch:{}};
+  C.commission(s);
+  checkBoard([...C.crewAboard(s),...C.testHands(s)]);
+});
 assert.equal(C.portrait({kind:'crew',face:0}),'portraits/crew-1.webp');
 assert.equal(C.portrait({kind:'merc',face:0}),'portraits/merc-1.webp');
 assert.equal(assets.size,27);

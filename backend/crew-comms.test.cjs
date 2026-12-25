@@ -81,6 +81,19 @@ for(const key of ['ruins','scar','echo','dust','lattice','parallax']){
   assert.equal(run(s,key,{},1000),undefined,'opening an object twice stays quiet');
 }
 assert.equal(ready()(trial,'casual'),undefined);
+const manual=ready();
+assert.ok(manual(s,'scan',{},0));
+assert.equal(manual(s,'casual',{},100),undefined);
+const preview=manual(s,'casual',{preview:true},100);
+assert.equal(reply(s,preview).id,explorer.id);
+assert.notEqual(manual(s,'casual',{preview:true},101).text,preview.text);
+assert.equal(manual(s,'casual',{},200),undefined,'manual preview leaves normal cooldown in place');
+assert.equal(manual(vacant,'casual',{preview:true},300),undefined);
+for(let i=0;i<15;i++){
+  const solo=manual(trial,'casual',{preview:true},400+i);
+  assert.equal(solo.id,explorer.id);
+  assert.ok(!solo.reply&&!solo.text.includes('{other}'));
+}
 const chat=ready(),heard=new Set();
 for(let i=0;i<10;i++){
   const first=chat(s,'casual',{},i*160000);

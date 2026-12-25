@@ -1,0 +1,70 @@
+/* Shared personnel list. Use the width of the port workspace or pilot panel. */
+#profile:has(#profile-crew:not([hidden])) {width:100%;}
+.duty-roll {
+  container:personnel / inline-size;
+  --roll-line:color-mix(in srgb,var(--border) 64%,transparent);
+  --roll-wash:color-mix(in srgb,var(--amber) 5%,transparent);
+  font-size:.88rem;
+  font-variant-numeric:tabular-nums;
+  line-height:1.4;
+  color:var(--ink);
+  min-width:0;
+}
+.duty-roll.panel { padding:clamp(.65rem,1.5vw,1.5rem); max-width:76rem; margin-inline:auto; }
+.duty-roll>header,.roll-group h3,.roll-controls,.roll-controls label {
+  display:flex; align-items:center; flex-wrap:wrap; gap:.6rem;
+}
+.duty-roll>header { justify-content:space-between; margin-block:.3rem 1rem; }
+.duty-roll h2 { font-size:1.16rem; margin:0; }
+.duty-roll small { display:block; font-size:.78rem; color:var(--muted); }
+.duty-roll .roll-group h3 {
+  margin:0; font-size:.72rem; letter-spacing:.13em; text-transform:uppercase;
+  color:var(--amber); font-weight:700; padding:.46rem .75rem; background:var(--roll-wash);
+  border-block:1px solid var(--roll-line);
+}
+.roll-group { margin-top:.8rem; }
+.roll-group h3 span { letter-spacing:.03em; color:var(--muted); }
+.roll-entry,.roll-offer { border-bottom:1px solid var(--roll-line); }
+.roll-entry[open] { background:var(--roll-wash); box-shadow:inset 2px 0 var(--amber); }
+.roll-entry>summary,.roll-offer {
+  display:grid; align-items:center; gap:.7rem;
+  grid-template-columns:minmax(11rem,1.25fr) minmax(8rem,1fr) minmax(12rem,2.4fr) minmax(5rem,.55fr) 5.2rem;
+  padding:.55rem .75rem;
+}
+.roll-entry>summary { cursor:pointer;list-style:none; }
+.roll-entry>summary::-webkit-details-marker {display:none}
+.roll-entry>summary:hover,.roll-entry>summary:focus-visible,.roll-offer:hover {background:var(--roll-wash)}
+.roll-person { display:flex;gap:.72rem;align-items:center;min-width:0;overflow-wrap:anywhere; }
+.roll-person img { flex:none; border-radius:4px; object-fit:cover; box-shadow:0 0 0 1px var(--border); }
+.roll-person strong { font-size:.96rem; }
+.roll-place,.roll-contract,.roll-effect {font-size:.82rem;}
+.roll-place,.roll-person { color:var(--ink); }
+.roll-person small,.roll-change { color:var(--amber); }
+.roll-contract,.roll-edit,.roll-free,.roll-note { color:var(--muted); font-size:.8rem; }
+.roll-effect { max-width:60ch; }
+.roll-change { text-align:center; font-weight:600; font-size:.8rem; padding:.33rem; border-radius:4px; border:1px solid var(--border); }
+.roll-change::after { content:' ▾'; }
+.roll-entry[open] .roll-change::after { content:' ▴'; }
+.roll-entry>summary:hover .roll-change { border-color:currentColor; }
+.roll-edit { padding:.1rem .75rem .8rem 4.35rem; }
+.roll-controls { margin-top:.55rem; }
+.duty-roll :is(button,select) { font:inherit; font-size:.8rem; padding:.35rem .55rem; min-height:2rem; }
+.duty-roll .roll-warning,.duty-roll button.roll-dismiss {color:#ff987c;}
+.roll-free {padding:.8rem;}
+.roll-offer { grid-template-columns:minmax(10.3rem,1fr) minmax(10rem,1.3fr) minmax(10.8rem,1fr) 8.8rem; }
+.roll-offer select { width:100%; min-width:0; }
+.duty-roll+.duty-roll { margin-top:1.5rem; }
+@container personnel (max-width:48rem) {
+  .roll-entry>summary { grid-template-columns:minmax(10rem,1.5fr) minmax(7rem,1fr) 6rem 5.2rem; }
+  .roll-entry .roll-effect {grid-row:2;grid-column:1/-1;}
+  .roll-offer {grid-template-columns: minmax(10rem,1fr) minmax(11rem,1.5fr);}
+  .roll-offer button { justify-self:end; }
+  .roll-edit {padding-left:.8rem;}
+}
+@container personnel (max-width:32rem) {
+  .roll-entry>summary,.roll-offer {grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);padding:.6rem .3rem;}
+  .roll-person {gap:.4rem;} .roll-person img {width:36px;height:36px;}
+  .roll-offer .roll-effect {grid-row:2;grid-column:1/-1;}
+  .roll-offer>div:has(select) {grid-column:1/-1;}
+  .roll-change {justify-self:end;}
+}

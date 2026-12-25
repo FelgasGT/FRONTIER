@@ -26,29 +26,42 @@ for(const {hull,index} of fleet){
   assert.deepEqual(again.layout,s.layout,hull.id+' settles');
 }
 
-// Berths follow the hull; empty required seats cost 12% each, up to half.
+// Berths follow the hull. Off-duty essential crew cost 12% each, up to half.
 const member=(role,i=0,level=5)=>({id:'crew-'+role+i,kind:'crew',role,level,xp:1600,first:'Ada',last:'Varga',nick:'Halo',hiredAt:now,paidUntil:now+7*86400000});
-const crewed=(index,members)=>Object.assign(board(index),{crew:{members,taken:[]},credits:9000});
+const crewed=(index,members)=>{
+  const s=Object.assign(board(index),{crew:{members,taken:[]},credits:9000});
+  Crew.settle(s,now);
+  return s;
+};
+const injured=()=>({until:now+3600000,serious:true,what:'burns'});
+const offDuty=index=>{
+  const s=crewed(index,[]);
+  for(const m of Crew.crewAboard(s))m.injury=injured();
+  return s;
+};
 assert.equal(Crew.berths(crewed(0,[])),2);
 assert.equal(Crew.manning(crewed(0,[])).penalty,0);
-assert.equal(Crew.manning(crewed(4,[])).penalty,.36);
-assert.equal(Crew.manning(crewed(5,[])).penalty,.5);
+assert.equal(Crew.manning(offDuty(4)).penalty,.36);
+assert.equal(Crew.manning(offDuty(5)).penalty,.5);
 assert.equal(Crew.manning(crewed(4,[member('medic'),member('gunner'),member('pilot')])).penalty,0);
-const hurt=member('gunner',1);hurt.injury={until:now+3600000,serious:true,what:'burns'};
-assert.equal(Crew.manning(crewed(3,[hurt])).penalty,.12);
+const gunner=member('gunner',1);
+const escort=crewed(3,[gunner,member('medic')]);
+gunner.injury=injured();
+assert.equal(Crew.manning(escort).penalty,.12,'a medic cannot cover the injured gunner');
+assert.equal(Crew.manning(crewed(3,[gunner,member('medic')])).penalty,0,'a new ship keeps its own gunner when the hire is off duty');
 assert.equal(Crew.berths(crewed(6,[])),0);
 assert.match(Crew.hireQuote(crewed(6,[]),member('gunner')),/only seats its pilot/);
 assert.match(Crew.hireQuote(crewed(0,[member('gunner'),member('pilot')]),member('medic')),/No free crew berths/);
-assert.equal(Crew.hireQuote(crewed(0,[member('gunner')]),member('medic')),'');
+assert.equal(Crew.hireQuote(crewed(0,[member('engineer')]),member('medic')),'');
 
 // Crew past the berths wait ashore with no bonus, and can swap places.
-const trio=crewed(0,[member('gunner'),member('pilot'),member('tactician')]);
+const trio=crewed(0,[member('engineer'),member('pilot'),member('tactician')]);
 assert.equal(Crew.crewAshore(trio).length,1);
 assert.equal(Crew.bonuses(trio).radarRange,0);
-const swapped=Crew.act(trio,{type:'crew-board',id:'crew-tactician0'},{now});
+const swapped=Crew.act(trio,{type:'crew-board',id:'crew-tactician0',berth:1},{now});
 assert.ok(!swapped.error&&Crew.bonuses(swapped.state).radarRange>.3);
 assert.equal(Crew.crewAshore(swapped.state)[0].role,'pilot');
-assert.ok(Crew.act(swapped.state,{type:'crew-board',id:'crew-tactician0'},{now}).error);
+assert.ok(Crew.act(swapped.state,{type:'crew-board',id:'crew-tactician0',berth:1},{now}).error);
 // Specialists stack in full until a cap.
 const pair=crewed(4,[member('flight_chief'),member('flight_chief',1)]);
 assert.ok(Math.abs(Crew.bonuses(pair).hangarTurnaround-.8)<1e-9);

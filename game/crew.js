@@ -1,10 +1,7 @@
 'use strict';
 // Crew and mercenaries, wanted pirate captains, and the rules for pirates who hail before they attack.
-// Crew sign on at ports for a weekly wage in Morrows. Each has a role with its own bonus that grows as they level up
-// alongside the pilot's career. Every hull has its own berths: some it needs to run properly, the rest optional, and
-// the player always takes the pilot's seat. A mercenary flies their own ship as a wingman (one at a time). Crew who have served a
-// while can be signed to the pilot's clan, which halves their wage. Shared by the client and the server: hiring,
-// wages and pirate demands are decided on the server with the same functions the client uses to show them.
+// Each ship includes its essential crew. Hired specialists cost a one-time fee and
+// can serve on any owned ship. Only an independent wingman draws weekly pay.
 (function(factory){
   if(typeof module==='object')module.exports=factory;
   else globalThis.FrontierCrew=factory(Frontier);
@@ -63,27 +60,77 @@
   // XP to reach a level: 0, 100, 400, 900 ... (100 × (level-1)²).
   const levelOf=xp=>clamp(1+Math.floor(Math.sqrt(Math.max(0,xp)/100)),1,MAX_LEVEL);
   const xpFor=level=>100*(level-1)**2;
-  function wage(m){
-    const base=m.kind==='merc'?120+60*m.level:30+20*m.level+(m.role==='gunner'||m.role==='engineer'?6:ROLES[m.role]?.wage||0);
-    return Math.round(base*(m.clan?.5:1));
-  }
-  const fee=m=>wage(m);
-  function roster(state){return state?.crew?.members??[];}
-  const crewAll=state=>roster(state).filter(m=>m.kind!=='merc');
-  // Berths on the hull being flown, less the pilot's own seat. Anyone past them waits ashore: paid, but no help.
+  const wage=m=>m.kind==='merc'?Math.round((120+60*m.level)*(m.clan?.5:1)):0;
+  const fee=m=>m.kind==='merc'?wage(m):60*m.level**2;
+  const hires=state=>state?.crew?.members??[];
+  const crewAll=state=>hires(state).filter(m=>m.kind!=='merc');
   const seats=state=>F.logistics?.hulls?.[state?.hull??0]?.crew||{required:1,max:3};
   const berths=state=>Math.max(0,seats(state).max-1);
-  // Test crew belong to one hull and never join the hired roster, draw wages
-  // or displace a real recruit. Disabling debug immediately removes their effects.
+  const complement=s=>s.shipWatch?.complement;
+  const roster=s=>[...hires(s),...(complement(s)?.included||[])];
+
+  // ShipWatch travels with the actual ship. Keep the ship's people here so
+  // levels, injuries, portraits and assigned rooms survive a change of hull.
+  // Paid specialists belong to the pilot. Only their IDs go in the ship manifest.
+  function commission(s,now=Date.now()){
+    const hull=F.logistics.hulls[s.hull??0];
+    if(!hull||!berths(s))return false;
+    const watch=s.shipWatch??={};
+    const roles=Object.entries(hull.stations.required).flatMap(([role,n])=>Array(n).fill(role));
+    const prior=watch.complement;
+    if(prior?.model===hull.id&&prior.slots.length===berths(s)&&prior.included.length===roles.length&&
+        roles.every((role,i)=>prior.included[i].role===role))return false;
+    const pool=crewAll(s).sort((a,b)=>b.level-a.level);
+    const names=new Set(pool.map(m=>m.nick));
+    const included=roles.map((role,i)=>{
+      const id='staff-'+(s.activeShip||hull.id)+'-'+role+'-'+i;
+      const saved=prior?.included.find(m=>m.id===id);
+      if(saved)return saved;
+      const m=rollMember(s.seed+'/'+hull.id+'/'+id+'/'+now,'crew');
+      distinctNick(m,names);
+      return {...m,id,role,level:1,xp:0,hiredAt:now,included:true};
+    });
+    assignPortraits(included.filter(m=>!m.portraitIndex),pool.concat(included.filter(m=>m.portraitIndex)));
+    // Old saves and a first boarding keep the pilot's existing specialists.
+    const slots=Array.from({length:berths(s)},(_,i)=>{
+      const index=included[i]?pool.findIndex(m=>m.role===included[i].role&&!injured(m,now)?.serious):0;
+      return index<0?null:pool.splice(index,1)[0]?.id??null;
+    });
+    watch.complement={model:hull.id,included,slots};
+    return true;
+  }
+  function manifest(s){
+    const paid=crewAll(s),watch=complement(s);
+    // Simulator fixtures can supply a plain roster without owning a ship.
+    return Array.from({length:berths(s)},(_,index)=>{
+      const base=watch?.included[index];
+      const member=watch?paid.find(m=>m.id===watch.slots[index]&&(!base||base.role===m.role))||base:paid[index];
+      return {index,base,member};
+    });
+  }
   function crewAboard(state){
-    const hired=crewAll(state),trial=state?.shipWatch?.testHands;
+    const hired=manifest(state).map(slot=>slot.member).filter(Boolean),trial=state?.shipWatch?.testHands;
     return (trial&&F.debugMode(state)?hired.concat(trial):hired).slice(0,berths(state));
+  }
+  function crewAshore(s){
+    const aboard=new Set(crewAboard(s));
+    return crewAll(s).filter(m=>!aboard.has(m));
+  }
+  function assignable(s,m){
+    return manifest(s).filter(slot=>!slot.base||slot.base.role===m.role);
+  }
+  // Prefer a genuine upgrade, then a free optional slot. Replacing another
+  // paid specialist always needs an explicit choice on the hiring board.
+  function suggested(s,m){
+    const choices=assignable(s,m);
+    return choices.filter(x=>x.member?.included&&x.member.level<m.level)
+      .sort((a,b)=>a.member.level-b.member.level)[0]||choices.find(x=>!x.member);
   }
   function testHands(state){
     const hull=F.logistics.hulls[state.hull??0];
     const jobs=[hull.stations.required,hull.stations.optional].flatMap(stations=>
       Object.entries(stations).flatMap(([role,n])=>Array(n).fill(role)));
-    const real=crewAll(state).slice(0,berths(state));
+    const real=manifest(state).map(slot=>slot.member).filter(Boolean);
     const taken=new Set(real.map(m=>m.nick));
     for(const m of real){
       const index=jobs.indexOf(m.role);
@@ -91,17 +138,16 @@
     }
     return assignPortraits(Array.from({length:berths(state)-real.length},(_,i)=>{
       const id='test-'+hull.id+'-'+i,m=rollMember(id,'crew');
-      if(taken.has(m.nick))m.nick=NICKS.find(name=>!taken.has(name))||m.nick+' '+i;
-      taken.add(m.nick);
+      distinctNick(m,taken);
       return {...m,id,role:jobs[i]||'engineer',test:true};
     }),real);
   }
-  function crewAshore(state){return crewAll(state).slice(berths(state));}
-  // How well the ship is crewed. Anyone fit for duty can hold a required seat, whatever their role.
   function manning(state,now=Date.now()){
-    const required=Math.max(0,seats(state).required-1),fit=crewAboard(state).filter(m=>!injured(m,now)?.serious).length;
+    const required=Math.max(0,seats(state).required-1),team=crewAboard(state);
+    const fit=complement(state)?manifest(state).filter(({base,member})=>base&&!injured(member,now)?.serious).length:
+      team.filter(m=>!injured(m,now)?.serious).length;
     const missing=Math.max(0,required-fit);
-    return {required,berths:berths(state),aboard:crewAboard(state).length,missing,penalty:Math.min(SHORT_CAP,missing*SHORT_SEAT)};
+    return {required,berths:berths(state),aboard:team.length,missing,penalty:Math.min(SHORT_CAP,missing*SHORT_SEAT)};
   }
   function merc(state,now=Date.now()){return roster(state).find(m=>m.kind==='merc'&&!(m.downUntil>now))||null;}
   function mercAny(state){return roster(state).find(m=>m.kind==='merc')||null;}
@@ -159,6 +205,10 @@
   // ---------- Hiring boards ----------
   // Each port posts a few crew and sometimes a mercenary. The board changes once a day.
   const dayOf=now=>Math.floor(now/DAY);
+  function distinctNick(m,used){
+    if(used.has(m.nick))m.nick=NICKS.find(n=>!used.has(n))||m.nick+' '+(used.size+1);
+    used.add(m.nick);
+  }
   function rollMember(seedKey,kind,levelBias=0){
     const r=k=>F.random(seedKey+'/'+k);
     const role=kind==='merc'?null:pick(Object.keys(ROLES),r('role'));
@@ -181,19 +231,33 @@
       const m=rollMember(key+'/'+i,'crew',bubble?0:1);
       list.push({...m,id:key+'/'+i,wage:wage(m)});
     }
+    // Include a specialist for each required role on the daily board.
+    for(const role of Object.keys(F.logistics.hulls[state.hull??0].stations.required)){
+      if(list.some(o=>o.role===role&&o.level>1))continue;
+      const id=key+'/specialist/'+role;
+      list.push({...rollMember(id,'crew',1),id,role});
+    }
     if(F.random(key+'/merc')<(site.category==='space_station'?.7:.45)){
       const m=rollMember(key+'/m','merc',bubble?0:1);
       list.push({...m,id:key+'/m',wage:wage(m)});
     }
     const taken=new Set(state.crew?.taken??[]);
-    return assignPortraits(list.filter(o=>!taken.has(o.id)),roster(state));
+    const available=list.filter(o=>!taken.has(o.id)),existing=roster(state);
+    const names=new Set(existing.map(m=>m.nick));
+    for(const m of available)distinctNick(m,names);
+    return assignPortraits(available,existing);
   }
-  function hireQuote(state,offer){
+  function hireQuote(state,offer,berth){
     if(!offer)return 'That contract is gone.';
-    const list=roster(state);
-    if(offer.kind==='merc'&&list.filter(m=>m.kind==='merc').length>=MAX_MERCS)return 'You already have a mercenary wingman.';
-    if(offer.kind!=='merc'&&crewAll(state).length>=berths(state))return berths(state)?'No free crew berths on this ship ('+berths(state)+' beside the pilot).':'This ship only seats its pilot.';
-    if(wallet(state)<fee(offer))return 'Requires '+fee(offer)+' Mr for the first week.';
+    if(offer.kind==='merc'){
+      if(mercAny(state))return 'You already have a mercenary wingman.';
+    }else{
+      if(!berths(state))return 'This ship only seats its pilot.';
+      if(berth===undefined){
+        if(!suggested(state,offer))return 'No free crew berths. Choose who to relieve.';
+      }else if(!assignable(state,offer).some(slot=>slot.index===berth))return 'Choose a compatible berth.';
+    }
+    if(wallet(state)<fee(offer))return 'Requires '+fee(offer)+' Mr'+(offer.kind==='merc'?' for the first week.':'.');
     return '';
   }
 
@@ -204,37 +268,56 @@
     const next=structuredClone(state);
     next.crew??={members:[],taken:[]};
     next.crew.members??=[];next.crew.taken??=[];
-    const find=id=>next.crew.members.find(m=>m.id===id);
+    commission(next,now);
+    const find=id=>roster(next).find(m=>m.id===id);
+    const leaveSeat=m=>{
+      const slots=complement(next)?.slots;
+      const index=slots?.indexOf(m.id)??-1;
+      if(index!==-1)slots[index]=null;
+    };
     const log=text=>{next.log=[{text,kind:'crew'},...(next.log||[])].slice(0,60);};
     let message;
     if(command.type==='crew-hire'){
       if(!ctx.site)return fail('Contact a surveyed local port.');
       if(next.portDock!==ctx.site.id)return fail('Dock at the port to sign crew.');
       const offer=offers(next,ctx.star,ctx.site,now).find(o=>o.id===command.offer);
-      const reason=hireQuote(next,offer);
+      const reason=hireQuote(next,offer,command.berth);
       if(reason)return fail(reason);
       next.credits=wallet(next)-fee(offer);
-      const member={...offer,id:'crew-'+now.toString(36)+'-'+Math.floor(F.random(offer.id+'/id')*1e6).toString(36),hiredAt:now,paidUntil:now+WEEK,from:ctx.site.name};
+      const member={...offer,id:'crew-'+now.toString(36)+'-'+Math.floor(F.random(offer.id+'/id')*1e6).toString(36),hiredAt:now,from:ctx.site.name};
       delete member.wage;
+      if(member.kind==='merc')member.paidUntil=now+WEEK;
+      else complement(next).slots[command.berth??suggested(next,offer).index]=member.id;
       next.crew.members.push(member);
       // A new medic sees to anyone already hurt.
-      if(member.role==='medic')for(const m of next.crew.members)if(injured(m,now))m.injury.until=now+Math.round((m.injury.until-now)/(1+ROLES.medic.bonus(member.level).healRate));
+      if(member.role==='medic')for(const m of crewAboard(next))if(injured(m,now))m.injury.until=now+Math.round((m.injury.until-now)/(1+ROLES.medic.bonus(member.level).healRate));
       next.crew.taken=[...next.crew.taken,offer.id].slice(-40);
       message=(offer.kind==='merc'?'Contracted mercenary ':'Signed on ')+displayName(member)+(offer.kind==='merc'?' and the '+member.ship.name:' as '+ROLES[member.role].name.toLowerCase())+
-        ' · '+fee(offer)+' Mr for the first week.';
+        ' · '+fee(offer)+(member.kind==='merc'?' Mr for the first week.':' Mr paid in full.');
     }else if(command.type==='crew-dismiss'){
       const m=find(command.id);
       if(!m)return fail('No such crew member.');
+      if(m.included)return fail('This post comes with the ship. Assign another specialist to relieve them.');
+      leaveSeat(m);
+      if(next.shipWatch?.posts)delete next.shipWatch.posts[m.id];
       next.crew.members=next.crew.members.filter(x=>x!==m);
       message=displayName(m)+(m.kind==='merc'?' takes the '+m.ship.name+' and leaves.':' packs a bag and leaves the ship.');
-    }else if(command.type==='crew-board'){
+    }else if(command.type==='crew-reserve'||command.type==='crew-board'){
       const m=find(command.id);
-      if(!m||m.kind==='merc')return fail('No such crew member.');
+      if(!m||m.kind==='merc'||m.included)return fail('Choose a hired crew member.');
       if(!berths(next))return fail('This ship only seats its pilot.');
-      if(crewAboard(next).includes(m))return fail(displayName(m)+' is already aboard.');
-      const out=crewAboard(next).at(-1);
-      next.crew.members=[m,...next.crew.members.filter(x=>x!==m)];
-      message=displayName(m)+' came aboard. '+displayName(out)+' waits ashore.';
+      const current=complement(next).slots.indexOf(m.id);
+      if(command.type==='crew-reserve'){
+        if(current<0)return fail('Already in reserve.');
+        leaveSeat(m);
+        message=m.nick+' returned to reserve.';
+      }else{
+        const slot=command.berth===undefined?suggested(next,m):assignable(next,m).find(slot=>slot.index===command.berth);
+        if(!slot||slot.index===current)return fail('Choose another compatible berth.');
+        leaveSeat(m);
+        complement(next).slots[slot.index]=m.id;
+        message=m.nick+' reporting for duty.'+(slot.member?' '+slot.member.nick+' relieved.':'');
+      }
     }else if(command.type==='crew-rename'){
       const m=find(command.id);
       if(!m)return fail('No such crew member.');
@@ -250,7 +333,7 @@
       const reason=clanQuote(next,m,now,ctx.debug);
       if(reason)return fail(reason);
       m.clan=ctx.clan.id;m.clanName=ctx.clan.name;
-      message=displayName(m)+' joined '+ctx.clan.name+'. Their wage halves to '+wage(m)+' Mr a week.';
+      message=displayName(m)+' joined '+ctx.clan.name+'.'+(m.kind==='merc'?' Their wage halves to '+wage(m)+' Mr a week.':'');
     }else if(command.type==='crew-heal'){
       const m=find(command.id);
       if(!m)return fail('No such crew member.');
@@ -274,20 +357,19 @@
     if(m.level<2)return 'They want to reach level 2 first.';
     return '';
   }
-  // Weekly wages, taken whenever the save is loaded. Anyone the wallet can't cover walks off.
+  // Regular crew (including legacy hires) no longer draw weekly wages.
   function settle(state,now=Date.now()){
-    const list=roster(state);
-    if(!list.length)return false;
-    let changed=false;
-    for(const m of [...list]){
-      m.paidUntil??=now+WEEK;
-      for(let i=0;i<8&&now>=m.paidUntil;i++){
+    let changed=commission(state,now);
+    for(const m of roster(state)){
+      if(m.kind==='merc')m.paidUntil??=now+WEEK;
+      else if(m.paidUntil!==undefined){delete m.paidUntil;changed=true;}
+      for(let i=0;m.kind==='merc'&&i<8&&now>=m.paidUntil;i++){
         const cost=wage(m);
         if(wallet(state)>=cost){
           state.credits=wallet(state)-cost;m.paidUntil+=WEEK;
           state.log=[{text:'Paid '+displayName(m)+' '+cost+' Mr for the week.',kind:'crew'},...(state.log||[])].slice(0,60);
         }else{
-          state.crew.members=state.crew.members.filter(x=>x!==m);
+          state.crew.members=state.crew.members.filter(x=>x!==m);changed=true;
           state.log=[{text:displayName(m)+' left: you could not cover their '+cost+' Mr wage.',kind:'crew'},...(state.log||[])].slice(0,60);
           break;
         }
@@ -303,8 +385,8 @@
   }
   // Crew learn alongside the pilot: a share of the career XP earned on their role's paths, a little from the rest.
   function award(before,after){
-    const list=after?.crew?.members;
-    if(!list?.length)return [];
+    const list=roster(after);
+    if(!list.length)return [];
     const was=before?.career?.xp||{},now=after.career?.xp||{},ups=[];
     const gained={};
     for(const path of Object.keys(now))gained[path]=Math.max(0,(now[path]||0)-(was[path]||0));
@@ -471,11 +553,23 @@
         if(!hired.has(src)){fallback=m.portraitIndex;break;}
       }
       m.portraitIndex=fallback??pool[start];
+      // A full test carrier can exhaust one cast. Use a matching name from
+      // the other cast before repeating a portrait already on the deck.
+      if(m.test&&hired.has(portrait(m))){
+        const free=crewFaces.find(i=>{
+          const src='portraits/crew-'+i+'.webp';
+          return !hired.has(src)&&!shown.has(src);
+        });
+        if(free){
+          m.portraitIndex=free;
+          m.first=pick(casts.find(c=>c.crew.includes(free)).names,F.random(m.id+'/first'));
+        }
+      }
       shown.add(portrait(m));
     }
     return list;
   }
   return {DAY,WEEK,MAX_MERCS,SHORT_SEAT,SHORT_CAP,berths,manning,crewAll,crewAshore,MAX_LEVEL,CLAN_DAYS,ROLES,MERC_SHIPS,levelOf,xpFor,wage,fee,roster,crewAboard,testHands,merc,mercAny,bonuses,displayName,
-    offers,hireQuote,act,clanQuote,settle,award,hails,demand,haggleWorks,bluffWorks,bluffOdds,ignoreWorks,payTribute,demandText,threat,portrait,
+    commission,manifest,assignable,suggested,offers,hireQuote,act,clanQuote,settle,award,hails,demand,haggleWorks,bluffWorks,bluffOdds,ignoreWorks,payTribute,demandText,threat,portrait,
     injured,injure,injuryChance,injuryText,healCost,wanted,weekOf,captainName,captainBounty,claimed,grudgeOf,zoneOf,captainFor,captainCheck,claimCaptain,grudge};
 });

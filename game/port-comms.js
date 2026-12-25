@@ -51,7 +51,7 @@ const FrontierPortComms = (() => {
       bounties:'I can put a marked patrol on your chart. Bring back confirmation and I’ll release the bounty.',
       trading:'These are our current prices in Morrows. Stock is what we can spare. Demand is what we’ll take off your hands.',
       freight:'If you’re running ships out of your homebase here, I can file a freight manifest. Set your buy ceiling and sell floor before dispatch.',
-      crew:'Spacers looking for a berth post here. Pay them weekly and they will earn it. Mercenaries bring their own ship.',
+      crew:'One signing fee for ship’s crew. Mercenaries bring their own ship and charge by the week.',
       service:docked?'Stay on the pad. I can put in a service request at the price on the board.':
         'Request clearance first. Fuel and maintenance crews work from the pad.',
     };

@@ -18,9 +18,9 @@ These emergency repairs are visual. Hull and armor damage still use the existing
 
 Open **Ship → Decks**. Select a room on the cutaway or in **All rooms**. On a multi-deck ship, the list covers the whole ship and labels each room with its deck. Selecting a room switches to that deck. You can also open a room directly from **Ship → Systems**. The readout shows who is there and what they are doing. **Assign** moves someone to the selected room. **Auto post** returns them to their usual role on this hull.
 
-Use the wheel or pinch to zoom. Drag to pan and select the percentage to fit the ship. Select a nickname to locate a crew member. In debug mode, **Fill & auto-assign** staffs this ship’s free berths. **Clear test crew** leaves paid recruits aboard.
+Use the wheel or pinch to zoom. Drag to pan and select the percentage to fit the ship. Select a nickname to locate a crew member. In debug mode, **Fill & auto-assign** staffs this ship’s free berths. **Clear test crew** leaves the ship’s own crew and your hires aboard.
 
-The pilot keeps the helm. Unberthed crew stay ashore and mercenaries fly their own ships. Seriously injured crew go off duty and use the medical bay or quarters where available. Healthy crew occasionally send short messages after a jump. Their duty text changes with flight, docking, damage, injuries and cargo.
+Open **Pilot profile → Crew** to swap specialists or check their bonuses. The pilot keeps the helm. Crew in reserve stay ashore and mercenaries fly their own ships. Seriously injured crew go off duty and use the medical bay or quarters where available. Duty text changes with flight, docking, damage, injuries and cargo. See [[Combat and Crew]] for hiring and crew chatter.
 
 ## Passengers and prisoners
 

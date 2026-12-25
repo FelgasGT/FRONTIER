@@ -64,18 +64,23 @@ Every outcome is fixed in advance by the system, its seed and your victory count
 
 ## Crew and mercenaries
 
-Every port has a **Crew & mercs** tab. Its board changes daily. Each hull has its own number of seats, and you always take the pilot's. You can also contract 1 mercenary, who needs no seat.
+Open **Pilot → Pilot profile → Crew** to see each crewmate’s post and bonus, change an assignment or swap in a specialist. Your ship remembers its assignments when you switch hulls.
 
-### Seats
+### Who comes with the ship
 
-- Some seats are **required**. Each one left empty costs 12% thrust, capacitor recharge and auto-turret damage, up to 50%. Anyone fit for duty can fill a required seat, whatever their role.
-- The other seats are optional. Everyone aboard adds their full bonus, and people with the same role add up.
-- Move to a smaller ship and the extra crew **wait ashore**. They still draw wages but give no bonus and learn nothing. Use **Bring aboard** on their card to swap someone in.
-- Seat counts are in the ship table on [[Homebase and Fleet]].
+You take the helm. Every ship with room for crew comes with level 1 specialists for its **essential** posts. That includes at least one engineer and any gunners the hull requires. Single-seat craft fly solo. See [[Homebase and Fleet]] for the seat counts.
 
-When you hire someone, you pay the first week's wage up front. After that, wages come out of your wallet once a week when your save loads. Anyone you can't pay leaves.
+- **Essential posts** need a matching specialist. Put a veteran engineer in charge of engineering and the ship’s own engineer stands by. Move the veteran back to reserve and the original engineer returns.
+- **Optional berths** accept any specialist. Leave them empty without penalty or hire for the work you do most. On a Pathfinder, for example, you can add an explorer for mining and keep the included engineer.
+- **Reserve** holds the specialists you’ve hired who have no post on your current ship. You can use them across your fleet. They earn no XP and give no bonus while in reserve.
 
-Crew learn alongside you. Each member takes 60% of the career XP you earn on their role's paths and 10% of the rest. A mercenary learns from combat.
+Each essential post left without a fit crewmate reduces thrust, capacitor recharge and automatic turret damage by 12%, up to 50% in total.
+
+### Hiring and training
+
+Dock at a port and open **Crew & mercs**. Offers change daily. Hiring a specialist costs **60 Mr × level²** once. A level 2 engineer costs 240 Mr and a level 3 engineer costs 540 Mr. There’s no weekly charge for shipboard crew, including anyone you hired before this change.
+
+Crew on duty earn 60% of your career XP on their role’s paths and 10% on other paths. Bonuses from multiple specialists in the same role stack, subject to each bonus’s cap.
 
 | Role | Learns from | Bonus per level |
 | --- | --- | --- |
@@ -88,7 +93,11 @@ Crew learn alongside you. Each member takes 60% of the career XP you earn on the
 | Tactician | Combat, exploration | +7% radar range, +8% stealth detection, +3% jamming of enemy aim |
 | Flight Chief | Industry, combat | Hangar craft launch and re-arm 8% faster, mercenary ships repaired 6% sooner, +7% tractor speed |
 
-A mercenary flies their own ship as a wingman in pirate fights and on solo mining runs. Their guns and hull grow with each level. If their ship is destroyed, it is under repair for 8 hours, less with a flight chief aboard.
+### Mercenary wingman
+
+You can contract one mercenary. They bring their own ship and take no crew seat. Pay the first week up front. After that, they collect weekly wages when your save loads and leave if you can’t pay. After five days of service and reaching level 2, they can join your clan for half the weekly rate.
+
+Your wingman flies with you in pirate fights and on solo mining runs. They learn from combat. Their guns and hull grow with each level. If their ship is destroyed, repairs take eight hours, less with a flight chief aboard.
 
 ### Crew callouts
 
@@ -98,11 +107,13 @@ With two or more crew on duty, you’ll sometimes hear them chatting between job
 
 Turn the popups on or off under **Pilot & settings → Crew callouts**. This preference is saved per pilot on this device. The messages are private and never go to squad chat.
 
+To try it immediately, enable debug mode on the **Star chart** and select **Trigger crew chatter**. Have two crew on duty to hear both sides of an exchange.
+
 ### Watching the crew
 
 Open **Ship → Decks**. Zoom with the wheel, pinch or use **+** and **−**. Drag to pan and click the percentage to fit the whole ship again. Select a room in the ship-wide list to open its deck or select a crew nickname to follow them on the current deck. **Pause** stops the crew animation while the ship clock keeps running.
 
-With debug mode enabled, **Fill & auto-assign** staffs the empty berths of the current ship, starting with required jobs. Test crew earn no wages. **Clear test crew** keeps hired crew and their assignments. Disabling debug suspends test crew and their bonuses.
+In debug mode, **Fill & auto-assign** adds test crew to the current ship’s free berths. **Clear test crew** keeps the ship’s own crew, your hires and their assignments. Disabling debug suspends test crew and their bonuses.
 
 Each size keeps every base room from smaller ships. Hull shape determines where they fit. Each turret also has a weapon bay directly underneath it.
 
@@ -130,8 +141,8 @@ A hard beating can hurt the crew. After a fight in which you lose more than 35% 
 - **Light injury:** bonus halved and XP halved, for 5–10 hours.
 - **Serious injury** (heavy damage or an emergency jump): off duty, with no bonus and no XP, for 16–24 hours.
 - A fit engineer aboard cuts everyone else's healing time by 30%. A fit medic cuts it further.
-- Dock at any port and use the **Infirmary** button on the member's card to heal them at once. It costs 7 Mr per hour left for a light injury and 14 Mr per hour for a serious one (minimum 20 Mr).
+- Dock at a port and choose **Infirmary** for the injured crewmate to heal them at once. It costs 7 Mr per hour left for a light injury and 14 Mr per hour for a serious one (minimum 20 Mr).
 
 Mercenaries are never injured; their ship goes in for repairs instead.
 
-Each recruit keeps the same portrait on the hiring board, in **Profile → Crew** and on the ship’s decks. You can change their nickname in **Profile → Crew**. A crew member who has served 5 days and reached level 2 can be signed to your clan, which halves their wage.
+Each recruit keeps the same portrait on the hiring board, in **Pilot profile → Crew** and on the ship’s decks. You can change their nickname in the roster.
