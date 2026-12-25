@@ -64,7 +64,7 @@ Every outcome is fixed in advance by the system, its seed and your victory count
 
 ## Crew and mercenaries
 
-Open **Pilot → Pilot profile → Crew** to see each crewmate’s post and bonus, change an assignment or swap in a specialist. Your ship remembers its assignments when you switch hulls.
+Open **Ship → Crew** to see each crewmate’s post and bonus, change an assignment or swap in a specialist. Your ship remembers its assignments when you switch hulls.
 
 ### Who comes with the ship
 
@@ -145,4 +145,4 @@ A hard beating can hurt the crew. After a fight in which you lose more than 35% 
 
 Mercenaries are never injured; their ship goes in for repairs instead.
 
-Each recruit keeps the same portrait on the hiring board, in **Pilot profile → Crew** and on the ship’s decks. You can change their nickname in the roster.
+Each recruit keeps the same portrait on the hiring board, in **Ship → Crew** and on the ship’s decks. You can change their nickname in the roster.

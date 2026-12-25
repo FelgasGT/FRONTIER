@@ -7923,7 +7923,9 @@ function renderShip() {
   if(fixedEngine&&shipBay.part==='engine')shipBay.part=null;
   const partSelected=shipBay.part;
   const panel=shipBay.panel;
-  const tabs=(pads.length?['fitting','hangar','systems','cargo']:['fitting','systems','cargo']).map(key=>button(key[0].toUpperCase()+key.slice(1),'ship-panel',key,'',
+  const panels=pads.length?['fitting','hangar','systems','cargo']:['fitting','systems','cargo'];
+  if(!practiceFit)panels.push('crew');
+  const tabs=panels.map(key=>button(key[0].toUpperCase()+key.slice(1),'ship-panel',key,'',
     'aria-pressed="'+(panel===key)+'"')).join('');
   const hullPicker=debug?'<label class="frame-picker">Debug <select id="bay-frame" aria-label="Debug ship selection">'+
     logistics.hulls.map((frame,i)=>'<option value="'+i+'"'+(i===state.hull?' selected':'')+'>'+frame.name+' · '+frame.className+'</option>').join('')+'</select></label>':'';
@@ -7949,15 +7951,15 @@ function renderShip() {
   $('ship').innerHTML='<div class="ship-bay ship-workbench"><div class="bay-top">'+shipBayHead(portEscape(activeName),stats)+shipInstruments(stats)+'</div>'+
     '<div class="ship-stage"><div class="bay-tools-row">'+shipDeckSwitch()+hullPicker+'</div>'+
     '<div class="bay-model">'+viewMarkup+'</div>'+
-    '<div class="bay-summary">'+[['Jump range',stats.range+' ly'],['Mass',stats.mass+' t'],['Shield',stats.shield||'None'],deckMode==='decks'?['Crew aboard',(FrontierCrew.crewAboard(state).length+1)+' / '+logistics.hulls[state.hull??0].crew.max]:['Seats',F.peopleAboard(state)+' / '+stats.people]].map(([key,v])=>'<span>'+key+'<b>'+v+'</b></span>').join('')+'</div></div>'+
+    '<div class="bay-summary">'+[['Jump range',stats.range+' ly'],['Mass',stats.mass+' t'],['Shield',stats.shield||'None'],deckMode==='decks'||panel==='crew'?['Crew aboard',(FrontierCrew.crewAboard(state).length+1)+' / '+logistics.hulls[state.hull??0].crew.max]:['Seats',F.peopleAboard(state)+' / '+stats.people]].map(([key,v])=>'<span>'+key+'<b>'+v+'</b></span>').join('')+'</div></div>'+
     '<div class="bay-inspector">'+(deckMode==='decks'?
-      '<div class="bay-content watch-panel">'+(practiceFit?'':'<button data-view="profile" data-open-crew>Manage crew</button>')+'<div class="watch-status"></div><div class="watch-readout"></div><div class="cutaway-directory"></div><h3>Storage</h3><div class="cutaway-storage">'+
+      '<div class="bay-content watch-panel"><div class="watch-status"></div><div class="watch-readout"></div><div class="cutaway-directory"></div><h3>Storage</h3><div class="cutaway-storage">'+
       '<span>Built-in slots <b>'+M.hullSpec(state).inventorySlots+'</b></span><span>Slots with current fit <b>'+stats.slots+'</b></span>'+
       '<span>Expansion cells <b>'+stats.cells+'</b></span></div></div>':
     '<div class="bay-tabs" role="group" aria-label="Ship information">'+tabs+'</div><div class="bay-content">'+
     (padActions?'<div class="actions">'+padActions+'</div>':'')+
     (state.scoop?'<canvas id="ship-art" role="img" aria-label="Fuel collection"></canvas>'+scoopPanel():'')+
-    (panel==='systems'?systems:panel==='cargo'?manifest:panel==='hangar'?carrierLoadout(pads,stats,availability):fitting)+'</div>')+'</div></div>';
+    (panel==='crew'&&!practiceFit?CrewRoster.list(state):panel==='systems'?systems:panel==='cargo'?manifest:panel==='hangar'?carrierLoadout(pads,stats,availability):fitting)+'</div>')+'</div></div>';
   if(practiceFit)$('ship').insertAdjacentHTML('afterbegin','<div class="practice-fit-banner" role="status"><span><strong>Practice ship</strong> for the simulator. Fit anything for free: your real ship is not touched.</span>'+
     '<button type="button" class="primary" data-action="practice-fit-done">Back to the simulator</button></div>');
   if(!practiceFit)$('ship').insertAdjacentHTML('afterbegin',WatchUI.banner()+FleetOps.service());
@@ -8784,7 +8786,7 @@ function renderMissions() {
     (school.redeemed&&missionTab==='campaign'?'<p class="subtle mission-footnote">Flight school complete.</p>':'');
 }
 
-// Profile and the port use the same roster, duty stations and crew commands.
+// Ship and port use the same roster, duty stations and crew commands.
 document.addEventListener('click',async event=>{
   if(event.target.closest('[data-crew-shop]')&&state.portDock){
     const index=FrontierPorts.sites(state.seed,portContactSystem(),state.warFront).findIndex(site=>site.id===state.portDock);
@@ -8840,9 +8842,9 @@ function renderProfile() {
   if(!$('profile-social')){
     root.innerHTML='<nav class="tabs profile-tabs" aria-label="Profile sections"></nav>'+
       '<div id="profile-display" class="profile-pane panel"></div>'+
-      '<div id="profile-ranks" class="profile-pane"></div><div id="profile-crew" class="profile-pane"></div><div id="profile-social" class="profile-pane"></div><div id="profile-exploration" class="profile-pane panel"></div>';
+      '<div id="profile-ranks" class="profile-pane"></div><div id="profile-social" class="profile-pane"></div><div id="profile-exploration" class="profile-pane panel"></div>';
   }
-  const tabs=[['ranks','Ranks'],['crew','Crew'],['social','Social'],['exploration','Exploration data'],['display','Display']];
+  const tabs=[['ranks','Ranks'],['social','Social'],['exploration','Exploration data'],['display','Display']];
   root.querySelector('.profile-tabs').innerHTML=tabs.map(([id,label])=>button(label,'profile-tab',id,'','aria-pressed="'+(profileTab===id)+'"')).join('');
   for(const [id] of tabs)$('profile-'+id).hidden=id!==profileTab;
   if(profileTab==='display'){
@@ -8853,7 +8855,6 @@ function renderProfile() {
       (StellarPlasma.failed&&StellarPlasma.enabled?'<p>WebGL 2 unavailable. Using Classic.</p>':'');
   }
   if(profileTab==='ranks')$('profile-ranks').innerHTML=careerPanelMarkup();
-  if(profileTab==='crew')$('profile-crew').innerHTML=CrewRoster.list(state);
   if(profileTab==='social')FrontierSocial.mount($('profile-social'));
   if(profileTab==='exploration'){
     const pane=$('profile-exploration'), data=FrontierOnline.exploration?.();
@@ -9199,7 +9200,6 @@ document.addEventListener('click', async event => {
   }
   if (target.dataset.view) {
     view = target.dataset.view;
-    if(target.hasAttribute('data-open-crew'))profileTab='crew';
     if(view==='economy')loadEconomy();
     $('mobile-menu').hidden=true;
     $('mobile-more').setAttribute('aria-expanded','false');

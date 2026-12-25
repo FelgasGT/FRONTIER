@@ -1,5 +1,5 @@
 'use strict';
-// A single manifest for the ship, profile and port. Station names come from
+// A single manifest for the ship and port. Station names come from
 // the same watch as the animated decks, including manual assignments.
 const CrewRoster=(()=>{
   const C=FrontierCrew;
@@ -91,7 +91,7 @@ const CrewRoster=(()=>{
         ${people.map(m=>row(s,m,watch.get(m.id),waiting,rooms,slots.find(b=>b.member===m))).join('')}
         ${capacity>people.length?'<div class="roll-free">'+(capacity-people.length)+' open · Any specialty</div>':''}</section>`;
     };
-    return `<section class="duty-roll${port?'':' panel'}">
+    return `<section class="duty-roll">
       <header><div><h2>${esc(s.shipName||frame.name)} · Crew</h2>
       <small>${C.berths(s)?(aboard.length+1)+' / '+frame.crew.max+' aboard including you at the helm':'Single-seat craft · You fly solo'}</small></div>
       ${port?'':s.portDock?'<button data-crew-shop>Hire at port</button>':'<small>Dock at a port to hire crew</small>'}</header>

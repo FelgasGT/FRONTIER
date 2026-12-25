@@ -26,6 +26,7 @@ const WatchUI=(()=>{
     const s=test||state;
     const due=F.modules.serviceParts.find(part=>F.modules.condition(s,part).wear>50);
     focus(s,destination||W.incident(s)?.room||W.stations(s)[s.systemFault?.part||due]?.title);
+    if(shipBay.panel==='crew')shipBay.panel='fitting';
     shipBay.deck='decks';view='ship';render();window.scrollTo(0,0);
   }
   const action=(id,label,disabled=false)=>'<button type="button" data-watch="'+esc(id)+'"'+(disabled?' disabled':'')+'>'+esc(label)+'</button>';
@@ -142,11 +143,35 @@ const WatchUI=(()=>{
       (s.shipWatch?.last?'<p aria-live="polite">'+esc(s.shipWatch.last)+'</p>':'')+
       (test?.shipWatch?.echo?.choice==='keep'?action('follow','Follow recording · The Vacant Berth'):'')+
       '<span role="status"></span>';
+    // Keep the live deck and camera mounted when switching between rooms and crew.
+    const panel=info.closest('.watch-panel');
+    let showRooms;
+    if(!practiceFit&&!test){
+      panel.insertAdjacentHTML('beforebegin','<div class="bay-tabs" role="group" aria-label="Deck information">'+
+        '<button type="button">Rooms</button><button type="button">Crew</button></div>');
+      const [roomsTab,crewTab]=panel.previousElementSibling.children;
+      const crew=document.createElement('div');
+      crew.className='bay-content';
+      panel.after(crew);
+      function showCrew(open){
+        if(open)crew.innerHTML=CrewRoster.list(s);
+        if(open)shipBay.panel='crew';
+        else if(shipBay.panel==='crew')shipBay.panel='fitting';
+        panel.hidden=open;
+        crew.hidden=!open;
+        roomsTab.setAttribute('aria-pressed',String(!open));
+        crewTab.setAttribute('aria-pressed',String(open));
+      }
+      showRooms=()=>showCrew(false);
+      roomsTab.onclick=showRooms;
+      crewTab.onclick=()=>showCrew(true);
+      showCrew(shipBay.panel==='crew');
+    }
     function select(name,initial){
       room=name;info.innerHTML=details(s,room,people);
       if(!initial){
         camera.focus(name);
-        const panel=info.closest('.watch-panel');
+        if(panel.hidden)showRooms();
         if(info.getBoundingClientRect().top<panel.getBoundingClientRect().top)panel.scrollTop=0;
       }
     }

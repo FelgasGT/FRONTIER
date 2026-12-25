@@ -20,7 +20,7 @@ Open **Ship → Decks**. Select a room on the cutaway or in **All rooms**. On a 
 
 Use the wheel or pinch to zoom. Drag to pan and select the percentage to fit the ship. Select a nickname to locate a crew member. In debug mode, **Fill & auto-assign** staffs this ship’s free berths. **Clear test crew** leaves the ship’s own crew and your hires aboard.
 
-Open **Pilot profile → Crew** to swap specialists or check their bonuses. The pilot keeps the helm. Crew in reserve stay ashore and mercenaries fly their own ships. Seriously injured crew go off duty and use the medical bay or quarters where available. Duty text changes with flight, docking, damage, injuries and cargo. See [[Combat and Crew]] for hiring and crew chatter.
+Open **Ship → Crew** to swap specialists or check their bonuses. The pilot keeps the helm. Crew in reserve stay ashore and mercenaries fly their own ships. Seriously injured crew go off duty and use the medical bay or quarters where available. Duty text changes with flight, docking, damage, injuries and cargo. See [[Combat and Crew]] for hiring and crew chatter.
 
 ## Passengers and prisoners
 
