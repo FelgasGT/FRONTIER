@@ -42,19 +42,21 @@
 <script src="comets.js?v=1" defer></script>
 <script src="catalogue.js?v=22" defer></script>
 <script src="extraction.js?v=2" defer></script>
-<script src="combat.js?v=83" defer></script>
+<script src="combat.js?v=84" defer></script>
 <script src="oddities.js?v=12" defer></script>
 <script src="ports.js?v=20" defer></script>
 <script src="social.js?v=4" defer></script>
 <script src="party.js?v=2" defer></script>
 <script src="career.js?v=7" defer></script>
 <script src="crew.js?v=6" defer></script>
+<link rel="stylesheet" href="crew-comms.css?v=1">
+<script src="crew-comms.js?v=1" defer></script>
 <script src="cockpit-layouts.js?v=2" defer></script>
 <script src="landing.js?v=25" defer></script>
 <script src="patrols.js?v=5" defer></script>
 <script src="practice.js?v=6" defer></script>
 <script src="port-comms.js?v=4" defer></script>
-<script src="watch.js?v=5" defer></script>
+<script src="watch.js?v=6" defer></script>
 <script src="watch-ui.js?v=6" defer></script>
 <script src="discoveries.js?v=6" defer></script>
 <script src="discovery-ui.js?v=6" defer></script>
@@ -75,7 +77,7 @@
 <link rel="stylesheet" href="chart-decks.css?v=2">
 <script src="deck-action.js?v=1" defer></script>
 <script src="chart-decks.js?v=3" defer></script>
-<script src="app.js?v=405" defer></script>
+<script src="app.js?v=406" defer></script>
 </head>
 <body>
 <button type="button" id="front-resume" data-resume hidden>Resume sortie / withdraw</button>
@@ -84,6 +86,7 @@
   <div class="telemetry" id="telemetry"></div>
   <div class="top-controls">
     <button type="button" id="mix-open" aria-haspopup="dialog">Audio settings</button>
+    <button id="crew-voice-toggle" type="button" aria-pressed="true" aria-label="Crew callouts">Crew callouts <span>On</span></button>
     <button id="sound-toggle" type="button" aria-label="Sound effects" aria-pressed="true" hidden>Sound on</button>
     <button id="cabin-toggle" type="button" aria-label="Cabin ambience" aria-pressed="false" hidden>Ambience off</button>
     <select id="cockpit-layout-select" aria-label="Interface color">

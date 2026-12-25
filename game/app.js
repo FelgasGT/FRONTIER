@@ -579,6 +579,7 @@ function acceptServer(data) {
   catalogueExploration=data.exploration??null;
   if(data.pilot){
     ChartDecks.pilot(data.pilot);
+    CrewComms.pilot(data.pilot);
     loadBookmarkOrder(data.pilot);
     const key='frontier.plotted-route.'+data.pilot;
     if(key!==itineraryStorageKey){
@@ -932,6 +933,7 @@ async function change(command,retryConflict=true,stopJob=null) {
   if(isJump)FlightAudio.play('jump-burst',(flight?.transitDuration??0)/1000);
   else FlightAudio.play(command.type==='scan'?'survey-honk':commandSounds[command.type]);
   const collection=state.scoop;
+  const lastSpeech=state.shipWatch?.saidAt;
   const beforeArrival={location:state.location,interstice:state.interstice,sighting:state.mirrorSighting};
   const oldDiscoveries=state.discoveries,oldStories=state.radio?.stories;
   acceptServer(result);
@@ -963,6 +965,13 @@ async function change(command,retryConflict=true,stopJob=null) {
   if (command.type === 'clan-base-found'){discoveryCredits.delete(state.location);view='homebase';baseView='clan';}
   saveFlight();
   render();
+  if(isJump&&state.shipWatch?.speech&&state.shipWatch.saidAt!==lastSpeech&&!mirrorArrival&&!result.encounter)
+    CrewComms.say(state,'jump',state.shipWatch.speech);
+  if(command.type==='scan'||command.type==='deep')CrewComms.say(state,'mapped');
+  if(command.type==='scoop-start'&&state.scoop){
+    const mode=state.scoop.thermal?.mode;
+    CrewComms.say(state,F.giantBody(state.scoop.type)?'skim':mode==='core'||mode==='corona'?'siphon':'tap');
+  }
   if ((command.type === 'engage' || command.type === 'clan-base-sortie' || command.type === 'investigate' || command.type === 'maw-investigate') && state.battle) openCockpitCombat();
   return true;
 }
@@ -3339,7 +3348,10 @@ function ringScanLogger(star,object,ringId){
     timer=setTimeout(()=>{
       if(ringScansSent.has(key)||orbitalFocus?.frequency!==frequency)return;
       ringScansSent.add(key);
-      change({type:'ring-scan',...(belt?{target:'belt'}:{index}),frequency}).then(ok=>{if(!ok)ringScansSent.delete(key);});
+      change({type:'ring-scan',...(belt?{target:'belt'}:{index}),frequency}).then(ok=>{
+        if(!ok)ringScansSent.delete(key);
+        else CrewComms.say(state,'ring',{material:target.mineral});
+      });
     },450);
   };
 }
@@ -4605,6 +4617,7 @@ function wireSpectrum(star) {
 
   const ensure = () => {
     if (puzzle?.mode !== mode || puzzle.system !== star.id) {
+      CrewComms.say(state,mode);
       puzzle = {
         mode,
         system: star.id,
@@ -5219,11 +5232,15 @@ function wireRemoteSurvey(star) {
     }
   };
 
+  function engageSurvey(){
+    if(!engaged)CrewComms.say(state,'survey');
+    engaged=true;
+  }
   const setPosition = value => {
     const clamped = Math.max(0, Math.min(100, Math.round(value * 2) / 2));
     slider.value = String(clamped);
     attempt.frequency = clamped;
-    engaged = true;
+    engageSurvey();
   };
 
   const pointerToPos = event => {
@@ -5262,7 +5279,7 @@ function wireRemoteSurvey(star) {
     FlightAudio.unlock();
     setPosition(Number(slider.value));
   };
-  slider.onpointerdown = () => { FlightAudio.unlock(); engaged = true; };
+  slider.onpointerdown = () => { FlightAudio.unlock(); engageSurvey(); };
 
   if (skipButton) {
     skipButton.onclick = () => {
@@ -7482,6 +7499,7 @@ function visibleOrbitalSignals(star,pending=unresolvedSignals(star)){
 }
 
 function renderChart() {
+  if(orbitalPhoto||state.interstice||mirrorArrival)CrewComms.hideChart();
   if(state.interstice&&!flight){renderInterstice();return;}
   const here=F.originFor(state);
   const record=F.recordAt(state.seed,selected)||here;
@@ -8933,7 +8951,7 @@ function renderFlightReadouts(){
 }
 
 function renderActiveView(){
-  if (view === 'chart') renderChart();else ChartDecks.suspend();
+  if (view === 'chart') renderChart();else {ChartDecks.suspend();CrewComms.hideChart();}
   if (view === 'ship') renderShip();else WatchUI.reset();
   if (view === 'homebase') renderHomebase();
   if (view === 'missions') renderMissions();
@@ -9453,6 +9471,7 @@ function shownFuel(now=harvestNow()) {
   return Math.min(capacity,Math.floor(F.scoopFuelAt(state,ejectAt??now)*10)/10);
 }
 
+let hotPass=null;
 function updateScoop() {
   const now=harvestNow();
   updateCoreTuning(now);
@@ -9461,6 +9480,10 @@ function updateScoop() {
   if(!state.scoop)return;
   updateCockpitFuel(now);
   if(heat.ejectAt!=null){refreshServer();return;}
+  if(heat.heat>=85&&hotPass!==state.scoop.startedAt){
+    hotPass=state.scoop.startedAt;
+    CrewComms.say(state,'hot');
+  }
   if (stoppingScoop===null&&now >= state.scoop.endsAt) {
     change({ type: 'scoop-finish' });
     return;

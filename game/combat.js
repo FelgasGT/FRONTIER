@@ -10,6 +10,7 @@ const ShipCombat = (() => {
   const toward = (a, b, step) => { const d = wrap(b - a); return Math.abs(d) <= step ? b : a + Math.sign(d) * step; };
   const FACINGS = ['front', 'right', 'rear', 'left'];
   const FACING_NAMES = { front: 'Front', right: 'Starboard', rear: 'Rear', left: 'Port' };
+  const HULL_SIDES = { front: 'bow', right: 'starboard', rear: 'stern', left: 'port' };
 
   // How each damage type treats shields, armor plating and bare hull.
   const TYPES = {
@@ -1697,6 +1698,7 @@ const ShipCombat = (() => {
     mount();
     Sound.init();
     if (g.hail) { openHail(); g.frame = requestAnimationFrame(loop); return; }
+    if (mining && !mining.showcase) g.comms?.say('mining');
     say(g.operation ? g.operation.title : party ? partyIntro(kind) : mining ? (g.net ? (g.net.host ? 'Mining room ' + g.net.code + ' is open: give the code to the pilots you want to mine with. ' : 'Joined mining room ' + g.net.code + '. ') : '') + mining.intro : g.net ? (g.net.host ? 'Room ' + g.net.code + ' is open. Give the code to the pilots you want to fly with.' : 'Joined room ' + g.net.code + '.')
       : arena ? 'Arena open. Call in enemies from the bar, or start endless waves.' : g.ambush ? g.ambush.intro : kind === 'Dummy' ? 'Target dummy deployed. Each side carries different plating.' : g.enemy.intro);
     g.frame = requestAnimationFrame(loop);
@@ -1724,6 +1726,7 @@ const ShipCombat = (() => {
     arenaTally();
     g.onResize = () => { resize(); setBackground(); };
     g.decks = ChartDecks.enter(root, g);
+    g.comms = globalThis.CrewComms?.enter(root, g);
     g.onResize();
     addEventListener('resize', g.onResize);
     const pointer = event => {
@@ -2319,7 +2322,8 @@ const ShipCombat = (() => {
     g.spool = 0;
     const secs = spoolTime();
     say(g.spooling ? 'Charging the jump drive. Hold on for ' + (secs === 4 ? 'four' : 'five') + ' seconds.' : 'Jump cancelled.');
-    if (!g.spooling) Sound.tone(245, 76, .28, 'sine', .046);
+    if (g.spooling) g.comms?.say('escape');
+    else Sound.tone(245, 76, .28, 'sine', .046);
     syncButtons();
   }
   // Mining craft keep the drive warm: a jump out of a ring charges a little faster than one out of a fight.
@@ -2690,6 +2694,7 @@ const ShipCombat = (() => {
       } else if (threat && !g.ended && p.hull > 0 && g.t >= bay.at) {
         bay.craft = fighterCraft(bay);
         g.allies.push(bay.craft);
+        g.comms?.say('launch');
         if (!H.called) { H.called = true; say(bay.craft.name + ' away.'); }
         sfx('boost', bay.craft.x, bay.craft.y, 1, bay.craft);
       }
@@ -2770,6 +2775,11 @@ const ShipCombat = (() => {
       if (!live(h)) continue;
       const d = Math.hypot(h.x - p.x, h.y - p.y) - h.L * .4;
       if (d < near) { near = d; best = h; }
+    }
+    // The first live target may arrive well into a mining run or an arena session.
+    if (!g.reportedContact && best && best.kind !== 'Dummy' && !g.ended && g.comms) {
+      g.reportedContact = true;
+      g.comms.say('combat');
     }
     return best || g.enemy || g.hostiles[0] || null;
   }
@@ -3266,6 +3276,14 @@ const ShipCombat = (() => {
     }
     g.missiles = out;
   }
+  function reportHullDamage(before, after, facing) {
+    if (!g.comms || after <= 0 || after >= before) return;
+    const max = g.player.hullMax;
+    // Report heavy hits and sustained fire crossing a damage threshold.
+    if (before - after > max * .06 || [.75, .5, .3].some(k => before >= max * k && after < max * k)) {
+      g.comms.say('damage', { critical: after < max * .3, side: HULL_SIDES[facing] || '' });
+    }
+  }
   // Applies a hit at (x,y) if it touches the craft. Shield first, then that side's plating, then the hull.
   function strike(c, amount, type, x, y, vx, vy, by, shot = null) {
     const shielded = shieldCovers(c, x, y);
@@ -3278,6 +3296,7 @@ const ShipCombat = (() => {
       const s = c.shield, cost = raw * T.shield;
       s.flash = 1; s.lastHit = g.t;
       impactFx(c, x, y, vx, vy, type, 'shield', cost / 14);
+      if (mine && cost >= s.hp) g.comms?.say('shieldDown');
       if (s.hp >= cost) {
         s.hp -= cost; if (mine) g.absorbed += raw;
         float(x, y, cost, shieldHex(c.shield));
@@ -3323,7 +3342,7 @@ const ShipCombat = (() => {
       if (fresh && !c.quiet) say(FACING_NAMES[facing] + ' plating stripped on ' + (player ? 'your ship' : c.name) + '.', player ? c : undefined);
       if (fresh && !g.net && !c.quiet) { label(x, y - 14, 'PLATING STRIPPED', '#ffc46b'); g.hitstop = Math.max(g.hitstop || 0, .05); }
     }
-    const loss = raw * T.hull;
+    const loss = raw * T.hull, before = c.hull;
     c.hull -= loss;
     float(x, y, loss, '#ff6a52');
     impactFx(c, x, y, vx, vy, type, 'hull', loss / 10);
@@ -3332,6 +3351,7 @@ const ShipCombat = (() => {
     const heavy = loss / Math.max(1, c.hullMax);
     if (player) jolt(c, .35 + Math.min(.6, heavy * 4));
     if (mine) {
+      reportHullDamage(before, c.hull, facing);
       g.hurt = Math.min(1, (g.hurt || 0) + .25 + heavy * 3);
       if (heavy > .06) { g.shake = Math.max(g.shake, .4 + heavy * 4); g.hitstop = Math.max(g.hitstop || 0, .05); Sound.play('bigHit', { own: true, k: Math.min(1.5, heavy * 10) }); }
     } else if (by === g.player && heavy > .08 && !g.net) { g.hitstop = Math.max(g.hitstop || 0, .03); g.shake = Math.max(g.shake, .2); }
@@ -3898,8 +3918,10 @@ const ShipCombat = (() => {
     fling(rock, ch, src.blast ? 2 : 1);
     Sound.play('rockBreak', { x: w.x, y: w.y, k: matIndex(rock.material) });
     if (ch.seam != null) seamCheck(rock, ch);
-    if (!rock.chunks.length) { remove(rock); return; }
-    split(rock);
+    let separated = false;
+    if (!rock.chunks.length) remove(rock);
+    else separated = split(rock).length > 1;
+    if (src.from === g.player && (separated || ch.seam != null && rock.seam?.done)) g.comms?.say('breach');
   }
   // Chunks that no longer touch the rest of the rock drift off as a rock of their own.
   function split(rock) {
@@ -4033,6 +4055,7 @@ const ShipCombat = (() => {
       }
     }
     if (from && from === g.player && g.mining) {
+      if (pieces.length > 1) g.comms?.say('breach');
       const r = runStats();
       r.blast = Math.max(r.blast, struck);
       r.chain = g.t - r.chainT < 1.6 ? r.chain + 1 : 1; r.chainT = g.t; r.bestChain = Math.max(r.bestChain, r.chain);
@@ -4075,7 +4098,11 @@ const ShipCombat = (() => {
   function reveal(rock, quiet) {
     rock.scanned = true; rock.touched = true; rock.revealT = g.t;
     paintRock(rock);
-    if (!quiet) { say(describe(rock)); Sound.play('scanLock', { own: true, k: rock.minerals.length ? 1 : 0 }); }
+    if (!quiet) {
+      say(describe(rock));
+      Sound.play('scanLock', { own: true, k: rock.minerals.length ? 1 : 0 });
+      g.comms?.say('rockScan', rock.minerals.length ? { material: rock.minerals[0].mineral } : undefined);
+    }
     if (!guest() && !rock.seam && !rock.meteor && rock.minerals.length && rock.chunks.length >= 8 && Math.random() < .35) faultLine(rock);
   }
   // Ships bump off rock. A heavy rock barely moves; a fast hit scrapes the plating on the side that struck it.
@@ -4201,6 +4228,7 @@ const ShipCombat = (() => {
     }
     float(p.x, p.y - p.L * .45, 1, color || MINERAL_TINT[mineral] || '#ffd27a');
     if (bonus) return;
+    g.comms?.say('ore', { material: mineral });
     const earned=Extraction.pickupBonus(h,id);
     for(let i=0;i<earned&&holdTakes(mineral);i++){
       creditOre(mineral,color,true);
@@ -4607,9 +4635,14 @@ const ShipCombat = (() => {
     for (const q of g.pulses) {
       q.r += 420 * dt;
       for (const rock of g.rocks) if (!rock.scanned && Math.hypot(rock.x - q.x, rock.y - q.y) - rock.r < q.r && q.r < reachOf(PROSPECTOR_RANGE)) {
-        reveal(rock, true); q.found++; if (rock.minerals.length) q.ore++; runStats().scans++;
+        reveal(rock, true); q.found++; runStats().scans++;
+        if (rock.minerals.length) { q.ore++; q.material ||= rock.minerals[0].mineral; }
       }
-      if (q.r >= reachOf(PROSPECTOR_RANGE) && !q.told && q.ore) { q.told = true; say('Prospector: ' + q.found + (q.found === 1 ? ' rock' : ' rocks') + ' read, ' + q.ore + ' carrying ore.'); }
+      if (q.r >= reachOf(PROSPECTOR_RANGE) && !q.told && q.found) {
+        q.told = true;
+        if (q.ore) say('Prospector: ' + q.found + (q.found === 1 ? ' rock' : ' rocks') + ' read, ' + q.ore + ' carrying ore.');
+        g.comms?.say('rockScan', q.material ? { material: q.material } : undefined);
+      }
     }
     g.pulses = g.pulses.filter(q => q.r < reachOf(PROSPECTOR_RANGE) + 200);
   }
@@ -4964,6 +4997,7 @@ const ShipCombat = (() => {
     ctx.restore();
   }
   function wreck(c, scale = 1) {
+    if (c.side === 'enemy' && c.kind !== 'Dummy') g.comms?.say('kill');
     if (g.net?.host && c.nid) g.net.ev.push(['w', c.nid, scale]);
     g.wrecks.push(wreckage(c, scale));
     g.shake = Math.max(g.shake, .6 * scale);
@@ -5995,6 +6029,12 @@ const ShipCombat = (() => {
       const side = FACINGS.find((f,i) => c.armor[f].hp - rec.ar[i] > .01);
       if (side || rec.h < c.hull) g.decks.hit(side, null, null, rec.h < c.hull);
     }
+    if (own && g.comms && rec.h > 0 && rec.h < c.hull) {
+      // Only name a side if the snapshot leaves exactly one exposed.
+      const exposed = FACINGS.filter((f, i) => rec.ar[i] === 0);
+      reportHullDamage(c.hull, rec.h, exposed.length === 1 ? exposed[0] : null);
+    }
+    if (own && c.shield?.hp > 0 && rec.sh?.[0] === 0) g.comms?.say('shieldDown');
     c.hull = rec.h;
     FACINGS.forEach((f, i) => { if (c.armor[f]) c.armor[f].hp = rec.ar[i]; });
     if (rec.sh && c.shield) { const [hp, up, dir, flash, overload, charging] = rec.sh; Object.assign(c.shield, { hp, up: Boolean(up), dir, flash, overload, charging: Boolean(charging) }); }
@@ -6103,6 +6143,7 @@ const ShipCombat = (() => {
     removeEventListener('keyup', g.onKey);
     removeEventListener('blur', g.onBlur);
     document.removeEventListener('visibilitychange', g.onVisibility);
+    g.comms?.close();
     g.decks.close();
     g.dom.root.remove();
     document.documentElement.style.overflow = g.overflow || '';

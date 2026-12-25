@@ -90,6 +90,12 @@ Crew learn alongside you. Each member takes 60% of the career XP you earn on the
 
 A mercenary flies their own ship as a wingman in pirate fights and on solo mining runs. Their guns and hull grow with each level. If their ship is destroyed, it is under repair for 8 hours, less with a flight chief aboard.
 
+### Crew callouts
+
+While you fly, the crew can check in with a portrait, nickname and a short message. An explorer can identify a mineral from the scan, a quartermaster can confirm a pickup, and an engineer can call out which side took a hit. They also react to jumps, fuel collection and combat. Only crew on board who are fit for duty can speak. You can leave the deck panel closed.
+
+Turn the popups on or off under **Pilot & settings → Crew callouts**. This preference is saved per pilot on this device. The messages are private and never go to squad chat.
+
 ### Watching the crew
 
 Open **Ship → Decks**. Zoom with the wheel, pinch or use **+** and **−**. Drag to pan and click the percentage to fit the whole ship again. Select a room in the ship-wide list to open its deck or select a crew nickname to follow them on the current deck. **Pause** stops the crew animation while the ship clock keeps running.

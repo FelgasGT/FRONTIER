@@ -1,0 +1,54 @@
+'use strict';
+const assert=require('node:assert/strict');
+const F=require('../game/engine'),C=require('../game/crew')(F);
+const W=require('../game/watch')(F,C,require('../game/deckplans'));
+const {channel}=require('../game/crew-comms')(C);
+const member=(id,role)=>({kind:'crew',id,nick:id,face:43,role,level:2});
+const eng=member('Wrench','engineer'),explorer=member('Sparrow','explorer');
+const s=F.create();
+F.logistics.init(s);
+s.crew={members:[eng,explorer]};
+const ready=()=>channel(()=>0);
+const radio=ready();
+const before=structuredClone(s);
+const reading=radio(s,'rockScan',{material:'Cobalt'},0);
+assert.equal(reading.id,explorer.id);
+assert.equal(reading.portrait,C.portrait(explorer));
+assert.match(reading.text,/Cobalt/);
+assert.equal(radio(s,'mining',{},6000),undefined,'routine cooldown');
+const damage=radio(s,'damage',{side:'port'},7000);
+assert.ok(damage.urgent);
+assert.match(damage.text,/port/);
+assert.equal(damage.id,eng.id);
+assert.equal(radio(s,'damage',{},14000),undefined,'avoid repeated hits');
+assert.ok(radio(s,'damage',{critical:true},15000).urgent);
+assert.equal(radio(s,'rockScan',{},52000),undefined,'repeat scan cooldown');
+assert.ok(radio(s,'rockScan',{},63000));
+assert.deepEqual(s,before,'no changes to crew or game state');
+assert.equal(channel(()=>.98)(s,'scan'),undefined,'routine events can pass quietly');
+
+const vacant={...s,crew:{members:[]}};
+assert.equal(ready()(vacant,'damage'),undefined);
+const trial={...vacant,shipWatch:{testHands:[explorer]},debugMode:true};
+assert.equal(ready()(trial,'survey').name,explorer.nick);
+assert.equal(ready()({...trial,debugMode:false},'survey'),undefined);
+const off={...eng,injury:{serious:true,until:Date.now()+60000}};
+const crew={members:[off,{...eng,kind:'merc'},explorer,eng]};
+assert.equal(ready()({...s,hull:0,crew},'shieldDown'),undefined,'injured, mercenary and ashore excluded');
+assert.equal(ready()(s,'launch'),undefined,'no flight chief');
+const roles={pilot:'escape',gunner:'kill',medic:'damage',quartermaster:'ore',flight_chief:'launch',
+  tactician:'combat',explorer:'faint',engineer:'hot'};
+for(const [role,key] of Object.entries(roles)){
+  const m=member(role,role);
+  const msg=ready()({...s,crew:{members:[m]}},key,{material:'Titanium'});
+  assert.equal(msg.role,C.ROLES[role].name);
+  assert.ok(msg.text&&!msg.text.includes('{'));
+}
+const rotating=ready();
+assert.equal(rotating(s,'scan',{},0).id,eng.id);
+assert.equal(rotating(s,'scan',{},61000).id,explorer.id);
+W.observe({...s,location:'different'},s,{type:'jump'},{},()=>0,125000);
+const logged=ready()(s,'jump',s.shipWatch.speech);
+assert.equal(logged.name+' · '+logged.text,s.shipWatch.last);
+assert.equal(ready()(vacant,'jump',s.shipWatch.speech),undefined);
+console.log('Crew comms, job selection, live callouts, cooldowns and jump log passed.');

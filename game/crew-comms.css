@@ -1,0 +1,48 @@
+/* One transient call, outside the orbit canvas so chart redraws don't restart it. */
+.crew-call{
+  --signal:var(--pan-accent,#ffcf75);
+  --glass:var(--pan-well,#110f0b);
+  position:absolute;z-index:16;left:16px;top:calc(var(--pan-top,52px) + 14px);
+  display:flex;align-items:center;gap:12px;width:min(340px,calc(100% - 32px));
+  min-height:84px;box-sizing:border-box;padding:7px 13px 7px 7px;
+  pointer-events:none;user-select:none;isolation:isolate;
+  color:var(--pan-ink,#faefd8);font:500 14px/1.36 system-ui,sans-serif;
+  background:linear-gradient(112deg,color-mix(in srgb,var(--signal) 9%,var(--glass)),color-mix(in srgb,var(--glass) 91%,transparent));
+  border:1px solid color-mix(in srgb,var(--signal) 45%,transparent);
+  border-left:2px solid var(--signal);border-radius:5px 12px 5px 5px;
+  box-shadow:0 6px 20px #0007,inset 0 1px 0 #ffffff0f;
+  animation:crew-receive 5.8s both;
+}
+.crew-call.urgent{--signal:#ff9770}
+.crew-call img{flex:none;width:68px;height:68px;object-fit:cover;border-radius:3px;box-shadow:0 0 0 1px #ffffff1f}
+.crew-call>div{flex:1;min-width:0}
+.crew-call header{display:flex;align-items:baseline;line-height:1.2;gap:8px;margin:0 0 5px}
+.crew-call strong{color:var(--signal);font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crew-call small{font:600 10.5px/1.2 ui-monospace,Consolas,monospace;text-transform:uppercase;letter-spacing:.07em;color:var(--pan-muted,#bab3a4);white-space:nowrap}
+.crew-call p{margin:0;overflow-wrap:anywhere;color:inherit;font:inherit}
+.crew-call i{display:flex;align-items:center;gap:2px;height:14px;align-self:center;margin-left:auto}
+.crew-call b{display:block;width:2px;height:5px;background:var(--signal);animation:crew-voice .46s alternate infinite ease-in-out}
+.crew-call b:nth-child(2n){height:11px;animation-duration:.33s;animation-delay:-.1s}
+.crew-call b:nth-child(3n){height:8px;animation-delay:-.37s}
+.crew-call b:nth-child(4){height:14px;animation-duration:.23s}
+#crew-voice-toggle{justify-content:space-between}
+#crew-voice-toggle span{font-weight:bold;font-size:12px}
+.ship-combat .crew-call{top:128px;left:12px;width:min(324px,calc(50% - 30px))}
+.ship-combat:has(.sc-panel:not([hidden])) .crew-call,.system-column:has(.orbital-photo) .crew-call{display:none}
+@keyframes crew-voice{from{transform:scaleY(.28);opacity:.54}to{transform:scaleY(1)}}
+@keyframes crew-receive{
+  0%{opacity:0;transform:translateX(-10px)}
+  4%,91%{opacity:1;transform:none}
+  100%{opacity:0}
+}
+@media(max-width:1000px){
+  .crew-call{width:min(300px,calc(100% - 26px));left:12px;gap:9px;font-size:13px;min-height:68px}
+  .crew-call img{width:52px;height:52px}
+  .crew-call i{display:none}
+}
+@media(max-width:680px){
+  .ship-combat .crew-call{width:min(270px,calc(100% - 24px))}
+}
+@media(prefers-reduced-motion:reduce){
+  .crew-call,.crew-call b{animation:none}
+}

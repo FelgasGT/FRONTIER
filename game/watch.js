@@ -302,6 +302,7 @@
     const index=previous===undefined?Math.floor(roll()*lines.length):1-previous;
     (w.lines??={})[m.role]=index;
     w.saidAt=now;
+    w.speech={id:m.id,text:lines[index]};
     report(s,m.nick+' · '+lines[index]);
   }
   return {rooms,stations,roster,guests,active,incident,act,observe,trigger};
