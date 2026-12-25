@@ -89,8 +89,8 @@ const DeckPlans=(()=>{
     c.lineTo(x+w-r,y+h);c.lineTo(x+r,y+h);c.lineTo(x,y+h-r);c.lineTo(x,y+r);c.closePath();
   }
   // The split bows on capital hulls have no floor along the centreline.
-  function passage(c,id,rooms,level){
-    if(rooms.length<2)return;
+  function passages(id,rooms,level){
+    if(rooms.length<2)return [];
     const paths=[];
     function connect(x,y,u,v){paths.push([x,y,u,v]);}
     if(id==='ark'||(id==='foundry'&&!level)){
@@ -104,6 +104,10 @@ const DeckPlans=(()=>{
     const ys=rooms.map(r=>r.y);
     connect(mid,Math.min(...ys),mid,Math.max(...ys));
     for(const r of rooms)if(r.x!==mid)connect(mid,r.y,r.x,r.y);
+    return paths;
+  }
+  function passage(c,id,rooms,level){
+    const paths=passages(id,rooms,level);
     c.save();c.lineCap='square';c.lineJoin='round';
     for(const [color,w] of [['#07090e',3.7],['#827565',3.1],['#1b2025',2.8],['#4a4640',2.1],['#2c2d2c',1.6]]){
       c.strokeStyle=color;c.lineWidth=w;c.beginPath();
@@ -150,7 +154,7 @@ const DeckPlans=(()=>{
     }
     c.restore();
   }
-  function mount(canvas,dir,hull,src,{roomSheet='deck-rooms.png',level=0,exterior=false,onLevel,onRoom,room,labels={}}={}){
+  function mount(canvas,dir,hull,src,{roomSheet='deck-rooms.png',level=0,exterior=false,onLevel,onRoom,room,labels={},live}={}){
     const decks=plans(hull);
     if(!decks.length)return;
     if(!decks[level])level=0;
@@ -163,13 +167,16 @@ const DeckPlans=(()=>{
     index.className='cutaway-rooms';
     let selected=-1,hover=-1;
     function paint(){
-      if(ship.naturalWidth&&atlas.naturalWidth)draw(ctx,canvas.width,canvas.height,ship,atlas,hull,level,hover<0?selected:hover,exterior);
+      if(!ship.naturalWidth||!atlas.naturalWidth)return;
+      const highlight=hover<0?selected:hover;
+      if(live)live.paint(ship,atlas,level,highlight);
+      else draw(ctx,canvas.width,canvas.height,ship,atlas,hull,level,highlight,exterior);
     }
-    function mark(i,lock=false){
+    function mark(i,lock=false,initial=false){
       if(lock){
         if(onRoom&&i<0)return;
         selected=!onRoom&&i===selected?-1:i;
-        onRoom?.(decks[level].rooms[selected]?.title);
+        onRoom?.(decks[level].rooms[selected]?.title,initial);
       }
       if(hover===i&&!lock)return;
       hover=i;
@@ -181,6 +188,7 @@ const DeckPlans=(()=>{
     }
     function locate(e){
       if(exterior||!ship.naturalWidth)return -1;
+      if(live)return live.locate(e);
       const rect=canvas.getBoundingClientRect(),length=Math.min(rect.height,rect.width*ship.naturalHeight/ship.naturalWidth);
       const x=100*(e.clientX-rect.x-rect.width/2)/length,y=50+100*(e.clientY-rect.y-rect.height/2)/length;
       return decks[level].rooms.findIndex(r=>Math.abs(x-r.x)<=r.w/2&&Math.abs(y-r.y)<=r.h/2);
@@ -209,17 +217,18 @@ const DeckPlans=(()=>{
     }
     if(decks.length>1)decks.forEach(({name},i)=>{
       const b=document.createElement('button');
-      b.type='button';b.textContent=name;b.onclick=()=>{show(i);onLevel?.(i);if(onRoom)mark(0,true);};
+      b.type='button';b.textContent=name;b.onclick=()=>{show(i);onLevel?.(i);if(onRoom)mark(0,true,true);};
       tabs.append(b);
     });
     canvas.onpointermove=e=>mark(locate(e));
     canvas.onpointerleave=()=>mark(-1);
-    canvas.onclick=e=>mark(locate(e),true);
+    canvas.onclick=e=>{if(!live?.pick(e))mark(locate(e),true);};
+    if(live)live.select=i=>mark(i,true);
     ship.onload=atlas.onload=paint;
     ship.src=src;atlas.src=roomSheet;
     show(level);
-    if(room){const i=decks[level].rooms.findIndex(r=>r.title===room);if(i>=0)mark(i,true);}
+    if(room){const i=decks[level].rooms.findIndex(r=>r.title===room);if(i>=0)mark(i,true,true);}
   }
-  return {plans,draw,mount};
+  return {plans,passages,outline,draw,mount};
 })();
 if(typeof module==='object')module.exports=DeckPlans;

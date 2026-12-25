@@ -7898,7 +7898,7 @@ function renderShip() {
   $('ship').innerHTML='<div class="ship-bay ship-workbench"><div class="bay-top">'+shipBayHead(portEscape(activeName),stats)+shipInstruments(stats)+'</div>'+
     '<div class="ship-stage"><div class="bay-tools-row">'+shipDeckSwitch()+hullPicker+'</div>'+
     '<div class="bay-model">'+viewMarkup+'</div>'+
-    '<div class="bay-summary">'+[['Jump range',stats.range+' ly'],['Mass',stats.mass+' t'],['Shield',stats.shield||'None'],['Seats',F.peopleAboard(state)+' / '+stats.people]].map(([key,v])=>'<span>'+key+'<b>'+v+'</b></span>').join('')+'</div></div>'+
+    '<div class="bay-summary">'+[['Jump range',stats.range+' ly'],['Mass',stats.mass+' t'],['Shield',stats.shield||'None'],deckMode==='decks'?['Crew aboard',(FrontierCrew.crewAboard(state).length+1)+' / '+logistics.hulls[state.hull??0].crew.max]:['Seats',F.peopleAboard(state)+' / '+stats.people]].map(([key,v])=>'<span>'+key+'<b>'+v+'</b></span>').join('')+'</div></div>'+
     '<div class="bay-inspector">'+(deckMode==='decks'?
       '<div class="bay-content watch-panel"><div class="watch-status"></div><div class="watch-readout"></div><div class="cutaway-directory"></div><h3>Storage</h3><div class="cutaway-storage">'+
       '<span>Built-in slots <b>'+M.hullSpec(state).inventorySlots+'</b></span><span>Slots with current fit <b>'+stats.slots+'</b></span>'+

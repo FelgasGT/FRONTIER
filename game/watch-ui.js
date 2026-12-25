@@ -1,8 +1,12 @@
 'use strict';
 const WatchUI=(()=>{
   const W=ShipWatch,esc=v=>portEscape(String(v));
-  let test=null,ship,hullId,room,level=0,busy=false;
+  let test=null,ship,hullId,room,level=0,busy=false,camera,watch,recovery;
+  function unmount(){
+    camera?.stop();camera=null;clearTimeout(recovery);
+  }
   function reset(){
+    unmount();watch=null;
     test=ship=hullId=room=null;level=0;
   }
   function focus(s,name){
@@ -63,16 +67,24 @@ const WatchUI=(()=>{
       (tending?'<small>Engineer on watch · 25% less wear</small>':'')+picker+maintenance(s,title)+'</section>';
   }
   function mount(grid,canvas){
+    unmount();
     if(ship!==state.activeShip||hullId!==state.hull||test&&!F.debugMode(state))reset();
     ship=state.activeShip;hullId=state.hull;
     const s=test||state,hull=logistics.hulls[s.hull??0];
     const people=W.roster(s),fault=W.incident(s);
+    watch??=CrewCamera.session();
+    camera=CrewCamera.mount(canvas,hull,people,watch);
+    const now=Date.now();
+    const until=Math.min(...FrontierCrew.crewAboard(s).map(m=>FrontierCrew.injured(m,now)?.until||Infinity));
+    if(Number.isFinite(until))recovery=setTimeout(()=>{
+      if(canvas.isConnected&&view==='ship')renderShip();
+    },Math.min(until-now+50,2147483647));
     const dir=grid.querySelector('.cutaway-directory'),info=grid.querySelector('.watch-readout');
     const status=grid.querySelector('.watch-status');
     const labels={};
     for(const r of W.rooms(s)){
       const n=people.filter(p=>p.room===r.title).length;
-      if(n)labels[r.title]=n+' aboard';
+      if(n)labels[r.title]=n+' assigned';
       if(r.title===fault?.room)labels[r.title]='⚠ Draw';
     }
     for(const part of F.modules.serviceParts){
@@ -84,10 +96,14 @@ const WatchUI=(()=>{
       (s.shipWatch?.last?'<p aria-live="polite">'+esc(s.shipWatch.last)+'</p>':'')+
       (test?.shipWatch?.echo?.choice==='keep'?action('follow','Follow recording · The Vacant Berth'):'')+
       '<span role="status"></span>';
-    function select(name){room=name;info.innerHTML=details(s,room,people);}
+    function select(name,initial){
+      room=name;info.innerHTML=details(s,room,people);
+      if(!initial)camera.focus(name);
+    }
     if(!room&&fault)focus(s,fault.room);
+    if(fault?.room===room&&room&&watch.mode==='tour'&&!watch.t)camera.focus(room);
     if(!room)focus(s,DeckPlans.plans(hull)[level]?.rooms[0]?.title);
-    DeckPlans.mount(canvas,dir,hull,shipOverheadArt(s),{labels,level,room,onRoom:select,onLevel:i=>{level=i;}});
+    DeckPlans.mount(canvas,dir,hull,shipOverheadArt(s),{labels,level,room,live:camera,onRoom:select,onLevel:i=>{level=i;}});
     if(F.debugMode(state)&&!test&&!practiceFit){
       const box=grid.querySelector('.watch-panel');
       box.insertAdjacentHTML('beforeend','<div class="actions">'+action('drill','Debug · The Empty Bay')+'</div>');
@@ -100,10 +116,11 @@ const WatchUI=(()=>{
     if(op==='open'||op==='close'||op==='drill'){open(op==='drill');return;}
     const s=test||state;
     if(op==='follow'){DiscoveryUI.berthDrill(test);return;}
-    if(op==='locate'){focus(s,W.incident(s)?.room);renderShip();return;}
+    if(op==='locate'){focus(s,W.incident(s)?.room);camera.focus(room);renderShip();return;}
     const cmd={type:'ship-watch',part:button.dataset.part,ship:s.activeShip,op:op==='auto'?'post':op,room:op==='auto'?'':room,
       member:button.dataset.member||button.parentElement.querySelector('select')?.value};
     const status=document.querySelector('.watch-status [role=status]');
+    const from=cmd.op==='post'?camera?.position(cmd.member):null;
     busy=true;button.disabled=true;
     try{
       const answer=W.act(s,cmd);
@@ -116,7 +133,18 @@ const WatchUI=(()=>{
         if(status)status.textContent=$('feedback').textContent||'Please retry.';
         return;
       }
-      if(op==='trace')focus(test||state,W.incident(test||state)?.room);
+      if(op==='trace'){
+        focus(test||state,W.incident(test||state)?.room);
+        camera?.focus(room);
+      }
+      if(watch&&cmd.op==='post'){
+        const person=W.roster(state).find(p=>p.id===cmd.member);
+        if(person){
+          focus(state,person.room);watch.mode='person';watch.id=person.id;
+          watch.moves.delete(person.id);
+          if(from&&level===from.level)watch.moves.set(person.id,{...from,time:watch.t,room:person.room});
+        }
+      }
       if(view==='ship')renderShip();
     }finally{busy=false;button.disabled=false;}
   });

@@ -1,0 +1,305 @@
+'use strict';
+// A watch is a view of the current roster. Positions and animation time stay local.
+(function(factory){
+  if(typeof module==='object')module.exports=factory(require('./deckplans'));
+  else globalThis.CrewMotion=factory(DeckPlans);
+})(function(D){
+  const colors={pilot:'#ecf2f7',engineer:'#ff863f',explorer:'#499ffe',flight_chief:'#bd8bff',
+    gunner:'#fb4c54',medic:'#49e6aa',quartermaster:'#ffcc44',tactician:'#6cbdde'};
+  const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+  const clamp=x=>Math.min(1,Math.max(0,x));
+  const smooth=x=>clamp(x)**2*(3-2*clamp(x));
+  const angle=(a,b)=>Math.atan2(b.x-a.x,a.y-b.y);
+  const turn=(a,b,f)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*f;
+  const local=(r,x,y)=>({x:r.x+x*r.w,y:r.y+y*r.h});
+  const contains=(r,p)=>Math.abs(r.x-p.x)<r.w/2-.001&&Math.abs(r.y-p.y)<r.h/2-.001;
+  // Floor lanes and work positions, relative to each tile in deck-rooms.png.
+  // Position triples are x, y, facing clockwise from the bow.
+  const stations=[
+    [0,.24,[0,.02,0],[-.275,.09,-32],[.275,.09,32]],                // cockpit
+    [.21,.27,[.21,-.19,90],[.21,.22,-90],[.21,.01,-90]],           // bunks
+    [-.25,.31,[-.25,-.14,90],[.24,.19,80],[-.25,.16,95]],          // reactor
+    [.18,0,[.18,-.21,-90],[.18,.21,-90],[-.2,0,-12]],              // cargo
+    [0,.26,[0,.008,0],[-.265,.03,-10],[.265,.03,10]],              // bridge
+    [0,.28,[0,.04,-90],[-.24,.29,5],[.23,.29,0]],                   // mess
+    [.24,.29,[.24,.07,-90],[-.24,.1,90],[0,.31,0]],                 // medbay
+    [.15,.28,[.15,-.04,-85],[-.21,.27,0],[.15,.23,90]],            // armory
+    [.04,.27,[.04,-.2,75],[.23,.26,-8],[-.27,.26,0]],               // lab
+    [-.31,.29,[0,.29,0],[-.31,0,85],[.31,.03,-90]],                 // ops
+    [0,.28,[0,-.16,-90],[.24,.32,0],[0,.13,90]],                   // atrium
+    [-.3,.29,[-.3,-.05,90],[.21,.32,0],[-.23,.3,0]],              // cabin
+    [-.31,.34,[-.31,-.085,91],[.31,.1,-86],[-.29,.34,20]],         // hangar
+    [.2,.3,[.2,-.12,-80],[.2,.22,90],[-.2,.31,0]],                 // furnace
+    [0,.22,[0,-.16,-35],[.28,.23,0],[-.22,.23,34]],                // workshop
+    [0,.29,[0,-.08,-90],[0,.19,90],[-.25,.3,0]]                    // brig
+  ];
+  // Use the very same segments that draw the corridors. Split at intersections
+  // and at each room wall. Inside rooms, route around fixed equipment.
+  function network(hull,level,rooms){
+    const paths=D.passages(hull.id,rooms,level),edges=new Map(),doors=[],vertices=new Map();
+    function node(x,y){
+      const key=x.toFixed(3)+','+y.toFixed(3);
+      if(!vertices.has(key)){
+        const p={x,y};vertices.set(key,p);edges.set(p,[]);
+      }
+      return vertices.get(key);
+    }
+    function join(a,b){
+      if(a===b)return;
+      edges.get(a).push(b);edges.get(b).push(a);
+    }
+    function bend(a,b,vertical){
+      const via=vertical?node(a.x,b.y):node(b.x,a.y);
+      join(a,via);join(via,b);
+    }
+    for(const [x,y,a,b] of paths){
+      node(x,y);node(a,b);
+      if(x===a)for(const [u,v,w,z] of paths){
+        if(v===z&&x>=Math.min(u,w)&&x<=Math.max(u,w)&&v>=Math.min(y,b)&&v<=Math.max(y,b))node(x,v);
+      }
+    }
+    const bays=rooms.map(r=>{
+      const [x,y,...spots]=stations[r.tile],hub=node(r.x+x*r.w,r.y+y*r.h);
+      const positions=spots.map(([u,v,f])=>{
+        const p=local(r,u,v),anchor=node(p.x,p.y);
+        bend(hub,anchor,Math.abs(u-x)<.08);
+        return {anchor,face:f*Math.PI/180};
+      });
+      return {r,hub,positions,occupied:[]};
+    });
+    const onLine=(x,y,a,b,p)=>p.x>=Math.min(x,a)-.001&&p.x<=Math.max(x,a)+.001&&
+      p.y>=Math.min(y,b)-.001&&p.y<=Math.max(y,b)+.001;
+    for(const [x,y,a,b] of paths){
+      const side=y===b;
+      for(const {r,hub,positions} of bays)for(const sign of [-1,1]){
+        const u=side?r.x+sign*r.w/2:x,v=side?y:r.y+sign*r.h/2;
+        if(!onLine(x,y,a,b,{x:u,y:v})||Math.abs(u-r.x)>r.w/2+.001||Math.abs(v-r.y)>r.h/2+.001)continue;
+        const door=node(u,v);
+        if(doors.some(d=>d.p===door))continue;
+        const depth=Math.min(1.7,(side?r.w:r.h)*.14);
+        const inside=node(side?u-sign*depth:u,side?v:v-sign*depth);
+        doors.push({p:door,side,inside});
+        join(door,inside);
+        bend(inside,hub,side);
+        // Where a workstation is beside a door, stay on that side of the
+        // room instead of circling the furniture to reach the central lane.
+        for(const {anchor} of positions){
+          const depth=side?(anchor.x-r.x)*sign/r.w:(anchor.y-r.y)*sign/r.h;
+          if(depth>.16)bend(inside,anchor,!side);
+        }
+      }
+    }
+    for(const [x,y,a,b] of paths){
+      const nodes=Array.from(vertices.values()).filter(p=>onLine(x,y,a,b,p)&&!rooms.some(r=>contains(r,p)))
+        .sort((a,b)=>a.x-b.x||a.y-b.y);
+      for(let j=1;j<nodes.length;j++){
+        const p=nodes[j-1],q=nodes[j];
+        if(!rooms.some(r=>contains(r,{x:(p.x+q.x)/2,y:(p.y+q.y)/2})))join(p,q);
+      }
+    }
+    // Reserve the best work positions for assigned staff before adding visitors.
+    function reserve(bay,off=false,from){
+      const {r,positions,occupied}=bay;
+      if(off&&(r.tile===6||r.tile===1)){
+        const bed=r.tile===6?local(r,0,.03):local(r,-.12,[-.28,-.04,.23][occupied.length%3]);
+        if(occupied.every(q=>distance(q,bed)>1.7)){
+          occupied.push(bed);return {anchor:bed,face:r.tile===1?Math.PI/2:0};
+        }
+      }
+      const options=positions.filter(p=>occupied.every(q=>distance(q,p.anchor)>2.05));
+      if(from)options.sort((a,b)=>distance(a.anchor,from)-distance(b.anchor,from));
+      let spot=options[0];
+      if(!spot){
+        let best=-1;
+        for(let x=-.32;x<=.33;x+=.16)for(let y=-.32;y<=.33;y+=.16){
+          const p=local(r,x,y),d=Math.min(...occupied.map(q=>distance(q,p)));
+          if(d>best){best=d;spot={anchor:p,face:angle(p,r)}}
+        }
+        // Extra staff assigned to a crowded compartment work in place.
+        spot.fixed=true;
+      }
+      occupied.push(spot.anchor);
+      return spot;
+    }
+    function route(start,end){
+      const dist=new Map([[start,0]]),via=new Map(),open=new Set([start]);
+      while(open.size){
+        let p;
+        for(const v of open)if(!p||dist.get(v)<dist.get(p))p=v;
+        if(p===end){
+          const out=[p];while(via.has(p)){p=via.get(p);out.push(p)}
+          return out.reverse();
+        }
+        open.delete(p);
+        for(const q of edges.get(p)||[]){
+          const d=dist.get(p)+distance(p,q);
+          if(d<(dist.get(q)??Infinity)){dist.set(q,d);via.set(q,p);open.add(q)}
+        }
+      }
+      return [];
+    }
+    // Rejoin a passage from the current walking position when a pilot changes
+    // somebody's post mid-round. The nearest point may be between junctions.
+    function redirect(from,to){
+      let point,left,right,best=Infinity;
+      for(const [a,neighbours] of edges)for(const b of neighbours){
+        const x=Math.max(Math.min(a.x,b.x),Math.min(from.x,Math.max(a.x,b.x)));
+        const y=Math.max(Math.min(a.y,b.y),Math.min(from.y,Math.max(a.y,b.y)));
+        const d=distance(from,{x,y});
+        if(d<best){point={x,y};left=a;right=b;best=d}
+      }
+      if(!point||best>.1)return [];
+      const start=node(point.x,point.y);
+      join(start,left);join(start,right);
+      return route(start,to);
+    }
+    return {doors,bays,route,reserve,redirect};
+  }
+
+  const postActions=['keys','tablet','fit','scan','keys','tablet','scan','fit','scan','keys','scan','tablet','fit','tablet','fit','keys'];
+  const controls=[0,4,9];
+  function activity(p,tile){
+    switch(p.task){
+      case 'helm':return 'helm';
+      case 'rest':return 'rest';
+      case 'fault':return [2,13,14].includes(tile)?'weld':'scan';
+      case 'engineer':return [2,13,14].includes(tile)?'fit':'tablet';
+      case 'post':return postActions[tile];
+      case 'flight_chief':return tile===12?'guide':'keys';
+      case 'medic':case 'treat':case 'explorer':case 'empty':case 'scan':return 'scan';
+      case 'gunner':case 'quartermaster':return controls.includes(tile)?'keys':'fit';
+      default:return 'keys';
+    }
+  }
+  // An automatic post can include a service round on this deck. Explicit posts,
+  // casualties and urgent assignments stay in the room the watch selected.
+  const visits={
+    engineer:[1,14,2,13],flight_chief:[12,14],explorer:[8,3,9],medic:[6,1],
+    gunner:[7,12,9],quartermaster:[3,12,14],empty:[3,9],tactician:[9,7],pilot:[9]
+  };
+  function destination(actor,bays){
+    const {p,home}=actor;
+    if(!p.manual)for(const tile of visits[p.task]||[]){
+      const options=bays.filter(b=>b!==home&&b.r.tile===tile&&b.occupied.length<b.positions.length);
+      if(options.length)return options.sort((a,b)=>a.occupied.length-b.occupied.length||distance(home.r,a.r)-distance(home.r,b.r))[0];
+    }
+    return home;
+  }
+  function visitAction(p,r){
+    if(r.tile===12&&p.task==='flight_chief')return 'guide';
+    if(p.task==='engineer'&&[2,14].includes(r.tile))return 'fit';
+    if(p.task==='quartermaster'||p.task==='gunner')return 'fit';
+    if(['medic','explorer','empty'].includes(p.task))return 'scan';
+    return controls.includes(r.tile)?'keys':'tablet';
+  }
+  function trip(points){
+    const route=[];
+    for(const p of points){
+      const a=route.at(-2),b=route.at(-1);
+      if(a&&((a.x===b.x&&b.x===p.x)||(a.y===b.y&&b.y===p.y)))route.pop();
+      if(route.at(-1)!==p)route.push(p);
+    }
+    const legs=[];let length=0;
+    for(let i=1;i<route.length;i++){
+      const a=route[i-1],b=route[i],d=distance(a,b);
+      if(d<.001)continue;
+      legs.push({a,b,d,start:length,angle:angle(a,b)});length+=d;
+    }
+    return {legs,length,duration:length/4.45+.4};
+  }
+  function build(hull,level,roster,moves){
+    const rooms=D.plans(hull)[level].rooms,net=network(hull,level,rooms);
+    const actors=[];
+    for(const p of roster){
+      const home=net.bays.find(b=>b.r.title===p.room);
+      if(!home)continue;
+      let seed=31;
+      for(const ch of String(p.id??'pilot'))seed=(Math.imul(seed,31)+ch.charCodeAt(0))>>>0;
+      const post=net.reserve(home,p.off);
+      actors.push({p,home,post,seed:(seed%977)/87,look:p.id==null?2:(p.face??seed)%6,
+        color:colors[p.roleId]||colors.pilot,action:activity(p,home.r.tile)});
+    }
+    let moving=0;
+    for(const a of actors){
+      const {p,post,home}=a;
+      if(p.off||p.task==='helm'||post.fixed)continue;
+      const move=moves?.get(p.id);
+      if(move?.level===level&&move.room===p.room){
+        const path=trip(net.redirect(move,post.anchor));
+        if(path.length>.2)a.transfer={path,start:move.time,face:move.angle};
+      }
+      const target=destination(a,net.bays);
+      if(target.occupied.length>=target.positions.length)continue;
+      const away=net.reserve(target,false,home.r);
+      if(away.fixed)continue;
+      const path=trip(net.route(post.anchor,away.anchor));
+      if(!path.legs.length)continue;
+      const shift=moving++;
+      const work=10+(a.seed%4),visit=4+(a.seed%2),period=work+2*path.duration+visit;
+      // Stagger the rounds, with the first specialist already returning to work.
+      const offset=p.task==='flight_chief'&&target.r.tile===12?work:shift===0?period-Math.min(path.duration,5):shift*5.7%period;
+      a.round={target,away,path,work,visit,period,offset,action:visitAction(p,target.r)};
+    }
+    return {actors,rooms,doors:net.doors,level};
+  }
+  function atPost(a,spot,room,action,lapse,left){
+    const {p}=a;
+    const fade=smooth(Math.min(lapse,left)/.36);
+    if(lapse%9>6.8&&!['helm','rest','guide'].includes(action))action='tablet';
+    if(action==='fit'&&p.roleId==='engineer'&&[2,13,14].includes(room.tile)&&lapse%9>2.2&&lapse%9<=6.8)action='weld';
+    return {actor:a,...spot.anchor,angle:spot.face,action,fade,gait:0,stride:0,room};
+  }
+  function walking(a,path,t,reverse,transfer=false){
+    const {length,duration,legs}=path;
+    const ramp=.4,left=duration-t;
+    const speed=length/(duration-ramp);
+    const travelled=speed*(t<ramp?t*t/(2*ramp):left<ramp?duration-ramp-left*left/(2*ramp):t-ramp/2);
+    const d=reverse?length-travelled:travelled;
+    const i=legs.findIndex(l=>l.start+l.d+.0001>=d);
+    const leg=legs[i],f=clamp((d-leg.start)/leg.d),r=a.round;
+    let heading=leg.angle;
+    if(i>0)heading=turn(legs[i-1].angle,heading,smooth(.5+(d-leg.start)/1.4));
+    if(i+1<legs.length)heading=turn(heading,legs[i+1].angle,smooth(.5-(leg.start+leg.d-d)/1.4));
+    if(reverse)heading+=Math.PI;
+    const from=transfer?a.transfer:reverse?r.away:a.post,to=transfer||reverse?a.post:r.away;
+    heading=turn(from.face,heading,smooth(t/.32));
+    heading=turn(to.face,heading,smooth(left/.32));
+    const carry=!transfer&&['medic','quartermaster'].includes(a.p.task)&&r.target!==a.home;
+    return {actor:a,x:leg.a.x+(leg.b.x-leg.a.x)*f,y:leg.a.y+(leg.b.y-leg.a.y)*f,angle:heading,
+      action:carry?'carry':'walk',fade:1,gait:clamp(Math.min(t,left)/ramp),stride:travelled*2.35+a.seed,
+      destination:transfer||reverse?a.home.r:r.target.r};
+  }
+  function sample(a,time){
+    const r=a.round;
+    if(a.transfer){
+      const {path,start}=a.transfer;
+      time=Math.max(0,time-start);
+      if(time<path.duration)return walking(a,path,time,false,true);
+      time-=path.duration;
+    }
+    if(!r)return atPost(a,a.post,a.home.r,a.action,time+a.seed,Infinity);
+    let t=(time+(a.transfer?0:r.offset))%r.period;
+    if(t<r.work)return atPost(a,a.post,a.home.r,a.action,t,r.work-t);
+    t-=r.work;
+    if(t<r.path.duration)return walking(a,r.path,t,false);
+    t-=r.path.duration;
+    if(t<r.visit)return atPost(a,r.away,r.target.r,r.action,t,r.visit-t);
+    return walking(a,r.path,t-r.visit,true);
+  }
+  function frame(deck,t){
+    const crew=deck.actors.map(a=>sample(a,t));
+    // Give way in a passage or when passing a colleague at a console.
+    for(let i=0;i<crew.length;i++)for(let j=0;j<i;j++){
+      const a=crew[i],b=crew[j],d=distance(a,b);
+      if(d>=2.25||(!a.destination&&!b.destination))continue;
+      const walker=a.destination?a:b,other=walker===a?b:a;
+      const nx=Math.cos(walker.angle),ny=Math.sin(walker.angle);
+      const side=(walker.x-other.x)*nx+(walker.y-other.y)*ny;
+      const amount=(side<0?-1:1)*smooth((2.25-d)/1.6)*(other.destination?.59:1.04);
+      walker.x+=nx*amount;walker.y+=ny*amount;
+      if(other.destination){other.x-=nx*amount;other.y-=ny*amount}
+    }
+    return crew;
+  }
+  return {build,frame,sample,contains};
+});

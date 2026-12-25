@@ -90,6 +90,14 @@ Crew learn alongside you. Each member takes 60% of the career XP you earn on the
 
 A mercenary flies their own ship as a wingman in pirate fights and on solo mining runs. Their guns and hull grow with each level. If their ship is destroyed, it is under repair for 8 hours, less with a flight chief aboard.
 
+### Watching the crew
+
+Open **Ship → Decks**. The cutaway shows the whole deck and the second camera follows one crew member. Pick a nickname or click a figure to follow them. **Auto tour** cycles through the crew on that deck. Use **Pause** to stop the animation while you inspect a room. The ship clock keeps running.
+
+The pilot occupies the helm. The other figures come from the active ship's crew list. Mercenaries fly their own ships and crew waiting ashore stay off the deck. Room counts include everyone assigned there, even during a service round.
+
+Select a room, choose a crew member and use **Assign** to post them there. On the same deck you can watch them walk to their new post. A transfer between decks switches the camera to the destination deck. **Auto post** restores their usual duties and lets them make rounds again. The animation reflects the current watch. Repairs still need the maintenance controls and materials.
+
 ### Injuries
 
 A hard beating can hurt the crew. After a fight in which you lose more than 35% of your hull, each crew member may be injured; the chance rises with the damage, up to 50% on an emergency jump.

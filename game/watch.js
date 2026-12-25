@@ -58,21 +58,23 @@
       const post=custom||deck.find(r=>posts[m.role]?.test(r.title))||
         ({quartermaster:at.bay,engineer:at.reactor,medic:deck.find(r=>r.tile===1)})[m.role]||at.helm;
       const room=injury?.serious?deck.find(r=>r.tile===6)||deck.find(r=>r.tile===1)||post:post;
-      const duty=injury?.serious?'Off duty · '+C.injuryText(m,now):
-        hurt&&m.role==='medic'?'Treating injured crew':
-        active(s)&&room.title===incident(s).room?(s.shipWatch.echo.step?'Decoding the return current':'Tracing the unlisted power draw'):
-        room.title===at.bay.title&&s.cargo?.evidence?.skin?'Checking the seals on the two recovered plates':
-        room.title===at.bay.title&&s.cargo?.evidence?.scar?'Monitoring the transmitter in quarantine':
-        m.role==='engineer'&&s.systemFault?'Isolating the '+s.systemFault.part+' fault':
-        m.role==='engineer'&&s.scoop?'Regulating intake heat':
-        m.role==='gunner'&&(s.battle||s.sortie)?'Engaging hostiles':
-        custom&&!posts[m.role]?.test(custom.title)?duties[room.tile]||'Inspecting '+room.title:
-        m.role==='quartermaster'&&!F.logistics.used(s)?'Checking the empty racks':
-        roles[m.role]?.[docked?0:1]||'On watch';
-      return {id:m.id,name:C.displayName(m),role:C.ROLES[m.role]?.name||'Crew',room:room.title,duty,
+      // The room readout and the animation use the same duty and priority order.
+      const [task,duty]=injury?.serious?['rest','Off duty · '+C.injuryText(m,now)]:
+        hurt&&m.role==='medic'?['treat','Treating injured crew']:
+        active(s)&&room.title===incident(s).room?['scan',s.shipWatch.echo.step?'Decoding the return current':'Tracing the unlisted power draw']:
+        room.title===at.bay.title&&s.cargo?.evidence?.skin?['scan','Checking the seals on the two recovered plates']:
+        room.title===at.bay.title&&s.cargo?.evidence?.scar?['scan','Monitoring the transmitter in quarantine']:
+        m.role==='engineer'&&s.systemFault?['fault','Isolating the '+s.systemFault.part+' fault']:
+        m.role==='engineer'&&s.scoop?['keys','Regulating intake heat']:
+        m.role==='gunner'&&(s.battle||s.sortie)?['keys','Engaging hostiles']:
+        custom&&!posts[m.role]?.test(custom.title)?['post',duties[room.tile]||'Inspecting '+room.title]:
+        m.role==='quartermaster'&&!F.logistics.used(s)?['empty','Checking the empty racks']:
+        [m.role,roles[m.role]?.[docked?0:1]||'On watch'];
+      return {id:m.id,name:C.displayName(m),nick:m.nick,face:m.face,roleId:m.role,task,
+        role:C.ROLES[m.role]?.name||'Crew',room:room.title,duty,
         manual:!!custom,off:!!injury?.serious,tending:m.role==='engineer'&&!injury?.serious&&tendsSystems(s,m.id)};
     });
-    return [{name:'You',role:'Pilot',room:at.helm.title,duty:docked?'Docked':s.scoop?'Collecting fuel':'At the helm'},...assigned];
+    return [{name:'You',role:'Pilot',roleId:'pilot',task:'helm',room:at.helm.title,duty:docked?'Docked':s.scoop?'Collecting fuel':'At the helm'},...assigned];
   }
   function report(s,text,kind='flight'){
     const w=s.shipWatch??={};

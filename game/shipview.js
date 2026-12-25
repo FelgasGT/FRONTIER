@@ -165,7 +165,22 @@ function shipDeckSwitch() {
 }
 
 function shipDeck(grid,rows,weapons,fit,equipment) {
-  if(shipDeckMode()==='decks')return '<canvas class="cutaway-model" role="img"></canvas>';
+  if(shipDeckMode()==='decks')return `
+    <section class="crew-stage" aria-label="Deck cameras">
+      <div class="crew-overview">
+        <div class="crew-deck-title"></div>
+        <canvas class="cutaway-model" role="img"></canvas>
+      </div>
+      <div class="crew-feed">
+        <canvas class="crew-close" role="img" aria-label="Detail camera"></canvas>
+        <div class="crew-caption"><div><strong></strong><small></small></div><div><b></b><span></span></div></div>
+      </div>
+      <div class="crew-controls">
+        <button type="button" class="crew-pause"></button>
+        <button type="button" class="crew-tour" title="Follow each crew member on this deck">Auto tour</button>
+        <div class="crew-roster" role="group" aria-label="Follow a crew member"></div>
+      </div>
+    </section>`;
   const assembly=F.modules.assemblyOf(state);
   const scanner=fit.grid.find(item=>item.kind==='survey');
   const engine=deckEngines.indexOf(assembly.engine);
