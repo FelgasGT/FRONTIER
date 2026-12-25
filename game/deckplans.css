@@ -1,7 +1,8 @@
 
 canvas.cutaway-model, .bay-model canvas.cutaway-model{display:block;width:min(99cqw,80cqh);height:auto;aspect-ratio:5/6;max-height:96cqh}
 .cutaway-tabs{display:flex;gap:.45rem}
-.cutaway-tabs:not(:empty){margin:.7rem 0 1rem}
+.cutaway-tabs:not(:empty){margin:.25rem 0 .65rem}
+.cutaway-directory h3{margin:.5rem 0}
 .cutaway-tabs button{flex:1}
 .cutaway-tabs [aria-pressed=true]{color:var(--amber);border-color:currentColor}
 .cutaway-rooms{display:grid;counter-reset:room}
@@ -13,8 +14,18 @@ canvas.cutaway-model, .bay-model canvas.cutaway-model{display:block;width:min(99
 .cutaway-storage b{color:var(--amber)}
 
 .watch-panel{overflow:auto}
-.watch-panel .cutaway-rooms{grid-template-columns:repeat(auto-fit,minmax(min(158px,100%),1fr));gap:4px}
-.watch-panel .cutaway-rooms button{font-size:.84rem;gap:.45rem;min-height:44px;line-height:1.2}
+.watch-panel .cutaway-rooms{grid-template-columns:repeat(auto-fit,minmax(min(133px,100%),1fr));gap:2px 6px}
+.watch-panel .cutaway-rooms button{font-size:.84rem;gap:.35rem;min-height:43px;line-height:1.22;padding:5px 7px}
+.watch-panel .cutaway-rooms button strong{font-weight:500;min-width:0}
+.watch-panel .cutaway-rooms button small{display:block;color:var(--muted);font-size:.72rem;margin-top:1px}
+.watch-panel .cutaway-rooms button.on-deck small{color:var(--amber)}
+.watch-panel .cutaway-rooms button:hover{background:#ffffff0b}
+.watch-panel .cutaway-rooms button:has(small)::before{display:none}
+.watch-panel .cutaway-rooms button:has(small){background-color:#ffffff04}
+.watch-panel .cutaway-rooms button:has(small):is(:hover,.pointed){background-color:color-mix(in srgb,var(--amber) 10%,transparent)}
+.ship-rooms li:has([data-watch=room]){display:contents}
+.ship-rooms [data-watch=room]{text-align:left;padding:.4rem .6rem;font-size:.83rem}
+.ship-rooms [data-watch=room] small{display:block;font-size:.73rem;color:var(--muted)}
 .watch-panel .cutaway-rooms button span{margin-left:auto;color:var(--amber);font-size:.72rem}
 .watch-panel .cutaway-rooms .room-count{background:color-mix(in srgb,var(--amber) 10%,transparent);display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:3px 6px;border-radius:4px;font:600 .75rem/1.1 ui-monospace,monospace}
 .watch-panel .cutaway-rooms .room-count::before{content:"";width:9px;height:11px;background:currentColor;mask:radial-gradient(circle at 50% 24%,black 2.4px,transparent 2.7px),radial-gradient(ellipse 4.5px 5px at 50% 100%,black 96%,transparent 100%)}

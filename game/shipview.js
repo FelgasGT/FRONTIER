@@ -448,7 +448,9 @@ function shipRooms(hull) {
   if(!hull?.rooms?.length)return '';
   const seats=hull.stations||{}, name=role=>role==='pilot'?'Pilot':globalThis.FrontierCrew?.ROLES[role]?.name||role;
   const list=roles=>Object.entries(roles||{}).map(([role,count])=>name(role)+(count>1?' ×'+count:'')).join(', ');
-  return '<h3>Rooms</h3><ul class="ship-rooms">'+DeckPlans.plans(hull).flatMap(d=>d.rooms).map(r=>r.title).map(room=>'<li>'+portEscape(room)+'</li>').join('')+'</ul>'+
+  return '<h3>Rooms</h3><ul class="ship-rooms">'+DeckPlans.directory(hull).map(({room,name})=>
+    '<li><button type="button" data-watch="room" data-room="'+portEscape(room.title)+'">'+portEscape(room.title)+
+    '<small>'+portEscape(name)+' deck</small></button></li>').join('')+'</ul>'+
     '<dl class="bay-stats ship-stations"><div><dt>Required crew</dt><dd>'+(list(seats.required)||'Pilot')+'</dd></div>'+
     '<div><dt>Optional berths</dt><dd>'+(list(seats.optional)||'None')+'</dd></div>'+
     (hull.hangar?'<div><dt>Hangar</dt><dd>'+F.modules.hangarSlots(state).filter(Boolean).length+'/'+hull.hangar+' pads occupied</dd></div>':'')+'</dl>';

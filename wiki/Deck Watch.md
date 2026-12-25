@@ -1,6 +1,6 @@
 # Deck watch
 
-Open **Ship → Decks**. Choose a deck on a larger hull, then select a room on the cutaway or in the room list. The readout shows who is there and what they are doing. **Assign** moves someone to the selected room. **Auto post** returns them to their usual role on this hull.
+Open **Ship → Decks**. Select a room on the cutaway or in **All rooms**. On a multi-deck ship, the list covers the whole ship and labels each room with its deck. Selecting a room switches to that deck. You can also open a room directly from **Ship → Systems**. The readout shows who is there and what they are doing. **Assign** moves someone to the selected room. **Auto post** returns them to their usual role on this hull.
 
 Use the wheel or pinch to zoom. Drag to pan and select the percentage to fit the ship. Select a nickname to locate a crew member. In debug mode, **Fill & auto-assign** staffs this ship’s free berths. **Clear test crew** leaves paid recruits aboard.
 

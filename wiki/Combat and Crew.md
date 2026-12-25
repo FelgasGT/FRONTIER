@@ -92,7 +92,7 @@ A mercenary flies their own ship as a wingman in pirate fights and on solo minin
 
 ### Watching the crew
 
-Open **Ship → Decks**. Zoom with the wheel, pinch or use **+** and **−**. Drag to pan and click the percentage to fit the whole ship again. Select a room or a crew nickname to locate it on the current deck. **Pause** stops the crew animation while the ship clock keeps running.
+Open **Ship → Decks**. Zoom with the wheel, pinch or use **+** and **−**. Drag to pan and click the percentage to fit the whole ship again. Select a room in the ship-wide list to open its deck or select a crew nickname to follow them on the current deck. **Pause** stops the crew animation while the ship clock keeps running.
 
 With debug mode enabled, **Fill & auto-assign** staffs the empty berths of the current ship, starting with required jobs. Test crew earn no wages. **Clear test crew** keeps hired crew and their assignments. Disabling debug suspends test crew and their bonuses.
 

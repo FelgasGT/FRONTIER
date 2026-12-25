@@ -13,7 +13,7 @@ const WatchUI=(()=>{
     ship=s.activeShip;hullId=s.hull;room=name;
     level=W.rooms(s).find(r=>r.title===name)?.floor??0;
   }
-  function open(drill=false){
+  function open(drill=false,destination){
     if(drill&&(!F.debugMode(state)||practiceFit))return;
     if(state.interstice)return;
     reset();
@@ -25,7 +25,7 @@ const WatchUI=(()=>{
     }
     const s=test||state;
     const due=F.modules.serviceParts.find(part=>F.modules.condition(s,part).wear>50);
-    focus(s,W.incident(s)?.room||W.stations(s)[s.systemFault?.part||due]?.title);
+    focus(s,destination||W.incident(s)?.room||W.stations(s)[s.systemFault?.part||due]?.title);
     shipBay.deck='decks';view='ship';render();window.scrollTo(0,0);
   }
   const action=(id,label,disabled=false)=>'<button type="button" data-watch="'+esc(id)+'"'+(disabled?' disabled':'')+'>'+esc(label)+'</button>';
@@ -142,7 +142,11 @@ const WatchUI=(()=>{
       '<span role="status"></span>';
     function select(name,initial){
       room=name;info.innerHTML=details(s,room,people);
-      if(!initial)camera.focus(name);
+      if(!initial){
+        camera.focus(name);
+        const panel=info.closest('.watch-panel');
+        if(info.getBoundingClientRect().top<panel.getBoundingClientRect().top)panel.scrollTop=0;
+      }
     }
     if(!room&&fault)focus(s,fault.room);
     if(!room)focus(s,DeckPlans.plans(hull)[level]?.rooms[0]?.title);
@@ -157,6 +161,7 @@ const WatchUI=(()=>{
     const button=e.target.closest('[data-watch]');
     if(!button||busy)return;
     const op=button.dataset.watch;
+    if(op==='room'){open(false,button.dataset.room);return;}
     if(op==='open'||op==='close'||op==='drill'){open(op==='drill');return;}
     const s=test||state;
     if(op==='follow'){DiscoveryUI.berthDrill(test);return;}

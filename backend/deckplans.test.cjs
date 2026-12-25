@@ -6,6 +6,16 @@ L.hulls.forEach((hull,index)=>{
   const decks=D.plans(hull),rooms=decks.flatMap(d=>d.rooms);
   assert.ok(decks.length,hull.id);
   assert.deepEqual(rooms.filter(r=>!r.added).map(r=>r.title).sort(),[...hull.rooms].sort(),hull.id);
+  const directory=D.directory(hull,decks);
+  assert.deepEqual(directory.map(e=>e.room.title),[...hull.rooms,...Array.from({length:hull.hardpoints},(_,i)=>'Weapon bay '+(i+1))],hull.id+' room order');
+  for(const entry of directory){
+    const deck=decks[entry.floor];
+    assert.equal(deck.name,entry.name,hull.id+' deck label');
+    assert.equal(deck.rooms[entry.slot],entry.room,hull.id+' room target');
+  }
+  if(hull.sizeClass>=2)for(const title of ['Brig','Medbay']){
+    assert.equal(directory.filter(e=>e.room.title===title).length,1,hull.id+' directory missing '+title);
+  }
   const standard=rooms.filter(r=>r.turret===undefined).map(r=>r.title).sort();
   byClass[hull.sizeClass]??=standard;
   assert.deepEqual(standard,byClass[hull.sizeClass],hull.id+' class rooms');
