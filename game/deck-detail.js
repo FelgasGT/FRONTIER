@@ -21,6 +21,21 @@ const DeckDetail=(()=>{
         rect(x+.13,y+.14,.077,.077,'#080c0f');
       }
     }
+    // Keep the three berths aligned with sleeping crew and leave a full aisle
+    // on the right, where passengers walk past the bunks.
+    function quarters(){
+      deck();
+      rect(.075*w,.1*h,.398*w,.8*h,'#17130e');
+      for(let i=0;i<3;i++){
+        const y=.125+i*.262;
+        tile(1,.092,.122+i*.261,.59,.226,.083*w,y*h,.39*w,.205*h);
+        rect(.472*w,(y+.043)*h,.05,.115*h,'#ffb355');
+      }
+      for(const i of [0,.912]){
+        tile(1,i,0,.088,1,i*w,0,w*.088,h);
+        tile(1,0,i,1,.088,0,i*h,w,h*.088);
+      }
+    }
     // Preserve the hangar trusses but replace the painted-in fighter and its shadow.
     function hangar(){
       deck();
@@ -111,7 +126,8 @@ const DeckDetail=(()=>{
       }
       for(const side of [.21,w-.48])tile(2,.034,.1,.072,.77,side,.3,.28,h-.6);
     }
-    if(r.pad!==undefined)hangar();
+    if(r.tile===1)quarters();
+    else if(r.pad!==undefined)hangar();
     else if(r.turret!==undefined)weapon();
     else if(r.cells)expansion();
     else return false;

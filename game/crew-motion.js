@@ -78,7 +78,10 @@
         if(doors.some(d=>d.p===door))continue;
         const depth=Math.min(1.7,(side?r.w:r.h)*.14);
         const inside=node(side?u-sign*depth:u,side?v:v-sign*depth);
-        doors.push({p:door,side,inside});
+        // Inset the hatch into the room rather than stacking two leaves in
+        // short connections. Paths still meet at the physical wall.
+        const hatch={x:side?u-sign*.5:u,y:side?v:v-sign*.5};
+        doors.push({p:door,side,inside,hatch,room:r});
         join(door,inside);
         bend(inside,hub,side);
         // Where a workstation is beside a door, stay on that side of the
@@ -192,7 +195,7 @@
     if(['medic','explorer','empty'].includes(p.task))return 'scan';
     return controls.includes(r.tile)?'keys':'tablet';
   }
-  function trip(points){
+  function trip(points,speed=4.45){
     const route=[];
     for(const p of points){
       const a=route.at(-2),b=route.at(-1);
@@ -205,24 +208,55 @@
       if(d<.001)continue;
       legs.push({a,b,d,start:length,angle:angle(a,b)});length+=d;
     }
-    return {legs,length,duration:length/4.45+.4};
+    return {legs,length,duration:length/speed+.4};
+  }
+  // Guests use short, separate stretches of floor, never the passage graph.
+  // Split the aisle by the bunks, or place up to two people in each barred cell.
+  const jackets=['#51decc','#f88fae','#c7adff','#f2ca78'];
+  function guestRound(a,i,group){
+    const r=a.home.r,brig=r.tile===15,side=i%2?1:-1;
+    // Crew stations and visiting specialists use the centre of the aisle.
+    const shared=a.home.occupied.length>0;
+    const columns=brig||group.length>2?2:1,pair=group.length>columns+i%columns;
+    const aisle=shared?.19+side*.15:columns===2?.19+side*.105:.205;
+    const x=brig?side*(shared?.24:.218):aisle;
+    const y=pair?(i<columns?-1:1)*(brig?.105:.185):0;
+    const dx=brig&&pair?(shared?.06:.075):0,dy=brig?(pair?0:.155):pair?.085:.27;
+    const face=side*Math.PI/2;
+    const post={anchor:local(r,x-dx,y-dy),face};
+    const away={anchor:local(r,x+dx,y+dy),face:-face};
+    const path=trip([post.anchor,away.anchor],1.45+(a.seed%1)*.65);
+    const work=1.2+a.seed%1.8,visit=1.6+(a.seed+i*.7)%2;
+    const period=work+2*path.duration+visit,offset=(work+path.duration*.45+i*period*.31)%period;
+    a.post=post;a.action='idle';
+    a.color=brig?'#ff7728':jackets[i%jackets.length];
+    a.size=Math.min(.8,Math.min(r.w,r.h)*(shared?.064:group.length>2?.073:.086));
+    a.round={target:a.home,away,path,work,visit,period,offset,action:brig?'idle':'tablet'};
   }
   function build(hull,level,roster,moves){
     const rooms=D.plans(hull)[level].rooms,net=network(hull,level,rooms);
-    const actors=[];
+    const actors=[],guests=new Map();
     for(const p of roster){
       const home=net.bays.find(b=>b.r.title===p.room);
       if(!home)continue;
       let seed=31;
       for(const ch of String(p.id??'pilot'))seed=(Math.imul(seed,31)+ch.charCodeAt(0))>>>0;
-      const post=net.reserve(home,p.off);
-      actors.push({p,home,post,seed:(seed%977)/87,look:p.id==null?2:(p.face??seed)%6,
-        color:colors[p.roleId]||colors.pilot,action:activity(p,home.r.tile)});
+      const a={p,home,seed:(seed%977)/87,look:p.id==null?2:(p.face??seed)%6};
+      if(p.guest){
+        if(home.r.tile!==(p.roleId==='prisoner'?15:1))continue;
+        if(!guests.has(home))guests.set(home,[]);
+        guests.get(home).push(a);
+      }else{
+        a.post=net.reserve(home,p.off);
+        a.color=colors[p.roleId]||colors.pilot;
+        a.action=activity(p,home.r.tile);
+      }
+      actors.push(a);
     }
     let moving=0;
     for(const a of actors){
       const {p,post,home}=a;
-      if(p.off||p.task==='helm'||post.fixed)continue;
+      if(p.guest||p.off||p.task==='helm'||post.fixed)continue;
       const move=moves?.get(p.id);
       if(move?.level===level&&move.room===p.room){
         const path=trip(net.redirect(move,post.anchor));
@@ -240,6 +274,7 @@
       const offset=p.task==='flight_chief'&&target.r.tile===12?work:shift===0?period-Math.min(path.duration,5):shift*5.7%period;
       a.round={target,away,path,work,visit,period,offset,action:visitAction(p,target.r)};
     }
+    for(const group of guests.values())group.forEach(guestRound);
     return {actors,rooms,doors:net.doors,level};
   }
   function atPost(a,spot,room,action,lapse,left){
@@ -267,7 +302,7 @@
     const carry=!transfer&&['medic','quartermaster'].includes(a.p.task)&&r.target!==a.home;
     return {actor:a,x:leg.a.x+(leg.b.x-leg.a.x)*f,y:leg.a.y+(leg.b.y-leg.a.y)*f,angle:heading,
       action:carry?'carry':'walk',fade:1,gait:clamp(Math.min(t,left)/ramp),stride:travelled*2.35+a.seed,
-      destination:transfer||reverse?a.home.r:r.target.r};
+      ...(a.p.guest?{room:a.home.r}:{destination:transfer||reverse?a.home.r:r.target.r})};
   }
   function sample(a,time){
     const r=a.round;
@@ -290,7 +325,9 @@
     const crew=deck.actors.map(a=>sample(a,t));
     // Give way in a passage or when passing a colleague at a console.
     for(let i=0;i<crew.length;i++)for(let j=0;j<i;j++){
-      const a=crew[i],b=crew[j],d=distance(a,b);
+      const a=crew[i],b=crew[j];
+      if(a.actor.p.guest||b.actor.p.guest)continue;
+      const d=distance(a,b);
       if(d>=2.25||(!a.destination&&!b.destination))continue;
       const walker=a.destination?a:b,other=walker===a?b:a;
       const nx=Math.cos(walker.angle),ny=Math.sin(walker.angle);
@@ -301,5 +338,5 @@
     }
     return crew;
   }
-  return {build,frame,sample,contains};
+  return {build,frame,sample,contains,network};
 });

@@ -72,22 +72,72 @@ for(const [i,h] of L.hulls.entries()){
   assert.equal(loaded.mass,fit.mass+100);
   assert.ok(loaded.agility<fit.agility&&loaded.driveMass<=loaded.mass);
 }
+{
+  let demo=Object.assign(pilot(),L.newShip('demo',5),{activeShip:'demo',debugMode:false,crew:{members:[]},
+    passengerGroups:[{kind:'tourism',people:2},{kind:'prisoners',people:2},{kind:'transport',people:1}],shipWatch:{}});
+  demo.cargo.rescued=1;
+  const before=F.peopleAboard(demo),manifest=structuredClone(demo.passengerGroups);
+  assert.equal(W.guests(demo).passenger.real,4);
+  assert.equal(W.guests(demo).prisoner.real,2);
+  assert.ok(command(demo,'add-passenger').error);
+  assert.ok(command(demo,'add-prisoner').error);
+  demo.debugMode=true;
+  demo=command(demo,'add-passenger').state;
+  demo=command(demo,'add-prisoner').state;
+  const list=W.guests(demo);
+  assert.equal(list.passenger.total,5);
+  assert.equal(list.prisoner.total,3);
+  assert.equal(list.actors.length,7);
+  assert.equal(new Set(list.actors.map(p=>p.id)).size,7);
+  for(const p of list.actors)assert.equal(p.room,p.roleId==='prisoner'?'Brig':'Crew Quarters');
+  assert.equal(F.peopleAboard(demo),before);
+  assert.equal(W.roster(demo).length,1);
+  demo.debugMode=false;
+  assert.equal(W.guests(demo).hasTests,false);
+  assert.equal(W.guests(demo).prisoner.total,2);
+  assert.ok(command(demo,'clear-guests').error);
+  demo.debugMode=true;
+  demo=command(demo,'clear-guests').state;
+  assert.deepEqual(demo.passengerGroups,manifest);
+  assert.equal(W.guests(demo).hasTests,false);
+  assert.equal(W.guests(demo).passenger.total,4);
+  assert.equal(W.guests(demo).prisoner.total,2);
+  demo.passengerGroups=[];
+  demo.cargo.rescued=0;
+  assert.equal(W.guests(demo).actors.length,0);
+}
+{
+  let demo=pilot();
+  demo.debugMode=true;
+  demo.crew={members:[member('test','engineer')]};
+  demo.shipWatch={posts:{test:'Hold'}};
+  assert.equal(W.roster(demo)[1].room,'Expansion Bays');
+  const free=M.stats(demo).people-1;
+  for(let i=0;i<free;i++)demo=command(demo,'add-passenger').state;
+  assert.equal(W.guests(demo).free,0);
+  assert.ok(command(demo,'add-prisoner').error);
+  demo.passengerGroups=[{kind:'prisoners',people:1}];
+  assert.equal(W.guests(demo).passenger.test,free-1);
+  assert.equal(W.guests(demo).prisoner.real,1);
+  const tiny=Object.assign(pilot(),L.newShip('tiny',16),{activeShip:'tiny',debugMode:true});
+  assert.ok(command(tiny,'add-passenger').error);
+}
 let s=pilot();
 s.crew={members:[member('test','engineer')]};
 W.observe({...s,location:'different'},s,{type:'jump'},{},()=>0,125000);
 assert.equal(s.shipWatch.wear.thrusters,.75);
 assert.match(s.shipWatch.last,/^test · /);
-s=command(s,'post','Hold',{member:'test'}).state;
+s=command(s,'post','Expansion Bays',{member:'test'}).state;
 jump(s);
 assert.equal(s.shipWatch.wear.thrusters,1.75);
 s=pilot();
 s.crew={members:[member('a','engineer'),member('b','quartermaster'),member('c','gunner')]};
-assert.deepEqual(W.roster(s).map(x=>x.room),['Bridge','Engineering','Hold']);
+assert.deepEqual(W.roster(s).map(x=>x.room),['Bridge','Engineering','Expansion Bays']);
 assert.ok(command(s,'post','Bridge',{member:'c'}).error);
 assert.ok(command(s,'post','Void',{member:'a'}).error);
-assert.ok(command(s,'post','Hold',{ship:'wrong',member:'a'}).error);
-s=command(s,'post','Hold',{member:'a'}).state;
-assert.equal(W.roster(s)[1].room,'Hold');
+assert.ok(command(s,'post','Expansion Bays',{ship:'wrong',member:'a'}).error);
+s=command(s,'post','Expansion Bays',{member:'a'}).state;
+assert.equal(W.roster(s)[1].room,'Expansion Bays');
 s.crew.members[0].injury={what:'Burn',serious:true,until:Date.now()+60000};
 assert.equal(W.roster(s)[1].room,'Crew Quarters');
 assert.ok(command(s,'post','Bridge',{member:'a'}).error);
@@ -102,8 +152,8 @@ W.observe(s,s,{type:'investigate'},{eventOutcome:{kind:'wreck',materials:[2,0,0]
 jump(s);assert.ok(!W.active(s));
 jump(s);assert.ok(W.active(s));
 board(3);assert.ok(!W.active(s));
-board(0);assert.ok(W.active(s));assert.equal(W.roster(s)[1].room,'Hold');
-s=command(s,'trace','Hold').state;
+board(0);assert.ok(W.active(s));assert.equal(W.roster(s)[1].room,'Expansion Bays');
+s=command(s,'trace','Expansion Bays').state;
 s=command(s,'keep','Engineering').state;
 assert.ok(D.act(s,{id:'berth',step:0,action:'intercom',lock:true}).error);
 const landing=structuredClone(s);

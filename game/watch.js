@@ -35,10 +35,10 @@
   function stations(s){
     const deck=rooms(s);
     const pick=(pattern,fallback=deck[0])=>deck.find(r=>pattern.test(r.title))||fallback;
-    const engineering=pick(posts.engineer);
-    return {helm:deck[0],thrusters:pick(/Engineering|Workshop|Engine Room/,engineering),
-      reactor:pick(/Reactor|Furnace/,engineering),shield:pick(/Shield/,pick(/Tactical|Armory/,engineering)),
-      bay:deck.find(r=>r.tile===3)||pick(/Ore Crusher|Tool Bay|Hangar Bay|Drydock|Armory/,engineering)};
+    const engineering=pick(/^Engineering$/);
+    return {helm:deck[0],thrusters:engineering,
+      reactor:pick(/^Main Reactor$/,engineering),shield:pick(/^Tactical Ops$/,pick(/^Armory$/,engineering)),
+      bay:pick(/^Expansion Bays$/,engineering)};
   }
   const duties=[
     'Watching flight instruments','Preparing bunks for the next watch','Checking coolant pressure',
@@ -48,11 +48,54 @@
     'Inspecting launch clamps','Monitoring ore temperatures','Inspecting the tool racks',
     'Testing the cell locks'
   ];
+  // Guests use the passenger manifest. They never enter the paid crew roster,
+  // take work posts, trigger crew bonuses or become mission cargo in debug.
+  function guests(s){
+    const trial=F.debugMode(s)&&s.shipWatch?.testGuests||{};
+    const aboard=F.peopleAboard(s);
+    let free=hull(s).sizeClass?Math.max(0,F.modules.stats(s).people-aboard):0;
+    const detained=(s.passengerGroups||[]).filter(g=>g.kind==='prisoners').reduce((n,g)=>n+g.people,0);
+    const actors=[],counts={};
+    for(const [roleId,room,real] of [['passenger','Crew Quarters',aboard-1-detained],['prisoner','Brig',detained]]){
+      const test=Math.min(free,trial[roleId]||0);
+      free-=test;
+      const total=real+test,visible=Math.min(4,total);
+      counts[roleId]={real,test,total,visible,room};
+      if(!hull(s).sizeClass)continue;
+      for(let i=0;i<visible;i++){
+        const role=roleId==='passenger'?'Passenger':'Prisoner';
+        const nick=role+' '+(i+1);
+        actors.push({id:'guest-'+roleId+'-'+i,guest:true,roleId,task:roleId,room,role,nick,name:nick,
+          face:i+(roleId==='passenger'?0:2),test:i>=real,
+          duty:(i>=real?'Test group · ':'')+(roleId==='passenger'?'Staying in quarters':'In secure custody')});
+      }
+    }
+    return {...counts,actors,free,hasTests:!!(trial.passenger||trial.prisoner)};
+  }
+  // Old saves store a post by its former hull-specific title. Reuse an
+  // equivalent room where one exists, otherwise resume the normal watch.
+  function savedRoom(deck,title){
+    if(!title)return;
+    const exact=deck.find(r=>r.title===title);
+    if(exact)return exact;
+    const aliases=[
+      [/Bridge|Cockpit|Armored Cab|Stealth Pod/,'Bridge'],
+      [/Engineering|Engine Room|Heat-Sink Core|Silent Reactor/,'Engineering'],
+      [/Crew |Stateroom|Habitation|Bunk & Tool/,'Crew Quarters'],
+      [/Cargo Control|Manifest|Loadmaster/,'Cargo Control'],
+      [/Hold|Spine|Silos|Vault|Cargo Bay/,'Expansion Bays'],
+      [/Triage|Hospital/,'Medbay'],[/Dining/,'Mess Hall'],[/Security Brig/,'Brig'],
+      [/Drydock|Workshop|Foundry|Smelter|Refinery|Crucible/,'Workshop'],
+      [/EW Ops|Telemetry/,'Sensor Ops'],[/Science/,'Science Lab'],[/Gantry Crane/,'Flight Control']
+    ];
+    const pad=title.match(/^(?:Landing|Launch) Pad ([1-4])$/);
+    const next=pad?'Hangar Bay '+pad[1]:aliases.find(([re])=>re.test(title))?.[1];
+    return deck.find(r=>r.title===next);
+  }
   function roster(s,now=Date.now()){
     const at=stations(s),deck=rooms(s),list=C.crewAboard(s);
     const docked=s.home?.docked||s.portDock||s.clanDocked;
     const hurt=list.some(m=>C.injured(m,now));
-    const find=name=>deck.find(r=>r.title===name);
     const counts=new Map();
     const fitted=F.modules.layout(s);
     function autoPost(role){
@@ -70,7 +113,7 @@
       return choices[n%choices.length]||({quartermaster:at.bay,engineer:at.reactor,medic:deck.find(r=>r.tile===1)})[role]||at.helm;
     }
     const assigned=list.map(m=>{
-      const injury=C.injured(m,now),custom=find(s.shipWatch?.posts?.[m.id]);
+      const injury=C.injured(m,now),custom=savedRoom(deck,s.shipWatch?.posts?.[m.id]);
       const post=custom||autoPost(m.role);
       const room=injury?.serious?deck.find(r=>r.tile===6)||deck.find(r=>r.tile===1)||post:post;
       // The room readout and the animation use the same duty and priority order.
@@ -83,13 +126,13 @@
         m.role==='engineer'&&s.scoop?['keys','Regulating intake heat']:
         m.role==='gunner'&&(s.battle||s.sortie)?['keys','Engaging hostiles']:
         room.turret!==undefined?['post',fitted.weapons[room.turret]==null?'Inspecting the empty turret mount':'Checking the '+F.modules.specs.weapon[fitted.weapons[room.turret]].name+' feed']:
-        room.tile===15?['post',(s.passengerGroups||[]).some(g=>g.kind==='prisoners')?'Monitoring detained passengers':'Checking the cell locks']:
+        room.tile===15?['post',guests(s).prisoner.total?'Monitoring detained passengers':'Checking the cell locks']:
         custom&&!posts[m.role]?.test(custom.title)?['post',duties[room.tile]||'Inspecting '+room.title]:
         m.role==='quartermaster'&&!F.logistics.used(s)?['empty','Checking the empty racks']:
         [m.role,roles[m.role]?.[docked?0:1]||'On watch'];
       return {id:m.id,name:C.displayName(m),nick:m.nick,test:m.test,face:m.face,roleId:m.role,task,
         role:C.ROLES[m.role]?.name||'Crew',room:room.title,duty,
-        manual:!!custom,off:!!injury?.serious,tending:m.role==='engineer'&&!injury?.serious&&tendsSystems(s,m.id)};
+        manual:!!custom,off:!!injury?.serious,tending:m.role==='engineer'&&!injury?.serious&&(!custom||posts.engineer.test(custom.title))};
     });
     return [{name:'You',role:'Pilot',roleId:'pilot',task:'helm',room:at.helm.title,duty:docked?'Docked':s.scoop?'Collecting fuel':'At the helm'},...assigned];
   }
@@ -153,7 +196,6 @@
     }
     return {state:s,message:s.shipWatch.last};
   }
-  const tendsSystems=(s,id)=>!s.shipWatch?.posts?.[id]||posts.engineer.test(s.shipWatch.posts[id]);
   function age(before,s,cmd,jump,now){
     const combat=['combat-resolve','front-end','ring-mine'].includes(cmd.type);
     if(!jump&&!combat)return;
@@ -167,8 +209,12 @@
     const loss=combat?Math.max(0,(before.hullHP||0)-(s.hullHP||0)):0;
     const fit=F.modules.stats(s);
     const load=loss?Math.ceil(25*loss/fit.hull):0;
-    const staffed=C.crewAboard(s).some(m=>m.role==='engineer'&&!C.injured(m,now)?.serious&&
-      tendsSystems(s,m.id));
+    const deck=rooms(s);
+    const staffed=C.crewAboard(s).some(m=>{
+      if(m.role!=='engineer'||C.injured(m,now)?.serious)return false;
+      const custom=savedRoom(deck,w.posts?.[m.id]);
+      return !custom||posts.engineer.test(custom.title);
+    });
     const add=(part,n)=>{
       if(!n)return;
       const old=wear[part]||0;
@@ -183,6 +229,20 @@
     if(state.battle||state.sortie||state.interstice||state.scoop)return {error:'Finish the current flight action first.'};
     if(cmd.ship!==state.activeShip)return {error:'Check the current ship.'};
     const s=structuredClone(state);
+    if(['add-passenger','add-prisoner','clear-guests'].includes(cmd.op)){
+      if(!F.debugMode(s))return {error:'Enable debug mode first.'};
+      const w=s.shipWatch??={};
+      if(cmd.op==='clear-guests'){
+        delete w.testGuests;
+        return {state:s,message:'Test passengers and prisoners cleared.'};
+      }
+      const list=guests(s);
+      if(!list.free)return {error:'No free passenger seats on this ship.'};
+      const key=cmd.op==='add-passenger'?'passenger':'prisoner';
+      w.testGuests={passenger:list.passenger.test,prisoner:list.prisoner.test};
+      w.testGuests[key]++;
+      return {state:s,message:'Test '+key+' aboard · '+list[key].room+'.'};
+    }
     if(cmd.op==='fill'||cmd.op==='clear-test'){
       if(!F.debugMode(s))return {error:'Enable debug mode first.'};
       const w=s.shipWatch??={};
@@ -244,5 +304,5 @@
     w.saidAt=now;
     report(s,m.nick+' · '+lines[index]);
   }
-  return {rooms,stations,roster,active,incident,act,observe,trigger};
+  return {rooms,stations,roster,guests,active,incident,act,observe,trigger};
 });

@@ -1,13 +1,17 @@
 'use strict';
 const assert=require('node:assert/strict');
 const F=require('../game/engine'),D=require('../game/deckplans'),M=F.modules,L=F.logistics;
-const slots={};
+const slots={},byClass=[];
 L.hulls.forEach((hull,index)=>{
   const decks=D.plans(hull),rooms=decks.flatMap(d=>d.rooms);
   assert.ok(decks.length,hull.id);
   assert.deepEqual(rooms.filter(r=>!r.added).map(r=>r.title).sort(),[...hull.rooms].sort(),hull.id);
-  for(const [name,pattern,min] of D.standards)if(hull.sizeClass>=min)
-    assert.ok(rooms.some(r=>pattern.test(r.title)),hull.id+' needs '+name);
+  const standard=rooms.filter(r=>r.turret===undefined).map(r=>r.title).sort();
+  byClass[hull.sizeClass]??=standard;
+  assert.deepEqual(standard,byClass[hull.sizeClass],hull.id+' class rooms');
+  assert.ok(!standard.some(t=>['Observation Lounge','Passenger Suites','Diplomatic Deck','Shield Core'].includes(t)));
+  for(const name of ['Bridge','Engineering',...(hull.sizeClass?['Crew Quarters','Expansion Bays','Brig']:[])])
+    assert.ok(standard.includes(name),hull.id+' needs '+name);
   assert.equal(new Set(rooms.map(r=>r.title)).size,rooms.length,hull.id);
   const g=require('../game/hull-geometry')[hull.id];
   assert.equal(rooms.filter(r=>r.turret!==undefined).length,hull.hardpoints||0,hull.id);
@@ -41,6 +45,10 @@ L.hulls.forEach((hull,index)=>{
     assert.equal(L.roomFor(s,'g0'),319,hull.id);
   }
 });
+for(let i=1;i<byClass.length;i++){
+  assert.ok(byClass[i].length>byClass[i-1].length);
+  assert.ok(byClass[i-1].every(t=>byClass[i].includes(t)),'Missing inherited rooms on class '+i);
+}
 assert.equal(slots.pathfinder,30);
 assert.ok(slots.needle<slots.wasp&&slots.wasp<slots.mule&&slots.mule<slots.pathfinder);
 assert.ok(slots.bastion<slots['bulk-hauler']&&slots['bulk-hauler']<slots.mammoth);

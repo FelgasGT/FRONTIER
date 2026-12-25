@@ -26,6 +26,14 @@ canvas.cutaway-model, .bay-model canvas.cutaway-model{display:block;width:min(99
 .watch-status p,.watch-room p{font-size:.86rem;margin:.5rem 0}
 .watch-call,.watch-select{display:flex;align-items:center;gap:8px;justify-content:space-between;margin:6px 0;color:var(--amber);font-size:.85rem}
 .watch-select select{flex:1;min-width:0}
+.watch-guests{margin:8px 0 14px;padding-top:3px;border-top:1px solid var(--edge)}
+.watch-guests .watch-call span+span{color:var(--muted)}
+.watch-boarding{display:flex;gap:5px;flex-wrap:wrap}
+.watch-boarding button{flex:auto}
+.watch-boarding [data-watch=add-passenger]{color:#87dfde}
+.watch-boarding [data-watch=add-prisoner]{color:#ffc081}
+.watch-panel .watch-boarding button[data-watch]{padding:.4rem .42rem}
+.crew-roster button.guest-summary{color:var(--role);margin-left:3px}
 .watch-panel button[data-watch]{font-size:.82rem;padding:.4rem .55rem}
 .watch-post button{margin-left:8px}
 .watch-status [role=status]{color:#ffb285;font-size:.86rem}

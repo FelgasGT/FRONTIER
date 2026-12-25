@@ -4,7 +4,7 @@ const CrewCamera=(()=>{
     return {t:0,moves:new Map(),paused:matchMedia('(prefers-reduced-motion: reduce)').matches,
       mode:'room',x:0,y:50,zoom:1};
   }
-  function mount(canvas,hull,people,watch,fit){
+  function mount(canvas,hull,people,watch,fit,guests){
     const stage=canvas.closest('.crew-stage'),find=sel=>stage.querySelector(sel);
     const roster=find('.crew-roster'),title=find('.crew-deck-title');
     const pause=find('.crew-pause'),caption=find('.crew-caption');
@@ -115,17 +115,26 @@ const CrewCamera=(()=>{
       if(deck&&level!==deck.level){
         watch.mode='room';watch.room=null;fitShip();
       }
-      deck=CrewMotion.build(hull,level,people,watch.moves);
+      deck=CrewMotion.build(hull,level,[...people,...guests.actors],watch.moves);
       for(const r of deck.rooms)if(r.pad!==undefined)r.craft=fit.craft[r.pad];
       if(watch.mode==='person'&&!deck.actors.some(a=>id(a.p)===watch.id))watch.mode='room';
       title.textContent=DeckPlans.plans(hull)[level].name+' deck';
-      const count=document.createElement('span');count.textContent=deck.actors.length+' assigned';title.append(count);
+      const count=document.createElement('span');
+      count.textContent=deck.actors.filter(a=>!a.p.guest).length+' crew';title.append(count);
       roster.replaceChildren();
       for(const a of deck.actors){
         const p=a.p,b=document.createElement('button');
         b.type='button';b.textContent=p.nick||p.name;b.title=p.name+' · '+p.role+' · '+p.duty;
+        b.dataset.locate=id(p);
+        if(p.guest){
+          if(deck.actors.find(x=>x.p.roleId===p.roleId)!==a)continue;
+          b.className='guest-summary';
+          b.textContent=p.role+'s · '+guests[p.roleId].total;
+          b.dataset.locate=p.roleId;
+          b.title='Locate '+p.role.toLowerCase()+'s in '+p.room;
+        }
         b.style.setProperty('--role',a.color);
-        b.setAttribute('aria-label','Locate '+p.name+' in '+p.room);
+        b.setAttribute('aria-label',p.guest?b.title:'Locate '+p.name+' in '+p.room);
         b.onclick=()=>follow(a);roster.append(b);
       }
       previous=viewport=null;
@@ -186,10 +195,15 @@ const CrewCamera=(()=>{
       name.textContent=p?.nick||p?.name||r.title;
       name.title=p?.name||r.title;
       role.textContent=p?.role||'Room';
-      place.textContent=p?where:'Assigned crew';
-      job.textContent=p?.duty||deck.actors.filter(a=>a.home.r===r).map(a=>a.p.nick||a.p.name).join(' · ')||'No crew assigned';
+      place.textContent=p?where:'In this room';
+      const here=deck.actors.filter(a=>!a.p.guest&&a.home.r===r).map(a=>a.p.nick||a.p.name);
+      for(const kind of ['passenger','prisoner']){
+        const g=guests[kind];
+        if(g.room===r.title&&g.total)here.push(g.total+' '+kind+(g.total===1?'':'s'));
+      }
+      job.textContent=p?.duty||here.join(' · ')||'No crew assigned';
       caption.style.setProperty('--role',a?.color||accent);
-      Array.from(roster.children).forEach((b,i)=>b.setAttribute('aria-pressed',deck.actors[i]===a));
+      for(const b of roster.children)b.setAttribute('aria-pressed',!!p&&b.dataset.locate===(p.guest?p.roleId:id(p)));
     }
     function render(){
       const dpr=Math.min(devicePixelRatio||1,2);

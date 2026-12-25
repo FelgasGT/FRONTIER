@@ -96,11 +96,22 @@ Open **Ship → Decks**. Zoom with the wheel, pinch or use **+** and **−**. Dr
 
 With debug mode enabled, **Fill & auto-assign** staffs the empty berths of the current ship, starting with required jobs. Test crew earn no wages. **Clear test crew** keeps hired crew and their assignments. Disabling debug suspends test crew and their bonuses.
 
-Every hull has engineering, sometimes built into its engine room or reactor. Small ships and up have quarters. Medium hulls add a medical room and armory, large hulls a mess, capital ships a workshop or drydock, and carriers flight control. The brig tracks prisoner transports. The armory shows ammunition for fitted weapons. A workshop can repair any ship system with the normal material costs.
+Each size keeps every base room from smaller ships. Hull shape determines where they fit. Each turret also has a weapon bay directly underneath it.
+
+| Ship size | Adds | Base rooms in total |
+| --- | --- | --- |
+| Tiny | Bridge, Engineering | 2 |
+| Small | Crew Quarters, Expansion Bays, Brig | 5 |
+| Medium | Medbay, Armory, Sensor Ops | 8 |
+| Large | Mess Hall, Workshop, Cargo Control | 11 |
+| Capital | Main Reactor, Tactical Ops, Science Lab | 14 |
+| Carrier | Flight Control and four numbered Hangar Bays | 19 |
+
+The armory shows ammunition for fitted weapons. A workshop can repair any ship system with the normal material costs. Check the room marked for service when you need to make repairs on a smaller ship.
 
 Expansion rooms show the installed cargo modules and passenger cabins at their actual footprints. Select a weapon bay to inspect the turret above it. For a carrier, use **Ship → Fitting → Hangar** to fit a Wasp, Lark, Mule or Needle in each of four pads. Empty pads stay empty in combat. Each strike craft adds its hull mass and costs its usual build materials. Removing a fabricated craft returns it to home storage.
 
-The pilot occupies the helm. The other figures come from the active ship's crew list. Mercenaries fly their own ships and crew waiting ashore stay off the deck. Room counts include everyone assigned there, even during a service round.
+The pilot occupies the helm. Mercenaries fly their own ships and crew waiting ashore stay off the deck. Crew counts include everyone assigned there, even during a service round. Passengers and rescued survivors stay in Crew Quarters. Prisoners stay in cells in the Brig. The room shows the full count and draws up to four guests at once. See [[Deck Watch]] for the debug controls.
 
 Select a room, choose a crew member and use **Assign** to post them there. On the same deck you can watch them walk to their new post. A transfer between decks switches the camera to the destination deck. **Auto post** restores their usual duties and lets them make rounds again. The animation reflects the current watch. Repairs still need the maintenance controls and materials.
 

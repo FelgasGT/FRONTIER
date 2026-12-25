@@ -6,6 +6,12 @@ Use the wheel or pinch to zoom. Drag to pan and select the percentage to fit the
 
 The pilot keeps the helm. Unberthed crew stay ashore and mercenaries fly their own ships. Seriously injured crew go off duty and use the medical bay or quarters where available. Healthy crew occasionally send short messages after a jump. Their duty text changes with flight, docking, damage, injuries and cargo.
 
+## Passengers and prisoners
+
+On Small ships and larger, look in **Crew Quarters** for passengers, tourists and survivors. Prisoners pace inside the cells in the **Brig**. Select the room for the full count. Up to four people per group are drawn so you can still see the room. Crew assignments stay separate.
+
+With debug mode on, use **+ Passenger** or **+ Prisoner** to add one person and focus their room. These figures use free space in the preview only. Real passengers always take priority. There are no new contracts, payouts or crew bonuses. **Clear test guests** removes the extras on this ship. Turning off debug hides them.
+
 ## The Empty Bay
 
 Recovering physical salvage from a wreck, cache, salvage beacon or the Silent Convoy can start a two-jump countdown. Each eligible recovery has an 18% chance. Once a circuit is live that ship loses 12% of its capacitor recharge. An engineer or the power monitor reports the fault. The hold can be empty because it is the socket drawing power.
@@ -26,7 +32,7 @@ Wear stays on the hull when changing ships. An engineer at their normal station 
 | Reactor | Half a point per jump, 1 per fight or 3 per mining run plus hull damage | Capacitor recharge | 1 hull plate and 1 optical glass |
 | Shield generator | 2 points per fight or mining run plus hull damage when fitted | Shield capacity | 1 hull plate and 1 optical glass |
 
-If the ship has a workshop or drydock, you can inspect and repair all systems there. The armory tracks weapon ammunition and the brig reports prisoner transfers. Taking a prisoner contract still requires a shield and free seats.
+Large ships and above have a Workshop where you can inspect and repair all systems. The armory tracks weapon ammunition and the brig reports prisoner transfers. Taking a prisoner contract still requires a shield and free seats.
 
 Above 50% wear, performance falls gradually to 80% at full wear. Select **Patch for 3 jumps** to restore output temporarily. Wear continues during the patch. Jump range and tank capacity stay intact.
 

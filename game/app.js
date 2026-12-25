@@ -7892,8 +7892,13 @@ function renderShip() {
     (fixedEngine?'':button('Engine · '+M.shipParts.engine[M.assemblyOf(state).engine].name,'ship-part-select','engine'))+
     '<h3>Hardpoints</h3><div class="hardpoint-row">'+hardpoints()+hardpoints(false,'largeWeapon')+'</div>'+shipRooms(logistics.hulls[state.hull??0]);
   const manifest=cargo+DiscoveryUI.manifest()+'<h3>People aboard · '+F.peopleAboard(state)+'/'+stats.people+
-    '</h3><p class="subtle">1 pilot</p>'+state.passengerGroups.map(group=>'<p class="detail-note">'+group.people+
-      (group.people===1?' survivor':' survivors')+' · Drop off at '+portEscape(group.name)+' · '+group.ly.toFixed(1)+' ly from pickup</p>').join('')+
+    '</h3><p class="subtle">1 pilot</p>'+
+    (state.cargo?.rescued?'<p class="detail-note">Rescued · '+state.cargo.rescued+'</p>':'')+
+    state.passengerGroups.map(group=>{
+      const label=group.kind==='prisoners'?'prisoner':group.kind==='tourism'?'tourist':group.contract==='port'?'passenger':'survivor';
+      return '<p class="detail-note">'+group.people+' '+label+(group.people===1?'':'s')+
+        ' · Drop off at '+portEscape(group.name)+' · '+group.ly.toFixed(1)+' ly from pickup</p>';
+    }).join('')+
     '<h3>Cargo bays</h3><div class="fit-rows">'+grid+'</div>';
   $('ship').innerHTML='<div class="ship-bay ship-workbench"><div class="bay-top">'+shipBayHead(portEscape(activeName),stats)+shipInstruments(stats)+'</div>'+
     '<div class="ship-stage"><div class="bay-tools-row">'+shipDeckSwitch()+hullPicker+'</div>'+

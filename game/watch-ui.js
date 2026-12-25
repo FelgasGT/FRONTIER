@@ -56,7 +56,6 @@ const WatchUI=(()=>{
     if(!r)return '';
     const fit=DeckPlans.outfit(F,s),lines=[];
     const magazine=F.modules.magazines(s),ammo=F.modules.ammoOf(s);
-    if(/Heat-Sink Core|Silent Reactor|Engine Room/.test(title))lines.push('Engineering · Propulsion and power');
     if(r.pad!==undefined){
       const craft=F.logistics.hulls.find(h=>h?.id===fit.craft[r.pad]);
       lines.push(craft?craft.name+' · '+craft.role:'Empty pad · Fit a tiny ship in Hangar');
@@ -73,9 +72,10 @@ const WatchUI=(()=>{
       for(const m of bays)lines.push(m.name+' · '+(m.legacy?'Built in':m.size+(m.size===1?' cell':' cells'))+' · '+
         (m.seats?m.seats+' seats':m.slots+' slots'));
     }
-    if(r.tile===15){
-      const count=(s.passengerGroups||[]).filter(g=>g.kind==='prisoners').reduce((n,g)=>n+g.people,0);
-      lines.push(count?'Prisoners aboard · '+count:'No prisoners aboard');
+    if(r.tile===1||r.tile===15){
+      const kind=r.tile===1?'passenger':'prisoner',g=W.guests(s)[kind];
+      lines.push((r.tile===1?'Passengers & survivors':'Prisoners')+' · '+g.total+(g.test?' ('+g.test+' test)':''));
+      if(g.total>g.visible)lines.push(g.visible+' shown on deck.');
     }
     if(/Armory/.test(title)){
       const guns=F.modules.mountedWeapons(s).map(g=>g.weapon);
@@ -106,9 +106,9 @@ const WatchUI=(()=>{
     if(ship!==state.activeShip||hullId!==state.hull||test&&!F.debugMode(state))reset();
     ship=state.activeShip;hullId=state.hull;
     const s=test||state,hull=logistics.hulls[s.hull??0];
-    const people=W.roster(s),fault=W.incident(s);
+    const people=W.roster(s),fault=W.incident(s),guests=W.guests(s);
     watch??=CrewCamera.session();
-    camera=CrewCamera.mount(canvas,hull,people,watch,DeckPlans.outfit(F,s));
+    camera=CrewCamera.mount(canvas,hull,people,watch,DeckPlans.outfit(F,s),guests);
     const now=Date.now();
     const until=Math.min(...FrontierCrew.crewAboard(s).map(m=>FrontierCrew.injured(m,now)?.until||Infinity));
     if(Number.isFinite(until))recovery=setTimeout(()=>{
@@ -120,6 +120,9 @@ const WatchUI=(()=>{
     for(const r of W.rooms(s)){
       const n=people.filter(p=>p.room===r.title).length;
       if(n)labels[r.title]=n+' assigned';
+      for(const g of [guests.passenger,guests.prisoner]){
+        if(r.title===g.room&&g.total)labels[r.title]=(n?n+' crew · ':'')+g.total+(r.tile===15?' held':' aboard');
+      }
       if(r.title===fault?.room)labels[r.title]='⚠ Draw';
     }
     for(const part of F.modules.serviceParts){
@@ -129,6 +132,9 @@ const WatchUI=(()=>{
     const debugTools=F.debugMode(state)&&!test&&!practiceFit;
     status.innerHTML=(debugTools&&hull.crew.max>1?'<div class="watch-call"><span>Crew · '+people.length+' / '+hull.crew.max+'</span>'+
       (s.shipWatch?.testHands?.length?action('clear-test','Clear test crew'):action('fill','Fill & auto-assign',people.length>=hull.crew.max))+'</div>':'')+
+      (debugTools&&hull.sizeClass>0?'<div class="watch-guests"><div class="watch-call"><span>Test passengers</span><span>'+guests.free+' free seats</span></div>'+
+        '<div class="watch-boarding">'+action('add-passenger','+ Passenger',!guests.free)+action('add-prisoner','+ Prisoner',!guests.free)+
+        (guests.hasTests?action('clear-guests','Clear test guests'):'')+'</div></div>':'')+
       (test?'<div class="watch-call">Drill · No save '+action('close','End drill')+'</div>':'')+
       (fault?'<div class="watch-call">The Empty Bay · −12% capacitor recharge '+action('locate','Inspect '+fault.room)+'</div>':'')+
       (s.shipWatch?.last?'<p aria-live="polite">'+esc(s.shipWatch.last)+'</p>':'')+
@@ -170,6 +176,12 @@ const WatchUI=(()=>{
       else if(practiceFit||!await change(cmd)){
         if(status)status.textContent=$('feedback').textContent||'Please retry.';
         return;
+      }
+      if(op==='add-passenger'||op==='add-prisoner'){
+        focus(state,op==='add-prisoner'?'Brig':'Crew Quarters');
+        watch.mode='room';watch.room=room;
+        const r=W.rooms(state).find(r=>r.title===room);
+        if(r){watch.x=r.x;watch.y=r.y;watch.zoom=Math.max(watch.zoom,3.2);}
       }
       if(op==='trace'){
         focus(test||state,W.incident(test||state)?.room);

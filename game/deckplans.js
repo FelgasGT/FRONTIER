@@ -1,146 +1,141 @@
 'use strict';
-// Cutaways use the fitted hull and equipment. Coordinates are percentages of hull
-// length, measured from the centreline and bow. The first field indexes hull.rooms.
+// A placement is [compartment, x, y, width, optional height]. Measurements
+// are percentages of hull length, from the centreline and bow. Hull order
+// is the additive class manifest in logistics.js. Turrets use exterior anchors.
 const DeckPlans=(()=>{
+  const [bridge,engineering,quarters,expansion,brig,medbay,armory,sensors,mess,workshop,cargo,
+    reactor,tactical,lab,control,pad1,pad2,pad3,pad4]=Array.from({length:19},(_,i)=>i);
+  const pod=(x,y,w,h)=>[['Main',[bridge,x,y,w,h],[engineering,x,y+19,10,11]]];
+  // Shared service floors keep accommodation clear of the cargo spine.
+  const support=()=>['Support',[sensors,0,31,10],[quarters,-6.5,46,11,12],[brig,6.5,46,10,11],
+    [medbay,-6.5,60,10],[armory,6.5,60,10],[mess,-5.3,73.5,8.5],[workshop,5.3,73.5,8.5]];
   const layouts={
-    pathfinder:[
-      ['Main', [0,0,26,13,15],[2,-7.7,46,12,16],['Hold',7.7,46,12,16],[1,0,66.5,13,15]]
+    wasp:pod(0,41,13,16),lark:pod(0,39,14,17),mule:pod(-3,36,11,12),needle:pod(0,39,9,12),
+    pathfinder:[['Main',[bridge,0,25,11,13],[quarters,-7.7,44,10,13],[expansion,7.7,44,11,12],
+      [brig,-7.7,63,10,11],[engineering,7.7,63,11,12]]],
+    solstice:[['Main',[bridge,0,25,9,11],[quarters,0,38,10,11],[expansion,-6.7,60,11,10],
+      [brig,6.7,60,9,10],[engineering,0,74,9]]],
+    rivet:[['Salvage',[bridge,3,20,11],[quarters,3,35,11,12],[brig,3,50,10,11],
+      [expansion,-11,60,14,15],[engineering,3,65,10]]],
+    wraith:[['Main',[bridge,0,30,9,10],[quarters,0,42,9,10],[engineering,0,54,10],
+      [brig,0,66,9,10],[expansion,0,77,11,8]]],
+    vanguard:[
+      ['Main',[bridge,0,30,10,11],[sensors,0,44,9],[armory,-10,57,8,9],[medbay,10,57,8,9],
+        [expansion,0,58,9,10],[engineering,0,73,9,10]],
+      ['Habitat',[quarters,0,45,10,12],[brig,0,62,10,11]]
+    ],
+    celeste:[
+      ['Main',[bridge,0,20,10,12],[sensors,0,36,10],[armory,-9,54,8],[medbay,9,54,8,9],
+        [expansion,-6.5,69,11,12],[engineering,6.5,69,9]],
+      ['Habitat',[quarters,0,39,11,13],[brig,0,58,10,11]]
+    ],
+    charter:[
+      ['Main',[bridge,0,27,9,12],[quarters,0,43,10,11],[armory,-7,57,9],[brig,7,57,10,11],
+        [expansion,-7,71,11,10],[engineering,7,71,9]],
+      ['Service',[sensors,0,44,10],[medbay,0,60,11]]
+    ],
+    kiln:[
+      ['Processing',[bridge,0,20,11],[quarters,0,35,11,12],[sensors,0,52,9,11],
+        [brig,13,52,10,11],[engineering,0,72,11,13]],
+      ['Service',[armory,0,24,9],[expansion,0,53,15,16],[medbay,0,82,9]]
+    ],
+    spectre:[
+      ['Main',[bridge,0,30,9,10],[sensors,0,45,9],[quarters,-6.2,61,10,11],[engineering,6.2,61,9,10]],
+      ['Service',[medbay,0,35,9],[expansion,0,50,12,11],[armory,-6.2,65,9],[brig,6.2,65,10,11]]
     ],
     'bulk-hauler':[
-      ['Freight', [0,0,15,12,13],[4,0,30,11,11],[5,0,55,23,29],[2,-11,80,10],[3,11,80,10],[1,0,81,10,12]]
-    ],
-    vanguard:[
-      ['Main', [0,0,30,12,13],[2,0,45,11,11],[3,-11,56,9,11],[4,11,56,9,11],['Hold',0,59,9,10],[1,0,74,10,12]]
+      ['Freight',[bridge,0,15,11],[cargo,0,29,10],[expansion,0,54,21,27],
+        [quarters,-11,80,10,11],[medbay,11,80,9],[engineering,0,81,9,10]],
+      ['Service',[sensors,0,23,10],[brig,0,37,11,12],[armory,0,52,10],[mess,0,65,10],[workshop,0,79,10]]
     ],
     bastion:[
-      ['Main', [0,0,34,13,11],[6,-7.4,47,10,10],[4,7.4,47,10,10],[1,0,62,12,14],[3,-10,79,9],[5,10,79,9],[2,0,79,9]]
+      ['Main',[bridge,0,34,11,9],[sensors,-7,47,9],[armory,7,47,9],[expansion,0,62,16,12],
+        [quarters,-10,79,9,10],[medbay,10,79,9],[engineering,0,79,9]],
+      ['Service',[cargo,0,36,10],[brig,0,50,11,12],[mess,0,65,10],[workshop,0,79,10]]
     ],
-    supercarrier:[
-      ['Flight', [0,0,14,14,11],[1,0,26,11,9],[2,-6.7,41,11,14],[3,6.7,41,11,14],[4,-6.7,60,11,14],[5,6.7,60,11,14],[14,0,76,15,10]],
-      ['Support', [12,0,15,14,12],[8,-6.7,32,11,13],[10,6.7,32,11,13],[9,-6.7,48,11,12],[11,6.7,48,11,12],[13,-6.7,63,11,12],[7,6.7,63,11,12],[6,0,77,13,11]]
-    ],
-    wasp:[['Cockpit',[0,0,41,16,19]]],
-    citadel:[
-      ['Command',[0,0,34,14,12],[7,0,49,12,11],[6,-6.3,62.5,10,10],[8,6.3,62.5,10,10],[1,0,79,12,13]],
-      ['Service',[3,0,33,13,12],[4,-5.7,49,11,12],[5,-6.3,64,10,11],[2,6.3,64,10,11],[9,0,79,13,13]]
-    ],
-    lark:[['Cockpit',[0,0,39,16.5,21]]],
-    solstice:[['Main',[0,0,27,11,14],[2,0,39,12,13],['Hold',-6.7,59,10],[1,6.7,59,10]]],
-    celeste:[['Main',[0,0,20,12,14],[2,0,37,12,13],[3,-8.5,54,10,11],[4,8.5,54,10,11],['Hold',-6.5,66.8,9.5],[1,6.5,66.8,9.5]]],
-    charter:[['Main',[0,0,27,10,15],[2,0,44,11,12],[3,-7,57,11,10],[4,7,57,11,10],['Hold',-7,70,10,11],[1,7,70,10,11]]],
     argosy:[
-      ['Freight',[0,0,19,12,13],[4,-5.3,35.9,9],[5,5.3,35.9,9],['Hold',0,51,19,19],[2,-6,68,10],[3,6,68,10],[1,0,82,12,12]]
+      ['Freight',[bridge,0,20.5,10,11],[cargo,-5.7,35,9],[sensors,5.7,35,9],[expansion,0,51,17,18],
+        [quarters,-6,68,10,11],[medbay,6,68,9],[engineering,0,82,10]],
+      ['Service',[armory,0,31,10],[brig,0,45,11,12],[mess,0,60,10],[workshop,0,75,10]]
     ],
     aurelia:[
-      ['Passenger',[0,0,18,10,12],[3,0,34,12,13],[4,0,51,14,14],[5,0,68,12,13]],
-      ['Service',[2,0,34,11,13],[6,0,46,12,13],[7,0,60,13],[1,0,72,11,12]]
+      ['Main',[bridge,0,17,9,10],[sensors,0,30,10],[quarters,0,43,11,12],[brig,0,57,10,11],
+        [medbay,0,70,10],[mess,0,82,9]],
+      ['Service',[cargo,0,34,8],[expansion,0,47,13,15],[engineering,0,61,9],[armory,0,72,8],[workshop,0,82,8]]
+    ],
+    smelter:[
+      ['Processing',[bridge,0,19,10],[cargo,0,32,10],[sensors,-14,50,10,12],[workshop,0,48,10],
+        [expansion,13,50,12,16],[medbay,0,63,9],[engineering,0,78,10,11]],
+      ['Service',[armory,0,21,9],[brig,-12,49,10,11],[quarters,0,49,11,13],[mess,12,49,10]]
+    ],
+    citadel:[
+      ['Command',[bridge,0,34,11,10],[lab,0,47,10],[tactical,-6,60,9],[cargo,6,60,9],
+        [reactor,0,75,10]],
+      support(),['Freight',[expansion,0,53,16,19],[engineering,0,74,10]]
     ],
     sovereign:[
-      ['Diplomatic',[0,0,33,13,11],[1,0,47,13,12],[6,-5.9,59.8,9.2],[9,5.9,59.8,9.2],[5,0,72,10]],
-      ['Operations',[7,0,32,12,11],[8,-6.2,46,10],[10,6.2,46,10],[4,-6.2,59,10],[3,6.2,59,10],[2,0,72,10]]
-    ],
-    ark:[
-      ['Flight',[0,-12.7,17,9.5,12],[1,12.7,17,9.5,12],[2,0,34,10],[3,0,46,10],[4,0,58,10],[5,0,70,10],[12,-12.7,42,9.5,11],[13,12.7,42,9.5,11]],
-      ['Habitat',[8,-12.7,19,9.5,12],[9,12.7,19,9.5,12],[15,0,35,13,13],[10,-7.2,51,11.5,12],[11,7.2,51,11.5,12],[14,-7.2,66,11.5,12],[7,7.2,66,11.5,12],[6,0,80,12,10]]
-    ],
-    mule:[['Cab',[0,-3,36,13,15]]],
-    rivet:[['Salvage',[0,3,21,13,13],[2,3,38,13,13],['Hold',-11,60,16,17],[1,3,61,9,14]]],
-    kiln:[['Processing',[0,0,20,13,12],[2,0,35,12],[4,-13,52,10,13],[3,0,52,11,14],[1,0,72,13,15]]],
-    smelter:[
-      ['Processing',[0,0,19,11,11],[2,0,33,10,11],[5,-14,50,12,15],[3,0,48,11,12],[4,13.3,50,10,15],[6,0,63,10],[1,0,78,11,13]]
+      ['Command',[bridge,0,33,10],[lab,0,46,10],[tactical,-6,60,9],[cargo,6,60,9],[reactor,0,74,10]],
+      support(),['Service',[expansion,0,50,17,20],[engineering,0,70,10,12]]
     ],
     foundry:[
-      ['Refinery',[0,-15,17,8.5,10],[5,15,17,8.5,10],[1,0,46,15,17],[6,-10,64,10,11],[3,9,64,10,11],[2,0,79,13,11]],
-      ['Support',[4,-7,42,11,12],[9,7,42,11,12],[7,-7,58,11,13],[8,7,58,11,13]]
+      ['Refinery',[bridge,-16.5,15,7,9],[lab,16.5,15,7,9],[reactor,0,44,12,13],
+        [tactical,-10,61,9],[cargo,10,61,9],[engineering,0,78,11]],
+      ['Support',[sensors,-7,42,10],[armory,7,42,10],[quarters,-7,56,11,12],[brig,7,56,10,11],
+        [mess,-7,71,10],[medbay,7,71,10]],
+      ['Freight',[expansion,0,48,17,19],[workshop,0,69,12]]
     ],
     mammoth:[
-      ['Freight',[0,0,12,12,11],[3,0,26,11,11],[4,0,51,23,31],[8,-7,76,11,12],[1,7,76,11,12]],
-      ['Support',[2,-6.4,36,10,12],[6,6.4,36,10,12],[5,-6.4,53,10,12],[7,6.4,53,10,12]]
+      ['Freight',[bridge,0,12,11,10],[cargo,0,26,10],[expansion,0,51,21,28],
+        [workshop,-7,76,10],[engineering,7,76,10,11]],
+      ['Support',[sensors,0,20,10],[quarters,-6.5,35,11,12],[brig,6.5,35,10,11],
+        [mess,-6.5,50,10],[armory,6.5,50,10],[medbay,-6.5,64,10],[lab,6.5,64,10],
+        [tactical,-6.5,77,10],[reactor,6.5,77,10]]
+    ],
+    supercarrier:[
+      ['Flight',[bridge,0,14,11,9],[control,0,26,9,8],[pad1,-6.7,41,10,13],[pad2,6.7,41,10,13],
+        [pad3,-6.7,60,10,13],[pad4,6.7,60,10,13],[expansion,0,77,16,12]],
+      ['Support',[tactical,0,15,11,10],[quarters,-6.7,32,11,13],[medbay,6.7,32,10,11],
+        [mess,-6.7,48,10,11],[armory,6.7,48,10],[brig,-6.7,63,10,11],[engineering,6.7,63,10,11],[reactor,0,77,11,10]],
+      ['Operations',[sensors,0,22,10],[lab,0,39,12],[cargo,0,57,11],[workshop,0,73,11]]
+    ],
+    ark:[
+      ['Flight',[bridge,-12.7,17,9,11],[control,12.7,17,9,11],[pad1,0,35,8.5],[pad2,0,46,9],[pad3,0,58,9],
+        [pad4,0,70,9],[tactical,-11.6,42,8,10],[armory,11.6,42,8,10]],
+      ['Habitat',[quarters,-12.7,19,10,12],[medbay,12.7,19,9,11],[brig,0,37,11,10],
+        [mess,-7.2,51,10],[lab,7.2,51,10],[engineering,-7.2,66,10],[reactor,7.2,66,10],[workshop,0,80,10]],
+      ['Freight',[sensors,-12.7,20,9,11],[cargo,12.7,20,9,11],[expansion,0,52,16,22]]
     ],
     gantry:[
-      ['Drydock',[0,-10,14,11,12],[1,-10,31,11,12],[2,9.1,30,13,10],[3,9.1,43,13,10],[4,9.1,56,13,10],[5,9.1,69,13,10],[6,-10,52,11,15],[14,-10,72,12,14]],
-      ['Service',[10,-10,20,11,13],[11,8,23,12,11],[12,-10,39,11,12],[13,8,39,12,12],[8,-10,56,11,12],[9,8,56,12,12],[7,0,74,13,13]]
-    ],
-    needle:[['Pod',[0,0,39,11,15]]],
-    wraith:[['Main',[0,0,32,11,15],['Crew Quarters',0,46,11,11],[1,0,59,12,15],['Hold',0,73,13,10]]],
-    spectre:[['Main',[0,0,30,10,13],[1,0,46,11,12],[3,-6.2,61,10,12],[2,6.2,61,10,12]]]
+      ['Flight',[bridge,-10,14,9,10],[control,-10,31,9,11],[pad1,9.1,30,12,9],[pad2,9.1,43,12,9],
+        [pad3,9.1,56,12,9],[pad4,9.1,69,12,9],[workshop,-10,52,10,12],[expansion,-10,73,11,15]],
+      ['Support',[quarters,-10,20,10,12],[medbay,8,23,10,11],[mess,-10,39,10],[armory,8,39,10],
+        [brig,-10,56,10,11],[engineering,8,56,10],[reactor,0,74,11,12]],
+      ['Operations',[sensors,-10,25,11],[tactical,9,34,11],[lab,-10,50,11],[cargo,9,65,11]]
+    ]
   };
-  // Each room is a complete overhead sprite. The same cutaway is used in the bay and the fleet viewer.
-  const art=[
-    [/Hangar Bay|Launch Pad|Landing Pad/,12],[/Cargo Control|Manifest|Telemetry|Flight Control|Tactical|Loadmaster|Sensor|EW Ops|Crane Control/,9],
-    [/Cockpit|Cab$|Stealth Pod|^Bridge$|Armored Bridge|Tug Bridge/,0],[/Bridge/,4],
-    [/Medbay|Hospital|Triage/,6],[/Armory/,7],[/Science/,8],[/Atrium/,10],
-    [/Mess|Dining/,5],[/Security Brig|^Brig/,15],[/Suite|Stateroom|Diplomatic|Lounge/,11],
-    [/Crew|Habitation|Bunk/,1],[/Crucible|Furnace|Smelter|Refinery|Foundry/,13],
-    [/Workshop|Drydock|Crusher/,14],[/Engineering|Reactor|Core|Engine Room/,2],
-    [/Container|Ore|Hold|Vault|Cargo/,3]
-  ];
+  const art=[0,2,1,3,15,6,7,9,5,14,9,2,9,8,9,12,12,12,12];
   const geometry=typeof module==='object'?require('./hull-geometry'):fleetGeometry;
-  const standards=[
-    ['Engineering',/Engineering|Reactor|Engine Room|Heat-Sink Core/,0],
-    ['Crew Quarters',/Crew (Quarters|Bunks|Deck|Suites)|Habitation Deck|Bunk & Tool Bay|Stateroom/,1],
-    ['Medbay',/Medbay|Hospital|Triage/,2],
-    ['Armory',/Armory/,2],
-    ['Mess Hall',/Mess Hall|Dining Hall/,3],
-    ['Workshop',/Workshop|Drydock/,4],
-    ['Flight Control',/Flight Control|Gantry Crane Control/,5]
-  ];
-  // Reuse a hull's own cargo spine where possible. Each removable module
-  // occupies the corresponding contiguous cells in this compartment.
   function plans(hull){
-    const size=hull.sizeClass,k=[.83,.84,.82,.8,.77,.76][size];
+    const size=hull.sizeClass;
     const decks=(layouts[hull.id]||[]).map(([name,...tiles])=>({
       name,rooms:tiles.map(([n,x,y,w,h=w])=>{
-        const title=typeof n==='number'?hull.rooms[n]:n;
-        const tile=title==='Engineering'&&hull.rooms.includes('Main Reactor')?14:art.find(([re])=>re.test(title))?.[1];
-        const scale=tile===12?.93:tile===3?.92:k;
-        const room={title,x,y,w:w*scale,h:h*scale,tile};
-        if(tile===12)room.pad=Number(title.match(/\d+$/)[0])-1;
-        if(typeof n==='string')room.added=true;
+        let tile=art[n];
+        if(n===bridge&&size>=3)tile=4;
+        if(n===engineering&&size>=4)tile=14;
+        if(n===workshop&&hull.faction==='krupp')tile=13;
+        const room={title:hull.rooms[n],x,y,w,h,tile};
+        if(n>=pad1)room.pad=n-pad1;
+        if(n===expansion)room.cells=hull.cells;
         return room;
       })
     }));
     if(!decks.length)return decks;
-    const base=decks.flatMap(d=>d.rooms);
-    let hold=base.find(r=>r.tile===3);
-    const missing=standards.filter(([,test,min])=>size>=min&&!base.some(r=>test.test(r.title))).map(([title])=>title);
-    if(!size){
-      const x=base[0].x;
-      decks[0].rooms.push({title:'Engineering',added:true,tile:2,x,y:base[0].y+19,w:10,h:11});
-      decks[0].name='Main';
-    }else if(missing.length===1&&hold&&hull.id!=='smelter'){
-      // One extra compartment fits into these existing deck plans.
-      const [floor,x,y,w]={
-        supercarrier:[1,0,23.4,6],citadel:[1,5.7,49,9],celeste:[0,0,79,7],
-        charter:[0,0,81,8],aurelia:[1,0,82,7],ark:[1,-12,80,8],foundry:[1,0,72,9]
-      }[hull.id]||[0,0,81,7];
-      const title=missing[0];
-      decks[floor].rooms.push({title,tile:art.find(([re])=>re.test(title))[1],added:true,x,y,w,h:w});
-    }else if(!hold||missing.length){
-      // A lower deck keeps the volume of installed bays inside narrow and split hulls.
-      const name=decks.some(d=>d.name==='Service')?'Utility':'Service';
-      const rooms=[];
-      if(!hold){
-        const full=['bastion','citadel','sovereign'].includes(hull.id);
-        const w=full?17:hull.id==='aurelia'?12:14;
-        const h=hull.grid.rows*4.5+2;
-        hold={title:'Expansion Bays',x:0,y:size===1?52:54,w,h,tile:3,added:true};
-        rooms.push(hold);
-      }
-      const places=hull.id==='kiln'?[[0,24],[0,82]]:hull.id==='smelter'?[[0,46],[0,79]]:rooms.length?[[0,38],[0,71],[0,82],[0,26]]:[[0,48],[0,63],[0,33],[0,78]];
-      for(const [i,title] of missing.entries()){
-        const [x,y]=places[i];
-        rooms.push({title,tile:art.find(([re])=>re.test(title))[1],added:true,x,y,w:9,h:9});
-      }
-      decks.push({name,rooms});
-    }
-    if(hold)hold.cells=hull.cells;
     // Use the external turret coordinates, including the centreline turrets.
     // Forward fixed weapons have no rotating turret underneath them.
     const g=geometry[hull.id];
     const guns=['aurelia','smelter','kiln'].includes(hull.id)?1:0;
     for(const [i,[u,v]] of g.pads.entries()){
-      const width=Math.min(size>=4?6.6:7,Math.max(5,g.turret*g.ratio*72));
+      const width=hull.id==='gantry'?6.5:Math.min(size>=4?6.6:7,Math.max(5,g.turret*g.ratio*72));
       decks[guns].rooms.push({title:'Weapon bay '+(i+1),x:(u-50)*g.ratio,y:v,w:width,h:width,
         tile:7,turret:i,added:true});
     }
@@ -162,28 +157,63 @@ const DeckPlans=(()=>{
     c.beginPath();c.moveTo(x+r,y);c.lineTo(x+w-r,y);c.lineTo(x+w,y+r);c.lineTo(x+w,y+h-r);
     c.lineTo(x+w-r,y+h);c.lineTo(x+r,y+h);c.lineTo(x,y+h-r);c.lineTo(x,y+r);c.closePath();
   }
-  // The split bows on capital hulls have no floor along the centreline.
+  // Connect aligned hatches with a single cross-passage. Narrow neighboring
+  // compartments (especially turret mounts) must agree on one wall opening.
+  // Return only the exposed runs so a corridor can never draw through a room.
   function passages(id,rooms,level){
     if(rooms.length<2)return [];
-    const paths=[];
-    function connect(x,y,u,v){paths.push([x,y,u,v]);}
-    if(id==='ark'||(id==='foundry'&&!level)){
-      const join=id==='ark'?29:32;
-      for(const r of rooms.filter(a=>a.y<join))connect(r.x,r.y,r.x,join);
-      const arms=rooms.filter(a=>a.y<join).map(r=>r.x);
-      connect(Math.min(...arms),join,Math.max(...arms),join);
-      rooms=[{x:0,y:join},...rooms.filter(a=>a.y>=join)];
+    const paths=[],mid=id==='gantry'?-1:id==='rivet'?3:0;
+    function run(vertical,at,a,b){
+      let spans=[[Math.min(a,b),Math.max(a,b)]];
+      for(const r of rooms){
+        const across=vertical?r.x:r.y,half=(vertical?r.w:r.h)/2;
+        if(Math.abs(at-across)>=half)continue;
+        const along=vertical?r.y:r.x,len=(vertical?r.h:r.w)/2;
+        const lo=along-len,hi=along+len;
+        const next=[];
+        for(const [start,end] of spans){
+          if(start<lo)next.push([start,Math.min(end,lo)]);
+          if(end>hi)next.push([Math.max(start,hi),end]);
+        }
+        spans=next;
+      }
+      for(const [lo,hi] of spans)if(hi-lo>.001)paths.push(vertical?[at,lo,at,hi]:[lo,at,hi,at]);
     }
-    const mid=id==='gantry'?-1:id==='rivet'?3:0;
-    const ys=rooms.map(r=>r.y);
-    connect(mid,Math.min(...ys),mid,Math.max(...ys));
-    for(const r of rooms)if(r.x!==mid)connect(mid,r.y,r.x,r.y);
+    const split=id==='ark'||(id==='foundry'&&!level);
+    const join=id==='ark'?29:35.8;
+    if(split){
+      // A single transverse link across solid structure behind the split bow.
+      const arms=[];
+      for(const sign of [-1,1]){
+        const bow=rooms.filter(r=>r.y<=join&&r.x*sign>0);
+        if(!bow.length)continue;
+        const x=id==='ark'?sign*12.7:sign<0?-16:17;
+        arms.push(x,...bow.filter(r=>r.y===join).map(r=>r.x));
+        run(true,x,Math.min(...bow.map(r=>r.y)),join);
+      }
+      if(arms.length)run(false,join,Math.min(...arms),Math.max(...arms));
+      rooms=rooms.filter(r=>r.y>join);
+    }
+    const rows=[];
+    for(const r of [...rooms].sort((a,b)=>a.y-b.y)){
+      const low=r.y-r.h/2+1.94,high=r.y+r.h/2-1.94;
+      let row=rows.at(-1);
+      if(!row||r.y-row.first>5.5||row.high<low||row.low>high){
+        row={first:r.y,low,high,x1:mid,x2:mid};rows.push(row);
+      }
+      row.low=Math.max(row.low,low);row.high=Math.min(row.high,high);
+      row.x1=Math.min(row.x1,r.x);row.x2=Math.max(row.x2,r.x);
+      row.y=Math.max(row.low,Math.min(row.high,(row.first+r.y)/2));
+    }
+    if(!rows.length)return paths;
+    run(true,mid,split?join:rows[0].y,rows.at(-1).y);
+    for(const row of rows)if(row.x1!==row.x2)run(false,row.y,row.x1,row.x2);
     return paths;
   }
   function passage(c,id,rooms,level){
     const paths=passages(id,rooms,level);
     c.save();c.lineCap='square';c.lineJoin='round';
-    for(const [color,w] of [['#07090e',3.7],['#827565',3.1],['#1b2025',2.8],['#4a4640',2.1],['#2c2d2c',1.6]]){
+    for(const [color,w] of [['#07090e',2.84],['#847e70',2.5],['#181e22',2.23],['#504d48',1.93],['#2c2d2c',1.48]]){
       c.strokeStyle=color;c.lineWidth=w;c.beginPath();
       for(const [x,y,u,v] of paths){c.moveTo(x,y);c.lineTo(u,v);}
       c.stroke();
@@ -310,6 +340,6 @@ const DeckPlans=(()=>{
     show(level);
     if(room){const i=decks[level].rooms.findIndex(r=>r.title===room);if(i>=0)mark(i,true,true);}
   }
-  return {plans,outfit,standards,passages,outline,draw,mount};
+  return {plans,outfit,passages,outline,draw,mount};
 })();
 if(typeof module==='object')module.exports=DeckPlans;
