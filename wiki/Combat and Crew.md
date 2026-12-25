@@ -94,6 +94,8 @@ A mercenary flies their own ship as a wingman in pirate fights and on solo minin
 
 While you fly, the crew can check in with a portrait, nickname and a short message. An explorer can identify a mineral from the scan, a quartermaster can confirm a pickup, and an engineer can call out which side took a hit. They also react to jumps, fuel collection and combat. Only crew on board who are fit for duty can speak. You can leave the deck panel closed.
 
+With two or more crew on duty, you’ll sometimes hear them chatting between jobs. Flight reports take priority. Even a lone crewmate can react to a Mirror-Flare or a trip to In-Between. Only the pilot hears the Mirror-Flare’s whisper.
+
 Turn the popups on or off under **Pilot & settings → Crew callouts**. This preference is saved per pilot on this device. The messages are private and never go to squad chat.
 
 ### Watching the crew

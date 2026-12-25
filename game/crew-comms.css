@@ -14,6 +14,23 @@
   animation:crew-receive 5.8s both;
 }
 .crew-call.urgent{--signal:#ff9770}
+.crew-call.uncanny{--signal:#ff8a86;--glass:#180e14;color:#fff0eb}
+.crew-call.uncanny[data-call=mirror]{--signal:#a7efff;--glass:#101626;color:#ecfaff}
+.crew-call.uncanny small{color:#c6c4ce}
+.crew-call.uncanny img{filter:saturate(.58) contrast(1.12)}
+.crew-call.uncanny::after{
+  content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+  background:repeating-linear-gradient(0deg,#06081320 0 1px,transparent 1px 4px);
+}
+@media(prefers-reduced-motion:no-preference){
+  .crew-call.uncanny img{animation:crew-signal-loss .6s steps(1) 1}
+  @keyframes crew-signal-loss{
+    12%,46%{transform:translateX(-2px);filter:grayscale(1) contrast(1.6)}
+    23%,50%{transform:none;filter:none}
+    57%{clip-path:inset(5% 0 17% 0)}
+    68%{clip-path:none}
+  }
+}
 .crew-call img{flex:none;width:68px;height:68px;object-fit:cover;border-radius:3px;box-shadow:0 0 0 1px #ffffff1f}
 .crew-call>div{flex:1;min-width:0}
 .crew-call header{display:flex;align-items:baseline;line-height:1.2;gap:8px;margin:0 0 5px}

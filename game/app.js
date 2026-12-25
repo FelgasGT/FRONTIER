@@ -852,6 +852,7 @@ async function change(command,retryConflict=true,stopJob=null) {
   command=clanCommandFor(command);
   const isJump = ['jump','route','debug-teleport','exit-interstice'].includes(command.type);
   if (isJump && flight) return false;
+  if(isJump)CrewComms.hideChart();
   const quote = command.type === 'jump' ? F.jumpQuote(state,command.target) :
     command.type === 'route' ? F.route(state,command.direction) : null;
   const drive = F.modules.stats(state).drive;
@@ -933,7 +934,7 @@ async function change(command,retryConflict=true,stopJob=null) {
   if(isJump)FlightAudio.play('jump-burst',(flight?.transitDuration??0)/1000);
   else FlightAudio.play(command.type==='scan'?'survey-honk':commandSounds[command.type]);
   const collection=state.scoop;
-  const lastSpeech=state.shipWatch?.saidAt;
+  const lastSpeech=state.shipWatch?.saidAt,hadRuinMission=!!state.ruinMission;
   const beforeArrival={location:state.location,interstice:state.interstice,sighting:state.mirrorSighting};
   const oldDiscoveries=state.discoveries,oldStories=state.radio?.stories;
   acceptServer(result);
@@ -965,9 +966,17 @@ async function change(command,retryConflict=true,stopJob=null) {
   if (command.type === 'clan-base-found'){discoveryCredits.delete(state.location);view='homebase';baseView='clan';}
   saveFlight();
   render();
-  if(isJump&&state.shipWatch?.speech&&state.shipWatch.saidAt!==lastSpeech&&!mirrorArrival&&!result.encounter)
-    CrewComms.say(state,'jump',state.shipWatch.speech);
-  if(command.type==='scan'||command.type==='deep')CrewComms.say(state,'mapped');
+  if(!mirrorArrival&&!result.encounter&&!state.interstice){
+    if(!oldDiscoveries?.scar&&state.discoveries?.scar?.origin===state.location)
+      CrewComms.say(state,'scar');
+    else if(!hadRuinMission&&result.scanned&&state.ruinMission?.system===result.scanned.id)
+      CrewComms.say(state,'ruins');
+    else if(command.type==='investigate'&&result.eventOutcome?.signalId===command.target&&['echo','dust'].includes(result.eventOutcome?.kind))
+      CrewComms.say(state,result.eventOutcome.kind);
+    else if(isJump&&state.shipWatch?.speech&&state.shipWatch.saidAt!==lastSpeech)
+      CrewComms.say(state,'jump',state.shipWatch.speech);
+    else if(command.type==='scan'||command.type==='deep')CrewComms.say(state,'mapped');
+  }
   if(command.type==='scoop-start'&&state.scoop){
     const mode=state.scoop.thermal?.mode;
     CrewComms.say(state,F.giantBody(state.scoop.type)?'skim':mode==='core'||mode==='corona'?'siphon':'tap');
@@ -3775,6 +3784,8 @@ function selectOrbitalObject(star,key) {
   orbitalSignal=null;
   if(['contact','faint'].includes(puzzle?.mode))puzzle=null;
   renderChart();
+  if(key==='oddity-echo')CrewComms.say(state,'lattice');
+  if(key==='oddity-parallax')CrewComms.say(state,'parallax');
   const focus=key==='overview'
     ? [...document.querySelectorAll('[data-orbital]')].find(button=>button.dataset.orbital===star.previousOrbitalKey)
     : document.querySelector('.orbit-cockpit:not([hidden]) .cockpit-readout h3')||document.querySelector('.orbital-object-detail h3');
@@ -3854,6 +3865,7 @@ function systemArt(star, surveyed) {
     if(effect.startedAt===null){
       effect.startedAt=performance.now();
       FlightAudio.play('mirror-whisper');
+      CrewComms.encounter('mirror',undefined,fadeAt+2*transitionTime);
       setTimeout(()=>{
         if(mirrorArrival!==effect)return;
         effect.returnStartedAt=performance.now();
@@ -7465,6 +7477,7 @@ function renderInterstice(){
   const exit=$('interstice-jump');
   const status=scene.querySelector('.interstice-exit p');
   scene.showModal();
+  CrewComms.encounter('between',scene);
   scene.oncancel=event=>event.preventDefault();
   scene.querySelector('.interstice-mobile-chart').ontoggle=()=>renderMap();
 
@@ -7499,7 +7512,8 @@ function visibleOrbitalSignals(star,pending=unresolvedSignals(star)){
 }
 
 function renderChart() {
-  if(orbitalPhoto||state.interstice||mirrorArrival)CrewComms.hideChart();
+  if(orbitalPhoto||mirrorArrival&&mirrorArrival.id!==selected)CrewComms.hideChart();
+  if(puzzle||state.scoop||orbitalSignal)CrewComms.interruptCasual();
   if(state.interstice&&!flight){renderInterstice();return;}
   const here=F.originFor(state);
   const record=F.recordAt(state.seed,selected)||here;
@@ -9491,6 +9505,8 @@ function updateScoop() {
   for (const clock of document.querySelectorAll('[data-scoop-clock]')) clock.textContent = scoopClock();
   for (const progress of document.querySelectorAll('[data-scoop-progress]')) progress.value = Math.max(0, now - state.scoop.startedAt);
 }
+CrewComms.listen(()=>state,()=>serverReady&&view==='chart'&&!flight&&!commandBusy&&!puzzle&&!mirrorArrival&&
+  !orbitalPhoto&&!orbitalSignal&&!completedEvent&&!scoopExit&&!practiceFit);
 updateScoop();
 setInterval(updateScoop, 250);
 document.addEventListener('visibilitychange', updateScoop);

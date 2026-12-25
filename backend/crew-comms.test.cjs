@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const F=require('../game/engine'),C=require('../game/crew')(F);
 const W=require('../game/watch')(F,C,require('../game/deckplans'));
-const {channel}=require('../game/crew-comms')(C);
+const {channel,reply}=require('../game/crew-comms')(C);
 const member=(id,role)=>({kind:'crew',id,nick:id,face:43,role,level:2});
 const eng=member('Wrench','engineer'),explorer=member('Sparrow','explorer');
 const s=F.create();
@@ -51,4 +51,46 @@ W.observe({...s,location:'different'},s,{type:'jump'},{},()=>0,125000);
 const logged=ready()(s,'jump',s.shipWatch.speech);
 assert.equal(logged.name+' · '+logged.text,s.shipWatch.last);
 assert.equal(ready()(vacant,'jump',s.shipWatch.speech),undefined);
-console.log('Crew comms, job selection, live callouts, cooldowns and jump log passed.');
+// Both scripted arrivals must cut through ongoing traffic. A lone crew
+// member gets a usable line, never an address to a nonexistent colleague.
+for(const key of ['mirror','between']){
+  const pick=ready();
+  assert.ok(pick(s,'survey',{},1000));
+  const first=pick(s,key,{},1100);
+  assert.ok(first.uncanny);
+  assert.equal(first.id,eng.id);
+  const partner=reply(s,first);
+  assert.equal(partner.id,explorer.id);
+  assert.equal(partner.portrait,C.portrait(explorer));
+  assert.equal(reply(vacant,first),undefined);
+  assert.equal(reply({...s,crew:{members:[off,explorer]}},first),undefined);
+  assert.equal(ready()(vacant,key),undefined);
+  for(const role of Object.keys(C.ROLES)){
+    const solo=member('Only',role);
+    const run=channel(()=>.99);
+    for(let i=0;i<3;i++){
+      const call=run({...s,crew:{members:[solo]}},key);
+      assert.equal(call.id,solo.id);
+      assert.ok(!call.reply&&!call.text.includes('{'));
+    }
+  }
+}
+for(const key of ['ruins','scar','echo','dust','lattice','parallax']){
+  const run=ready();
+  assert.ok(run(s,key,{},0).uncanny);
+  assert.equal(run(s,key,{},1000),undefined,'opening an object twice stays quiet');
+}
+assert.equal(ready()(trial,'casual'),undefined);
+const chat=ready(),heard=new Set();
+for(let i=0;i<10;i++){
+  const first=chat(s,'casual',{},i*160000);
+  const second=reply(s,first);
+  assert.notEqual(first.id,second.id);
+  assert.ok(!first.text.includes('{')&&!second.text.includes('{'));
+  heard.add(first.text);
+}
+assert.equal(heard.size,10);
+const interrupt=ready();
+assert.ok(interrupt(s,'casual',{},0));
+assert.ok(interrupt(s,'damage',{critical:true},100).urgent);
+console.log('Crew comms, duty checks, anomaly reactions, exchanges, cooldowns and jump log passed.');
