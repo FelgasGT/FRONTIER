@@ -2,6 +2,8 @@
 
 Open **Ship → Decks**. Choose a deck on a larger hull, then select a room on the cutaway or in the room list. The readout shows who is there and what they are doing. **Assign** moves someone to the selected room. **Auto post** returns them to their usual role on this hull.
 
+Use the wheel or pinch to zoom. Drag to pan and select the percentage to fit the ship. Select a nickname to locate a crew member. In debug mode, **Fill & auto-assign** staffs this ship’s free berths. **Clear test crew** leaves paid recruits aboard.
+
 The pilot keeps the helm. Unberthed crew stay ashore and mercenaries fly their own ships. Seriously injured crew go off duty and use the medical bay or quarters where available. Healthy crew occasionally send short messages after a jump. Their duty text changes with flight, docking, damage, injuries and cargo.
 
 ## The Empty Bay
@@ -23,6 +25,8 @@ Wear stays on the hull when changing ships. An engineer at their normal station 
 | Thrusters | 1 point per jump plus hull damage | Thrust | 1 hull plate |
 | Reactor | Half a point per jump, 1 per fight or 3 per mining run plus hull damage | Capacitor recharge | 1 hull plate and 1 optical glass |
 | Shield generator | 2 points per fight or mining run plus hull damage when fitted | Shield capacity | 1 hull plate and 1 optical glass |
+
+If the ship has a workshop or drydock, you can inspect and repair all systems there. The armory tracks weapon ammunition and the brig reports prisoner transfers. Taking a prisoner contract still requires a shield and free seats.
 
 Above 50% wear, performance falls gradually to 80% at full wear. Select **Patch for 3 jumps** to restore output temporarily. Wear continues during the patch. Jump range and tank capacity stay intact.
 

@@ -16,6 +16,8 @@ canvas.cutaway-model, .bay-model canvas.cutaway-model{display:block;width:min(99
 .watch-panel .cutaway-rooms{grid-template-columns:repeat(auto-fit,minmax(min(158px,100%),1fr));gap:4px}
 .watch-panel .cutaway-rooms button{font-size:.84rem;gap:.45rem;min-height:44px;line-height:1.2}
 .watch-panel .cutaway-rooms button span{margin-left:auto;color:var(--amber);font-size:.72rem}
+.watch-panel .cutaway-rooms .room-count{background:color-mix(in srgb,var(--amber) 10%,transparent);display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:3px 6px;border-radius:4px;font:600 .75rem/1.1 ui-monospace,monospace}
+.watch-panel .cutaway-rooms .room-count::before{content:"";width:9px;height:11px;background:currentColor;mask:radial-gradient(circle at 50% 24%,black 2.4px,transparent 2.7px),radial-gradient(ellipse 4.5px 5px at 50% 100%,black 96%,transparent 100%)}
 .watch-panel .cutaway-rooms button[aria-pressed=true]{box-shadow:inset 3px 0 var(--amber)}
 .watch-room{padding:12px;border:1px solid var(--edge);background:#0003;border-radius:6px;margin-bottom:12px}
 .watch-room h3{margin:0 0 6px}
@@ -40,25 +42,32 @@ canvas.cutaway-model, .bay-model canvas.cutaway-model{display:block;width:min(99
 }
 .bay-model:has(.crew-stage)::before,.bay-model:has(.crew-stage)::after{display:none}
 .crew-stage{
- position:absolute;inset:14px 18px;display:grid;min-height:0;
- grid-template-columns:minmax(0,34fr) minmax(0,66fr);grid-template-rows:minmax(0,1fr) auto;gap:10px;
- --deck-ink:var(--pan-accent,var(--accent));--deck-dark:var(--pan-bg,#09111b);
+ position:absolute;inset:12px;display:grid;min-height:0;
+ grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto;
+ --deck-ink:var(--pan-accent,var(--accent));
+ overflow:hidden;border:1px solid var(--edge);border-radius:8px;
+ background:radial-gradient(ellipse at center,#8598a518,transparent 76%),#02070c70;
 }
-.crew-overview,.crew-feed{min-width:0;min-height:0;display:grid;overflow:hidden;border:1px solid var(--edge);border-radius:6px;grid-template-columns:minmax(0,1fr);background:radial-gradient(ellipse at center,#8598a518,transparent 76%),#02070c70}
-.crew-overview{grid-template-rows:auto minmax(0,1fr)}
-.crew-feed{grid-template-rows:minmax(0,1fr) auto}
+.crew-tools{position:absolute;z-index:1;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;align-items:start;gap:8px;pointer-events:none}
 .crew-deck-title,.crew-caption b{color:var(--deck-ink);text-transform:uppercase;letter-spacing:.085em;font:600 .75rem/1.35 ui-monospace,Consolas,monospace}
-.crew-deck-title{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:12px;flex-wrap:wrap}
+.crew-deck-title,.crew-zoom{border-radius:5px;border:1px solid var(--edge);background:var(--pan-bg,#09111bdf)}
+.crew-deck-title{display:grid;gap:3px;padding:7px 11px}
 .crew-deck-title span{font-weight:400;color:var(--muted);letter-spacing:.03em}
-.bay-model .crew-stage canvas{width:100%;height:100%;display:block;min-height:0;min-width:0;max-height:none;aspect-ratio:auto;cursor:crosshair;touch-action:manipulation}
-.crew-caption{display:grid;grid-template-columns:minmax(0,36fr) minmax(0,64fr);gap:10px;align-items:center;background:#080e1599;border-top:1px solid var(--edge);padding:11px 12px;min-height:82px;line-height:1.35;overflow-wrap:anywhere}
+.crew-zoom{display:flex;pointer-events:auto}
+.crew-stage .crew-zoom button{font:600 1rem/1 ui-monospace,Consolas,monospace;background:none;color:var(--deck-ink);border:0;min-width:34px;padding:9px}
+.crew-stage .crew-zoom button.crew-fit{font-size:.82rem;min-width:62px;border-inline:1px solid var(--edge);border-radius:0}
+.crew-stage .crew-zoom button:enabled:hover{background:#ffffff18}
+.bay-model .crew-stage canvas.cutaway-model{width:100%;height:100%;display:block;min-height:0;min-width:0;max-height:none;aspect-ratio:auto;cursor:grab;touch-action:none}
+.bay-model .crew-stage canvas.cutaway-model:active{cursor:grabbing}
+.watch-spec{color:var(--muted);padding:3px 0}
+.crew-caption{display:grid;grid-template-columns:minmax(0,36fr) minmax(0,64fr);gap:10px;align-items:center;background:#080e1599;border-top:1px solid var(--edge);padding:11px 12px;min-height:66px;line-height:1.35;overflow-wrap:anywhere}
 .crew-caption>div{display:grid;gap:4px}
 .crew-caption>div:first-child{padding-left:12px;border-left:3px solid var(--role)}
 .crew-caption>div+div{padding-left:12px;border-left:1px solid var(--edge)}
 .crew-caption small{color:var(--role)}
 .crew-caption span{font-size:.87rem}
 .crew-controls,.crew-roster{display:flex;align-items:center;gap:6px;min-width:0}
-.crew-controls{grid-column:1/-1}
+.crew-controls{grid-column:1/-1;padding:7px 12px;border-top:1px solid var(--edge);background:#0003}
 .crew-roster{flex:1;flex-wrap:wrap;max-height:116px;overflow:auto;scrollbar-width:thin}
 .crew-stage .crew-controls button{font-size:.81rem;padding:6px 10px;white-space:nowrap;line-height:1.3}
 .crew-controls .crew-pause{min-width:66px}
@@ -68,7 +77,7 @@ canvas.cutaway-model, .bay-model canvas.cutaway-model{display:block;width:min(99
 .crew-roster button[data-tracking]{color:var(--role);box-shadow:inset 0 -2px var(--role)}
 .crew-roster:empty:after{content:"No crew assigned to this deck";font-size:.81rem;color:var(--muted)}
 @container(max-width:680px){
- .crew-stage{inset:10px;gap:7px;grid-template-columns:minmax(0,33fr) minmax(0,67fr)}
+ .crew-stage{inset:7px}
  .crew-caption{padding:9px;min-height:100px;grid-template-columns:1fr;gap:7px}
  .crew-caption>div:first-child{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
  .crew-caption>div+div{border:0}

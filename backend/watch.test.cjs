@@ -23,6 +23,42 @@ for(const [i,h] of L.hulls.entries()){
   assert.ok(M.mountedWeapons(s).length,h.id+' default armament');
   const rooms=W.rooms(s).map(r=>r.title);
   Object.values(W.stations(s)).forEach(r=>assert.ok(rooms.includes(r.title)));
+  {
+    s.debugMode=false;
+    assert.ok(command(s,'fill').error);
+    s.debugMode=true;
+    const fill=command(s,'fill');
+    if(h.crew.max===1)assert.ok(fill.error);
+    else{
+      assert.ifError(fill.error);
+      const full=fill.state,team=C.crewAboard(full);
+      assert.equal(W.roster(full).length,h.crew.max,h.id);
+      assert.equal(C.crewAll(full).length,0);
+      assert.ok(W.roster(full).every(m=>rooms.includes(m.room)),h.id);
+      for(const [role,n] of Object.entries(h.stations.required))
+        assert.ok(team.filter(m=>m.role===role).length>=n,h.id+' '+role);
+      assert.equal(C.crewAboard({...full,debugMode:false}).length,0);
+      assert.equal(C.crewAboard(command(full,'clear-test').state).length,0);
+      const paid=member('real','engineer');
+      s.crew={members:[paid]};
+      s.shipWatch={posts:{real:rooms[0]}};
+      if(h.crew.max>2){
+        const mixed=command(s,'fill').state;
+        assert.equal(C.crewAboard(mixed).length,h.crew.max-1);
+        assert.equal(W.roster(mixed).find(m=>m.id==='real').room,rooms[0]);
+        assert.deepEqual(command(mixed,'clear-test').state.crew.members,[paid]);
+      }
+      delete s.crew;delete s.shipWatch;
+    }
+    const workshop=rooms.find(t=>/Workshop|Drydock/.test(t));
+    if(workshop){
+      s.shipWatch={wear:{reactor:80}};
+      assert.ok(command(s,'brace','Nonexistent Workshop',{part:'reactor'}).error);
+      assert.equal(command(s,'brace',workshop,{part:'reactor'}).state.shipWatch.patch.reactor,3);
+      delete s.shipWatch;
+    }
+    s.debugMode=false;
+  }
   W.trigger(s);
   assert.ok(M.stats(s).capRegen<fit.capRegen);
   const t=command(s,'trace',W.incident(s).room).state;

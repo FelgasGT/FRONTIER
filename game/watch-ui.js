@@ -38,7 +38,7 @@ const WatchUI=(()=>{
   }
   function maintenance(s,title){
     const map=W.stations(s);
-    return F.modules.serviceParts.filter(part=>map[part].title===title).map(part=>{
+    return F.modules.serviceParts.filter(part=>map[part].title===title||/Workshop|Drydock/.test(title)).map(part=>{
       const {wear,patch,fault,factor}=F.modules.condition(s,part);
       if(part==='shield'&&!F.modules.stats(s).shield&&!wear&&!fault)return '';
       const fix=(op,name)=>'<button data-watch="'+op+'" data-part="'+part+'">'+name+'</button>';
@@ -51,17 +51,52 @@ const WatchUI=(()=>{
         (wear||fault?fix('service','Repair · '+cost):'')+'</div>')+'</div>';
     }).join('');
   }
+  function roomReport(s,title){
+    const r=W.rooms(s).find(r=>r.title===title);
+    if(!r)return '';
+    const fit=DeckPlans.outfit(F,s),lines=[];
+    const magazine=F.modules.magazines(s),ammo=F.modules.ammoOf(s);
+    if(/Heat-Sink Core|Silent Reactor|Engine Room/.test(title))lines.push('Engineering · Propulsion and power');
+    if(r.pad!==undefined){
+      const craft=F.logistics.hulls.find(h=>h?.id===fit.craft[r.pad]);
+      lines.push(craft?craft.name+' · '+craft.role:'Empty pad · Fit a tiny ship in Hangar');
+    }
+    if(r.turret!==undefined){
+      const gun=fit.weapons[r.turret];
+      lines.push(gun?.name||'Empty turret mount');
+      if(gun?.magazine)lines.push('Shared ammunition · '+ammo[gun.type]+' / '+magazine[gun.type]);
+    }
+    if(r.cells){
+      const bays=fit.modules.slice().sort((a,b)=>a.at-b.at);
+      const used=bays.reduce((n,m)=>n+(m.legacy?0:m.size),0);
+      lines.push('Expansion bays · '+used+' / '+r.cells+' cells');
+      for(const m of bays)lines.push(m.name+' · '+(m.legacy?'Built in':m.size+(m.size===1?' cell':' cells'))+' · '+
+        (m.seats?m.seats+' seats':m.slots+' slots'));
+    }
+    if(r.tile===15){
+      const count=(s.passengerGroups||[]).filter(g=>g.kind==='prisoners').reduce((n,g)=>n+g.people,0);
+      lines.push(count?'Prisoners aboard · '+count:'No prisoners aboard');
+    }
+    if(/Armory/.test(title)){
+      const guns=F.modules.mountedWeapons(s).map(g=>g.weapon);
+      lines.push('Mounted weapons · '+guns.length);
+      for(const [type,max] of Object.entries(magazine))lines.push((guns.find(g=>g.type===type)?.name||type)+' · '+ammo[type]+' / '+max);
+      if(!Object.keys(magazine).length)lines.push('No ammunition required');
+    }
+    if(/Workshop|Drydock/.test(title))lines.push('Service any ship system here using materials in the hold.');
+    return lines.map(line=>'<p class="watch-spec">'+esc(line)+'</p>').join('');
+  }
   function details(s,title,people){
     if(!title)return '';
     const occupants=people.filter(p=>p.room===title);
     const fault=W.incident(s);
     const tending=occupants.some(p=>p.tending);
-    const occupantsHTML=occupants.map(p=>'<div class="watch-post"><b>'+esc(p.name)+'</b> · '+esc(p.role)+
+    const occupantsHTML=occupants.map(p=>'<div class="watch-post"><b>'+esc(p.name)+'</b> · '+esc(p.role)+(p.test?' · Test':'')+
       '<br>'+esc(p.duty)+(p.manual&&!test&&!practiceFit&&!p.off?action('auto','Auto post').replace('data-watch','data-member="'+esc(p.id)+'" data-watch'):'')+'</div>').join('');
     const candidates=people.filter(p=>p.id&&!p.off&&p.room!==title);
     const picker=!test&&!practiceFit&&candidates.length?'<div class="watch-select"><select aria-label="Assign crew to '+esc(title)+'">'+
       candidates.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name+' · '+p.role)+'</option>').join('')+'</select>'+action('post','Assign')+'</div>':'';
-    return '<section class="watch-room"><h3>'+esc(title)+'</h3>'+
+    return '<section class="watch-room"><h3>'+esc(title)+'</h3>'+roomReport(s,title)+
       (fault?.room===title?'<p>'+esc(fault.text)+'</p><div class="actions">'+Object.entries(fault.options).map(([id,label])=>action(id,label)).join('')+'</div>':'')+
       (occupantsHTML||'<p class="subtle">No crew assigned</p>')+
       (tending?'<small>Engineer on watch · 25% less wear</small>':'')+picker+maintenance(s,title)+'</section>';
@@ -73,7 +108,7 @@ const WatchUI=(()=>{
     const s=test||state,hull=logistics.hulls[s.hull??0];
     const people=W.roster(s),fault=W.incident(s);
     watch??=CrewCamera.session();
-    camera=CrewCamera.mount(canvas,hull,people,watch);
+    camera=CrewCamera.mount(canvas,hull,people,watch,DeckPlans.outfit(F,s));
     const now=Date.now();
     const until=Math.min(...FrontierCrew.crewAboard(s).map(m=>FrontierCrew.injured(m,now)?.until||Infinity));
     if(Number.isFinite(until))recovery=setTimeout(()=>{
@@ -91,7 +126,10 @@ const WatchUI=(()=>{
       const v=F.modules.condition(s,part),name=W.stations(s)[part].title;
       if(name!==fault?.room&&(v.wear>50||v.fault)&&labels[name]!=='⚠ Fault')labels[name]=v.fault?'⚠ Fault':'Service';
     }
-    status.innerHTML=(test?'<div class="watch-call">Drill · No save '+action('close','End drill')+'</div>':'')+
+    const debugTools=F.debugMode(state)&&!test&&!practiceFit;
+    status.innerHTML=(debugTools&&hull.crew.max>1?'<div class="watch-call"><span>Crew · '+people.length+' / '+hull.crew.max+'</span>'+
+      (s.shipWatch?.testHands?.length?action('clear-test','Clear test crew'):action('fill','Fill & auto-assign',people.length>=hull.crew.max))+'</div>':'')+
+      (test?'<div class="watch-call">Drill · No save '+action('close','End drill')+'</div>':'')+
       (fault?'<div class="watch-call">The Empty Bay · −12% capacitor recharge '+action('locate','Inspect '+fault.room)+'</div>':'')+
       (s.shipWatch?.last?'<p aria-live="polite">'+esc(s.shipWatch.last)+'</p>':'')+
       (test?.shipWatch?.echo?.choice==='keep'?action('follow','Follow recording · The Vacant Berth'):'')+
@@ -101,10 +139,10 @@ const WatchUI=(()=>{
       if(!initial)camera.focus(name);
     }
     if(!room&&fault)focus(s,fault.room);
-    if(fault?.room===room&&room&&watch.mode==='tour'&&!watch.t)camera.focus(room);
     if(!room)focus(s,DeckPlans.plans(hull)[level]?.rooms[0]?.title);
+    if(watch.mode==='room')watch.room=room;
     DeckPlans.mount(canvas,dir,hull,shipOverheadArt(s),{labels,level,room,live:camera,onRoom:select,onLevel:i=>{level=i;}});
-    if(F.debugMode(state)&&!test&&!practiceFit){
+    if(debugTools){
       const box=grid.querySelector('.watch-panel');
       box.insertAdjacentHTML('beforeend','<div class="actions">'+action('drill','Debug · The Empty Bay')+'</div>');
     }

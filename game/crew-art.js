@@ -190,7 +190,7 @@ function frame(x,y,w,h,col,a=16,thick=2){
 
 function hangar(r,t,crew){
  const signal=crew.find(w=>w.room===r&&w.action==='guide');
- const fire=signal?signal.fade*Math.max(0,sin(t*1.35+signal.actor.seed)):0;
+ const fire=signal&&r.craft?signal.fade*Math.max(0,sin(t*1.35+signal.actor.seed)):0;
  c.save();c.translate(r.x,r.y);c.scale(r.w/11,r.h/14);
  for(const side of [-1,1]){
   if(fire>.02){
@@ -219,13 +219,13 @@ function floor(context,deck){
  }
  c=null;
 }
-function draw(context,deck,crew,t,camera,focus,mini){
+function draw(context,deck,crew,t,camera,focus){
  c=context;
  const {x,y,w,h}=camera;
- const visible=p=>mini||abs(p.x-x)<w/2+4&&abs(p.y-y)<h/2+4;
+ const visible=p=>abs(p.x-x)<w/2+4&&abs(p.y-y)<h/2+4;
  for(const door of deck.doors)if(visible(door.p))hatch(door,crew);
  for(const r of deck.rooms){
-  if(!mini&&(abs(r.x-x)>(w+r.w)/2||abs(r.y-y)>(h+r.h)/2))continue;
+  if((abs(r.x-x)>(w+r.w)/2||abs(r.y-y)>(h+r.h)/2))continue;
   if(r.tile===12)hangar(r,t,crew);
   if(r.tile===0||r.tile===4)radar(r.x,r.y-r.h*.275,r.w*.09,t);
   if(r.tile===9)radar(r.x,r.y,r.w*.178,t);
@@ -235,17 +235,12 @@ function draw(context,deck,crew,t,camera,focus,mini){
  for(const a of crew){
   if(!visible(a))continue;
   const count=a.actor.home.occupied.length;
-  const size=Math.max(.56,Math.min(.94,1.8/Math.sqrt(count)));
-  if(mini){
-   // At overview scale a bright shoulder stripe keeps moving figures legible.
-   c.save();c.translate(a.x,a.y);c.rotate(a.angle);c.scale(size,size);
-   oval(0,0,1.42,1.23,'#070d16');round(-1,-.47,2,1.17,.48,a.actor.color);
-   dot(0,-.32,.68,'#232a36');dot(0,-.46,.44,'#e6f4ff');c.restore();
-  }else walker(a,t,size);
+  const size=Math.max(.48,Math.min(.88,1.8/Math.sqrt(count),Math.min(a.actor.home.r.w,a.actor.home.r.h)*.103));
+  walker(a,t,size);
  }
  if(focus){
-  const reach=mini?2.36:1.9;
-  frame(focus.x-reach,focus.y-reach,2*reach,2*reach,mini?'#ffcd79':'#fff6d8b8',mini?.88:.51,mini?.25:.085);
+  const reach=1.86;
+  frame(focus.x-reach,focus.y-reach,2*reach,2*reach,'#ffe09a',.53,.125);
  }
  c=null;
 }

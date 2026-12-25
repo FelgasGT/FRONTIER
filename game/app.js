@@ -7775,6 +7775,9 @@ function shipArt() {
 
 function renderShip() {
   const M=F.modules, fit=M.layout(state), stats=M.stats(state);
+  const pads=M.hangarSlots(state,fit);
+  if(!pads.length&&shipBay.panel==='hangar')shipBay.panel='fitting';
+  if(shipBay.pad>=pads.length)shipBay.pad=0;
   if(slot==='largeWeapon'&&!M.largeWeaponSlots(state,fit).length){slot='weapon';fitPoint=0;}
   const activeName=shipDisplayName();
   const debug=F.debugMode(state);
@@ -7789,9 +7792,9 @@ function renderShip() {
     if(item&&item.at!==i)return '';
     const width=item?M.covered(item).length:1;
     const movable=moving!==null&&!M.quote(state,{type:'module-move',target:moving+'/'+i}).error;
-    const label=item?M.specs[item.kind][item.tier].name:bay?'Empty '+equipmentLabels[bay.kind]+' socket '+(i-bay.start+1):'Empty cargo cell '+(i+1);
+    const label=item?M.specs[item.kind][item.tier].name:bay?'Empty '+equipmentLabels[bay.kind]+' socket '+(i-bay.start+1):'Empty expansion cell '+(i+1);
     const content=item?fittingModuleArt(item.kind,item.tier)+(deck?
-      '<small class="fit-tier">T'+(item.tier+1)+'</small>':'<b>'+label+'</b><small>'+M.categories[item.kind]+'</small>'):'<span>+</span>';
+      '<small class="fit-tier">T'+(bay?item.tier+1:M.specs[item.kind][item.tier].size)+'</small>':'<b>'+label+'</b><small>'+M.categories[item.kind]+'</small>'):'<span>+</span>';
     return button(content,
       'fit-select',i,'','class="fit-cell '+(item?'fitted '+item.kind:'empty')+'" aria-label="'+
       label+'" aria-pressed="'+(!shipBay.part&&!weaponSelected&&targetCell>=i&&targetCell<i+width)+
@@ -7824,7 +7827,9 @@ function renderShip() {
       (!shipBay.part&&slot===kind&&fitPoint===point)+'" title="'+boxName+' · '+location+' · '+label+'" aria-label="'+boxName+' · '+location+' · '+label+'"');
   }).join('');
   const mounted=(slot==='largeWeapon'?largeMounts:fit.weapons)[fitPoint]??null;
-  const offers=shipBay.panel!=='fitting'||shipBay.part||moving!==null?'':M.specs[slot].map((item,tier)=>{
+  const expansion=slot==='cargo'||slot==='passenger';
+  const offers=shipBay.panel!=='fitting'||shipBay.part||moving!==null?'':expansion?
+    expansionOffers(stats,fit,targetCell,selectedModule,availability):M.specs[slot].map((item,tier)=>{
     if(slot==='largeWeapon'&&M.miningHardpoint(state)&&!item.miningYield&&!item.miningHardware)return '';
     const target=weaponSelected?selectedPoint:slot+'/'+targetCell;
     const type=weaponSelected?'module-mount':'module-install';
@@ -7834,8 +7839,6 @@ function renderShip() {
     const fields=weaponSelected?[item.type,item.draw+' power',...(item.mass?[item.mass+' t','Fixed forward']:[]),...(item.ammo?[item.ammo+' ammo slot'+(item.ammo===1?'':'s')]:[])]:
       slot==='power'?[item.output+' power',item.capacity+' fuel as sole cell']:
       slot==='drive'?[item.range+' ly base range',item.draw+' power',item.size+'×1']:
-      slot==='cargo'?[item.size+'×1',item.mass+' t','+'+item.itemSlots+' inventory slots','32 units per stack',...(debug?[]:['1 ship component'])] :
-      slot==='passenger'?[item.size+'×1',item.mass+' t',item.draw+' power','+'+item.seats+' seats']:
       slot==='shield'?[item.size+'×1',item.arc?'120° forward arc':'360° full coverage',item.draw+' power',item.shield+' shield',item.recharge+' recharge']:
       slot==='survey'?['1×1',item.draw+' power',...(item.surveyLevel===0?['Mining survey']:['+'+(item.surveyRange??0)+' ly scan and chart range beyond jump range','Stacks with a second array','Less nebula interference'])]:
       slot==='countermeasure'?['1×1',item.draw+' power','−'+Math.round(item.reduction*100)+'% '+item.counters.toLowerCase()+' damage']:
@@ -7866,7 +7869,7 @@ function renderShip() {
   const deckGrid=deckMode==='interior'?Array.from({length:stats.cells},(_,index)=>cell(index,true)).join(''):'';
   const viewMarkup=shipDeck(deckGrid,Math.ceil(stats.cells/4),hardpoints(true)+hardpoints(true,'largeWeapon'),fit,equipment);
   const selectedBay=bays.find(bay=>fitCell>=bay.start&&fitCell<bay.start+bay.width);
-  const markedCell=selectedBay?equipmentLabels[selectedBay.kind]+(selectedBay.width>1?' · Socket '+(targetCell-selectedBay.start+1):' bay'):'Cargo cell '+(targetCell+1);
+  const markedCell=selectedBay?equipmentLabels[selectedBay.kind]+(selectedBay.width>1?' · Socket '+(targetCell-selectedBay.start+1):' bay'):'Row '+(Math.floor(targetCell/4)+1)+' · Cell '+(targetCell%4+1);
   const fittingTarget=weaponSelected?(slot==='largeWeapon'?'Forward mount ':'Selected hardpoint ')+(fitPoint+1):
     moving!==null?'Select an open cell to move the module.':
     markedCell;
@@ -7874,14 +7877,11 @@ function renderShip() {
   if(fixedEngine&&shipBay.part==='engine')shipBay.part=null;
   const partSelected=shipBay.part;
   const panel=shipBay.panel;
-  const tabs=['fitting','systems','cargo'].map(key=>button(key[0].toUpperCase()+key.slice(1),'ship-panel',key,'',
+  const tabs=(pads.length?['fitting','hangar','systems','cargo']:['fitting','systems','cargo']).map(key=>button(key[0].toUpperCase()+key.slice(1),'ship-panel',key,'',
     'aria-pressed="'+(panel===key)+'"')).join('');
   const hullPicker=debug?'<label class="frame-picker">Debug <select id="bay-frame" aria-label="Debug ship selection">'+
     logistics.hulls.map((frame,i)=>'<option value="'+i+'"'+(i===state.hull?' selected':'')+'>'+frame.name+' · '+frame.className+'</option>').join('')+'</select></label>':'';
-  const categories='<select id="bay-category" aria-label="Module category">'+
-    (partSelected?'<option disabled selected>'+ (partSelected==='engine'?'Engine block':armorFacingLabel[partSelected.split('/')[1]]+' armor')+'</option>':'')+
-    Object.entries(M.categories).filter(([id])=>id!=='largeWeapon'||largeMounts.length).map(([id,name])=>
-      '<option value="'+id+'"'+(!partSelected&&id===slot?' selected':'')+'>'+(id==='largeWeapon'&&M.miningHardpoint(state)?'Large mining':name)+'</option>').join('')+'</select>';
+  const categories=fittingCategories(stats,fit,largeMounts,fixedEngine);
   const legacy=legacyFit?'<h3>Unassigned modules</h3><div class="fit-grid legacy-fitting-list">'+legacyFit+'</div>':'';
   const fitting='<div class="bay-select">'+categories+(partSelected?'':'<span>'+fittingTarget+'</span>')+'</div>'+
     (availability?'<p class="bay-notice">'+availability+'</p>':'')+legacy+
@@ -7906,7 +7906,7 @@ function renderShip() {
     '<div class="bay-tabs" role="group" aria-label="Ship information">'+tabs+'</div><div class="bay-content">'+
     (padActions?'<div class="actions">'+padActions+'</div>':'')+
     (state.scoop?'<canvas id="ship-art" role="img" aria-label="Fuel collection"></canvas>'+scoopPanel():'')+
-    (panel==='systems'?systems:panel==='cargo'?manifest:fitting)+'</div>')+'</div></div>';
+    (panel==='systems'?systems:panel==='cargo'?manifest:panel==='hangar'?carrierLoadout(pads,stats,availability):fitting)+'</div>')+'</div></div>';
   if(practiceFit)$('ship').insertAdjacentHTML('afterbegin','<div class="practice-fit-banner" role="status"><span><strong>Practice ship</strong> for the simulator. Fit anything for free: your real ship is not touched.</span>'+
     '<button type="button" class="primary" data-action="practice-fit-done">Back to the simulator</button></div>');
   if(!practiceFit)$('ship').insertAdjacentHTML('afterbegin',WatchUI.banner()+FleetOps.service());
@@ -7930,39 +7930,89 @@ function atlasScale(width,height) {
 
 function morrowTexture(){
   if(atlasTexture)return atlasTexture;
+  // Open the map immediately. Refine the same arms in short idle slices,
+  // then swap the finished density image once rather than painting strips.
+  const fine=morrowLayers(1280);
+  if(typeof requestIdleCallback==='function'){
+    const refine=()=>{
+      const start=performance.now();
+      do{
+        const layer=fine.next();
+        if(layer.done){
+          atlasTexture=layer.value;
+          if($('galaxy-art')?.clientWidth)galaxyArt();
+          return;
+        }
+      }while(performance.now()-start<5);
+      requestIdleCallback(refine,{timeout:120});
+    };
+    requestIdleCallback(refine,{timeout:120});
+  }
+  const quick=typeof requestIdleCallback==='function'?morrowLayers(448):fine;
+  let layer;
+  do{layer=quick.next()}while(!layer.done);
+  return atlasTexture=layer.value;
+}
+
+function* morrowLayers(w){
   const galaxy=F.primaryGalaxy;
   const texture=document.createElement('canvas');
-  texture.width=1600;
-  texture.height=Math.round(texture.width*galaxy.height/galaxy.width);
-  const ctx=texture.getContext('2d'),cx=texture.width/2,cy=texture.height/2;
-  glow(ctx,cx,cy,cy*.57,'#ae805e74');
-  glow(ctx,cx,cy,cy*.20,'#ffe0add0');
-  ctx.globalCompositeOperation='screen';
-  for(let i=0;i<3800;i++){
-    const random=tag=>F.random('morrow-arm/'+i+'/'+tag);
-    const radius=.035+Math.sqrt(random('radius'))*.955;
-    const spread=(random('spread')-.5)*(.31+.28*radius);
-    const angle=(i%galaxy.armCount)*2*Math.PI/galaxy.armCount+radius*galaxy.armTwist+spread;
-    const x=cx*(1+radius*Math.cos(angle)),y=cy*(1+radius*Math.sin(angle));
-    const bright=(1-radius)**.55;
-    const alpha=Math.round((12+random('alpha')*43)*bright).toString(16).padStart(2,'0');
-    glow(ctx,x,y,5+random('width')*23,(i%3===0?'#9ca8d7':'#d5a382')+alpha);
+  texture.width=w;
+  const h=texture.height=Math.round(w*galaxy.height/galaxy.width);
+  const ctx=texture.getContext('2d'),image=ctx.createImageData(w,h),pixels=image.data;
+  // Stable density texture only. System positions and discoverability come
+  // exclusively from atlasKnownSystems, including at the highest zoom.
+  let seed=167291;
+  const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  const grain=Float32Array.from({length:65536},()=>rand()-.5);
+  function noise(x,y){
+    let u=Math.floor(x),v=Math.floor(y);
+    let a=x-u,b=y-v;
+    a=a*a*(3-2*a);b=b*b*(3-2*b);
+    const i=(u+(v<<8))&65535;
+    return (grain[i]*(1-a)+grain[(i+1)&65535]*a)*(1-b)+
+      (grain[(i+256)&65535]*(1-a)+grain[(i+257)&65535]*a)*b;
   }
-  ctx.globalCompositeOperation='source-over';
-  const colors=['#d7c1aa','#f9dec3','#9ebddd','#b9a8d1'];
-  for(let i=0;i<31000;i++){
-    const random=tag=>F.random('morrow-star-density/'+i+'/'+tag);
-    const radius=Math.sqrt(random('radius')),angle=random('angle')*2*Math.PI;
-    const x=Math.cos(angle)*radius,y=Math.sin(angle)*radius;
-    const {population}=F.galacticStructure({x:x*galaxy.width/2,y:y*galaxy.height/2});
-    if(random('density')>=population)continue;
-    ctx.fillStyle=colors[i%colors.length];
-    ctx.globalAlpha=.21+random('light')*.65;
-    const size=.6+2.1*random('size')**9;
-    ctx.fillRect(cx*(1+x),cy*(1+y),size,size);
+  const arms=galaxy.armCount/(2*Math.PI);
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+    if(!i&&j%10===9)yield;
+    const x=(i+.5)*2/w-1,y=(j+.5)*2/h-1;
+    const r2=x*x+y*y;
+    if(r2>=1)continue;
+    const r=Math.sqrt(r2),fade=Math.min(1,(1-r)*5.5);
+    // Follow the generated arms. A dark inner dust lane, offset stellar
+    // nursery and broken outer spur give each arm a different cross-section.
+    const warp=noise(x*11,y*11),cloud=noise(36*x+76,36*y),fine=noise(x*95,95*y);
+    const phase=(Math.atan2(y,x)-r*galaxy.armTwist)*arms;
+    const winding=phase+.15*warp+.092*cloud+.05*fine;
+    const d=winding-Math.round(winding);
+    const ridge=1/(1+76*d*d),strand=1/(1+550*(d-.065)**2);
+    const spur=1/(1+360*(d+.19+.14*warp)**2);
+    const lane=1/(1+760*(d+.064+.026*fine)**2);
+    const knots=Math.max(.08,.95+.96*cloud+.83*fine+noise(x*223,y*223)*.58+rand()*.65-.32);
+    const dust=(1-lane*.86)*(.8+.55*noise(4*x,4*y)+.55*cloud);
+    const armsLight=(ridge+.5*strand+spur*.54)*dust*knots*knots*Math.min(1,r*7);
+    const hot=1/(1+r2*175),bulge=1/(1+r2*21);
+    const core=(hot*270+bulge*92)*(.94+.25*warp+.14*fine+.26*rand())*(1-Math.min(1,r*6)*.57*lane);
+    const field=(.91-r*.54)*(armsLight*139+bulge*80+10)*(.62+rand()*.7);
+    const blue=Math.min(1,r*2.7),pink=Math.max(0,knots-1.42)*strand*82;
+    const at=(j*w+i)*4;
+    pixels[at]=core*1.35+field*(1.07-blue*.5)+pink;
+    pixels[at+1]=core*1.02+field*(.8-blue*.014);
+    pixels[at+2]=core*.67+field*(.57+blue*.68)+pink*.46;
+    pixels[at+3]=255*fade*Math.min(1,(core+field)*.045);
   }
-  ctx.globalAlpha=1;
-  atlasTexture=texture;
+  // Fine young clusters remain legible at intermediate scales.
+  for(let i=0;i<w*h*.037;i++){
+    if(i%8192===8191)yield;
+    const r=Math.sqrt(rand()),t=(i%galaxy.armCount)/arms+r*galaxy.armTwist+(rand()+rand()-1)*(i%5?.28:.65);
+    const x=w*.5*(1+Math.cos(t)*r),y=h*.5*(1+Math.sin(t)*r);
+    const light=rand()**5*(1-r*r);
+    const at=(Math.floor(y)*w+Math.floor(x))*4;
+    pixels[at]+=245*light;pixels[at+1]+=(i%6?232:152)*light;pixels[at+2]+=(r<.28?185:255)*light;
+    pixels[at+3]+=250*light;
+  }
+  ctx.putImageData(image,0,0);
   return texture;
 }
 
@@ -7986,8 +8036,10 @@ function paintAtlasFog(ctx,width,height,known,scale){
   atlasFog.width=Math.ceil(width);
   atlasFog.height=Math.ceil(height);
   const fog=atlasFog.getContext('2d');
-  fog.fillStyle='#06091065';
+  fog.fillStyle='#050910';
+  fog.globalAlpha=.255+.255*Math.min(1,scale/.065);
   fog.fillRect(0,0,width,height);
+  fog.globalAlpha=1;
   fog.globalCompositeOperation='destination-out';
   const radius=Math.max(2.4,chartSight()*scale);
   fog.fillStyle='#ffffff';
@@ -8019,12 +8071,31 @@ function atlasZone(ctx,project,scale,width,height,zone,minorSize,southLimit=Infi
   ctx.fill();
   ctx.stroke();
   if(x>=0&&x<=width&&y>=0&&y<=height){
-    atlasLabel(ctx,zone.name,Math.min(width-108,x+Math.min(rx+6,30)+5),y+(zone.id==='pirate'?-7:4),zone.color);
+    if(zone.id==='bubble')atlasCallout(ctx,zone.name,x,y,-1,36,zone.color,width,height);
+    else if(zone.id==='pirate')atlasCallout(ctx,zone.name,x,y,1,29,zone.color,width,height);
+    else atlasCallout(ctx,zone.name,x,y,zone.id==='alien'?-1:1,zone.id==='alien'?-26:17,zone.color,width,height);
   }
 }
 
+function atlasCallout(ctx,label,x,y,side,dy,color,width,height){
+  // Separate the adjacent bubble, pirate territory and pilot labels even
+  // when their map positions are less than one pixel apart.
+  ctx.save();
+  ctx.font='bold 11px "Segoe UI", sans-serif';
+  const need=ctx.measureText(label).width+61;
+  if((side>0?width-x:x)<need)side=-side;
+  if(y+dy<12||y+dy>height-12)dy=-dy;
+  const rise=Math.sign(dy),a=x+side*7,b=y+rise*7;
+  const end=x+side*(Math.abs(dy)+16);
+  ctx.beginPath();ctx.moveTo(a,b);ctx.lineTo(x+side*Math.abs(dy),y+dy);ctx.lineTo(end,y+dy);
+  ctx.strokeStyle='#040712ad';ctx.lineWidth=2.8;ctx.stroke();
+  ctx.strokeStyle=color+'cd';ctx.lineWidth=1;ctx.stroke();
+  atlasLabel(ctx,label,end+side*6,y+dy+4,color,side>0?'left':'right');
+  ctx.restore();
+}
+
 function atlasLabel(ctx,text,x,y,color,align='left'){
-  ctx.font='650 11px system-ui';
+  ctx.font='bold 11px "Segoe UI", sans-serif';
   ctx.textAlign=align;
   ctx.lineWidth=3;
   ctx.strokeStyle='#090d17';
@@ -8084,6 +8155,19 @@ function distantGalaxies(){
   layer.width=1800;
   layer.height=1050;
   const ctx=layer.getContext('2d');
+  const sky=ctx.createRadialGradient(860,430,10,900,520,1050);
+  sky.addColorStop(0,'#1b243e');sky.addColorStop(.64,'#111628');sky.addColorStop(1,'#04070d');
+  ctx.fillStyle=sky;ctx.fillRect(0,0,layer.width,layer.height);
+  // Distant, fixed stars stay much dimmer than actual navigable systems.
+  for(let i=0;i<3800;i++){
+    const x=F.random('field-x/'+i)*layer.width,y=F.random('field-y/'+i)*layer.height;
+    const mag=F.random('field-l/'+i)**6;
+    if(mag>.92)glow(ctx,x,y,3.8,'#a9c5ff30');
+    ctx.globalAlpha=.13+.63*mag;
+    ctx.fillStyle=i%6?'#acc6e6':'#f9dabb';
+    ctx.fillRect(x,y,.75+mag,.75+mag);
+  }
+  ctx.globalAlpha=1;
   const galaxies=[
     {x:.16,y:.24,size:92,tilt:-.42,aspect:.42,arms:2,kind:'spiral',core:'#ffdfb8',arm:'#a8c4f4'},
     {x:.81,y:.74,size:74,tilt:.36,aspect:.22,arms:2,kind:'edge',core:'#ffe2bd',arm:'#c0cef2'},
@@ -8125,9 +8209,9 @@ function distantGalaxies(){
       ctx.restore();
       for(let i=0;i<520;i++){
         const roll=tag=>F.random('distant-gal-d/'+index+'/'+i+'/'+tag);
-        const px=(roll()+roll()-1)*size;
+        const px=(roll('px')+roll('qx')-1)*size;
         const bx=px/(size*.32);
-        const py=(roll()+roll()-1)*size*(.14+.16*Math.exp(-bx*bx));
+        const py=(roll('py')+roll('qy')-1)*size*(.14+.16*Math.exp(-bx*bx));
         const dist=Math.abs(px)/size;
         ctx.globalAlpha=(1-dist)*(.08+roll('l')*.34);
         disc(ctx,px,py,.32+roll()**4*1.1,dist<.32?core:arm);
@@ -8183,10 +8267,13 @@ function galaxyArt(){
   ctx.fillStyle='#080b15';
   ctx.fillRect(0,0,width,height);
   ctx.save();
-  ctx.globalAlpha=.73;
+  ctx.globalAlpha=.84;
   ctx.drawImage(distantGalaxies(),0,0,width,height);
-  ctx.restore();
+  // Fade down the unresolved density image on local approaches, so it
+  // cannot obscure the stars and factions revealed by the player's survey.
+  ctx.globalAlpha=Math.min(1,2.1/atlasCamera.zoom);
   ctx.drawImage(morrowTexture(),center.x-rx,center.y-ry,rx*2,ry*2);
+  ctx.restore();
   const margin=Math.max(4,chartSight()*scale);
   const known=atlasKnownSystems().map(entry=>({...entry,...project(entry.point)}))
     .filter(({x,y})=>x>=-margin&&x<=width+margin&&y>=-margin&&y<=height+margin);
@@ -8195,14 +8282,34 @@ function galaxyArt(){
     for(const [index,zone] of galaxy.zones.entries()){
       ctx.beginPath();
       ctx.ellipse(center.x,center.y,rx*zone.edge,ry*zone.edge,0,0,Math.PI*2);
-      ctx.strokeStyle=zone.color+'4f';
+      ctx.strokeStyle=zone.color+'95';
       ctx.lineWidth=1;
-      ctx.setLineDash([1,5]);
+      ctx.setLineDash(index===galaxy.zones.length-1?[3,5]:[1.4,4]);
       ctx.stroke();
       ctx.setLineDash([]);
       const inner=galaxy.zones[index-1]?.edge??.05;
-      atlasLabel(ctx,zone.name.toUpperCase(),center.x,center.y-ry*(inner+zone.edge)/2,'#dedce5','center');
+      const mid=(inner+zone.edge)/2;
+      const x=center.x+rx*mid*.8,y=center.y-ry*mid*.6;
+      if(x<0||x>width||y<0||y>height)continue;
+      ctx.save();
+      ctx.letterSpacing='.8px';
+      ctx.font='bold 11px "Segoe UI", sans-serif';
+      const text=zone.name.toUpperCase();
+      const left=Math.min(x+12,width-ctx.measureText(text).width-8);
+      atlasLabel(ctx,text,left,y+4,'#d7e2f0');
+      ctx.restore();
+      ctx.strokeStyle=zone.color;ctx.lineWidth=1.5;
+      ctx.beginPath();ctx.moveTo(left-15,y+3);ctx.lineTo(left-9,y-3);ctx.stroke();
     }
+    ctx.strokeStyle='#9cb6cf6b';
+    ctx.lineWidth=1;
+    ctx.beginPath();
+    for(let i=0;i<120;i++){
+      const a=i*Math.PI/60,dx=Math.cos(a),dy=Math.sin(a),l=i%10===0?10:3;
+      ctx.moveTo(center.x+dx*(rx+4),center.y+dy*(ry+4));
+      ctx.lineTo(center.x+dx*(rx+4+l),center.y+dy*(ry+4+l));
+    }
+    ctx.stroke();
   }
   const bubble=galaxy.bubble;
   if(bubble.radius*scale<140)
@@ -8227,16 +8334,18 @@ function galaxyArt(){
   if(position){
     const {x,y}=project(position);
     if(x>=0&&x<=width&&y>=0&&y<=height){
-      const side=x<width-106?1:-1,rise=y>30?-1:1;
-      ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+side*12,y+rise*17);ctx.lineTo(x+side*26,y+rise*17);
-      ctx.strokeStyle='#9bffe6';ctx.lineWidth=1.5;ctx.stroke();
-      atlasLabel(ctx,'You are here',x+side*31,y+rise*17+4,'#abffea',side===1?'left':'right');
+      ctx.beginPath();ctx.arc(x,y,7,0,2*Math.PI);
+      ctx.strokeStyle='#0a161e';ctx.lineWidth=3.5;ctx.stroke();
+      ctx.strokeStyle='#97ffe2';ctx.lineWidth=1.3;ctx.stroke();
+      disc(ctx,x,y,3,'#9bffe6');
+      atlasCallout(ctx,'You are here',x,y,-1,-28,'#abffea',width,height);
     }
   }
   const target=width*.18/scale,power=10**Math.floor(Math.log10(target));
   const scaleLy=([5,2,1].find(step=>step*power<=target)??1)*power;
   ctx.fillStyle='#e9e9f4';
-  ctx.fillRect(width-18-scaleLy*scale,height-19,scaleLy*scale,2);
+  ctx.fillRect(width-18-scaleLy*scale,height-19,scaleLy*scale,1);
+  for(let i=0;i<=4;i++)ctx.fillRect(width-18-i*scaleLy*scale/4,height-(i%4?21:24),1,i%4?3:6);
   atlasLabel(ctx,Math.round(scaleLy).toLocaleString('en-US')+' LY',width-18,height-25,'#e9e9f4','right');
 }
 
@@ -9184,10 +9293,18 @@ document.addEventListener('click', async event => {
     view = 'arena'; render(); window.scrollTo(0,0);
   } else if (action === 'fitting') {
     view = 'ship'; render();
+  } else if(action==='hangar-point'){
+    shipBay.pad=Number(value);
+    renderShip();
+    $('ship').querySelector('.hangar-pads [aria-pressed=true]')?.focus({preventScroll:true});
   } else if(action==='ship-panel'){
     shipBay.panel=value;
+    moving=null;
     renderShip();
     $('ship').querySelector('[data-action="ship-panel"][aria-pressed=true]')?.focus({preventScroll:true});
+  } else if(action==='fit-expansion'){
+    chooseShipCategory('cargo');
+    $('bay-category')?.focus({preventScroll:true});
   } else if (['fit-select','fit-point','fit-move','fit-cancel'].includes(action)) {
     shipBay.panel='fitting';
     shipBay.part=null;
@@ -9202,8 +9319,7 @@ document.addEventListener('click', async event => {
         return;
       }
       const item=F.modules.layout(state).grid.find(module=>F.modules.covered(module).includes(fitCell));
-      if(item&&moving===null)slot=item.kind;
-      if(!item&&moving===null&&(target.dataset.fitKind!=='cargo'||slot!=='passenger'))slot=target.dataset.fitKind;
+      if(moving===null)slot=item?.kind??target.dataset.fitKind;
     }
     if(action==='fit-move'){shipBay.deck='interior';moving=Number(value);}
     if(action==='fit-cancel')moving=null;

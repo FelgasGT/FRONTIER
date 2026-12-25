@@ -1488,6 +1488,7 @@ const ShipCombat = (() => {
     return g.operation.ships.filter(t=>live(t)&&t.team!==c.team);
   }
   function operationThink(c,dt){
+    if(c.bay?.homing){c.target=c.prey=null;homeThink(c);return;}
     if(c.role==='transport'){
       c.input={thrust:0,strafe:0,turn:0};
       c.vy+=(-85-c.vy)*Math.min(1,dt*2);
@@ -1524,7 +1525,7 @@ const ShipCombat = (() => {
     for(const team of m.escort||m.salvage?[1]:[0,1]){
       const war=!m.escort&&!m.salvage;
       const role=war&&wave===1?'carrier':war&&wave%4===2?'capital':wave%3===0&&war?'frigate':'scout';
-      if(role!=='carrier'&&[...g.allies,...g.hostiles].filter(c=>c.team===team&&live(c)).length>=6)continue;
+      if(role!=='carrier'&&[...g.allies,...g.hostiles].filter(c=>!c.bay&&c.team===team&&live(c)).length>=6)continue;
       // Centre reinforcements on the engagement, never on a pilot flanking the enemy.
       const anchor=m.escort?m.freighters.find(live):m.salvage?m.beacon:{x:0,y:0};
       if(!anchor)continue;
@@ -1682,7 +1683,10 @@ const ShipCombat = (() => {
       g.allies.push(ally);
     }
     // Carriers bring their own fighters, in real fights and in the simulator's sparring matches.
-    if (frame?.hangar && !options.net && !party && !arena && !g.operation && !mining?.showcase && options.practice !== 'dummy') g.hangar = openHangar(frame);
+    if (frame?.hangar && !options.net && !party && !arena && (!g.operation || g.operation.fleets) && !mining?.showcase && options.practice !== 'dummy') {
+      const flight = openHangar(st);
+      if (flight.bays.length) g.hangar = flight;
+    }
     // A sharp-eyed tactician sees an ambush before it is ready.
     if (g.ambush && g.bonus.stealthDetect) for (const h of g.hostiles) for (const w of h.weapons) w.cooldown += 5 * g.bonus.stealthDetect;
     // Some pirates open a channel before they open fire.
@@ -2630,30 +2634,37 @@ const ShipCombat = (() => {
     if (dist < 160) { a.vx += (p.vx - a.vx) * dt * 2; a.vy += (p.vy - a.vy) * dt * 2; }
   }
   // ---------- Carrier hangars ----------
-  // A carrier launches its maker's tiny craft from the bays drawn on its deck. A shot-up fighter flies home, is patched
+  // A carrier launches each fitted craft from its own numbered pad. A shot-up fighter flies home, is patched
   // and goes back out; a lost one is replaced from the spares. A flight chief speeds up every step.
   const FIGHTERS = {
-    ironworks: { hull: 'wasp', hp: .85, mass: 12, thrust: 9.5, power: .34, turrets: [[0, [.43, .03]], [0, [.575, .03]]] },
-    halcyon: { hull: 'lark', hp: .75, mass: 10, thrust: 9.5, power: .4, turrets: [[1, [.5, .03]]] },
-    krupp: { hull: 'mule', hp: 1.25, mass: 16, thrust: 9, power: .36, turrets: [[0, [.36, .16]], [0, [.55, .16]]] },
-    meridian: { hull: 'needle', hp: .7, mass: 9, thrust: 9.5, power: .4, turrets: [[2, [.5, .1]]] },
+    wasp: { hull: 'wasp', hp: .85, mass: 12, thrust: 9.5, power: .34, turrets: [[0, [.43, .03]], [0, [.575, .03]]] },
+    lark: { hull: 'lark', hp: .75, mass: 10, thrust: 9.5, power: .4, turrets: [[1, [.5, .03]]] },
+    mule: { hull: 'mule', hp: 1.25, mass: 16, thrust: 9, power: .36, turrets: [[0, [.36, .16]], [0, [.55, .16]]] },
+    needle: { hull: 'needle', hp: .7, mass: 9, thrust: 9.5, power: .4, turrets: [[2, [.5, .1]]] },
   };
   const HANGAR = { first: 1.6, gap: 1.5, turnaround: 12, replace: 26, spares: 2, hurt: .35 };
-  function openHangar(frame) {
-    const type = FIGHTERS[frame.faction] || FIGHTERS.ironworks, name = globalThis.Frontier.logistics.hulls.find(h => h?.id === type.hull)?.name || 'Fighter';
+  function openHangar(subject) {
+    const { modules, logistics } = globalThis.Frontier, frame = logistics.hulls[subject.hull];
     const speed = (frame.flightCycle||1) * (1 + (g.bonus.hangarTurnaround || 0));
-    image(fleetHullArt(type.hull).src);
-    return { type, name, speed, repair: 1 + (g.bonus.wingmanRepair || 0),
-      bays: Array.from({ length: frame.hangar }, (_, index) => ({ index, craft: null, at: (HANGAR.first + index * HANGAR.gap) / speed, lost: 0 })) };
+    const bays = [];
+    modules.hangarSlots(subject).forEach((id, index) => {
+      const type = FIGHTERS[id];
+      if (!type) return;
+      image(fleetHullArt(id).src);
+      const name = logistics.hulls.find(h => h?.id === id).name;
+      // Preserve physical pad indices while staggering only occupied launch slots.
+      bays.push({ index, type, name, craft: null, at: (HANGAR.first + bays.length * HANGAR.gap) / speed, lost: 0 });
+    });
+    return { bays, speed, repair: 1 + (g.bonus.wingmanRepair || 0) };
   }
   const bayPoint = bay => { const p = g.player, spots = p.art.launch?.length ? p.art.launch : [[.5, .5]]; return artPoint(p, ...spots[bay.index % spots.length]); };
   function fighterCraft(bay) {
-    const { type, name } = g.hangar, art = fleetHullArt(type.hull), p = g.player, at = bayPoint(bay);
+    const { type, name } = bay, art = fleetHullArt(type.hull), p = g.player, at = bayPoint(bay);
     const c = enemyCraft('Pirate', { id: type.hull, name, src: art.src, L: art.length, mass: type.mass, thrust: type.thrust, hp: type.hp, turret: art.gun, flame: art.flame,
       armor: { front: 'light', right: 'light', left: 'light', rear: 'light' }, cap: [30, 7], range: 300, turrets: type.turrets, fixed: [], ammo: { Kinetic: 40 }, nozzles: art.nozzles });
     for (const w of c.weapons) w.power = w.power / HOSTILE_POWER * type.power;
     const hull = Math.round(c.hullMax / HOSTILE_HULL);
-    return Object.assign(c, { side: 'player', kind: 'Fighter', npc: true, bay, name: name + ' ' + (bay.index + 1), hullMax: hull, hull, weak: null, resist: null,
+    return Object.assign(c, { side: 'player', team: p.team, kind: 'Fighter', npc: true, bay, name: name + ' ' + (bay.index + 1), hullMax: hull, hull, weak: null, resist: null,
       x: at.x, y: at.y, a: p.a, vx: p.vx + Math.cos(p.a) * 140, vy: p.vy + Math.sin(p.a) * 140 });
   }
   function hangarStep(dt) {
@@ -2677,7 +2688,7 @@ const ShipCombat = (() => {
       } else if (threat && !g.ended && p.hull > 0 && g.t >= bay.at) {
         bay.craft = fighterCraft(bay);
         g.allies.push(bay.craft);
-        if (!H.called) { H.called = true; say(H.name + ' flight away.'); }
+        if (!H.called) { H.called = true; say(bay.craft.name + ' away.'); }
         sfx('boost', bay.craft.x, bay.craft.y, 1, bay.craft);
       }
     }
@@ -7702,7 +7713,7 @@ const ShipCombat = (() => {
   function loadoutFrom(state) {
     const F = globalThis.Frontier, assembly = F.modules.assemblyOf(state), fit = F.modules.layout(state);
     return { hull: state.hull ?? 0, engine: assembly.engine, armor: { ...F.modules.armorOf(assembly) },
-      weapons: [...fit.weapons], large: [...F.modules.largeWeaponSlots(state, fit)], ballast: 0,
+      weapons: [...fit.weapons], large: [...F.modules.largeWeaponSlots(state, fit)], hangar: F.modules.hangarSlots(state, fit), ballast: 0,
       shield: fit.grid?.find(item => item.kind === 'shield')?.tier ?? null, survey: fit.grid?.find(item => item.kind === 'survey')?.tier ?? null };
   }
   function simSubject(state, loadout) {
@@ -7720,6 +7731,7 @@ const ShipCombat = (() => {
     const fit = structuredClone(F.modules.layout(s)), large = F.logistics.hulls[s.hull].largeHardpoints || 0;
     fit.weapons = fit.weapons.map((_, i) => loadout.weapons[i] ?? null);
     fit.largeWeapons = Array.from({ length: large }, (_, i) => loadout.large[i] ?? null);
+    if (Array.isArray(loadout.hangar)) fit.hangar = F.modules.hangarSlots(s, {hangar: loadout.hangar});
     // The practice shield replaces whatever generator the frame came with. Older saved loadouts have no pick.
     if ('shield' in loadout && fit.grid) {
       const bay = F.modules.equipmentBays(s).find(entry => entry.kind === 'shield');
@@ -7793,6 +7805,7 @@ const ShipCombat = (() => {
       select('survey', ('survey' in L ? L.survey : loadoutFrom(subject).survey) ?? '', [['', 'None'], ...specs.survey.map((s, i) => [i, s.name + (s.surveyLevel === 0 ? ' · rock scanner' : '')])], 'Survey bay') +
       Array.from({ length: shoulders }, (_, i) => select('weapons.' + i, L.weapons[i] ?? '', weaponOptions(specs.weapon), shoulders > 2 ? 'Turret ' + (i + 1) : (i ? 'Starboard' : 'Port') + ' turret')).join('') +
       Array.from({ length: large }, (_, i) => select('large.' + i, L.large[i] ?? '', weaponOptions(specs.largeWeapon), 'Forward mount ' + (i + 1))).join('') +
+      F.modules.hangarSlots(subject).map((id, i) => select('hangar.' + i, id ?? '', [['', 'Empty'], ...hulls.flatMap(h => h.sizeClass === 0 ? [[h.id, h.name]] : [])], 'Launch pad ' + (i + 1))).join('') +
       FACINGS.map(f => select('armor.' + f, armor[f], Object.entries(parts).map(([id, part]) => [id, part.name]), FACING_NAMES[f] + ' plating')).join('') +
       '<label><span>Cargo ballast · <b>' + (L.ballast || 0) + ' t</b></span><input type="range" min="0" max="200" step="10" value="' + (L.ballast || 0) + '" data-load="ballast"></label>' +
       '</div><div class="actions"><button type="button" class="primary" data-sim-fit title="Refit a practice copy in the full fitting screen: modules, cargo rows, parts. Your real ship is untouched.">Open fitting screen</button>' + (loadout?.full && loadout.full.hull === loadout.hull ? '<span class="subtle">Custom fit from the fitting screen.</span>' : '') + (loadout ? '<button type="button" data-sim-reset="loadout">Back to my ship</button>' : '<span class="subtle">Showing your current ship. Change anything to try another loadout.</span>') + '</div>';
@@ -7887,6 +7900,10 @@ const ShipCombat = (() => {
       if (field === 'survey') next.survey = raw === '' ? null : Number(raw);
       if (field === 'ballast') next.ballast = Number(raw);
       if (field === 'armor') next.armor[sub] = raw;
+      if (field === 'hangar') {
+        next.hangar = F.modules.hangarSlots(subject);
+        next.hangar[Number(sub)] = raw || null;
+      }
       if (field === 'weapons' || field === 'large') next[field][Number(sub)] = raw === '' ? null : Number(raw);
       return next;
     }));

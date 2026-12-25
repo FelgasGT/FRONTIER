@@ -5,7 +5,18 @@ const slots={};
 L.hulls.forEach((hull,index)=>{
   const decks=D.plans(hull),rooms=decks.flatMap(d=>d.rooms);
   assert.ok(decks.length,hull.id);
-  assert.deepEqual(rooms.map(r=>r.title).filter(t=>t!=='Hold').sort(),[...hull.rooms].sort(),hull.id);
+  assert.deepEqual(rooms.filter(r=>!r.added).map(r=>r.title).sort(),[...hull.rooms].sort(),hull.id);
+  for(const [name,pattern,min] of D.standards)if(hull.sizeClass>=min)
+    assert.ok(rooms.some(r=>pattern.test(r.title)),hull.id+' needs '+name);
+  assert.equal(new Set(rooms.map(r=>r.title)).size,rooms.length,hull.id);
+  const g=require('../game/hull-geometry')[hull.id];
+  assert.equal(rooms.filter(r=>r.turret!==undefined).length,hull.hardpoints||0,hull.id);
+  for(const [i,[u,v]] of g.pads.entries()){
+    const bay=rooms.find(r=>r.turret===i);
+    assert.deepEqual([bay.x,bay.y],[(u-50)*g.ratio,v],hull.id);
+  }
+  assert.equal(rooms.filter(r=>r.pad!==undefined).length,hull.hangar||0,hull.id);
+  assert.equal(rooms.reduce((n,r)=>n+(r.cells||0),0),hull.cells,hull.id);
   for(const deck of decks)deck.rooms.forEach((r,i)=>{
     assert.ok(Number.isInteger(r.tile)&&r.tile>=0&&r.tile<16,hull.id+' '+r.title);
     for(const b of deck.rooms.slice(i+1)){

@@ -8,9 +8,9 @@
   const rooms=s=>D.plans(hull(s)).flatMap((deck,floor)=>deck.rooms.map(r=>({...r,floor})));
   const posts={
     pilot:/Bridge|Cockpit|Cab$|Pod$/,engineer:/Engineering|Reactor|Core|Furnace|Engine Room/,
-    gunner:/Armory|Tactical|Bridge/,quartermaster:/Cargo|Container|Hold|Vault|Silos|Loadmaster/,
+    gunner:/Armory|Tactical|Bridge|Weapon bay/,quartermaster:/Cargo|Container|Hold|Vault|Silos|Loadmaster|Expansion Bays/,
     explorer:/Science|Sensor|Telemetry|EW Ops|Survey/,medic:/Hospital|Medbay|Triage|Crew|Bunk/,
-    tactician:/Tactical|EW Ops|Sensor|Flight Control/,flight_chief:/Flight Control|Hangar|Launch|Drydock/
+    tactician:/Tactical|EW Ops|Sensor|Flight Control/,flight_chief:/Flight Control|Hangar|Launch|Drydock|Landing Pad|Crane Control/
   };
   const roles={
     pilot:['Checking the departure vector','Holding course','“No traffic on our vector. I’ve left the drive warm.”'],
@@ -53,10 +53,25 @@
     const docked=s.home?.docked||s.portDock||s.clanDocked;
     const hurt=list.some(m=>C.injured(m,now));
     const find=name=>deck.find(r=>r.title===name);
+    const counts=new Map();
+    const fitted=F.modules.layout(s);
+    function autoPost(role){
+      const n=counts.get(role)||0;
+      counts.set(role,n+1);
+      const prefer={
+        gunner:[r=>r.turret!==undefined&&fitted.weapons[r.turret]!=null,r=>r.turret!==undefined,r=>r.tile===7],
+        engineer:[r=>r.title===at.reactor.title,r=>r.title===at.thrusters.title,r=>r.tile===14],
+        medic:[r=>r.tile===6],quartermaster:[r=>r.cells>0],
+        tactician:[r=>/Tactical|EW Ops|Sensor/.test(r.title)],
+        flight_chief:[r=>/Flight Control|Crane Control/.test(r.title),r=>r.pad!==undefined],
+        explorer:[r=>r.tile===8,r=>/Sensor|Telemetry|EW Ops/.test(r.title)]
+      }[role]||[];
+      const choices=[...new Set([...prefer.flatMap(fn=>deck.filter(fn)),...deck.filter(r=>posts[role]?.test(r.title))])];
+      return choices[n%choices.length]||({quartermaster:at.bay,engineer:at.reactor,medic:deck.find(r=>r.tile===1)})[role]||at.helm;
+    }
     const assigned=list.map(m=>{
       const injury=C.injured(m,now),custom=find(s.shipWatch?.posts?.[m.id]);
-      const post=custom||deck.find(r=>posts[m.role]?.test(r.title))||
-        ({quartermaster:at.bay,engineer:at.reactor,medic:deck.find(r=>r.tile===1)})[m.role]||at.helm;
+      const post=custom||autoPost(m.role);
       const room=injury?.serious?deck.find(r=>r.tile===6)||deck.find(r=>r.tile===1)||post:post;
       // The room readout and the animation use the same duty and priority order.
       const [task,duty]=injury?.serious?['rest','Off duty · '+C.injuryText(m,now)]:
@@ -67,10 +82,12 @@
         m.role==='engineer'&&s.systemFault?['fault','Isolating the '+s.systemFault.part+' fault']:
         m.role==='engineer'&&s.scoop?['keys','Regulating intake heat']:
         m.role==='gunner'&&(s.battle||s.sortie)?['keys','Engaging hostiles']:
+        room.turret!==undefined?['post',fitted.weapons[room.turret]==null?'Inspecting the empty turret mount':'Checking the '+F.modules.specs.weapon[fitted.weapons[room.turret]].name+' feed']:
+        room.tile===15?['post',(s.passengerGroups||[]).some(g=>g.kind==='prisoners')?'Monitoring detained passengers':'Checking the cell locks']:
         custom&&!posts[m.role]?.test(custom.title)?['post',duties[room.tile]||'Inspecting '+room.title]:
         m.role==='quartermaster'&&!F.logistics.used(s)?['empty','Checking the empty racks']:
         [m.role,roles[m.role]?.[docked?0:1]||'On watch'];
-      return {id:m.id,name:C.displayName(m),nick:m.nick,face:m.face,roleId:m.role,task,
+      return {id:m.id,name:C.displayName(m),nick:m.nick,test:m.test,face:m.face,roleId:m.role,task,
         role:C.ROLES[m.role]?.name||'Crew',room:room.title,duty,
         manual:!!custom,off:!!injury?.serious,tending:m.role==='engineer'&&!injury?.serious&&tendsSystems(s,m.id)};
     });
@@ -111,7 +128,8 @@
   }
   function maintain(s,cmd){
     const part=cmd.part;
-    if(!F.modules.serviceParts.includes(part)||cmd.room!==stations(s)[part].title)return {error:'Inspect the affected room first.'};
+    const workshop=rooms(s).some(r=>r.title===cmd.room&&/Workshop|Drydock/.test(r.title));
+    if(!F.modules.serviceParts.includes(part)||(!workshop&&cmd.room!==stations(s)[part].title))return {error:'Inspect the affected room first.'};
     const status=F.modules.condition(s,part);
     const w=s.shipWatch??={};
     const stock=F.logistics.components(s.cargo);
@@ -165,6 +183,18 @@
     if(state.battle||state.sortie||state.interstice||state.scoop)return {error:'Finish the current flight action first.'};
     if(cmd.ship!==state.activeShip)return {error:'Check the current ship.'};
     const s=structuredClone(state);
+    if(cmd.op==='fill'||cmd.op==='clear-test'){
+      if(!F.debugMode(s))return {error:'Enable debug mode first.'};
+      const w=s.shipWatch??={};
+      if(cmd.op==='fill'){
+        w.testHands=C.testHands(s);
+        if(!w.testHands.length)return {error:'No free crew berths.'};
+        return {state:s,message:'Filled '+w.testHands.length+' empty berths with test crew.'};
+      }
+      for(const m of w.testHands||[])if(w.posts)delete w.posts[m.id];
+      delete w.testHands;
+      return {state:s,message:'Test crew dismissed. Hired crew retained.'};
+    }
     if(['service','brace','bypass'].includes(cmd.op))return maintain(s,cmd);
     if(cmd.op==='post')return pushAssignment(s,cmd);
     const fault=incident(s);

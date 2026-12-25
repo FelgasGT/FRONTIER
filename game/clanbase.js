@@ -259,7 +259,7 @@
     5: {
       hull: 5, id: 'supercarrier', classTag: 'Fleet Carrier', length: 648, shipyardLevel: 3, layer: 'planet',
       garrison: 40, art: 'ship-sprites/supercarrier.webp',
-      summary: 'Flattop command carrier, nearly four Bastions long. Launches four Wasps, and eight turrets give a whole clan something to shoot with.',
+      summary: 'Flattop command carrier, nearly four Bastions long. Four launch pads for tiny craft and eight turret positions.',
     },
     7: {
       hull: 7, id: 'citadel', classTag: 'Dreadnought', length: 330, shipyardLevel: 3, layer: 'outpost',
@@ -284,12 +284,12 @@
     15: {
       hull: 15, id: 'ark', classTag: 'Civic Carrier', length: 620, shipyardLevel: 3, layer: 'planet',
       garrison: 36, art: 'ship-sprites/ark.webp',
-      summary: 'A twin-hulled Halcyon city ship. Launches four Larks, seats sixty passengers and mounts eight turrets.',
+      summary: 'A twin-hulled Halcyon city ship. Four launch pads for tiny craft, sixty passenger seats and eight turrets.',
     },
     22: {
       hull: 22, id: 'gantry', classTag: 'Drydock Carrier', length: 640, shipyardLevel: 3, layer: 'planet',
       garrison: 34, art: 'ship-sprites/gantry.webp',
-      summary: 'A Vane-Krupp drydock that flies. Launches four Mules, with six turrets and a deep hold.',
+      summary: 'A Vane-Krupp drydock that flies. Four launch pads for tiny craft, six turrets and a deep hold.',
     },
   };
   const capitalOrder = [3, 2, 4, 7, 14, 20, 21, 5, 15, 22];

@@ -58,7 +58,7 @@ Four makers build hulls. A personal shipyard builds everything up to Large. Capi
 
 - **Tiny** hulls seat one pilot and have no cargo cells.
 - **Stealth** hulls (Needle, Wraith, Spectre) are picked up at half the usual range.
-- **Carriers** launch four of their maker's Tiny craft in solo fights. A damaged craft flies home to re-arm, and each bay has two spares.
+- **Carriers** start with four empty launch pads. In Ship → Hangar, select a pad and fit a Wasp, Lark, Mule or Needle. Each adds its hull mass. Removing or replacing a built craft returns it to home storage. In solo combat and faction battles, only fitted pads launch. A damaged craft flies home to re-arm, and each occupied pad has two spares.
 - Built-in cells add inventory slots but take no modules.
 
 ## Fitting
@@ -79,14 +79,14 @@ Full shields cover 360°. Directional shields cover a 120° forward arc. They ab
 
 Debug fitting ignores power and equipment-count limits. Occupied cells can be replaced. The Reinforced Shield still requires a larger frame and two adjacent cells. Homebase buildings and upgrades finish immediately in debug. Construction, fabrication, hull builds, and refits are free. In the Ship panel, select any hull directly to board it. The game preserves the fittings, cargo, and ammunition of the ship you leave behind.
 
-Cargo and passenger modules fit any ship with enough adjacent cells in the same row, including in debug mode. Small ships have four cargo cells, medium ships can have eight, and the largest hulls can fit sixteen. Where possible, existing bays move into the smaller deck. Any remaining overflow appears under **Legacy fittings** and keeps working until moved or removed. Each unit of material, commodity, or item cargo adds one tonne to loaded mass and reduces agility.
+Choose **Ship → Fitting → Expansion bays** to compare cargo and passenger modules by footprint. They fit any ship with enough adjacent cells in the same row, including in debug mode. Outside debug, replacing a fitted bay returns it to home storage. Existing freight and passengers must still fit. Small ships have four cargo cells, medium ships can have eight, and the largest hulls can fit sixteen. Where possible, existing bays move into the smaller deck. Any remaining overflow appears under **Legacy fittings** and keeps working until moved or removed. Each unit of material, commodity, or item cargo adds one tonne to loaded mass and reduces agility.
 
 | Footprint | Cargo capacity | Passenger seats | Cargo bay / passenger bay empty mass |
 | --- | --- | --- | --- |
-| 1×1 | +10 inventory slots | +20 | 2 / 3 t |
-| 2×1 | +20 inventory slots | +50 | 4 / 6 t |
-| 3×1 | +35 inventory slots | +80 | 6 / 9 t |
-| 4×1 | +50 inventory slots | +120 | 9 / 13 t |
+| 1×1 | +10 inventory slots | +2 | 2 / 3 t |
+| 2×1 | +20 inventory slots | +4 | 4 / 6 t |
+| 3×1 | +35 inventory slots | +7 | 6 / 9 t |
+| 4×1 | +50 inventory slots | +10 | 9 / 13 t |
 
 ## Weapons and countermeasures
 

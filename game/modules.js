@@ -12,10 +12,10 @@
         {name:'Bulk Cargo Hold',size:4,draw:0,mass:9,itemSlots:50,cost:[80,40,5]},
       ],
       passenger:[
-        {name:'Passenger Bay',size:2,draw:1,mass:6,seats:50,cost:[34,18,0]},
-        {name:'Compact Passenger Bay',size:1,draw:1,mass:3,seats:20,cost:[18,9,0]},
-        {name:'Passenger Cabin',size:3,draw:2,mass:9,seats:80,cost:[58,32,2]},
-        {name:'Passenger Deck',size:4,draw:3,mass:13,seats:120,cost:[92,52,6]},
+        {name:'Passenger Bay',size:2,draw:1,mass:6,seats:4,cost:[34,18,0]},
+        {name:'Compact Passenger Bay',size:1,draw:1,mass:3,seats:2,cost:[18,9,0]},
+        {name:'Passenger Cabin',size:3,draw:2,mass:9,seats:7,cost:[58,32,2]},
+        {name:'Passenger Deck',size:4,draw:3,mass:13,seats:10,cost:[92,52,6]},
       ],
       drive:F.drives.map((drive,tier)=>({ ...drive,size:tier===3?2:1,draw:[2,4,6,9][tier] })),
       power:F.tanks.map((tank,tier)=>({ ...tank,size:1,output:[6,9,13][tier],cost:tier?tank.cost:[18,8,0] })),
@@ -436,7 +436,8 @@
       const hold=subject.cargo;
       const cargoMass=[...Object.values(hold?.evidence??{}),...(hold?.materials??[]),...Object.values(hold?.items??{}),...Object.values(hold?.goods??{})]
         .reduce((sum,quantity)=>sum+(Number.isFinite(quantity)?Math.max(0,quantity):0),0);
-      const mass=shape.mass+bayMass+cargoMass+hardware.reduce((sum,item)=>sum+(item.mass??0),0);
+      const flightMass=shape.hangar?hangarSlots(subject,proposed).reduce((sum,id)=>sum+(tinyCraft(id)?.mass||0),0):0;
+      const mass=shape.mass+bayMass+flightMass+cargoMass+hardware.reduce((sum,item)=>sum+(item.mass??0),0);
       // Inertial compensation affects manoeuvres only. Collision and inventory mass remain literal tonnes.
       const dry=mass-cargoMass;
       const driveMass=shape.freighter?dry*(1+.55*Math.log1p(cargoMass/(.55*dry))):mass;
@@ -469,7 +470,7 @@
         shield:shieldValue,recharge:shield?spec(shield).recharge*powerScale(shields):0,shieldArc:shield?(spec(shield).arc??360):0,
         survey:array?(spec(array).surveyLevel??array.tier+1):0,
         surveyRange:arrays.reduce((sum,item)=>sum+(spec(item).surveyRange??0),0),
-        cells:shape.cells,hull:shape.hull,hullArmor:armorOf(assemblyOf(subject)),mass,bayMass,cargoMass,thrust,
+        cells:shape.cells,hull:shape.hull,hullArmor:armorOf(assemblyOf(subject)),mass,bayMass,flightMass,cargoMass,thrust,
         driveMass,mining:shape.mining||1,agility:Math.round(thrust/driveMass*1000)/1000,efficiency:shape.efficiency,people:(shape.sizeClass?Math.max(6,shape.crew.max):shape.crew.max)+(shape.seats||0)+passengerBays.reduce((sum,item)=>sum+item.seats,0) };
     }
     const stats=calculateShipStats;
@@ -478,6 +479,13 @@
     function largeWeaponSlots(subject,proposed=layout(subject)) {
       const count=F.logistics.hulls[subject.hull??0].largeHardpoints;
       return Array.from({length:count},(_,index)=>proposed.largeWeapons?.[index]??null);
+    }
+    // Independent launch sockets use stable hull IDs. An old carrier has empty
+    // pads, and an unknown or incompatible craft can never reach combat.
+    const tinyCraft=id=>F.logistics.hulls.find(h=>h?.sizeClass===0&&h.id===id);
+    function hangarSlots(subject,proposed=layout(subject)){
+      const length=F.logistics.hulls[subject.hull??0]?.hangar||0;
+      return Array.from({length},(_,i)=>tinyCraft(proposed.hangar?.[i])?.id??null);
     }
     const miningHardpoint=subject=>Boolean(F.logistics.hulls[subject.hull??0].miningHardpoints);
     function mountedWeapons(subject,proposed=layout(subject)) {
@@ -543,7 +551,33 @@
       const returned=[];
       const key=(kind,tier)=>kind+'/'+tier;
       const stock=state.home?.moduleStock??{};
-      if(type==='module-mount'||type==='module-unmount'){
+      if((type==='module-mount'||type==='module-unmount')&&typeof target==='string'&&target.startsWith('hangar/')){
+        const mounted=hangarSlots(state,current);
+        const point=Number(target.slice(7));
+        if(!Number.isInteger(point)||point<0||point>=mounted.length||target!=='hangar/'+point)
+          return {error:'Choose an available launch pad.'};
+        const previous=mounted[point],flags=[...(current.debugHangar||[])];
+        const storeKey=id=>key('hangar',id);
+        if(previous&&!flags[point])returned.push(storeKey(previous));
+        if(type==='module-unmount'){
+          if(!previous)return {error:'That launch pad is empty.'};
+          mounted[point]=null;flags[point]=false;
+          name='Cleared launch pad '+(point+1);
+        }else{
+          const hull=Number.isInteger(tier)&&F.logistics.hulls[tier];
+          if(hull?.sizeClass!==0)return {error:'Only tiny craft fit on a launch pad.'};
+          if(hull.id===previous)return {error:'That craft is already fitted.'};
+          const storedKey=storeKey(hull.id);
+          if(stock[storedKey]>0)stored=storedKey;
+          else if(!debug&&F.logistics.level(state,'shipyard')<hull.yard)
+            return {error:'Requires a level '+hull.yard+' Shipyard.'};
+          mounted[point]=hull.id;flags[point]=debug;
+          name='Fitted '+hull.name+' on pad '+(point+1);
+          cost=hull.cost;
+        }
+        candidate.hangar=mounted;
+        if(flags.some(Boolean))candidate.debugHangar=flags;else delete candidate.debugHangar;
+      }else if(type==='module-mount'||type==='module-unmount'){
         const large=String(target).startsWith('large/');
         const point=large?Number(target.slice(6)):Number(target);
         const kind=large?'largeWeapon':'weapon';
@@ -587,9 +621,12 @@
         const item={kind,tier,at:Number(cell)};
         if(!specs[kind]?.[tier]||kind==='weapon'||kind==='largeWeapon')return {error:'Choose a grid module.'};
         const itemSpec=spec(item);
-        let existing=candidate.grid.find(x=>x.at===item.at&&x.kind===kind);
+        // Cargo and cabins share expansion cells. Exchanging one at its
+        // origin returns the old module and still validates capacity and fit.
+        const expansion=k=>k==='cargo'||k==='passenger';
+        let existing=candidate.grid.find(x=>x.at===item.at&&(x.kind===kind||expansion(kind)&&expansion(x.kind)));
         if(!debug&&['scoop','shield'].includes(kind)) existing=candidate.grid.find(x=>x.kind===kind);
-        if(existing&&existing.tier===tier){
+        if(existing&&existing.kind===kind&&existing.tier===tier){
           if(existing.at===item.at)return {error:'Already installed here.'};
           return {error:'Use Move to reposition the installed module.'};
         }
@@ -621,7 +658,7 @@
           if(!tiles.length||tiles.some(at=>at<bay.start||at>=bay.start+bay.width))
             return {error:'Use the '+categories[placed.kind].toLowerCase()+' bay. It fits '+bay.width+' cell'+(bay.width===1?'':'s')+'.'};
         }else if(!tiles.length||tiles.some(at=>at>=hullSpec(state).cells)){
-          return {error:'That module needs its full footprint in the same cargo row.'};
+          return {error:'That module needs its full footprint in the same expansion row.'};
         }
       }
       // Workshop perk: drives and weapons cost 15% less to fabricate.
@@ -666,7 +703,7 @@
       state.fuel=Math.min(state.fuel,current.fuel);
       return {message:result.name+'.'+(state.fuel<priorFuel?' Fuel adjusted to the new tank capacity.':'')};
     }
-    return {condition,serviceCost,serviceParts,powerPresets,routingOf,setRouting,powerScale,categories,cells,specs,blueprints,covered,equipmentBays,layout,stats,largeWeaponSlots,mountedWeapons,miningTool,miningHardpoint,magazines,ammoOf,rearmNeed,calculateShipStats,shieldCovers,hasTag,sync,quote,apply,
+    return {condition,serviceCost,serviceParts,powerPresets,routingOf,setRouting,powerScale,categories,cells,specs,blueprints,covered,equipmentBays,layout,stats,largeWeaponSlots,hangarSlots,mountedWeapons,miningTool,miningHardpoint,magazines,ammoOf,rearmNeed,calculateShipStats,shieldCovers,hasTag,sync,quote,apply,
       shipParts,frames,armorFacings,armorOf,paintPatterns,emblems,defaultPaint,presetAssembly,assemblyOf,assemblyParts,hullSpec,paintOf,paintUnlocked,assemblyError,refitQuote,paintQuote};
   }
   if (typeof module==='object') module.exports=attach;

@@ -1,5 +1,5 @@
 'use strict';
-// A cutaway is independent of the fitting grid. Coordinates are percentages of hull
+// Cutaways use the fitted hull and equipment. Coordinates are percentages of hull
 // length, measured from the centreline and bow. The first field indexes hull.rooms.
 const DeckPlans=(()=>{
   const layouts={
@@ -10,7 +10,7 @@ const DeckPlans=(()=>{
       ['Freight', [0,0,15,12,13],[4,0,30,11,11],[5,0,55,23,29],[2,-11,80,10],[3,11,80,10],[1,0,81,10,12]]
     ],
     vanguard:[
-      ['Main', [0,0,30,12,13],[2,0,45,11,11],[3,-12,56,10,11],[4,12,56,10,11],['Hold',0,59,9,10],[1,0,74,10,12]]
+      ['Main', [0,0,30,12,13],[2,0,45,11,11],[3,-11,56,9,11],[4,11,56,9,11],['Hold',0,59,9,10],[1,0,74,10,12]]
     ],
     bastion:[
       ['Main', [0,0,34,13,11],[6,-7.4,47,10,10],[4,7.4,47,10,10],[1,0,62,12,14],[3,-10,79,9],[5,10,79,9],[2,0,79,9]]
@@ -21,19 +21,19 @@ const DeckPlans=(()=>{
     ],
     wasp:[['Cockpit',[0,0,41,16,19]]],
     citadel:[
-      ['Command',[0,0,34,14,12],[7,0,49,12,11],[6,-6.3,64,10,12],[8,6.3,64,10,12],[1,0,79,12,13]],
-      ['Service',[3,0,33,13,12],[4,0,49,13,12],[5,-6.3,64,10,11],[2,6.3,64,10,11],[9,0,79,13,13]]
+      ['Command',[0,0,34,14,12],[7,0,49,12,11],[6,-6.3,62.5,10,10],[8,6.3,62.5,10,10],[1,0,79,12,13]],
+      ['Service',[3,0,33,13,12],[4,-5.7,49,11,12],[5,-6.3,64,10,11],[2,6.3,64,10,11],[9,0,79,13,13]]
     ],
     lark:[['Cockpit',[0,0,39,16.5,21]]],
-    solstice:[['Main',[0,0,27,11,14],[2,0,44,12,13],['Hold',-6.7,59,10],[1,6.7,59,10]]],
-    celeste:[['Main',[0,0,22,12,14],[2,0,39,12,13],[3,-6.4,54,10,11],[4,6.4,54,10,11],['Hold',-6.5,66.8,9.5],[1,6.5,66.8,9.5]]],
-    charter:[['Main',[0,0,27,12,15],[2,0,44,11,12],[3,-7,57,11,10],[4,7,57,11,10],['Hold',-7,70,10,11],[1,7,70,10,11]]],
+    solstice:[['Main',[0,0,27,11,14],[2,0,39,12,13],['Hold',-6.7,59,10],[1,6.7,59,10]]],
+    celeste:[['Main',[0,0,20,12,14],[2,0,37,12,13],[3,-8.5,54,10,11],[4,8.5,54,10,11],['Hold',-6.5,66.8,9.5],[1,6.5,66.8,9.5]]],
+    charter:[['Main',[0,0,27,10,15],[2,0,44,11,12],[3,-7,57,11,10],[4,7,57,11,10],['Hold',-7,70,10,11],[1,7,70,10,11]]],
     argosy:[
       ['Freight',[0,0,19,12,13],[4,-5.3,35.9,9],[5,5.3,35.9,9],['Hold',0,51,19,19],[2,-6,68,10],[3,6,68,10],[1,0,82,12,12]]
     ],
     aurelia:[
       ['Passenger',[0,0,18,10,12],[3,0,34,12,13],[4,0,51,14,14],[5,0,68,12,13]],
-      ['Service',[2,0,21,11,13],[6,0,38,12,13],[7,0,55,13],[1,0,71,11,12]]
+      ['Service',[2,0,34,11,13],[6,0,46,12,13],[7,0,60,13],[1,0,72,11,12]]
     ],
     sovereign:[
       ['Diplomatic',[0,0,33,13,11],[1,0,47,13,12],[6,-5.9,59.8,9.2],[9,5.9,59.8,9.2],[5,0,72,10]],
@@ -50,7 +50,7 @@ const DeckPlans=(()=>{
       ['Processing',[0,0,19,11,11],[2,0,33,10,11],[5,-14,50,12,15],[3,0,48,11,12],[4,13.3,50,10,15],[6,0,63,10],[1,0,78,11,13]]
     ],
     foundry:[
-      ['Refinery',[0,-15,20,8.5,10],[5,15,20,8.5,10],[1,0,46,15,17],[6,-10,64,10,11],[3,9,64,10,11],[2,0,79,13,11]],
+      ['Refinery',[0,-15,17,8.5,10],[5,15,17,8.5,10],[1,0,46,15,17],[6,-10,64,10,11],[3,9,64,10,11],[2,0,79,13,11]],
       ['Support',[4,-7,42,11,12],[9,7,42,11,12],[7,-7,58,11,13],[8,7,58,11,13]]
     ],
     mammoth:[
@@ -62,7 +62,7 @@ const DeckPlans=(()=>{
       ['Service',[10,-10,20,11,13],[11,8,23,12,11],[12,-10,39,11,12],[13,8,39,12,12],[8,-10,56,11,12],[9,8,56,12,12],[7,0,74,13,13]]
     ],
     needle:[['Pod',[0,0,39,11,15]]],
-    wraith:[['Main',[0,0,36,11,15],[1,0,61,12,15]]],
+    wraith:[['Main',[0,0,32,11,15],['Crew Quarters',0,46,11,11],[1,0,59,12,15],['Hold',0,73,13,10]]],
     spectre:[['Main',[0,0,30,10,13],[1,0,46,11,12],[3,-6.2,61,10,12],[2,6.2,61,10,12]]]
   };
   // Each room is a complete overhead sprite. The same cutaway is used in the bay and the fleet viewer.
@@ -75,14 +75,88 @@ const DeckPlans=(()=>{
     [/Workshop|Drydock|Crusher/,14],[/Engineering|Reactor|Core|Engine Room/,2],
     [/Container|Ore|Hold|Vault|Cargo/,3]
   ];
+  const geometry=typeof module==='object'?require('./hull-geometry'):fleetGeometry;
+  const standards=[
+    ['Engineering',/Engineering|Reactor|Engine Room|Heat-Sink Core/,0],
+    ['Crew Quarters',/Crew (Quarters|Bunks|Deck|Suites)|Habitation Deck|Bunk & Tool Bay|Stateroom/,1],
+    ['Medbay',/Medbay|Hospital|Triage/,2],
+    ['Armory',/Armory/,2],
+    ['Mess Hall',/Mess Hall|Dining Hall/,3],
+    ['Workshop',/Workshop|Drydock/,4],
+    ['Flight Control',/Flight Control|Gantry Crane Control/,5]
+  ];
+  // Reuse a hull's own cargo spine where possible. Each removable module
+  // occupies the corresponding contiguous cells in this compartment.
   function plans(hull){
-    return (layouts[hull.id]||[]).map(([name,...tiles])=>({
+    const size=hull.sizeClass,k=[.83,.84,.82,.8,.77,.76][size];
+    const decks=(layouts[hull.id]||[]).map(([name,...tiles])=>({
       name,rooms:tiles.map(([n,x,y,w,h=w])=>{
         const title=typeof n==='number'?hull.rooms[n]:n;
         const tile=title==='Engineering'&&hull.rooms.includes('Main Reactor')?14:art.find(([re])=>re.test(title))?.[1];
-        return {title,x,y,w,h,tile};
+        const scale=tile===12?.93:tile===3?.92:k;
+        const room={title,x,y,w:w*scale,h:h*scale,tile};
+        if(tile===12)room.pad=Number(title.match(/\d+$/)[0])-1;
+        if(typeof n==='string')room.added=true;
+        return room;
       })
     }));
+    if(!decks.length)return decks;
+    const base=decks.flatMap(d=>d.rooms);
+    let hold=base.find(r=>r.tile===3);
+    const missing=standards.filter(([,test,min])=>size>=min&&!base.some(r=>test.test(r.title))).map(([title])=>title);
+    if(!size){
+      const x=base[0].x;
+      decks[0].rooms.push({title:'Engineering',added:true,tile:2,x,y:base[0].y+19,w:10,h:11});
+      decks[0].name='Main';
+    }else if(missing.length===1&&hold&&hull.id!=='smelter'){
+      // One extra compartment fits into these existing deck plans.
+      const [floor,x,y,w]={
+        supercarrier:[1,0,23.4,6],citadel:[1,5.7,49,9],celeste:[0,0,79,7],
+        charter:[0,0,81,8],aurelia:[1,0,82,7],ark:[1,-12,80,8],foundry:[1,0,72,9]
+      }[hull.id]||[0,0,81,7];
+      const title=missing[0];
+      decks[floor].rooms.push({title,tile:art.find(([re])=>re.test(title))[1],added:true,x,y,w,h:w});
+    }else if(!hold||missing.length){
+      // A lower deck keeps the volume of installed bays inside narrow and split hulls.
+      const name=decks.some(d=>d.name==='Service')?'Utility':'Service';
+      const rooms=[];
+      if(!hold){
+        const full=['bastion','citadel','sovereign'].includes(hull.id);
+        const w=full?17:hull.id==='aurelia'?12:14;
+        const h=hull.grid.rows*4.5+2;
+        hold={title:'Expansion Bays',x:0,y:size===1?52:54,w,h,tile:3,added:true};
+        rooms.push(hold);
+      }
+      const places=hull.id==='kiln'?[[0,24],[0,82]]:hull.id==='smelter'?[[0,46],[0,79]]:rooms.length?[[0,38],[0,71],[0,82],[0,26]]:[[0,48],[0,63],[0,33],[0,78]];
+      for(const [i,title] of missing.entries()){
+        const [x,y]=places[i];
+        rooms.push({title,tile:art.find(([re])=>re.test(title))[1],added:true,x,y,w:9,h:9});
+      }
+      decks.push({name,rooms});
+    }
+    if(hold)hold.cells=hull.cells;
+    // Use the external turret coordinates, including the centreline turrets.
+    // Forward fixed weapons have no rotating turret underneath them.
+    const g=geometry[hull.id];
+    const guns=['aurelia','smelter','kiln'].includes(hull.id)?1:0;
+    for(const [i,[u,v]] of g.pads.entries()){
+      const width=Math.min(size>=4?6.6:7,Math.max(5,g.turret*g.ratio*72));
+      decks[guns].rooms.push({title:'Weapon bay '+(i+1),x:(u-50)*g.ratio,y:v,w:width,h:width,
+        tile:7,turret:i,added:true});
+    }
+    return decks;
+  }
+  function outfit(F,s){
+    const M=F.modules,fit=M.layout(s);
+    return {
+      weapons:fit.weapons.map(t=>M.specs.weapon[t]||null),
+      craft:M.hangarSlots?.(s,fit)||[],
+      modules:fit.grid.filter(it=>it.kind==='cargo'||it.kind==='passenger').map(it=>{
+        const spec=M.specs[it.kind][it.tier];
+        return {kind:it.kind,at:it.at,size:spec.size,name:spec.name,slots:spec.itemSlots,seats:spec.seats,
+          legacy:!!it.legacyCargo};
+      })
+    };
   }
   function outline(c,x,y,w,h,r){
     c.beginPath();c.moveTo(x+r,y);c.lineTo(x+w-r,y);c.lineTo(x+w,y+r);c.lineTo(x+w,y+h-r);
@@ -118,7 +192,7 @@ const DeckPlans=(()=>{
     for(const [x,y,u,v] of paths){c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.stroke();}
     c.restore();
   }
-  function draw(c,width,height,ship,atlas,hull,level=0,highlight=-1,exterior=false){
+  function draw(c,width,height,ship,atlas,hull,level=0,highlight=-1,exterior=false,fit,ships){
     c.clearRect(0,0,width,height);
     const length=Math.min(height,width*ship.height/ship.width),scale=length/100;
     const beam=100*ship.width/ship.height;
@@ -137,9 +211,12 @@ const DeckPlans=(()=>{
         outline(c,x,y,w,h,cut);c.lineWidth=1.12;c.strokeStyle='#0a0a0be0';c.stroke();
         c.lineWidth=.62;c.strokeStyle=edge;c.stroke();
         c.save();c.clip();
+        c.save();c.translate(x,y);
+        const fitted=typeof DeckDetail!=='undefined'&&DeckDetail.room(c,room,atlas,fit,ships);
+        c.restore();
         // Keep individual crates small in the long container spines.
         const cols=tile===3&&w>18?2:1,rows=hull.id==='mammoth'&&cols===2?3:cols;
-        for(let row=0;row<rows;row++)for(let col=0;col<cols;col++){
+        for(let row=0;!fitted&&row<rows;row++)for(let col=0;col<cols;col++){
           c.save();
           c.translate(x+(col?2*w/cols:0),y+row*h/rows);
           if(col)c.scale(-1,1);
@@ -204,8 +281,12 @@ const DeckPlans=(()=>{
         const b=document.createElement('button');
         b.type='button';b.textContent=room.title;
         if(labels[room.title]){
-          const note=document.createElement('span');
-          note.textContent=labels[room.title];b.append(note);
+          const note=document.createElement('span'),label=labels[room.title];
+          if(/^\d+ assigned$/.test(label)){
+            note.className='room-count';note.title=label;
+            b.setAttribute('aria-label',room.title+' · '+label);
+            note.textContent=label.split(' ')[0];
+          }else note.textContent=label;b.append(note);
         }
         b.setAttribute('aria-pressed','false');
         b.onpointerenter=b.onfocus=()=>mark(j);
@@ -220,7 +301,7 @@ const DeckPlans=(()=>{
       b.type='button';b.textContent=name;b.onclick=()=>{show(i);onLevel?.(i);if(onRoom)mark(0,true,true);};
       tabs.append(b);
     });
-    canvas.onpointermove=e=>mark(locate(e));
+    canvas.onpointermove=e=>{if(!live?.dragging)mark(locate(e));};
     canvas.onpointerleave=()=>mark(-1);
     canvas.onclick=e=>{if(!live?.pick(e))mark(locate(e),true);};
     if(live)live.select=i=>mark(i,true);
@@ -229,6 +310,6 @@ const DeckPlans=(()=>{
     show(level);
     if(room){const i=decks[level].rooms.findIndex(r=>r.title===room);if(i>=0)mark(i,true,true);}
   }
-  return {plans,passages,outline,draw,mount};
+  return {plans,outfit,standards,passages,outline,draw,mount};
 })();
 if(typeof module==='object')module.exports=DeckPlans;

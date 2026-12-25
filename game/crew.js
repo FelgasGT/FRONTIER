@@ -73,7 +73,29 @@
   // Berths on the hull being flown, less the pilot's own seat. Anyone past them waits ashore: paid, but no help.
   const seats=state=>F.logistics?.hulls?.[state?.hull??0]?.crew||{required:1,max:3};
   const berths=state=>Math.max(0,seats(state).max-1);
-  function crewAboard(state){return crewAll(state).slice(0,berths(state));}
+  // Test crew belong to one hull and never join the hired roster, draw wages
+  // or displace a real recruit. Disabling debug immediately removes their effects.
+  function crewAboard(state){
+    const hired=crewAll(state),trial=state?.shipWatch?.testHands;
+    return (trial&&F.debugMode(state)?hired.concat(trial):hired).slice(0,berths(state));
+  }
+  function testHands(state){
+    const hull=F.logistics.hulls[state.hull??0];
+    const jobs=[hull.stations.required,hull.stations.optional].flatMap(stations=>
+      Object.entries(stations).flatMap(([role,n])=>Array(n).fill(role)));
+    const real=crewAll(state).slice(0,berths(state));
+    const taken=new Set(real.map(m=>m.nick));
+    for(const m of real){
+      const index=jobs.indexOf(m.role);
+      if(index!==-1)jobs.splice(index,1);
+    }
+    return Array.from({length:berths(state)-real.length},(_,i)=>{
+      const id='test-'+hull.id+'-'+i,m=rollMember(id,'crew');
+      if(taken.has(m.nick))m.nick=NICKS.find(name=>!taken.has(name))||m.nick+' '+i;
+      taken.add(m.nick);
+      return {...m,id,role:jobs[i]||'engineer',test:true};
+    });
+  }
   function crewAshore(state){return crewAll(state).slice(berths(state));}
   // How well the ship is crewed. Anyone fit for duty can hold a required seat, whatever their role.
   function manning(state,now=Date.now()){
@@ -450,7 +472,7 @@
     return 'data:image/svg+xml;utf8,'+encodeURIComponent(svg);
   }
 
-  return {DAY,WEEK,MAX_MERCS,SHORT_SEAT,SHORT_CAP,berths,manning,crewAll,crewAshore,MAX_LEVEL,CLAN_DAYS,ROLES,MERC_SHIPS,levelOf,xpFor,wage,fee,roster,crewAboard,merc,mercAny,bonuses,displayName,
+  return {DAY,WEEK,MAX_MERCS,SHORT_SEAT,SHORT_CAP,berths,manning,crewAll,crewAshore,MAX_LEVEL,CLAN_DAYS,ROLES,MERC_SHIPS,levelOf,xpFor,wage,fee,roster,crewAboard,testHands,merc,mercAny,bonuses,displayName,
     offers,hireQuote,act,clanQuote,settle,award,hails,demand,haggleWorks,bluffWorks,bluffOdds,ignoreWorks,payTribute,demandText,threat,portrait,
     injured,injure,injuryChance,injuryText,healCost,wanted,weekOf,captainName,captainBounty,claimed,grudgeOf,zoneOf,captainFor,captainCheck,claimCaptain,grudge};
 });

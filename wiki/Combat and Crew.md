@@ -92,7 +92,13 @@ A mercenary flies their own ship as a wingman in pirate fights and on solo minin
 
 ### Watching the crew
 
-Open **Ship → Decks**. The cutaway shows the whole deck and the second camera follows one crew member. Pick a nickname or click a figure to follow them. **Auto tour** cycles through the crew on that deck. Use **Pause** to stop the animation while you inspect a room. The ship clock keeps running.
+Open **Ship → Decks**. Zoom with the wheel, pinch or use **+** and **−**. Drag to pan and click the percentage to fit the whole ship again. Select a room or a crew nickname to locate it on the current deck. **Pause** stops the crew animation while the ship clock keeps running.
+
+With debug mode enabled, **Fill & auto-assign** staffs the empty berths of the current ship, starting with required jobs. Test crew earn no wages. **Clear test crew** keeps hired crew and their assignments. Disabling debug suspends test crew and their bonuses.
+
+Every hull has engineering, sometimes built into its engine room or reactor. Small ships and up have quarters. Medium hulls add a medical room and armory, large hulls a mess, capital ships a workshop or drydock, and carriers flight control. The brig tracks prisoner transports. The armory shows ammunition for fitted weapons. A workshop can repair any ship system with the normal material costs.
+
+Expansion rooms show the installed cargo modules and passenger cabins at their actual footprints. Select a weapon bay to inspect the turret above it. For a carrier, use **Ship → Fitting → Hangar** to fit a Wasp, Lark, Mule or Needle in each of four pads. Empty pads stay empty in combat. Each strike craft adds its hull mass and costs its usual build materials. Removing a fabricated craft returns it to home storage.
 
 The pilot occupies the helm. The other figures come from the active ship's crew list. Mercenaries fly their own ships and crew waiting ashore stay off the deck. Room counts include everyone assigned there, even during a service round.
 

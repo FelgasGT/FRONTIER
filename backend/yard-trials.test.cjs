@@ -6,6 +6,7 @@ const F=require('../game/engine'),L=F.logistics,M=F.modules,E=require('../game/e
 const P=require('../game/ports')(F);
 const source=name=>fs.readFileSync(require.resolve('../game/'+name),'utf8');
 const env=vm.createContext({Frontier:F,FrontierExtraction:E,F,structuredClone,document:{addEventListener(){}}});
+vm.runInContext(source('hull-geometry'),env);
 vm.runInContext(source('shipview'),env);
 const marker='  return { open, close, partyFight,';
 const code=source('combat');
@@ -14,7 +15,17 @@ assert.ok(code.includes(marker));
 vm.runInContext(code.replace(marker,`
   g={t:0,net:true,bonus:{}};
   say=jolt=sfx=float=impactFx=image=()=>{};
-  globalThis.trial={playerCraft,strike,feed,openHangar,simSubject,loadoutFrom};
+  function launchTrial(ship){
+    const previous=g;
+    g={...g,player:playerCraft(ship,true,false),allies:[],hostiles:[{hull:1}],t:30};
+    g.player.team=2;
+    g.hangar=openHangar(ship);
+    hangarStep(.1);
+    const launched=g.allies.map(c=>[c.bay.index,c.bay.type.hull,c.team]);
+    g=previous;
+    return launched;
+  }
+  globalThis.trial={playerCraft,strike,feed,openHangar,simSubject,loadoutFrom,launchTrial};
 `+marker),env);
 const B=env.trial;
 const ships=L.hulls.flatMap((hull,tier)=>{
@@ -30,8 +41,17 @@ const ships=L.hulls.flatMap((hull,tier)=>{
   const route={id:'test',ships:[ship.id],leg:8,ly:38};
   const rates=L.rates({home:{ships:[ship],routes:[route],buildings:{dock:1}}},route);
   const drill=E.profile({hardness:2,scanned:true},'drill',false,fit.mining);
-  return [{ship,hull,craft,loaded,rate:rates[0]+rates[1],drill,
-    launch:hull.hangar?B.openHangar(hull).bays.map(b=>b.at):[],wins:0,losses:0}];
+  let launch=[];
+  if(hull.hangar){
+    assert.equal(B.openHangar(ship).bays.length,0);
+    const hangar=['wasp',null,'mule','needle'];
+    const copy=B.simSubject(F.create(),{...B.loadoutFrom(ship),full:ship,hangar});
+    assert.deepEqual(M.hangarSlots(copy),hangar);
+    assert.deepEqual(M.hangarSlots(ship),[null,null,null,null]);
+    assert.deepEqual(structuredClone(B.launchTrial(copy)),[[0,'wasp',2],[2,'mule',2],[3,'needle',2]]);
+    launch=B.openHangar(copy).bays.map(b=>b.at);
+  }
+  return [{ship,hull,craft,loaded,rate:rates[0]+rates[1],drill,launch,wins:0,losses:0}];
 });
 assert.equal(ships.length,25);
 function fixture(base){
