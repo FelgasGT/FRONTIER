@@ -268,7 +268,7 @@ const DeckPlans=(()=>{
     }
     c.restore();
   }
-  function mount(canvas,dir,hull,src,{roomSheet='deck-rooms.png',level=0,exterior=false,onLevel,onRoom,room,labels={},live}={}){
+  function mount(canvas,dir,hull,src,{roomSheet='deck-rooms.png',level=0,exterior=false,onLevel,onRoom,room,labels={},live,compact=false}={}){
     const decks=plans(hull);
     if(!decks.length)return;
     if(!decks[level])level=0;
@@ -277,7 +277,8 @@ const DeckPlans=(()=>{
     const heading=document.createElement('h3');
     const tabs=document.createElement('div'),index=document.createElement('div');
     const entries=directory(hull,decks);
-    dir.replaceChildren(tabs,heading,index);
+    if(compact)dir.replaceChildren(tabs);
+    else dir.replaceChildren(tabs,heading,index);
     tabs.className='cutaway-tabs';
     tabs.setAttribute('role','group');
     tabs.setAttribute('aria-label','View deck');
@@ -322,7 +323,7 @@ const DeckPlans=(()=>{
       [...index.children].forEach((b,j)=>b.classList.toggle('on-deck',entries[j].floor===i));
       paint();
     }
-    for(const {room,name,floor,slot} of entries){
+    if(!compact)for(const {room,name,floor,slot} of entries){
       const b=document.createElement('button'),title=document.createElement('strong');
       b.type='button';title.textContent=room.title;
       if(decks.length>1){
@@ -351,7 +352,10 @@ const DeckPlans=(()=>{
     }
     if(decks.length>1)decks.forEach(({name},i)=>{
       const b=document.createElement('button');
-      b.type='button';b.textContent=name;b.onclick=()=>{show(i);onLevel?.(i);if(onRoom)mark(0,true,true);};
+      b.type='button';b.textContent=name;b.onclick=()=>{
+        if(compact&&i===level)return;
+        show(i);onLevel?.(i);if(onRoom)mark(0,true,!compact);
+      };
       tabs.append(b);
     });
     canvas.onpointermove=e=>{if(!live?.dragging)mark(locate(e));};

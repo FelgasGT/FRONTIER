@@ -26,11 +26,11 @@
 <script src="space-worlds.js?v=1" defer></script>
 <link rel="stylesheet" href="deckplans.css?v=6">
 <script src="hull-geometry.js?v=1" defer></script>
-<script src="deckplans.js?v=6" defer></script>
+<script src="deckplans.js?v=7" defer></script>
 <script src="deck-detail.js?v=2" defer></script>
 <script src="crew-motion.js?v=2" defer></script>
 <script src="crew-art.js?v=3" defer></script>
-<script src="crew-camera.js?v=3" defer></script>
+<script src="crew-camera.js?v=4" defer></script>
 <script src="shipview.js?v=27" defer></script>
 <script src="homebase-v2.js?v=6" defer></script>
 <script src="clanbase.js?v=16" defer></script>
@@ -72,7 +72,9 @@
 <link rel="stylesheet" href="receiver.css?v=1">
 <script src="receiver.js?v=1" defer></script>
 <script src="receiver-ui.js?v=2" defer></script>
-<script src="app.js?v=403" defer></script>
+<link rel="stylesheet" href="chart-decks.css?v=1">
+<script src="chart-decks.js?v=1" defer></script>
+<script src="app.js?v=404" defer></script>
 </head>
 <body>
 <button type="button" id="front-resume" data-resume hidden>Resume sortie / withdraw</button>
@@ -145,6 +147,7 @@
     <div id="itinerary" popover="auto" role="dialog" aria-label="Planned route"></div>
     <div class="system-column">
       <aside class="panel inspect" id="inspect" aria-label="Selected system"></aside>
+      <aside class="chart-decks" id="chart-decks" aria-label="Ship decks" hidden></aside>
       <div class="system-debug-controls"><button type="button" id="orbital-debug-mode" data-action="debug-mode" aria-pressed="false">Debug mode OFF</button><div id="orbital-debug-target"></div>
       <button hidden type="button" id="battle-lab">Fleet simulator</button>
       <button hidden type="button" id="signal-lab">Signal lab</button>

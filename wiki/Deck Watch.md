@@ -1,5 +1,11 @@
 # Deck watch
 
+On the **Star chart**, select **Decks** beside **Ports** or click the **Seats** meter. The narrow panel shows your current ship, its fitted rooms and everyone on watch. Choose a deck and select a room or crew member to see their assignment. Click the readout or expand icon to manage the room in **Ship**.
+
+**Pin** keeps the panel open through jumps, surveys, spectrum tuning and ring scans. Your browser remembers the pin for each pilot. Closing the panel clears the pin. You can zoom, drag or pause the deck while flying. Full room management becomes available again when the jump or scan ends.
+
+## Managing the watch
+
 Open **Ship → Decks**. Select a room on the cutaway or in **All rooms**. On a multi-deck ship, the list covers the whole ship and labels each room with its deck. Selecting a room switches to that deck. You can also open a room directly from **Ship → Systems**. The readout shows who is there and what they are doing. **Assign** moves someone to the selected room. **Auto post** returns them to their usual role on this hull.
 
 Use the wheel or pinch to zoom. Drag to pan and select the percentage to fit the ship. Select a nickname to locate a crew member. In debug mode, **Fill & auto-assign** staffs this ship’s free berths. **Clear test crew** leaves paid recruits aboard.

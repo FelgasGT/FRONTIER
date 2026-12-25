@@ -578,6 +578,7 @@ function acceptServer(data) {
   catalogueFirstDiscoveries=new Set(data.firstDiscoveries??[]);
   catalogueExploration=data.exploration??null;
   if(data.pilot){
+    ChartDecks.pilot(data.pilot);
     loadBookmarkOrder(data.pilot);
     const key='frontier.plotted-route.'+data.pilot;
     if(key!==itineraryStorageKey){
@@ -2228,6 +2229,7 @@ function claudeStripsMarkup(){
     '<b role="meter" aria-label="'+label+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.round(100*Math.min(1,r[key][0]))+'">'+
     '<i style="width:'+Math.min(100,100*r[key][0])+'%"></i></b><output>'+r[key][1]+'</output>'+
     (key==='power'?'<button type="button" class="claude-strip-edit" data-route-power aria-label="Power routing" title="Power routing · installed load / supply"></button>':'')+
+    (key==='crew'&&!state.interstice?'<button type="button" class="claude-strip-edit" data-chart-decks aria-controls="chart-decks" aria-label="Toggle ship decks" title="People aboard · Open ship decks"></button>':'')+
     (key==='hold'?'<button type="button" class="claude-strip-edit" data-inventory aria-label="Open inventory" title="Inventory · occupied slots"></button>':'')+
     (key==='fuel'&&F.debugMode(state)&&!flight&&!state.scoop&&!state.interstice&&!state.battle
       ?'<button type="button" class="claude-strip-edit" data-action="debug-open-fuel" aria-label="Set fuel in Debug Mode" title="Debug: set fuel"></button>':'')+'</div>').join('')+wallet+'</div>';
@@ -2278,6 +2280,7 @@ function claudeButtonsMarkup(menus){
   // keys stay focusable so keyboard pilots can read the reason.
   const controls=['orbit','ports'].map(kind=>menus?orbitalMenuButton(menus,kind):
     '<button type="button" class="claude-key" aria-disabled="true" data-locked-menu="'+kind+'"><i aria-hidden="true"></i>'+(kind==='orbit'?'Orbit':'Ports')+'</button>');
+  if(!state.interstice||flight)controls.push('<button type="button" class="claude-key ready" data-chart-decks aria-controls="chart-decks"><i aria-hidden="true"></i>Decks</button>');
   for(const [key,{label}] of Object.entries(claudeProxies)){
     controls.push('<button type="button" class="claude-key" aria-disabled="true" data-claude-proxy="'+key+'"><i aria-hidden="true"></i>'+label+'</button>');
   }
@@ -2286,6 +2289,7 @@ function claudeButtonsMarkup(menus){
   return '<div class="claude-buttons" role="group" aria-label="Flight controls">'+controls.join('')+'</div>';
 }
 function flightKeyHint(key,control){
+  if(key.hasAttribute('data-chart-decks'))return 'View your ship’s decks and crew.';
   if(key.hasAttribute('data-receiver'))return 'Listen for transmissions and triangulate hidden locations.';
   if(key.hasAttribute('data-inventory'))return 'Inspect your cargo and free space.';
   if(key.dataset.orbitalMenuToggle==='ports')return 'Browse stations and settlements.';
@@ -7425,6 +7429,7 @@ function updateIntersticeDestination(){
 }
 
 function renderInterstice(){
+  ChartDecks.suspend();
   if(document.querySelector('.interstice-scene[open]'))return;
   restoreChartPanel();
   $('chart').classList.remove('cockpit-map-layout','cockpit-map-stowed');
@@ -7658,8 +7663,10 @@ function renderChart() {
   placeDebugControls();
   orbitalDebugControls.hidden=Boolean(orbitalPhoto||flight);
   syncCockpitMap();
+  ChartDecks.sync();
   renderMap();
   $('inspect').onclick=event=>{
+    if(event.target.closest('[data-chart-decks]')){ChartDecks.toggle();return;}
     if(event.target.matches('[data-orbit-lines]')){
       showOrbitLines=event.target.checked;
       try { localStorage.setItem('frontier.orbit-lines',showOrbitLines?'1':'0'); } catch {}
@@ -8926,7 +8933,7 @@ function renderFlightReadouts(){
 }
 
 function renderActiveView(){
-  if (view === 'chart') renderChart();
+  if (view === 'chart') renderChart();else ChartDecks.suspend();
   if (view === 'ship') renderShip();else WatchUI.reset();
   if (view === 'homebase') renderHomebase();
   if (view === 'missions') renderMissions();

@@ -1,0 +1,146 @@
+/* Reserve space only in the viewport. The instrument rails stay full width. */
+#chart .system-column {position:relative;--deck-width:clamp(246px,21vw,360px)}
+#chart .decks-open {--deck-gap:calc(var(--deck-width) + 10px)}
+#chart .decks-open .system-art:not(.orbital-photo)>:is(#system-art,.orbital-pan-snapshot){
+  width:calc(100% - var(--deck-gap));
+}
+#chart .decks-open .system-art>.orbit-planet-list{right:calc(var(--deck-gap) + 12px)}
+#chart .decks-open .system-art>.orbital-signal-card{right:calc(var(--deck-gap) + .55rem)}
+#chart .decks-open .system-art>:is(.orbital-spectral,.orbital-tuning,.ring-scanner){
+  left:calc((100% - var(--deck-gap)) / 2);
+  max-width:calc(100% - var(--deck-gap) - 24px);
+}
+#chart .decks-open .system-art>.orbital-spectral:has(.mass-stage){
+  right:calc(var(--deck-gap) + 14px)!important;
+}
+#chart .decks-open .system-art>.ring-scanner{max-width:calc(100% - var(--deck-gap) - 174px)}
+#chart .claude-buttons:has([data-chart-decks]){
+  grid-template-columns:repeat(3,minmax(0,1fr));
+}
+#chart .claude-buttons:has([data-chart-decks]) .claude-key{grid-column:auto}
+#chart .claude-buttons:has([data-chart-decks]) :is(.receiver-trigger,.inventory-trigger){
+  font-size:clamp(9px,4.35cqw,12px);letter-spacing:0;gap:3px;
+}
+#chart .claude-buttons [data-chart-decks][aria-expanded=true]{
+  color:var(--pan-heading);border-color:var(--pan-accent);
+  background:linear-gradient(var(--pan-row-stripe),transparent),color-mix(in srgb,var(--pan-accent) 20%,var(--pan-well));
+}
+#chart .claude-buttons [data-chart-decks][aria-expanded=true] i{
+  background:var(--pan-accent);box-shadow:0 0 9px var(--pan-accent);
+}
+.chart-decks[hidden]{display:none}
+.chart-decks{
+  position:absolute;z-index:9;right:1px;width:var(--deck-gap);box-sizing:border-box;
+  background:var(--pan-canvas-well);padding:7px 7px 7px 3px;
+  color:var(--pan-ink);text-align:left;
+  --deck-line:var(--pan-trim-soft);
+  --deck-dim:color-mix(in srgb,var(--pan-label-ink) 70%,#aaa);
+  display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto;
+  container:chart-monitor / size;
+}
+.chart-decks button{
+  display:inline-flex;align-items:center;justify-content:center;min-height:0;min-width:0;
+  background:none;color:inherit;padding:0;border:0;border-radius:0;box-shadow:none;
+  text-shadow:none;font-family:inherit;cursor:pointer;line-height:1.2;
+}
+.chart-decks button:enabled:hover{color:var(--pan-accent);background:var(--pan-row-stripe)}
+.chart-decks button:disabled{opacity:1;cursor:default}
+.chart-decks>header{
+  display:flex;align-items:center;gap:9px;padding:0 10px 0 13px;
+  height:clamp(48px,10cqh,63px);background:var(--pan-crt);border:1px solid var(--deck-line);
+  border-radius:9px 9px 0 0;box-shadow:inset 0 1px var(--pan-trim-sheen)
+}
+.chart-decks>header>div{display:grid;min-width:0;gap:2px;flex:1}
+.chart-decks>header strong,.chart-decks>header small,.chart-decks .deck-read span>*{
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+}
+.chart-decks>header strong{font-size:clamp(15px,5.3cqw,19px);color:var(--pan-heading);line-height:1.22}
+.chart-decks>header small{font-size:12px;color:var(--deck-dim)}
+.chart-decks>header>svg{color:var(--pan-accent);width:23px;height:23px}
+.chart-decks>header span{
+  display:inline-flex;align-items:center;gap:4px;padding-right:10px;border-right:1px solid var(--deck-line);
+  font:600 12px/21px ui-monospace,Consolas,monospace
+}
+.chart-decks>header span svg{color:var(--deck-dim);width:16px;height:16px}
+.chart-decks>header button{width:24px;height:29px;color:var(--deck-dim)}
+.chart-decks>header .deck-pin[aria-pressed=true]{
+  color:var(--pan-accent);background:var(--pan-row-stripe);border:1px solid var(--deck-line);border-radius:5px;width:28px
+}
+.chart-decks .deck-switch{
+  text-align:center;font-size:13px;font-weight:600;line-height:32px;
+  background:var(--pan-well);border-inline:1px solid var(--deck-line);
+  border-bottom:1px solid var(--deck-line);color:var(--deck-dim)
+}
+.chart-decks .cutaway-tabs{counter-reset:level;margin:0;gap:0}
+.chart-decks .cutaway-tabs button{
+  font-size:clamp(11px,3.8cqw,14px);position:relative;font-weight:550;
+  height:clamp(29px,6.6cqh,40px);gap:6px;counter-increment:level;
+}
+.chart-decks .cutaway-tabs button:before{
+  content:counter(level,decimal-leading-zero);font:500 11px Consolas,monospace;opacity:.76
+}
+.chart-decks .cutaway-tabs button[aria-pressed=true]{
+  color:var(--pan-accent);background:linear-gradient(transparent,var(--pan-row-stripe));
+  box-shadow:inset 0 -2px var(--pan-accent)
+}
+.chart-decks .crew-stage{
+  position:relative;inset:auto;overflow:hidden;display:block;border:0;border-inline:1px solid var(--deck-line);border-radius:0;
+  --grid:color-mix(in srgb,var(--pan-ink) 4%,transparent);
+  background:radial-gradient(ellipse,var(--pan-crt-glow),transparent 74%),
+    linear-gradient(90deg,var(--grid) 1px,transparent 1px) center / 28px 28px,
+    linear-gradient(var(--grid) 1px,transparent 1px) center / 28px 28px,var(--pan-scope-well)
+}
+.chart-decks .crew-stage canvas.cutaway-model{
+  display:block;position:absolute;inset:0;width:100%;height:100%;max-height:none;min-height:0;min-width:0;
+  aspect-ratio:auto;cursor:grab;touch-action:none
+}
+.chart-decks .crew-stage canvas:active{cursor:grabbing}
+.chart-decks .crew-tools{inset:9px 10px;align-items:flex-end}
+.chart-decks .crew-zoom,.chart-decks .deck-expand{
+  background:var(--pan-panel-bg);border:1px solid var(--deck-line);border-radius:5px;pointer-events:auto;
+}
+.chart-decks .crew-zoom button{font-size:15px;color:var(--pan-ink);padding:5px;min-width:28px;height:28px}
+.chart-decks .crew-zoom button.crew-fit{font-size:12px;min-width:43px;border-inline:1px solid var(--deck-line)}
+.chart-decks .deck-expand{height:30px;width:30px}
+.chart-decks .deck-expand svg{width:16px}
+.chart-decks .crew-pause{
+  position:absolute;top:8px;left:8px;color:#91dfbf;letter-spacing:.11em;font-size:0;gap:5px;padding:3px;
+}
+.chart-decks .crew-pause:before{content:'';border-radius:50%;width:6px;height:6px;background:currentColor;box-shadow:0 0 7px currentColor}
+.chart-decks .crew-pause:after{content:'LIVE';font:600 11px ui-monospace,Consolas,monospace}
+.chart-decks .crew-pause.paused{color:var(--deck-dim)}
+.chart-decks .crew-pause.paused:after{content:'PAUSED'}
+.chart-decks .deck-tags svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.chart-decks .deck-tags button{
+  display:grid;position:absolute;transform:translateY(-50%);text-align:left;color:var(--pan-ink);
+  font-size:clamp(11px,3.5cqw,13px);font-weight:550;gap:3px;justify-content:start;
+  grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere;line-height:1.16
+}
+.chart-decks .deck-tags .port{left:7px}
+.chart-decks .deck-tags .starboard{right:7px;text-align:right}
+.chart-decks .deck-tags small{font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--deck-dim);font-weight:450}
+.chart-decks .deck-tags small:before{content:'';display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--role);margin:0 4px 2px 0}
+.chart-decks .deck-tags [aria-pressed=true]{color:var(--pan-accent)}
+.chart-decks .deck-read{
+  gap:11px;text-align:left;justify-content:flex-start;padding:0 13px;border:1px solid var(--deck-line);
+  border-radius:0 0 9px 9px;height:clamp(66px,13cqh,79px);background:var(--pan-crt)
+}
+.chart-decks .deck-read img{width:42px;height:46px;object-fit:cover;border:1px solid var(--deck-line);border-radius:5px}
+.chart-decks .deck-read span{flex:1;display:grid;min-width:0;gap:3px;line-height:1.25}
+.chart-decks .deck-read strong{font-size:14px;color:var(--pan-heading)}
+.chart-decks .deck-read b{font-size:11px;letter-spacing:.095em;font-weight:650;text-transform:uppercase;color:var(--pan-accent)}
+.chart-decks .deck-read small{font-size:12px;color:var(--deck-dim)}
+.chart-decks .deck-read svg{color:var(--pan-label-ink)}
+.chart-decks.deck-busy :is(.deck-expand,.deck-read>svg:last-child){visibility:hidden}
+@container chart-monitor (max-width:309px){
+  .chart-decks .deck-tags button{font-size:11px;letter-spacing:-.02em}
+  .chart-decks>header{gap:6px;padding:0 7px}
+  .chart-decks>header>svg,.chart-decks .cutaway-tabs button:before{display:none}
+  .chart-decks>header span{padding-right:7px}
+  .chart-decks .deck-read{gap:7px;padding:0 8px}
+}
+@container chart-monitor (max-height:350px){
+  .chart-decks .deck-read{height:45px}
+  .chart-decks .deck-read img,.chart-decks .deck-read small,.chart-decks>header small{display:none}
+  .chart-decks>header{height:35px}
+}
