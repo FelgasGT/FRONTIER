@@ -1052,7 +1052,7 @@ function pirateHail(wanted=null){
   return {demand:C.demandText(C.demand(state)),low:C.demandText(C.demand(state,true)),haggle:C.haggleWorks(state),bluff:C.bluffWorks(state),
     ignore:C.ignoreWorks(state),bluffOdds:C.bluffOdds(state),opener:Math.floor(r('opener')*4),
     ...(wanted?{wanted:wanted.reward,line:wanted.grudge?'You again. I owe you for last time, and I always pay my debts. You pay first.':WANTED_LINES[Math.floor(r('wanted')*WANTED_LINES.length)]}:{}),
-    captain:wanted?{first:wanted.first,nick:wanted.nick,last:wanted.last,face:wanted.face,kind:'merc'}:
+    captain:wanted?{first:wanted.first,nick:wanted.nick,last:wanted.last,face:wanted.face,portraitIndex:wanted.portraitIndex,kind:'merc'}:
       {first:['Captain','Boss','Old','Mad','Red'][Math.floor(r('title')*5)],nick:names[Math.floor(r('nick')*names.length)],last:['Varga','Kowal','Brask','Teague','Rourke'][Math.floor(r('last')*5)],face:Math.floor(r('face')*1e9),kind:'merc'}};
 }
 // This week's wanted captains, for the port bounty board.
@@ -1066,7 +1066,7 @@ function wantedBoardMarkup(){
     'The list changes in '+days+' day'+(days===1?'':'s')+'.'+(state.bounties?.kills?' You have claimed '+state.bounties.kills+' bount'+(state.bounties.kills===1?'y':'ies')+' worth '+formatMorrows(state.bounties.earned||0)+'.':'')+'</p>'+
     '<div class="crew-grid wanted-grid">'+list.map(cap=>{
       const done=C.claimed(state,cap),grudge=C.grudgeOf(state,cap),here=zone===cap.haunt;
-      return '<article class="crew-card wanted'+(done?' claimed':'')+'" style="--crew:#ff7a5c"><img class="crew-face" alt="" width="72" height="72" src="'+C.portrait(cap,72)+'">'+
+      return '<article class="crew-card wanted'+(done?' claimed':'')+'" style="--crew:#ff7a5c"><img class="crew-face" alt="" width="72" height="72" src="'+C.portrait(cap)+'">'+
         '<div class="crew-body"><header><strong>'+portEscape(C.captainName(cap))+'</strong><small>'+portEscape(C.MERC_SHIPS[cap.cls]?.name||({marauder:'Bastion marauder'})[cap.cls]||cap.cls)+' · '+portEscape(cap.haunt)+'</small></header>'+
         '<p class="crew-bonus">'+portEscape(cap.crime)+'</p>'+
         '<p class="crew-wage">'+(done?'<b>Claimed.</b> You collected this one.':'<b>'+formatMorrows(C.captainBounty(state,cap))+'</b> dead'+(grudge?' · grudge ×'+grudge:''))+'</p>'+
@@ -8745,7 +8745,7 @@ function renderMissions() {
     (school.redeemed&&missionTab==='campaign'?'<p class="subtle mission-footnote">Flight school complete.</p>':'');
 }
 
-// Crew and mercenaries: one card each, with a stand-in portrait, role, level, wage and bonus.
+// Crew and mercenaries: one card each, with a portrait, role, level, wage and bonus.
 function crewCard(m,{hire=false,docked=false,ashore=false}={}){
   const C=globalThis.FrontierCrew;
   if(!C)return '';
@@ -8768,7 +8768,7 @@ function crewCard(m,{hire=false,docked=false,ashore=false}={}){
   const status=!hire&&m.downUntil>Date.now()?'<p class="crew-down">Ship in repair until '+new Date(m.downUntil).toLocaleTimeString()+'</p>':
     !hire&&C.injured?.(m)?'<p class="crew-down crew-hurt">✚ '+portEscape(C.injuryText(m))+'</p>':'';
   return '<article class="crew-card'+(merc?' merc':'')+(m.clan?' clan':'')+(!hire&&C.injured?.(m)?' hurt':'')+'" style="--crew:'+color+'">'+
-    '<img class="crew-face" alt="" width="72" height="72" src="'+C.portrait(m,72)+'">'+
+    '<img class="crew-face" alt="" width="72" height="72" src="'+C.portrait(m)+'">'+
     '<div class="crew-body"><header><strong>'+portEscape(name)+'</strong>'+(m.clan?' <span class="crew-badge" title="'+portEscape(m.clanName||'Clan')+'">Clan</span>':'')+
     '<small>'+(merc?'Mercenary · '+portEscape(m.ship?.name||'')+' ('+portEscape(C.MERC_SHIPS[m.ship?.cls]?.name||'')+')':role.icon+' '+role.name)+' · Level '+m.level+'</small></header>'+
     (hire?'':'<progress max="1" value="'+(next===null?1:((m.xp-floor)/(next-floor))).toFixed(3)+'" aria-label="Progress to the next level"></progress>')+

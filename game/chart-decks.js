@@ -182,8 +182,7 @@ const ChartDecks=(()=>{
       const team=people.filter(p=>p.room===r.title);
       const group=[guests.passenger,guests.prisoner].find(g=>g.room===r.title&&g.total);
       const lead=person||team[0];
-      const member=lead?.id&&subject.crew?.members?.find(m=>m.id===lead.id);
-      const picture=member?'<img alt="" src="'+FrontierCrew.portrait(member,88)+'">':icon(lead||group?'people':'layers');
+      const picture=lead?.portrait?'<img alt="" src="'+lead.portrait+'">':icon(lead||group?'people':'layers');
       let who='Unassigned',duty='No crew on watch';
       if(lead){
         who=(lead.nick||lead.name)+' · '+lead.role;

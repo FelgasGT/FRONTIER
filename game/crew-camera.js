@@ -9,7 +9,7 @@ const CrewCamera=(()=>{
     const roster=find('.crew-roster'),title=find('.crew-deck-title');
     const pause=find('.crew-pause'),caption=find('.crew-caption');
     const name=caption?.querySelector('strong'),role=caption?.querySelector('small');
-    const place=caption?.querySelector('b'),job=caption?.querySelector('span');
+    const place=caption?.querySelector('b'),duty=caption?.querySelector('span'),portrait=caption?.querySelector('img');
     const plus=find('.crew-in'),minus=find('.crew-out'),reset=find('.crew-fit');
     const plate=document.createElement('canvas'),base=plate.getContext('2d');
     const accent=getComputedStyle(stage).getPropertyValue('--deck-ink').trim()||'#ffcb7a';
@@ -206,6 +206,8 @@ const CrewCamera=(()=>{
       if(previous?.where===where&&previous.a===a&&previous.response===response&&previous.phase===job?.repair)return;
       previous={where,a,response,phase:job?.repair};
       if(monitor){monitor.read(r,p,job);return;}
+      portrait.hidden=!p?.portrait;
+      if(p?.portrait)portrait.src=p.portrait;
       name.textContent=p?.nick||p?.name||r.title;
       name.title=p?.name||r.title;
       role.textContent=p?.role||'Room';
@@ -215,7 +217,7 @@ const CrewCamera=(()=>{
         const g=guests[kind];
         if(g.room===r.title&&g.total)here.push(g.total+' '+kind+(g.total===1?'':'s'));
       }
-      job.textContent=p?.duty||here.join(' · ')||'No crew assigned';
+      duty.textContent=p?.duty||here.join(' · ')||'No crew assigned';
       caption.style.setProperty('--role',a?.color||accent);
       for(const b of roster.children)b.setAttribute('aria-pressed',!!p&&b.dataset.locate===(p.guest?p.roleId:id(p)));
     }

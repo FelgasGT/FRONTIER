@@ -126,4 +126,4 @@ A hard beating can hurt the crew. After a fight in which you lose more than 35% 
 
 Mercenaries are never injured; their ship goes in for repairs instead.
 
-Everyone has a stand-in portrait and a nickname. Rename them from **Profile → Crew**. A crew member who has served 5 days and reached level 2 can be signed to your clan, which halves their wage.
+Each recruit keeps the same portrait on the hiring board, in **Profile → Crew** and on the ship’s decks. You can change their nickname in **Profile → Crew**. A crew member who has served 5 days and reached level 2 can be signed to your clan, which halves their wage.

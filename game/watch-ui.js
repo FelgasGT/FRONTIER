@@ -91,8 +91,10 @@ const WatchUI=(()=>{
     const occupants=people.filter(p=>p.room===title);
     const fault=W.incident(s);
     const tending=occupants.some(p=>p.tending);
-    const occupantsHTML=occupants.map(p=>'<div class="watch-post"><b>'+esc(p.name)+'</b> · '+esc(p.role)+(p.test?' · Test':'')+
-      '<br>'+esc(p.duty)+(p.manual&&!test&&!practiceFit&&!p.off?action('auto','Auto post').replace('data-watch','data-member="'+esc(p.id)+'" data-watch'):'')+'</div>').join('');
+    const occupantsHTML=occupants.map(p=>'<div class="watch-post">'+
+      (p.portrait?'<img width="44" height="44" alt="" src="'+esc(p.portrait)+'">':'')+
+      '<span><b>'+esc(p.name)+'</b> · '+esc(p.role)+(p.test?' · Test':'')+
+      '<br>'+esc(p.duty)+(p.manual&&!test&&!practiceFit&&!p.off?action('auto','Auto post').replace('data-watch','data-member="'+esc(p.id)+'" data-watch'):'')+'</span></div>').join('');
     const candidates=people.filter(p=>p.id&&!p.off&&p.room!==title);
     const picker=!test&&!practiceFit&&candidates.length?'<div class="watch-select"><select aria-label="Assign crew to '+esc(title)+'">'+
       candidates.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name+' · '+p.role)+'</option>').join('')+'</select>'+action('post','Assign')+'</div>':'';

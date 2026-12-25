@@ -89,12 +89,12 @@
       const index=jobs.indexOf(m.role);
       if(index!==-1)jobs.splice(index,1);
     }
-    return Array.from({length:berths(state)-real.length},(_,i)=>{
+    return assignPortraits(Array.from({length:berths(state)-real.length},(_,i)=>{
       const id='test-'+hull.id+'-'+i,m=rollMember(id,'crew');
       if(taken.has(m.nick))m.nick=NICKS.find(name=>!taken.has(name))||m.nick+' '+i;
       taken.add(m.nick);
       return {...m,id,role:jobs[i]||'engineer',test:true};
-    });
+    }),real);
   }
   function crewAshore(state){return crewAll(state).slice(berths(state));}
   // How well the ship is crewed. Anyone fit for duty can hold a required seat, whatever their role.
@@ -186,7 +186,7 @@
       list.push({...m,id:key+'/m',wage:wage(m)});
     }
     const taken=new Set(state.crew?.taken??[]);
-    return list.filter(o=>!taken.has(o.id));
+    return assignPortraits(list.filter(o=>!taken.has(o.id)),roster(state));
   }
   function hireQuote(state,offer){
     if(!offer)return 'That contract is gone.';
@@ -383,11 +383,11 @@
   function wanted(now=Date.now(),week=weekOf(now)){
     const r=k=>F.random('wanted/'+week+'/'+k);
     const zones=[...HAUNTS].sort((a,b)=>r('zone/'+a)-r('zone/'+b)).slice(0,3);
-    return zones.map((haunt,i)=>{
+    return assignPortraits(zones.map((haunt,i)=>{
       const cls=CAPTAIN_SHIP[haunt],[lo,hi]=CAPTAIN_BOUNTY[cls];
       return {id:'cap-'+week+'-'+i,week,haunt,cls,kind:'merc',first:pick(TITLES,r(i+'/title')),nick:pick(NICKS,r(i+'/nick')),last:pick(LAST,r(i+'/last')),
         face:Math.floor(r(i+'/face')*1e9),bounty:Math.round((lo+(hi-lo)*r(i+'/bounty'))/10)*10,crime:CRIMES[(Math.floor(r('crime')*CRIMES.length)+i*3)%CRIMES.length]};
-    });
+    }));
   }
   const captainName=c=>c.first+' “'+c.nick+'” '+c.last;
   const grudgeOf=(state,cap)=>state?.bounties?.grudge?.[cap.id]||0;
@@ -437,41 +437,44 @@
   }
 
   // ---------- Portraits ----------
-  // A stand-in portrait drawn from the member's face seed until proper art exists.
-  function portrait(m,size=96){
-    let s=(m.face>>>0)||1;
-    const r=()=>((s=Math.imul(s^(s>>>15),2246822507)^Math.imul(s^(s>>>13),3266489909))>>>0)/4294967296;
-    const skin=['#f1c7a5','#e0ac85','#c68a62','#9c6644','#6e4a32','#4a3326','#d9b59a','#b98a6a'][Math.floor(r()*8)];
-    const hairC=['#1c1612','#3b2a1e','#6a4a2a','#b38a4a','#d8c48a','#9a3a24','#c9ccd2','#2a3a6a','#7a2a6a','#2f6a4a'][Math.floor(r()*10)];
-    const role=m.kind==='merc'?{color:'#d6a24a'}:ROLES[m.role]||{color:'#8fb4ff'};
-    const bg=['#18222f','#221a2a','#1a2620','#2a1e18','#141c28'][Math.floor(r()*5)];
-    const hair=Math.floor(r()*6),eye=Math.floor(r()*4),scar=r()<.3,brow=r()*3,jaw=38+r()*8,headW=24+r()*6;
-    const hairPath=[
-      '',
-      '<path d="M'+(48-headW)+' 40 Q48 '+(14-r()*4)+' '+(48+headW)+' 40 L'+(48+headW)+' 34 Q48 10 '+(48-headW)+' 34Z" fill="'+hairC+'"/>',
-      '<path d="M'+(48-headW-2)+' 62 Q'+(48-headW-6)+' 20 48 16 Q'+(48+headW+6)+' 20 '+(48+headW+2)+' 62 L'+(48+headW-4)+' 38 Q48 26 '+(48-headW+4)+' 38Z" fill="'+hairC+'"/>',
-      '<rect x="44" y="8" width="8" height="26" rx="3" fill="'+hairC+'"/>',
-      '<circle cx="48" cy="14" r="9" fill="'+hairC+'"/><path d="M'+(48-headW)+' 38 Q48 16 '+(48+headW)+' 38Z" fill="'+hairC+'"/>',
-      '<path d="M'+(48-headW)+' 36 Q48 22 '+(48+headW)+' 36" stroke="'+hairC+'" stroke-width="5" fill="none"/>',
-    ][hair];
-    const eyes=eye===0?'<rect x="34" y="42" width="28" height="7" rx="3" fill="#6ef0ff" opacity=".85"/>'+
-      '<rect x="34" y="42" width="28" height="2" fill="#e8ffff" opacity=".7"/>':
-      '<circle cx="40" cy="46" r="2.6" fill="#1a1a1a"/><circle cx="56" cy="46" r="2.6" fill="#1a1a1a"/>'+
-      (eye===2?'<circle cx="56" cy="46" r="4.6" fill="none" stroke="#ff5a3a" stroke-width="1.6"/><circle cx="56" cy="46" r="1.6" fill="#ff5a3a"/>':'')+
-      (eye===3?'<path d="M50 41 L63 41 L62 51 L51 50Z" fill="#141414"/><path d="M36 40 L66 38" stroke="#141414" stroke-width="1.4"/>':'')+
-      '<path d="M35 '+(40-brow)+' L45 '+(41-brow*.4)+'" stroke="'+hairC+'" stroke-width="2"/><path d="M51 '+(41-brow*.4)+' L61 '+(40-brow)+'" stroke="'+hairC+'" stroke-width="2"/>';
-    const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="'+size+'" height="'+size+'">'+
-      '<defs><radialGradient id="g" cx=".5" cy=".35" r=".8"><stop offset="0" stop-color="'+role.color+'" stop-opacity=".35"/><stop offset="1" stop-color="'+bg+'"/></radialGradient></defs>'+
-      '<rect width="96" height="96" fill="url(#g)"/>'+
-      '<path d="M14 96 Q16 72 48 70 Q80 72 82 96Z" fill="#2a3240"/><path d="M30 96 L36 74 L48 80 L60 74 L66 96Z" fill="'+role.color+'" opacity=".75"/>'+
-      '<rect x="42" y="60" width="12" height="14" fill="'+skin+'"/>'+
-      '<ellipse cx="48" cy="44" rx="'+headW+'" ry="'+(jaw/1.5)+'" fill="'+skin+'"/>'+hairPath+eyes+
-      '<path d="M42 58 Q48 '+(60+r()*3)+' 54 58" stroke="#5a2a22" stroke-width="1.8" fill="none"/>'+
-      (scar?'<path d="M'+(36+r()*20)+' 34 l6 14" stroke="#b05a4a" stroke-width="1.6"/>':'')+
-      '<rect x="0" y="0" width="96" height="96" fill="none" stroke="'+role.color+'" stroke-opacity=".5" stroke-width="3"/></svg>';
-    return 'data:image/svg+xml;utf8,'+encodeURIComponent(svg);
+  // Keep the original face seed for deck sprites and pre-portrait saves. IDs
+  // change on hire and nicknames are editable, so neither selects the artwork.
+  const crewFaces=Array.from({length:18},(_,i)=>i+1),mercFaces=crewFaces.slice(0,9);
+  const casts=[
+    {names:['Ada','Cass','Esme','Ines','Lena','Nadia','Pia','Tamsin','Vera','Yara','Ilse','Mags','Odile','Suki','Nell','Rhea'],
+      crew:crewFaces.slice(9),merc:[2,5,8]},
+    {names:['Bram','Dario','Gus','Hale','Jory','Milo','Orin','Ugo','Zeke','Tobin','Reza','Kofi','Piet'],
+      crew:crewFaces.slice(0,9),merc:[1,3,4,6,7,9]}
+  ];
+  function facePool(m){
+    const group=casts.find(c=>c.names.includes(m.first));
+    return m.kind==='merc'?(group?.merc||mercFaces):(group?.crew||crewFaces);
+  }
+  function portrait(m){
+    const pool=facePool(m);
+    const index=pool.includes(m.portraitIndex)?m.portraitIndex:pool[(m.face>>>0)%pool.length];
+    return 'portraits/'+(m.kind==='merc'?'merc':'crew')+'-'+index+'.webp';
   }
 
+  // Reserve the smaller pools first without changing the order on the board.
+  // Keep the chosen portrait on the offer so it follows the person on hire.
+  function assignPortraits(list,existing=[]){
+    const hired=new Set(existing.map(portrait)),shown=new Set();
+    for(const m of [...list].sort((a,b)=>facePool(a).length-facePool(b).length)){
+      const pool=facePool(m),start=(m.face>>>0)%pool.length;
+      let fallback;
+      for(let i=0;i<pool.length;i++){
+        m.portraitIndex=pool[(start+i)%pool.length];
+        const src=portrait(m);
+        if(shown.has(src))continue;
+        fallback??=m.portraitIndex;
+        if(!hired.has(src)){fallback=m.portraitIndex;break;}
+      }
+      m.portraitIndex=fallback??pool[start];
+      shown.add(portrait(m));
+    }
+    return list;
+  }
   return {DAY,WEEK,MAX_MERCS,SHORT_SEAT,SHORT_CAP,berths,manning,crewAll,crewAshore,MAX_LEVEL,CLAN_DAYS,ROLES,MERC_SHIPS,levelOf,xpFor,wage,fee,roster,crewAboard,testHands,merc,mercAny,bonuses,displayName,
     offers,hireQuote,act,clanQuote,settle,award,hails,demand,haggleWorks,bluffWorks,bluffOdds,ignoreWorks,payTribute,demandText,threat,portrait,
     injured,injure,injuryChance,injuryText,healCost,wanted,weekOf,captainName,captainBounty,claimed,grudgeOf,zoneOf,captainFor,captainCheck,claimCaptain,grudge};

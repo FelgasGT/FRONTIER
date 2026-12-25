@@ -181,7 +181,7 @@ function shipDeck(grid,rows,weapons,fit,equipment) {
         </div>
       </div>
       <canvas class="cutaway-model" role="img" tabindex="0" aria-label="Ship interior"></canvas>
-      <div class="crew-caption"><div><strong></strong><small></small></div><div><b></b><span></span></div></div>
+      <div class="crew-caption"><div><img width="42" height="42" alt="" hidden><strong></strong><small></small></div><div><b></b><span></span></div></div>
       <div class="crew-controls">
         <button type="button" class="crew-pause"></button>
         <div class="crew-roster" role="group" aria-label="Locate crew member"></div>

@@ -1624,7 +1624,7 @@ const FrontierLanding = (() => {
       if(!sheet.complete)sheet.addEventListener('load',()=>{Object.assign(raster,renderDeck());},{once:true,signal});
     }
     const sky=st?paintSky(state,course):null;
-    const portrait=st?Object.assign(new Image(),{src:'port-representatives.webp?v=2'}):null;
+    const portrait=st?Object.assign(new Image(),{src:'port-representatives.webp?v=3'}):null;
     const callsign=state.shipName||globalThis.Frontier?.logistics?.hulls?.[state.hull??0]?.name||'Pilot';
     const readouts=dialog.querySelectorAll('.landing-readouts output');
     let run,raf=0,previous=0,completing=false;

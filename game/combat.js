@@ -2187,7 +2187,7 @@ const ShipCombat = (() => {
   function openHail() {
     const hl = g.hail, e = g.enemy, panel = g.dom.panel, C = globalThis.FrontierCrew;
     Sound.play('hail', { own: true });
-    const face = hl.captain && C ? '<img class="sc-hail-face" alt="" src="' + C.portrait(hl.captain, 84) + '">' : '';
+    const face = hl.captain && C ? '<img class="sc-hail-face" alt="" src="' + C.portrait(hl.captain) + '">' : '';
     const who = (hl.captain ? '<b>' + esc(hl.captain.first + ' “' + hl.captain.nick + '” ' + hl.captain.last) + '</b>' + (hl.wanted ? ' <span class="sc-wanted">WANTED · ' + esc(hl.wanted) + ' Mr</span>' : '') + '<br>' : '') + '<small>' + esc(e?.name || 'Pirate patrol') +
       (g.hostiles.length > 1 ? ' and ' + (g.hostiles.length - 1) + ' more' : '') + '</small>';
     const ask = hl.stage === 'haggled' ? hl.low : hl.demand;

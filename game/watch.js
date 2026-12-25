@@ -130,7 +130,7 @@
         custom&&!posts[m.role]?.test(custom.title)?['post',duties[room.tile]||'Inspecting '+room.title]:
         m.role==='quartermaster'&&!F.logistics.used(s)?['empty','Checking the empty racks']:
         [m.role,roles[m.role]?.[docked?0:1]||'On watch'];
-      return {id:m.id,name:C.displayName(m),nick:m.nick,test:m.test,face:m.face,roleId:m.role,task,
+      return {id:m.id,name:C.displayName(m),nick:m.nick,test:m.test,face:m.face,portrait:C.portrait(m),roleId:m.role,task,
         role:C.ROLES[m.role]?.name||'Crew',room:room.title,duty,
         manual:!!custom,off:!!injury?.serious,tending:m.role==='engineer'&&!injury?.serious&&(!custom||posts.engineer.test(custom.title))};
     });
