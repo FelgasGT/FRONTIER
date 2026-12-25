@@ -144,3 +144,77 @@
   .chart-decks .deck-read img,.chart-decks .deck-read small,.chart-decks>header small{display:none}
   .chart-decks>header{height:35px}
 }
+
+/* Keep the flight canvas and its controls in the same coordinate system.
+   The deck panel owns the right rail, outside the fire and steering area. */
+.ship-combat.sc-decks{--watch-width:clamp(246px,21vw,360px);right:calc(var(--watch-width) + 10px)}
+.ship-combat .chart-decks{
+  position:fixed;inset:0 0 0 auto;width:calc(var(--watch-width) + 10px);
+  grid-template-rows:auto auto minmax(0,1fr) auto auto;
+  border-left:1px solid var(--deck-line);padding:7px 6px 7px 3px;cursor:default;
+}
+.ship-combat .chart-decks button:disabled{cursor:default}
+.ship-combat .chart-decks .deck-expand{display:none}
+.ship-combat .chart-decks .crew-pause{
+  background:color-mix(in srgb,var(--pan-panel-bg) 88%,transparent);padding:4px 6px;border-radius:4px
+}
+/* Leave the middle of the HUD clear for the target or assay. Only the
+   actual buttons capture clicks, so shots can pass between the two groups. */
+@media (min-width: 701px){
+  .ship-combat .sc-controls{left:.6rem;pointer-events:none}
+  .ship-combat .sc-controls button{pointer-events:auto}
+  .ship-combat .sc-controls :is([data-sc=charge],[data-sc=autofire]+[data-sc=disengage],[data-sc=automine]+[data-sc=disengage]){margin-left:auto}
+  .ship-combat .sc-spawn{top:48px;max-width:min(330px,calc(50% - 170px))}
+}
+@media (max-width:1279px){
+  .ship-combat .sc-controls kbd{display:none}
+  .ship-combat .sc-controls button{padding-inline:.4rem;font-size:.73rem}
+}
+.ship-combat.sc-decks .sc-panel{max-width:94%}
+.ship-combat.sc-decks .sc-controls [data-sc=decks]{display:none}
+.chart-decks .deck-condition{
+  background:var(--pan-well);border:1px solid var(--deck-line);border-bottom:0;
+}
+.chart-decks .deck-plating{
+  display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:12px;
+}
+.chart-decks .deck-plating span{
+  display:grid;gap:4px;text-align:center;font-size:11px;color:var(--deck-dim);--level-color:#8ae5c1;
+}
+.chart-decks .deck-plating b{font:600 13px ui-monospace,Consolas,monospace;color:var(--pan-heading)}
+.chart-decks .deck-plating i{
+  height:4px;border-radius:1px;
+  background:linear-gradient(to right,var(--level-color) var(--armor),var(--pan-row-stripe) var(--armor));
+}
+.chart-decks .deck-plating span.damage-side{--level-color:#ffc368;color:var(--level-color)}
+.chart-decks .deck-plating span.critical{--level-color:#ff8c70;color:var(--level-color)}
+.chart-decks .deck-plating .critical b{color:inherit}
+.chart-decks .cutaway-tabs button.responding::after{
+  position:absolute;content:'';right:5px;top:6px;border-radius:50%;width:5px;height:5px;
+  background:#ffa260;box-shadow:0 0 7px #ff8c45;
+}
+.chart-decks .deck-response{
+  --response:#90e6c1;box-sizing:border-box;width:100%;display:grid;grid-template-columns:1fr;
+  text-align:left;gap:3px;padding:12px 14px;position:relative;
+  border-top:1px solid var(--deck-line);background:linear-gradient(90deg,color-mix(in srgb,var(--response) 8%,transparent),transparent);
+  box-shadow:inset 3px 0 var(--response);
+}
+.chart-decks .deck-response:not([data-phase=ready]){--response:#ffac6d}
+.chart-decks .deck-response[data-phase=working]{--response:#7edcff}
+.chart-decks .deck-response[data-phase=returning]{--response:#a0dbbe}
+.chart-decks .deck-response:enabled::after{content:'›';position:absolute;right:12px;top:30%;font-size:21px;color:var(--response)}
+.chart-decks .deck-response small{font-size:11px;text-transform:uppercase;letter-spacing:.09em;font-weight:650;color:var(--response)}
+.chart-decks .deck-response strong{font-size:14px;color:var(--pan-heading)}
+.chart-decks .deck-response span{font-size:12px;color:var(--deck-dim)}
+@container chart-monitor (max-width:292px){
+  .chart-decks .deck-plating{gap:4px;padding-inline:6px}
+  .chart-decks .deck-plating span{font-size:10px}
+  .chart-decks .deck-response{padding-inline:10px 20px}
+  .chart-decks .deck-response strong{font-size:13px}
+}
+@container chart-monitor (max-height:620px){
+  .chart-decks .deck-plating,.chart-decks .deck-response{padding-block:6px}
+}
+@media (max-width:1579px){
+  .ship-combat.sc-decks .sc-controls kbd{display:none}
+}

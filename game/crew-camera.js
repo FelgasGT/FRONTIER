@@ -17,7 +17,14 @@ const CrewCamera=(()=>{
     const craft=new Map(),pointers=new Map();
     let deck,crew=[],highlight=-1,beam,unit,viewport,internal=false,dirty=true;
     let last=0,request=0,active=true,previous,panStart,suppressClick=false;
-    const live={paint,locate,pick,focus,stop,position,dragging:false};
+    let tracking;
+    const live={paint,locate,pick,focus,stop,position,trackRepair,dragging:false};
+    function trackRepair(actor){
+      if(tracking===actor){fitShip();return;}
+      watch.zoom=Math.max(watch.zoom,2.6);
+      follow(actor);
+      tracking=actor;
+    }
     function position(member){
       const a=deck?.actors.find(a=>a.p.id===member);
       if(!a||watch.paused||a.p.off)return;
@@ -38,6 +45,7 @@ const CrewCamera=(()=>{
       plus.disabled=watch.zoom>=8;minus.disabled=watch.zoom<=1;
     }
     function follow(a){
+      tracking=null;
       watch.mode='person';watch.id=id(a.p);
       internal=true;
       live.select(deck.rooms.indexOf(a.home.r));
@@ -48,12 +56,14 @@ const CrewCamera=(()=>{
     }
     function focus(room){
       if(internal)return;
+      tracking=null;
       watch.mode='room';watch.room=room;
       const r=deck?.rooms.find(r=>r.title===room);
       if(r&&watch.zoom>1){watch.x=r.x;watch.y=r.y}
       refresh();
     }
     function fitShip(){
+      tracking=null;
       watch.x=0;watch.y=50;watch.zoom=1;refresh();
     }
     function zoomAt(factor,x=.5,y=.5){
@@ -98,6 +108,7 @@ const CrewCamera=(()=>{
       pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
       const p=gesture(),dx=p.x-panStart.x,dy=p.y-panStart.y;
       if(!live.dragging&&pointers.size<2&&Math.hypot(dx,dy)<4)return;
+      tracking=null;
       live.dragging=suppressClick=true;
       const r=canvas.getBoundingClientRect();
       if(p.d&&panStart.d)zoomAt(p.d/panStart.d,(p.x-r.left)/r.width,(p.y-r.top)/r.height);
@@ -115,7 +126,7 @@ const CrewCamera=(()=>{
       if(deck&&level!==deck.level){
         watch.mode='room';watch.room=null;fitShip();
       }
-      deck=CrewMotion.build(hull,level,[...people,...guests.actors],watch.moves);
+      deck=monitor?.control?.decks[level]??CrewMotion.build(hull,level,[...people,...guests.actors],watch.moves);
       for(const r of deck.rooms)if(r.pad!==undefined)r.craft=fit.craft[r.pad];
       if(watch.mode==='person'&&!deck.actors.some(a=>id(a.p)===watch.id))watch.mode='room';
       previous=viewport=null;
@@ -191,9 +202,10 @@ const CrewCamera=(()=>{
     function label(subject,r){
       const a=subject?.actor,p=a?.p;
       const where=subject?.destination?'To '+subject.destination.title:subject?.room?.title||r.title;
-      if(previous?.where===where&&previous.a===a)return;
-      previous={where,a};
-      if(monitor){monitor.read(r,p);return;}
+      const response=deck.response,job=response&&crew.find(w=>w.actor===response.actor);
+      if(previous?.where===where&&previous.a===a&&previous.response===response&&previous.phase===job?.repair)return;
+      previous={where,a,response,phase:job?.repair};
+      if(monitor){monitor.read(r,p,job);return;}
       name.textContent=p?.nick||p?.name||r.title;
       name.title=p?.name||r.title;
       role.textContent=p?.role||'Room';
@@ -214,6 +226,10 @@ const CrewCamera=(()=>{
       if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height}
       crew=CrewMotion.frame(deck,watch.t);
       const subject=watch.mode==='person'?crew.find(w=>id(w.actor.p)===watch.id):null;
+      if(tracking){
+        if(subject?.repair){watch.x=subject.x;watch.y=subject.y;}
+        else fitShip();
+      }
       const room=deck.rooms.find(r=>r.title===watch.room)||deck.rooms[0];
       const available=monitor?monitor.fitWidth(width/dpr,deck,beam)*dpr:width;
       const scale=watch.zoom*Math.min(available/(beam+1),height/103),w=width/scale,h=height/scale;
@@ -234,13 +250,15 @@ const CrewCamera=(()=>{
       const selected=subject?.actor.home.r||room;
       label(subject,selected);
       monitor?.layout(deck,selected,width/dpr,height/dpr,scale/dpr,watch.zoom);
+      monitor?.control?.update(watch.t);
     }
     function tick(now){
       if(!active||!canvas.isConnected){stop();return}
       request=requestAnimationFrame(tick);
-      if(!dirty&&(watch.paused||now-last<(monitor?48:32)))return;
+      const paused=watch.paused||monitor?.control?.frozen;
+      if(!dirty&&(paused||now-last<(monitor?48:32)))return;
       const dt=last?Math.min(.1,(now-last)/1000):0;last=now;
-      if(!watch.paused)watch.t+=dt;
+      if(!paused)watch.t+=dt;
       dirty=false;render();
     }
     return live;

@@ -4,7 +4,7 @@ const ChartDecks=(()=>{
   const panel=document.getElementById('chart-decks'),column=panel.parentElement;
   const find=selector=>panel.querySelector(selector);
   const sessions=new Map();
-  let pinned=false,open=false,pinKey,context,live,signature,session;
+  let pinned=false,open=false,pinKey,context,live,signature,session,sortie;
   const paths={
     layers:'<path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/>',
     pin:'<g transform="rotate(40 12 12)"><path d="M7 3h10M9 3l-1 8-3 3v1h14v-1l-3-3-1-8M12 15v7"/></g>',
@@ -31,11 +31,15 @@ const ChartDecks=(()=>{
     const b=find('.deck-pin');
     if(!b)return;
     b.setAttribute('aria-pressed',String(value));
-    b.title=value?'Unpin decks':'Keep decks open during jumps and scans';
+    b.title=value?'Unpin decks':'Keep decks open during jumps, scans, combat and mining';
     b.setAttribute('aria-label',b.title);
   }
   function suspend(){
+    if(sortie)return; // The chart can refresh underneath the active flight.
     if(!pinned)open=false;
+    hide();
+  }
+  function hide(){
     live?.stop();live=null;signature=null;session=null;
     observer.disconnect();
     panel.hidden=true;panel.replaceChildren();
@@ -44,6 +48,11 @@ const ChartDecks=(()=>{
   function toggle(){
     open=!open;
     if(!open)pin(false);
+    if(sortie){
+      sortie.display();
+      sortie.run.onResize();
+      return;
+    }
     sync();
     resizeFlightView();
   }
@@ -57,7 +66,43 @@ const ChartDecks=(()=>{
     panel.style.bottom=Math.round(rect.bottom-dash.getBoundingClientRect().top)+'px';
   }
   const observer=new ResizeObserver(position);
+  // Use one monitor and one animation loop, even when the simulator is
+  // flying a different hull. The chart keeps its own deck, zoom and pan.
+  function enter(root,run){
+    hide();
+    open=pinned;
+    const toggleKey=root.querySelector('[data-sc="decks"]');
+    root.append(panel);
+    panel.style.removeProperty('top');
+    panel.style.removeProperty('bottom');
+    sortie={run,toggle,display,close,hit:(...args)=>sortie.control?.hit(...args),
+      get visible(){return !panel.hidden;}};
+    function display(){
+      root.classList.toggle('sc-decks',open);
+      toggleKey.hidden=open;
+      if(!open){
+        hide();sortie.control=null;
+        return;
+      }
+      panel.hidden=false;
+      const subject=run.options.state;
+      const ship=subject.activeShip+'/'+(F.logistics.hulls[subject.hull??0].id);
+      const prior=sessions.get(ship);
+      session={level:prior?.level||0,room:prior?.room,watch:prior?{...prior.watch}:CrewCamera.session()};
+      showShip(subject);
+    }
+    function close(){
+      hide();
+      sortie=null;
+      column.append(panel);
+      open=pinned;
+      sync();
+    }
+    display();
+    return sortie;
+  }
   function sync(){
+    if(sortie)return;
     const scene=column.querySelector('#inspect .system-art');
     const target=[selected,flight?'flight':puzzle?.mode||'',orbitalFocus?.key||''].join('/');
     if(!pinned&&context&&target!==context)open=false;
@@ -74,9 +119,18 @@ const ChartDecks=(()=>{
     for(const el of scene.querySelectorAll('.claude-rail,.claude-dash'))observer.observe(el);
     observer.observe(scene);
     position();
-    const hull=F.logistics.hulls[state.hull??0],ship=state.activeShip+'/'+hull.id;
-    const people=ShipWatch.roster(state),guests=ShipWatch.guests(state),fit=DeckPlans.outfit(F,state);
-    const src=shipOverheadArt(state),title=shipDisplayName();
+    showShip(state);
+  }
+  function showShip(subject){
+    const hull=F.logistics.hulls[subject.hull??0],ship=subject.activeShip+'/'+hull.id;
+    const people=ShipWatch.roster(subject),guests=ShipWatch.guests(subject),fit=DeckPlans.outfit(F,subject);
+    const src=shipOverheadArt(subject),title=subject.hull===state.hull?shipDisplayName():hull.name;
+    if(sortie){
+      panel.classList.add('deck-busy');
+      DeckAction.duties(people,sortie.run.mining);
+      mount(hull,src,title,people,guests,fit,subject);
+      return;
+    }
     // A redraw of the star chart must not rebuild the camera or reset the crew.
     const stamp=JSON.stringify([ship,src,title,people,guests,fit]);
     panel.classList.toggle('deck-busy',!!(flight||puzzle));
@@ -88,10 +142,10 @@ const ChartDecks=(()=>{
     live?.stop();
     if(!sessions.has(ship))sessions.set(ship,{level:0,watch:CrewCamera.session()});
     session=sessions.get(ship);
-    mount(hull,src,title,people,guests,fit);
+    mount(hull,src,title,people,guests,fit,subject);
   }
 
-  function mount(hull,src,title,people,guests,fit){
+  function mount(hull,src,title,people,guests,fit,subject){
     const decks=DeckPlans.plans(hull),{watch}=session;
     const initial=decks[session.level].rooms.find(r=>r.title===session.room)||decks[session.level].rooms[0];
     session.room=initial.title;watch.room=initial.title;
@@ -111,22 +165,34 @@ const ChartDecks=(()=>{
     find('.deck-pin').onclick=()=>pin(!pinned);
     find('.deck-close').onclick=toggle;
     const manage=find('.deck-expand'),readout=find('.deck-read');
-    manage.disabled=readout.disabled=!!(flight||puzzle);
+    manage.disabled=readout.disabled=!!(sortie||flight||puzzle);
     manage.onclick=readout.onclick=()=>{if(!flight&&!puzzle)WatchUI.open(false,session.room);};
     const canvas=find('canvas');
     const labels=find('.deck-tags');
     const pause=find('.crew-pause');
-    let lastRoom,lastWidth,lastHeight;
-    function read(r,person){
+    let lastRoom,lastWidth,lastHeight,working;
+    function read(r,person,job){
+      const worker=job?.actor.p;
+      if(working||job?.repair==='working')lastRoom=null;
+      working=job?.repair==='working'?job:null;
+      if(working){
+        if(!person&&r===working.room)person=worker;
+        if(person===worker)r=working.room;
+      }
       const team=people.filter(p=>p.room===r.title);
       const group=[guests.passenger,guests.prisoner].find(g=>g.room===r.title&&g.total);
       const lead=person||team[0];
-      const member=lead?.id&&state.crew?.members?.find(m=>m.id===lead.id);
+      const member=lead?.id&&subject.crew?.members?.find(m=>m.id===lead.id);
       const picture=member?'<img alt="" src="'+FrontierCrew.portrait(member,88)+'">':icon(lead||group?'people':'layers');
       let who='Unassigned',duty='No crew on watch';
       if(lead){
         who=(lead.nick||lead.name)+' · '+lead.role;
         duty=lead.duty;
+        if(lead===worker){
+          if(job.repair==='working')duty='Welding damaged fittings';
+          if(job.repair==='running')duty='Responding to '+job.destination.title;
+          if(job.repair==='returning')duty='Returning to post';
+        }
         if(!person&&team.length>1)who+=' +'+(team.length-1);
       }else if(group){
         who=group.total+(group===guests.prisoner?' detained':' aboard');
@@ -147,7 +213,7 @@ const ChartDecks=(()=>{
       }
       if(lastRoom===r&&width===lastWidth&&height===lastHeight)return;
       lastRoom=r;lastWidth=width;lastHeight=height;
-      drawTags(labels,deck,r,width,height,scale);
+      drawTags(labels,deck,r,width,height,scale,working);
     }
     // Leave room for callouts beside the outermost rooms, even on wide hulls.
     function fitWidth(w,deck,beam){
@@ -156,6 +222,7 @@ const ChartDecks=(()=>{
       return Math.min(w*.57,(beam+1)*(w-2*labelEdge(w)-10)/(2*extent));
     }
     const monitor={read,layout,fitWidth};
+    if(sortie)monitor.control=sortie.control=DeckAction.mount(panel,sortie.run,hull,people,guests,session,actor=>live.trackRepair(actor));
     live=CrewCamera.mount(canvas,hull,people,watch,fit,guests,monitor);
     DeckPlans.mount(canvas,find('.deck-switch'),hull,src,{
       live,compact:true,level:session.level,room:session.room,
@@ -167,12 +234,12 @@ const ChartDecks=(()=>{
   // Attach labels to occupied compartments. Keep the selected room even if
   // empty. The vertical lanes avoid the pause and zoom controls.
   const labelEdge=width=>Math.min(Math.max(74,width*.24),86);
-  function drawTags(layer,deck,selected,width,height,scale){
+  function drawTags(layer,deck,selected,width,height,scale,working){
     const limit=Math.min(3,Math.floor((height-75)/47));
     layer.replaceChildren();
     if(limit<1||width<226)return;
     const groups=[[],[]],lines=[];
-    const wanted=deck.rooms.map((r,i)=>({r,i,actors:deck.actors.filter(a=>a.home.r===r)}))
+    const wanted=deck.rooms.map((r,i)=>({r,i,actors:deck.actors.filter(a=>(a===working?.actor?working.room:a.home.r)===r)}))
       .filter(o=>o.r===selected||o.actors.length)
       .sort((a,b)=>Number(b.r===selected)-Number(a.r===selected)||Number(a.r.x===0)-Number(b.r.x===0));
     for(const entry of wanted){
@@ -209,5 +276,5 @@ const ChartDecks=(()=>{
     });
     layer.insertAdjacentHTML('beforeend','<svg aria-hidden="true">'+lines.join('')+'</svg>');
   }
-  return {sync,pilot,suspend,toggle};
+  return {sync,pilot,suspend,toggle,enter};
 })();

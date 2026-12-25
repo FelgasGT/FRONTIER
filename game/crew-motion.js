@@ -152,9 +152,14 @@
         if(d<best){point={x,y};left=a;right=b;best=d}
       }
       if(!point||best>.1)return [];
-      const start=node(point.x,point.y);
-      join(start,left);join(start,right);
-      return route(start,to);
+      // A dispatch can interrupt a walk between junctions. Its temporary
+      // start must not accumulate in the graph on every new hit.
+      if(distance(point,left)<.001)return route(left,to);
+      if(distance(point,right)<.001)return route(right,to);
+      edges.set(point,[left,right]);
+      const path=route(point,to);
+      edges.delete(point);
+      return path;
     }
     return {doors,bays,route,reserve,redirect};
   }
@@ -275,7 +280,44 @@
       a.round={target,away,path,work,visit,period,offset,action:visitAction(p,target.r)};
     }
     for(const group of guests.values())group.forEach(guestRound);
-    return {actors,rooms,doors:net.doors,level};
+    return {actors,rooms,doors:net.doors,level,net};
+  }
+
+  function responders(deck){
+    const team=deck.actors.filter(({p,post})=>!p.guest&&!p.off&&!post.fixed&&
+      p.roleId!=='pilot'&&p.task!=='helm'&&p.task!=='rest'&&p.task!=='treat');
+    const engineers=team.filter(a=>a.p.roleId==='engineer');
+    return engineers.length?engineers:team;
+  }
+  // Local damage-control animation only. A hit interrupts an ordinary round,
+  // then the responder returns to their assigned post and resumes the watch.
+  function respond(deck,t,room){
+    if(deck.response&&t<deck.response.end)return deck.response;
+    const {net}=deck,candidates=responders(deck).map(a=>sample(a,t));
+    if(!candidates.length)return null;
+    let bay=net.bays.find(b=>b.r.title===(room?.title??room));
+    if(!bay){
+      // Generic hull hits favour vulnerable machinery outside the current room.
+      const here=candidates[0];
+      const score=b=>Math.abs(distance(here,b.r)-30)+(contains(b.r,here)?80:0)+
+        ([2,3,7,9,12,13,14].includes(b.r.tile)?0:50);
+      bay=net.bays.slice().sort((a,b)=>score(a)-score(b))[0];
+    }
+    const from=candidates.sort((a,b)=>distance(a,bay.r)-distance(b,bay.r))[0];
+    const {actor}=from;
+    // Take an unoccupied station where possible. Do not reserve a permanent
+    // slot in the duty roster for a temporary repair.
+    const options=bay.positions.filter(p=>bay.occupied.every(q=>distance(q,p.anchor)>2.05));
+    const work=options.sort((a,b)=>distance(a.anchor,from)-distance(b.anchor,from))[0]||
+      (bay===actor.home?actor.post:{anchor:bay.hub,face:angle(bay.hub,bay.r)});
+    const out=net.redirect(from,work.anchor),back=net.route(work.anchor,actor.post.anchor);
+    if(!out.length||!back.length)return null;
+    const run=trip(out,13),home=trip(back,8);
+    const arrive=t+(run.length?run.duration:0),leave=arrive+3.6,end=leave+(home.length?home.duration:0);
+    const job={room:bay.r,start:t,arrive,leave,end};
+    actor.repair={...job,face:from.angle,work,run,home};
+    deck.response={...job,actor};
+    return deck.response;
   }
   function atPost(a,spot,room,action,lapse,left){
     const {p}=a;
@@ -284,9 +326,9 @@
     if(action==='fit'&&p.roleId==='engineer'&&[2,13,14].includes(room.tile)&&lapse%9>2.2&&lapse%9<=6.8)action='weld';
     return {actor:a,...spot.anchor,angle:spot.face,action,fade,gait:0,stride:0,room};
   }
-  function walking(a,path,t,reverse,transfer=false){
+  function walking(a,path,t,reverse,from,to,destination){
     const {length,duration,legs}=path;
-    const ramp=.4,left=duration-t;
+    const ramp=Math.min(.4,duration/2),left=duration-t;
     const speed=length/(duration-ramp);
     const travelled=speed*(t<ramp?t*t/(2*ramp):left<ramp?duration-ramp-left*left/(2*ramp):t-ramp/2);
     const d=reverse?length-travelled:travelled;
@@ -296,24 +338,31 @@
     if(i>0)heading=turn(legs[i-1].angle,heading,smooth(.5+(d-leg.start)/1.4));
     if(i+1<legs.length)heading=turn(heading,legs[i+1].angle,smooth(.5-(leg.start+leg.d-d)/1.4));
     if(reverse)heading+=Math.PI;
-    const from=transfer?a.transfer:reverse?r.away:a.post,to=transfer||reverse?a.post:r.away;
+    from??=reverse?r.away:a.post;
+    to??=reverse?a.post:r.away;
     heading=turn(from.face,heading,smooth(t/.32));
     heading=turn(to.face,heading,smooth(left/.32));
-    const carry=!transfer&&['medic','quartermaster'].includes(a.p.task)&&r.target!==a.home;
+    const carry=!destination&&['medic','quartermaster'].includes(a.p.task)&&r.target!==a.home;
     return {actor:a,x:leg.a.x+(leg.b.x-leg.a.x)*f,y:leg.a.y+(leg.b.y-leg.a.y)*f,angle:heading,
       action:carry?'carry':'walk',fade:1,gait:clamp(Math.min(t,left)/ramp),stride:travelled*2.35+a.seed,
-      ...(a.p.guest?{room:a.home.r}:{destination:transfer||reverse?a.home.r:r.target.r})};
+      ...(a.p.guest?{room:a.home.r}:{destination:destination||(reverse?a.home.r:r.target.r)})};
   }
   function sample(a,time){
-    const r=a.round;
-    if(a.transfer){
+    const r=a.round,job=a.repair&&time>=a.repair.start?a.repair:null;
+    if(job){
+      const {room,start,arrive,leave,end,work,run,home}=job;
+      if(time<arrive)return {...walking(a,run,time-start,false,job,work,room),repair:'running'};
+      if(time<leave)return {...atPost(a,work,room,'weld',time-arrive,leave-time),repair:'working'};
+      if(time<end)return {...walking(a,home,time-leave,false,work,a.post,a.home.r),repair:'returning'};
+      time-=end;
+    }else if(a.transfer){
       const {path,start}=a.transfer;
       time=Math.max(0,time-start);
-      if(time<path.duration)return walking(a,path,time,false,true);
+      if(time<path.duration)return walking(a,path,time,false,a.transfer,a.post,a.home.r);
       time-=path.duration;
     }
     if(!r)return atPost(a,a.post,a.home.r,a.action,time+a.seed,Infinity);
-    let t=(time+(a.transfer?0:r.offset))%r.period;
+    let t=(time+(a.transfer||job?0:r.offset))%r.period;
     if(t<r.work)return atPost(a,a.post,a.home.r,a.action,t,r.work-t);
     t-=r.work;
     if(t<r.path.duration)return walking(a,r.path,t,false);
@@ -322,6 +371,7 @@
     return walking(a,r.path,t-r.visit,true);
   }
   function frame(deck,t){
+    if(deck.response&&t>=deck.response.end)deck.response=null;
     const crew=deck.actors.map(a=>sample(a,t));
     // Give way in a passage or when passing a colleague at a console.
     for(let i=0;i<crew.length;i++)for(let j=0;j<i;j++){
@@ -338,5 +388,5 @@
     }
     return crew;
   }
-  return {build,frame,sample,contains,network};
+  return {build,responders,respond,frame,sample,contains,network};
 });

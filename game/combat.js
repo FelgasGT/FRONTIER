@@ -1714,6 +1714,7 @@ const ShipCombat = (() => {
       (g.mining && !g.mining.showcase ? '<button type="button" data-sc="automine" aria-pressed="false" title="The ship picks rocks and mines them slowly on its own. Any flight key takes back control.">Auto mine <kbd>' + keyLabel(g.binds.automine) + '</kbd></button>' : '') +
       (g.player.shield ? '<button type="button" data-sc="charge" title="Pour the capacitor into the shield. Shields are down while it charges.">Charge shields <kbd>' + keyLabel(g.binds.charge) + '</kbd></button>' : '') +
       '<button type="button" data-sc="disengage" aria-pressed="false">Jump out <kbd>' + keyLabel(g.binds.jump) + '</kbd></button>' +
+      '<button type="button" data-sc="decks" aria-controls="chart-decks" title="Show live ship decks">Decks</button>' +
       '<button type="button" data-sc="pause">' + (g.practice ? 'Menu' : 'Pause') + ' <kbd>Esc</kbd></button></div>' +
       '<p class="sc-status" role="status" aria-live="polite"></p><div class="sc-panel" hidden></div>' + (g.arena ? arenaBar() : '');
     document.body.append(root);
@@ -1721,9 +1722,9 @@ const ShipCombat = (() => {
     const canvas = root.querySelector('canvas');
     g.dom = { root, canvas, ctx: canvas.getContext('2d', { alpha: false }), status: root.querySelector('.sc-status'), panel: root.querySelector('.sc-panel'), tally: root.querySelector('.sc-tally') };
     arenaTally();
-    resize();
-    setBackground();
     g.onResize = () => { resize(); setBackground(); };
+    g.decks = ChartDecks.enter(root, g);
+    g.onResize();
     addEventListener('resize', g.onResize);
     const pointer = event => {
       const r = canvas.getBoundingClientRect();
@@ -1757,6 +1758,7 @@ const ShipCombat = (() => {
       if (action === 'automine') toggleAutoMine();
       if (action === 'charge') { if (guest()) guestSend({ t: 'act', a: 'charge' }); else chargeShield(); }
       if (action === 'disengage') toggleSpool();
+      if (action === 'decks') g.decks.toggle();
       if (action === 'pause') togglePause();
       if (action === 'resume') togglePause(false);
       // Ending a practice run returns to the simulator at once; a real fight still jumps out with its debrief.
@@ -3292,6 +3294,11 @@ const ShipCombat = (() => {
     }
     const facing = facingOf(c, x, y), plate = c.armor[facing];
     plate.flash = 1;
+    // Deck coordinates are fractions of hull length, with the bow at y = 0.
+    if (mine && raw > 0 && g.decks?.visible) {
+      const point = local(c, x, y);
+      g.decks.hit(facing, 100 * point.s / c.L, 50 - 100 * point.f / c.L, raw * T.armor * plate.mult > plate.hp);
+    }
     // Bioships regrow plating every frame, so a stripped side is only called out again once it has grown back properly.
     if (plate.hp > plate.max * .35) plate.stripped = false;
     if (plate.hp > 0) {
@@ -5983,6 +5990,11 @@ const ShipCombat = (() => {
     }
     if (own && rec.h <= 0 && !c.downed) { c.downed = true; c.downAt = g.t; }
     if (own && rec.h > 0 && c.downed) { c.downed = false; panelDown(); }
+    // Clients receive the host's armor values instead of running strike locally.
+    if (own && g.decks?.visible && rec.h > 0 && c.hull > 0) {
+      const side = FACINGS.find((f,i) => c.armor[f].hp - rec.ar[i] > .01);
+      if (side || rec.h < c.hull) g.decks.hit(side, null, null, rec.h < c.hull);
+    }
     c.hull = rec.h;
     FACINGS.forEach((f, i) => { if (c.armor[f]) c.armor[f].hp = rec.ar[i]; });
     if (rec.sh && c.shield) { const [hp, up, dir, flash, overload, charging] = rec.sh; Object.assign(c.shield, { hp, up: Boolean(up), dir, flash, overload, charging: Boolean(charging) }); }
@@ -6091,6 +6103,7 @@ const ShipCombat = (() => {
     removeEventListener('keyup', g.onKey);
     removeEventListener('blur', g.onBlur);
     document.removeEventListener('visibilitychange', g.onVisibility);
+    g.decks.close();
     g.dom.root.remove();
     document.documentElement.style.overflow = g.overflow || '';
     Sound.stop();

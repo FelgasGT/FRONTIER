@@ -2,7 +2,17 @@
 
 On the **Star chart**, select **Decks** beside **Ports** or click the **Seats** meter. The narrow panel shows your current ship, its fitted rooms and everyone on watch. Choose a deck and select a room or crew member to see their assignment. Click the readout or expand icon to manage the room in **Ship**.
 
-**Pin** keeps the panel open through jumps, surveys, spectrum tuning and ring scans. Your browser remembers the pin for each pilot. Closing the panel clears the pin. You can zoom, drag or pause the deck while flying. Full room management becomes available again when the jump or scan ends.
+**Pin** keeps the panel open through jumps, surveys, spectrum tuning, ring scans, combat and mining. Your browser remembers the pin for each pilot. Closing the panel clears the pin. You can zoom, drag or pause the deck while flying. Full room management becomes available again when the jump or scan ends.
+
+## Combat and mining
+
+Select **Decks** during a fight or mining run to open the panel if it was closed. It also works in the simulator. The four bars show the armor left on the bow, starboard, stern and port sides. The mining watch counts recovered ore.
+
+When plating or hull takes damage, the watch highlights a nearby compartment on a deck with available crew. Engineers respond first. Other available crew can cover when there is no engineer. Pilots, passengers, prisoners, incapacitated crew and medics treating injuries stay at their posts. A hit absorbed entirely by shields needs no response.
+
+Click the damage alert to follow the responder to the job and back. Click again to see the whole deck. Selecting another deck lets you watch it while repairs continue elsewhere. Several rapid hits can queue one follow-up job, with hull hits taking priority.
+
+These emergency repairs are visual. Hull and armor damage still use the existing combat rules.
 
 ## Managing the watch
 
