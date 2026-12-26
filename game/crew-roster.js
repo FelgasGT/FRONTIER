@@ -26,7 +26,43 @@ const CrewRoster=(()=>{
     const empty=slots.find(slot=>!slot.member);
     return slots.filter(slot=>slot.member||slot===empty).map(slot=>`<option value="${slot.index}"${slot.index===selected?' selected':''}>${esc(berthName(slot))}</option>`).join('');
   }
-  function row(s,m,station,reserve,rooms,slot){
+  function personal(s,m,team,card=false){
+    const L=FrontierLife,p=L.profile(m,team),q=L.story(m,team);
+    const status=p.shaken?'Shaken · −25% XP for '+p.shaken+' jump'+(p.shaken===1?'':'s'):p.loyalty>=75?'Loyal · +25% XP':'';
+    const blocked=!L.fit(m)||s.battle||s.scoop||s.sortie;
+    const action=(op,title)=>`<button data-crew-cmd="crew-story" data-op="${op}" data-id="${esc(m.id)}"${blocked?' disabled':''}>${title}</button>`;
+    const steps=q.tasks.map(([desc,n,i])=>`<li${i===n?' class="kept"':''}>${esc(desc)} ${n>1?i+'/'+n:''}${i===n?' ✓':''}</li>`).join('');
+    const request=`<section class="crew-tale">
+      <strong>${esc(q.title)}</strong><p>“${esc(q.ready||q.done?q.ending:q.ask)}”</p>
+      ${q.done?'<small>Resolved · '+(q.done==='team'?'Shared with the crew':'Personal training')+'</small>':
+        q.ready?'<p>+25 loyalty · Choose a reward</p><div class="actions">'+action('team','Crewmates +5 loyalty')+action('train','Training +150 XP')+'</div>':
+        '<ol>'+steps+'</ol>'+(q.active?'<small>In progress</small>':action('accept','Take request'))}
+      ${blocked&&!q.done?'<small>'+(L.fit(m)?'Return to quiet flight to talk.':'Recovering · Request paused')+'</small>':''}
+    </section>`;
+    if(card)return `<article class="panel mission-card crew-letter">${identity(m)}${request}</article>`;
+    return `<section class="crew-file">
+      <div><strong>${esc(p.trait)}</strong><span>Loyalty ${p.loyalty}/100</span></div>
+      <p>${esc(p.habit)} Fears ${esc(p.fear.toLowerCase())}.</p>
+      ${p.mate?'<p>'+(p.trust>=3?'Close to ':'Getting to know ')+esc(p.mate.nick)+' · Bond '+p.trust+'/5</p>':''}
+      ${status?'<small>'+esc(status)+'</small>':''}
+      ${request}</section>`;
+  }
+  function requests(s){
+    const team=FrontierLife.real(s);
+    const groups=[[],[],[],[]];
+    for(const m of team){
+      const q=FrontierLife.story(m,team);
+      const group=q.done?3:q.ready&&FrontierLife.fit(m)?0:q.active?1:2;
+      groups[group].push(personal(s,m,team,true));
+    }
+    const grid=i=>groups[i].length?'<div class="mission-grid">'+groups[i].join('')+'</div>':'';
+    const active=groups[0].length+groups[1].length;
+    return {ready:groups[0].length,waiting:grid(0),label:active?active+' active':groups[2].length+' open',
+      body:team.length?groups.map((list,i)=>list.length?'<h3 class="mission-theme-title">'+
+        ['Ready to talk','Underway','Requests','Completed'][i]+'</h3>'+grid(i):'').join(''):
+        '<p class="subtle">No crew aboard. Fit a ship with crew stations to meet your shipmates.</p>'};
+  }
+  function row(s,m,station,reserve,rooms,slot,team){
     const merc=m.kind==='merc',hurt=C.injured(m),repair=m.downUntil>Date.now();
     const id=esc(m.id),nick=esc(m.nick),role=C.ROLES[m.role]?.name;
     const cmd=(type,label,attr='')=>`<button data-crew-cmd="${type}" data-id="${id}" ${attr}>${label}</button>`;
@@ -43,6 +79,7 @@ const CrewRoster=(()=>{
           `<option value="${esc(title)}"${station.manual&&title===place?' selected':''}>${esc(deck+' · '+title)}</option>`).join('')}
         </select>${cmd('ship-watch','Assign')}</label>`;
     }
+    if(slot?.gun)actions+=ShipCombat.orderControl(s,slot.gun);
     const seats=reserve?C.assignable(s,m):[];
     if(seats.length){
       const target=C.suggested(s,m)??seats.find(b=>b.member?.included)??seats.at(-1);
@@ -76,13 +113,15 @@ const CrewRoster=(()=>{
       </summary>
       <div class="roll-edit"><div><strong>${esc(C.displayName(m))}</strong> · ${detail}${m.clan?' · '+esc(m.clanName):''}
         ${inactive?' · '+esc(bonus(m)):''}${station?' · '+esc(station.duty):''}</div>
-        <div class="roll-controls">${actions}</div></div></details>`;
+        <div class="roll-controls">${actions}</div>
+        ${!merc&&!reserve&&!m.test?personal(s,m,team):''}</div></details>`;
   }
   function list(s,port=false){
     const frame=Frontier.logistics.hulls[s.hull??0];
     const slots=C.manifest(s),aboard=C.crewAboard(s),reserve=C.crewAshore(s),merc=C.mercAny(s);
     const watch=new Map(ShipWatch.roster(s).map(w=>[w.id,w]));
     const rooms=new Map(ShipWatch.rooms(s).map(r=>[r.title,'Deck '+(r.floor+1)]));
+    const team=FrontierLife.real(s);
     const essential=slots.filter(b=>b.base).map(b=>b.member);
     const optional=aboard.filter(m=>!essential.includes(m));
     const extra=slots.length-essential.length;
@@ -90,7 +129,7 @@ const CrewRoster=(()=>{
     const group=(title,people,capacity=people.length,waiting=false)=>{
       if(!capacity)return '';
       return `<section class="roll-group"><h3>${title} <span>${people.length}${waiting?'':' / '+capacity}</span></h3>
-        ${people.map(m=>row(s,m,watch.get(m.id),waiting,rooms,slots.find(b=>b.member===m))).join('')}
+        ${people.map(m=>row(s,m,watch.get(m.id),waiting,rooms,slots.find(b=>b.member===m),team)).join('')}
         ${capacity>people.length?'<div class="roll-free">'+(capacity-people.length)+' open · Support crew</div>':''}</section>`;
     };
     return `<section class="duty-roll">
@@ -123,5 +162,5 @@ const CrewRoster=(()=>{
       ${rows.join('')||'<div class="roll-free">No more offers today.</div>'}</section></div>
       ${list(s,true)}`;
   }
-  return {list,hiring};
+  return {list,hiring,requests};
 })();

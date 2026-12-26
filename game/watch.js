@@ -96,6 +96,7 @@
     const at=stations(s),deck=rooms(s),list=C.crewAboard(s);
     const docked=s.home?.docked||s.portDock||s.clanDocked;
     const hurt=list.some(m=>C.injured(m,now));
+    const treatment=ward(s);
     const counts=new Map();
     const fitted=F.modules.layout(s);
     // Match relief hires to their berth's actual hardpoint, even with holes in
@@ -126,9 +127,9 @@
       const gun=guns.get(m.id),station=gun&&gunPost(gun);
       const post=custom||station||autoPost(m.role);
       const mount=gun&&(gun.kind==='weapon'?'Turret ':'Forward mount ')+(gun.point+1)+' · '+gun.weapon.name;
-      const room=injury?.serious?deck.find(r=>r.tile===6)||deck.find(r=>r.tile===1)||post:post;
+      const room=injury?.serious||hurt&&m.role==='medic'&&!custom?treatment:post;
       // The room readout and the animation use the same duty and priority order.
-      const [task,duty]=injury?.serious?['rest','Off duty · '+C.injuryText(m,now)]:
+      const [task,duty]=injury?.serious?['rest',C.injuryText(m,now)]:
         hurt&&m.role==='medic'?['treat','Treating injured crew']:
         active(s)&&room.title===incident(s).room?['scan',s.shipWatch.echo.step?'Decoding the return current':'Tracing the unlisted power draw']:
         room.title===at.bay.title&&s.cargo?.evidence?.skin?['scan','Checking the seals on the two recovered plates']:
@@ -143,10 +144,147 @@
         m.role==='quartermaster'&&!F.logistics.used(s)?['empty','Checking the empty racks']:
         [m.role,roles[m.role]?.[docked?0:1]||'On watch'];
       return {id:m.id,name:C.displayName(m),nick:m.nick,test:m.test,face:m.face,portrait:C.portrait(m),roleId:m.role,task,
+        ...(injury?.serious&&injury.transit?.ship===s.activeShip&&injury.transit.end>now?{evac:injury.transit}:{}),
         role:C.ROLES[m.role]?.name||'Crew',room:room.title,duty,
         manual:!!custom,off:!!injury?.serious,tending:m.role==='engineer'&&!injury?.serious&&(!custom||posts.engineer.test(custom.title))};
     });
-    return [{name:'You',role:'Pilot',roleId:'pilot',task:'helm',room:at.helm.title,duty:docked?'Docked':s.scoop?'Collecting fuel':'At the helm'},...assigned];
+    const alerts=emergencies(s,now);
+    // Crew can leave a post to put out a fire without losing their assignment.
+    const responders=assigned.filter(p=>!p.off&&p.task!=='treat'&&p.roleId!=='pilot');
+    for(const alert of alerts){
+      const score=p=>Number(p.roleId==='engineer')*2+Number(p.room===alert.room);
+      responders.sort((a,b)=>score(b)-score(a));
+      const p=responders.shift();
+      if(!p)break;
+      p.responding={...alert,from:p.room};
+      p.room=alert.room;
+      p.task='damage';
+      p.duty=risks[alert.kind].work;
+    }
+    return [{name:'You',role:'Pilot',roleId:'pilot',task:'helm',room:at.helm.title,duty:docked?'Docked':s.scoop?'Collecting fuel':'At the helm',
+      ...(alerts.length?{alerts}:{})},...assigned];
+  }
+  const risks={
+    fire:{name:'Fire',work:'Smothering a cable fire',effect:'−25% capacitor recharge',seconds:75},
+    breach:{name:'Hull breach',work:'Welding a pressure seal',effect:'−20% acceleration',seconds:100},
+    bay:{name:'Weapon failure',work:'Bypassing a damaged feed',effect:'Mount offline on engagement',seconds:90}
+  };
+  function ward(s){
+    const deck=rooms(s);
+    return deck.find(r=>r.tile===6)||deck.find(r=>r.tile===1)||deck[0];
+  }
+  const emergencies=(s,now=Date.now())=>(s.shipWatch?.alerts||[]).filter(a=>a.end>now);
+  function hazard(s,kind,now,roll=Math.random){
+    const at=stations(s),deck=rooms(s),guns=C.gunMounts(s);
+    const gun=guns[Math.min(guns.length-1,Math.floor(roll()*guns.length))];
+    if(kind==='bay'&&!gun)kind='fire';
+    const room=kind==='fire'?at.reactor:kind==='breach'?at.bay:
+      deck.find(r=>gun.kind==='weapon'&&r.turret===gun.point)||at.shield;
+    const staffed=C.crewAboard(s).some(m=>m.role==='engineer'&&!C.injured(m,now)?.serious);
+    const end=now+risks[kind].seconds*(staffed?700:1000);
+    const alert={kind,room:room.title,start:now,end};
+    if(kind==='bay')Object.assign(alert,{post:gun.kind+':'+gun.point,weapon:gun.weapon.name});
+    const list=emergencies(s,now).filter(a=>a.kind!==kind&&a.room!==room.title);
+    (s.shipWatch??={}).alerts=[alert,...list];
+    report(s,risks[kind].name+' · '+room.title+' · '+risks[kind].effect+'. Inspect Ship → Decks.');
+    return alert;
+  }
+  // Timed damage to the sortie craft. Reversing the multiplier (instead
+  // of resetting the stat) preserves any power changes made during a fight.
+  function impair(c,alert,until){
+    const {kind,post}=alert;
+    const deadlines=c.impairment??={};
+    if(!deadlines[kind]){
+      if(kind==='fire')c.cap.regen*=.75;
+      if(kind==='breach')c.accel*=.8;
+    }
+    deadlines[kind]=Math.max(deadlines[kind]||0,until);
+    if(kind==='bay'){
+      const gun=c.weapons.find(g=>g.post===post);
+      if(gun)gun.offlineUntil=Math.max(gun.offlineUntil||0,until);
+    }
+  }
+  function applyDamage(c,s,now=Date.now()){
+    for(const alert of emergencies(s,now))impair(c,alert,Math.min((alert.end-now)/1000,alert.kind==='bay'?6:14));
+  }
+  function tickDamage(c,t){
+    const due=c.impairment;
+    if(!due)return;
+    if(t>=due.fire){c.cap.regen/=.75;delete due.fire;}
+    if(t>=due.breach){c.accel/=.8;delete due.breach;}
+    if(t>=due.bay)delete due.bay;
+  }
+  function triage(before,s,now){
+    const aboard=C.crewAboard(s).filter(m=>C.injured(m,now)&&!m.injury.admitted);
+    if(!aboard.length)return;
+    const care=ward(s),prior=roster(before,now);
+    for(const m of aboard){
+      const injury=m.injury;
+      injury.admitted=now;
+      if(care.tile===6)injury.until=now+Math.round(.75*(injury.until-now));
+      if(!injury.serious)continue;
+      const from=prior.find(p=>p.id===m.id)?.room;
+      if(from&&from!==care.title)injury.transit={from,ship:s.activeShip,start:now,end:now+16000};
+      report(s,'Medical emergency · '+m.nick+' to '+care.title+' · '+injury.what+'.','crew');
+    }
+  }
+  function damageReport(before,s,cmd,result,roll,now){
+    if(s.shipWatch?.alerts){
+      const current=emergencies(s,now);
+      if(cmd.type==='base-repair'||cmd.type==='port-maintenance'&&cmd.service==='repair'||!current.length)
+        delete s.shipWatch.alerts;
+      else s.shipWatch.alerts=current;
+    }
+    const combat=['combat-resolve','front-end','ring-mine'].includes(cmd.type);
+    const lost=combat?Math.max(0,(before.hullHP-s.hullHP)/F.modules.stats(s).hull):0;
+    const last=s.shipWatch?.last;
+    if(lost>=.1&&roll()<Math.min(1,2*lost)){
+      hazard(s,['breach','bay','fire'][Math.min(2,Math.floor(roll()*3))],now,roll);
+      if(cmd.type!=='combat-resolve'&&lost>=.3)C.injure(s,{lost,now,roll});
+    }
+    if(combat||cmd.type==='derelict')triage(before,s,now);
+    if(last!==s.shipWatch?.last&&s.shipWatch?.last)result.message=[result.message,s.shipWatch.last].filter(Boolean).join(' ');
+  }
+  function emergencyCommand(s,cmd,now){
+    if(cmd.op==='priority'){
+      const alert=emergencies(s,now).find(a=>a.room===cmd.room);
+      if(!alert||alert.priority||alert.end-now<=12000)return {error:'This room no longer needs priority service.'};
+      alert.priority=true;
+      alert.end=now+12000;
+      s.shipWatch.alerts=[alert,...emergencies(s,now).filter(a=>a!==alert)];
+      report(s,'Priority response · '+cmd.room+' · 12 seconds to containment.');
+    }else if(cmd.op==='stabilize'){
+      const crew=C.crewAboard(s),m=crew.find(x=>x.id===cmd.member);
+      const medic=crew.find(p=>p.role==='medic'&&!C.injured(p,now)?.serious);
+      if(!medic||!C.injured(m,now)?.serious||m.injury.stabilized||cmd.room!==ward(s).title)
+        return {error:'Select a serious casualty with a medic on duty.'};
+      if(m.injury.transit?.end>now)return {error:'Wait for the stretcher to arrive.'};
+      m.injury.stabilized=true;
+      m.injury.until=now+Math.round(.8*(m.injury.until-now));
+      report(s,medic.nick+' stabilized '+m.nick+' · 20% shorter recovery.','crew');
+    }else{
+      if(!F.debugMode(s))return {error:'Enable debug mode first.'};
+      const kind=cmd.op.slice(6);
+      if(kind==='stand-down'){
+        if(s.shipWatch?.alerts)s.shipWatch.alerts=s.shipWatch.alerts.filter(alert=>!alert.drill);
+        for(const m of C.roster(s).concat(s.shipWatch?.testHands||[]))if(m.injury?.drill)delete m.injury;
+        report(s,'Emergency drill complete.');
+      }else if(kind==='medevac'){
+        const care=ward(s);
+        const team=C.crewAboard(s).filter(m=>!C.injured(m,now));
+        const candidate=roster(s,now).filter(p=>team.some(m=>m.id===p.id)).sort((a,b)=>
+          Number(a.roleId==='medic')-Number(b.roleId==='medic')||Number(a.room===care.title)-Number(b.room===care.title))[0];
+        if(!candidate)return {error:'No healthy crewmate available.'};
+        const before=structuredClone(s);
+        team.find(m=>m.id===candidate.id).injury={what:'training injury',serious:true,until:now+120000,drill:true};
+        triage(before,s,now);
+      }else if(kind==='bay'&&!C.gunMounts(s).length)return {error:'Fit a combat weapon first.'};
+      else{
+        if(emergencies(s,now).some(a=>!a.drill))return {error:'Resolve active damage before running a drill.'};
+        hazard(s,kind,now).drill=true;
+      }
+    }
+    return {state:s,message:s.shipWatch.last};
   }
   function report(s,text,kind='flight'){
     const w=s.shipWatch??={};
@@ -241,6 +379,8 @@
     if(state.battle||state.sortie||state.interstice||state.scoop)return {error:'Finish the current flight action first.'};
     if(cmd.ship!==state.activeShip)return {error:'Check the current ship.'};
     const s=structuredClone(state);
+    if(['priority','stabilize','debug-fire','debug-breach','debug-bay','debug-medevac','debug-stand-down'].includes(cmd.op))
+      return emergencyCommand(s,cmd,Date.now());
     if(['add-passenger','add-prisoner','clear-guests'].includes(cmd.op)){
       if(!F.debugMode(s))return {error:'Enable debug mode first.'};
       const w=s.shipWatch??={};
@@ -290,6 +430,7 @@
     const jump=['jump','route','exit-interstice'].includes(cmd.type)&&before.location!==s.location;
     const last=s.shipWatch?.last;
     age(before,s,cmd,jump,now);
+    damageReport(before,s,cmd,result,roll,now);
     const loot=result.eventOutcome;
     const salvage=(['investigate','combat-resolve'].includes(cmd.type)&&['wreck','cache'].includes(loot?.kind)&&
       (loot.good||!loot.overflow&&loot.materials?.some(n=>n>0)))||
@@ -317,5 +458,5 @@
     w.speech={id:m.id,text:lines[index]};
     report(s,m.nick+' · '+lines[index]);
   }
-  return {rooms,stations,roster,guests,active,incident,act,observe,trigger};
+  return {rooms,stations,roster,guests,active,incident,act,observe,trigger,risks,emergencies,ward,applyDamage,impair,tickDamage};
 });

@@ -1146,14 +1146,14 @@ const ShipCombat = (() => {
   const SETTINGS_KEY = 'frontier-combat-settings';
   const ACTIONS = [['thrust', 'Thrust', 'w'], ['reverse', 'Reverse', 's'], ['left', 'Turn left', 'a'], ['right', 'Turn right', 'd'],
     ['strafeLeft', 'Strafe left', 'q'], ['strafeRight', 'Strafe right', 'e'], ['shield', 'Raise or lower shields', 'f'], ['charge', 'Charge shields from the capacitor', 'c'],
-    ['boost', 'Boost (drains capacitor)', 'shift'], ['brake', 'Brake', 'x'], ['autofire', 'Autofire all weapons', 'v'], ['missile', 'Launch missile / throw Seismic Charge', ' '], ['jump', 'Spool jump drive', 'j'], ['scan', 'Scan a rock (mining)', 'r'], ['automine', 'Auto mine (mining)', 'g']];
+    ['boost', 'Boost (drains capacitor)', 'shift'], ['brake', 'Brake', 'x'], ['autofire', 'Autofire all weapons', 'v'], ['mark', 'Mark or clear a target', 't'], ['missile', 'Launch missile / throw Seismic Charge', ' '], ['jump', 'Spool jump drive', 'j'], ['scan', 'Scan a rock (mining)', 'r'], ['automine', 'Auto mine (mining)', 'g']];
   const DEFAULT_KEYS = Object.fromEntries(ACTIONS.map(([id, , key]) => [id, key]));
   function settings() {
     let saved = {};
     try { saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') || {}; } catch {}
     const loadout = saved.loadout || null;
     if(loadout?.hull===1)loadout.hull=0;
-    return { keys: { ...DEFAULT_KEYS, ...(saved.keys || {}) }, fire: saved.fire || {}, loadout, mining: { material: 'Rocky', kind: 'narrow', nest: false, pirates: 'chance', ...(saved.mining || {}) } };
+    return { keys: { ...DEFAULT_KEYS, ...(saved.keys || {}) }, fire: saved.fire || {}, orders: saved.orders || {}, loadout, mining: { material: 'Rocky', kind: 'narrow', nest: false, pirates: 'chance', ...(saved.mining || {}) } };
   }
   function saveSettings(next) {
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(next)); } catch {}
@@ -1164,6 +1164,53 @@ const ShipCombat = (() => {
   const FIRE_MODES = [['1', 'Group 1', 'Fires while you hold the left mouse button'], ['2', 'Group 2', 'Fires while you hold the right mouse button'], ['auto', 'Auto', 'Fires at the target on its own']];
   const fireMode = saved => ({ auto: saved === 'auto', group: saved === '2' ? 2 : 1 });
   const fireModeOf = w => w.auto ? 'auto' : String(w.group);
+  // Match fire groups' per-hull mount keys, including empty gaps. One control
+  // lets a gunner take over immediately or hands the gun back to a mouse group.
+  const ORDERS = {
+    nearest: ['Auto · Nearest', 'AUTO'], fighters: ['Auto · Fighters', 'FTR'],
+    capitals: ['Auto · Capitals', 'CAP'], missiles: ['Auto · Missiles', 'DEF'],
+    marked: ['Auto · Marked target', 'MARK']
+  };
+  function orderSelect(key, mode, order, name) {
+    const selected = mode === 'auto' ? order || 'nearest' : mode;
+    const entries = [['1', ['Manual · Group 1']], ['2', ['Manual · Group 2']], ...Object.entries(ORDERS)];
+    return '<select aria-label="Orders for ' + name + '" data-gun-order="' + key + '">' +
+      entries.map(([id, [label]]) => '<option value="' + id + '"' + (selected === id ? ' selected' : '') + '>' + label + '</option>').join('') + '</select>';
+  }
+  function orderControl(s, mount) {
+    const key = weaponKey(s,mount.kind,mount.point), prefs = settings();
+    return '<label>Orders ' + orderSelect(key, prefs.fire[key] || '1', prefs.orders[key], mount.weapon.name) + '</label>';
+  }
+  document.addEventListener('change', event => {
+    const field = event.target, key = field.dataset?.gunOrder;
+    if (!key) return;
+    const prefs = settings(), auto = Object.hasOwn(ORDERS, field.value);
+    const mode = auto ? 'auto' : field.value;
+    if (mode !== '1' && mode !== '2' && !auto) return;
+    prefs.fire[key] = mode;
+    if (auto) prefs.orders[key] = field.value;
+    saveSettings(prefs);
+    const gun = g?.player.weapons.find(w => w.key === key);
+    if (gun) Object.assign(gun, fireMode(mode), { order: prefs.orders[key] });
+    for (const other of document.querySelectorAll('select[data-gun-order]')) {
+      if (other !== field && other.dataset.gunOrder === key) other.value = field.value;
+    }
+  });
+  const crewedGun = w => w.key && !w.mining && !w.gun.ram && !w.gun.seismic;
+  function showOrders() {
+    togglePause(true);
+    if (!g?.paused) return;
+    const list = g.player.weapons.map((w, i) => !crewedGun(w) ? '' :
+      '<div style="align-items:center"><dt>' + (i + 1) + ' · ' + w.name + '</dt><dd>' +
+      orderSelect(w.key, fireModeOf(w), w.order, w.name) + '</dd></div>').join('');
+    g.dom.panel.innerHTML = '<h2>Gunner orders</h2><dl class="sc-keys" style="max-height:43vh;overflow:auto">' + list + '</dl>' +
+      '<p><kbd>' + keyLabel(g.binds.mark) + '</kbd> marks a ship under your cursor. If a priority is out of range, gunners resume normal targeting. Aim fixed guns with the bow.</p>' +
+      (g.autofire ? '<p>Autofire overrides manual groups until you switch it off.</p>' : '') +
+      (g.net ? '<p>Online combat continues while you give orders.</p>' : '') +
+      '<div class="actions"><button type="button" class="primary" data-sc="resume">Resume</button></div>';
+    g.dom.panel.querySelector('button').focus();
+  }
+
 
   function grime(ctx, w, h, seed = 1, amount = .18) {
     let s = seed * 9301 + 49297;
@@ -1244,11 +1291,11 @@ const ShipCombat = (() => {
     const prefs = settings();
     // Mining hardware that only works on rock (the Seismic Charge) comes along on mining runs and stays home in a fight.
     const weapons = F.modules.mountedWeapons(state).filter(({weapon})=>!weapon.fittingOnly||mining&&weapon.miningHardware).map(({kind,tier,point,weapon:w}) => {
-      const fixed=kind==='largeWeapon';
+      const fixed=kind==='largeWeapon',key=weaponKey(state,kind,point);
       const gun=fixed?{...LARGE_GUNS[tier],charge:w.charge,rounds:w.rounds}:w.miningYield?MINING_LASER:GUNS[w.type];
       const mount=(fixed?art.underslung:art.shoulders)[point]||[.5,.1];
       return { tier,fixed,mining:Boolean(w.miningYield),miningYield:w.miningYield||0,name:w.name,type:w.type,gun,power:w.power*(F.career?.has(state,'weapons-tuning')?1.1:1),
-        mount,post:kind+':'+point,angle:0,cooldown:rand(0,.2),flash:0,key:weaponKey(state,kind,point),...fireMode(prefs.fire[weaponKey(state,kind,point)]) };
+        mount,post:kind+':'+point,angle:0,cooldown:rand(0,.2),flash:0,key,order:prefs.orders[key],...fireMode(prefs.fire[key]) };
     });
     // A Prospector survey bay scans every rock in a wide radius on its own.
     const prospector = (F.modules.layout(state).grid || []).some(item => item.kind === 'survey' && F.modules.specs.survey[item.tier]?.surveyLevel === 0);
@@ -1660,6 +1707,8 @@ const ShipCombat = (() => {
     g.hush = frame?.stealth || 1;
     g.jam = Math.min(.6, (g.bonus.ewEvade || 0) + (frame?.stealth ? .12 : 0));
     const real = !options.practice && !options.net && !party && !arena;
+    g.damageControl = real && !!options.state;
+    if (g.damageControl) ShipWatch.applyDamage(g.player, options.state);
     // A patrol sometimes flies with a wingman, and more often when it sees a mercenary riding escort.
     const wingman = real && !mining ? C?.merc(st) : null;
     const captain = real && kind === 'Pirate' && !options.ambush && !st.battle?.raid && hostiles.length === 1 ? options.captain : null;
@@ -1720,6 +1769,7 @@ const ShipCombat = (() => {
     root.setAttribute('aria-label', g.mining ? 'Mining run in a ' + g.mining.material.toLowerCase() + ' ring' : g.arena ? 'Combat arena' : g.operation ? g.operation.title : 'Engagement with ' + g.enemy.name);
     root.innerHTML = '<canvas class="sc-view" tabindex="0" aria-label="Top-down combat view. Default keys: W and S thrust, A and D turn, Q and E strafe. Aim with the pointer and hold to fire."></canvas>' +
       '<div class="sc-controls"><button type="button" data-sc="boost" aria-pressed="false" title="Hold to boost. Drains the capacitor fast.">Boost <kbd>' + keyLabel(g.binds.boost) + '</kbd></button>' +
+      (g.player.weapons.some(crewedGun) && !guest() ? '<button type="button" data-sc="orders">Orders</button>' : '') +
       '<button type="button" data-sc="autofire" aria-pressed="false">Autofire <kbd>V</kbd></button>' +
       (g.mining && !g.mining.showcase ? '<button type="button" data-sc="automine" aria-pressed="false" title="The ship picks rocks and mines them slowly on its own. Any flight key takes back control.">Auto mine <kbd>' + keyLabel(g.binds.automine) + '</kbd></button>' : '') +
       (g.player.shield ? '<button type="button" data-sc="charge" title="Pour the capacitor into the shield. Shields are down while it charges.">Charge shields <kbd>' + keyLabel(g.binds.charge) + '</kbd></button>' : '') +
@@ -1766,6 +1816,7 @@ const ShipCombat = (() => {
       const action = button.dataset.sc;
       if (action === 'hail') { hailAnswer(button.dataset.hail); if (!g) return; canvas.focus({ preventScroll: true }); return; }
       if (action === 'autofire') toggleAutofire();
+      if (action === 'orders') { showOrders(); return; }
       if (action === 'automine') toggleAutoMine();
       if (action === 'charge') { if (guest()) guestSend({ t: 'act', a: 'charge' }); else chargeShield(); }
       if (action === 'disengage') toggleSpool();
@@ -1797,6 +1848,7 @@ const ShipCombat = (() => {
       if (!g) return;
       const key = event.key.toLowerCase();
       if (event.type === 'keyup') { g.keys.delete(key); return; }
+      if (g.paused && event.target?.matches?.('select[data-gun-order]') && key !== 'escape') return;
       const action = Object.keys(g.binds).find(id => g.binds[id] === key);
       if (action || key === 'tab' || /^[1-9]$/.test(key)) event.preventDefault();
       if (g.ended && g.ending >= 1.6 && (key === 'enter' || key === 'escape')) { event.preventDefault(); finish(); return; }
@@ -1808,6 +1860,7 @@ const ShipCombat = (() => {
       if (action === 'shield') { if (guest()) guestSend({ t: 'act', a: 'shield' }); else toggleShield(); }
       else if (action === 'charge') { if (guest()) guestSend({ t: 'act', a: 'charge' }); else chargeShield(); }
       else if (action === 'autofire') toggleAutofire();
+      else if (action === 'mark' && !guest()) markTarget();
       else if (action === 'automine') toggleAutoMine();
       else if (action === 'missile') { if (guest()) guestSend({ t: 'act', a: 'missile' }); else spaceAction(g.player, playerTarget(), g); }
       else if (action === 'jump') toggleSpool();
@@ -2312,7 +2365,7 @@ const ShipCombat = (() => {
   }
   function toggleAutofire() {
     g.autofire = !g.autofire;
-    say(g.autofire ? 'Autofire on: turrets track the target.' : 'Autofire off: turrets follow your aim.', g.player);
+    say(g.autofire ? 'Autofire on. Gunners follow their orders.' : 'Autofire override off. Individual fire modes restored.', g.player);
     syncButtons();
   }
   // Number keys step one weapon through group 1 (left mouse), group 2 (right mouse) and auto (fires on its own at the
@@ -2404,7 +2457,7 @@ const ShipCombat = (() => {
     return [[k('thrust') + ' / ' + k('reverse'), 'Thrust / reverse'], [k('left') + ' / ' + k('right'), 'Turn'], [k('strafeLeft') + ' / ' + k('strafeRight'), 'Strafe'],
       ['Mouse', 'Aim turrets'], ['Left click', 'Hold to fire group 1'], ['Right click', 'Hold to fire group 2'], [k('shield'), 'Raise or lower shields'], [k('charge'), 'Charge shields from the capacitor (shields down meanwhile)'], [k('boost'), 'Hold to boost (drains the capacitor fast)'], [k('brake'), 'Hold to brake'],
       ...(opts.fixed ? [['Fixed weapons', 'Aim with the bow']] : []), ...(opts.missile !== false ? [[k('missile'), opts.charge ? 'Throw a Seismic Charge' : 'Launch missile']] : []),
-      ['1–9', 'Set a weapon to group 1, group 2 or auto'], [k('autofire'), 'Autofire all weapons'], ['Wheel', 'Zoom'],
+      ['1–9', 'Set a weapon to group 1, group 2 or auto'], [k('autofire'), 'Autofire all weapons'], [k('mark'), 'Mark or clear a ship for gunners'], ['Wheel', 'Zoom'],
       ...(opts.scan ? [[k('scan'), 'Hold on a rock to scan it'], [k('automine'), 'Auto mine: the ship works rock slowly on its own']] : []), ...(opts.jump !== false ? [[k('jump'), 'Charge the jump drive and jump out']] : [])];
   }
   function controlsHelp() {
@@ -2473,6 +2526,7 @@ const ShipCombat = (() => {
   }
   function step(dt) {
     const p = g.player, e = g.enemy;
+    if (g.damageControl) DeckAction.tick(g);
     if (!g.ended) {
       p.input = pilotInput(g.keys,g.binds);
     } else p.input = { thrust: 0, strafe: 0, turn: 0 };
@@ -2810,6 +2864,66 @@ const ShipCombat = (() => {
     return g.mining ? g.lock : null;
   }
 
+  function markTarget() {
+    const p = screenToWorld(g.pointer.sx,g.pointer.sy);
+    let pick = null, nearest = Infinity;
+    for (const c of g.hostiles) {
+      if (!live(c)) continue;
+      const d = Math.hypot(p.x-c.x,p.y-c.y);
+      if (d < nearest && d < Math.max(c.L*.56,22/(g.cam?.scale||1))) { pick = c; nearest = d; }
+    }
+    const hadMark = Boolean(g.marked);
+    g.marked = pick === g.marked ? null : pick;
+    say(g.marked ? 'Target marked · ' + pick.name : hadMark ? 'Target mark cleared.' : 'Point at a hostile and press ' + keyLabel(g.binds.mark) + ' to mark it.', g.player);
+  }
+  function drawMark(ctx, cam) {
+    const c = g.marked;
+    if (!live(c) || !g.hostiles.includes(c)) { g.marked = null; return; }
+    const r = Math.max(19,c.L*.6*cam.scale), corner = Math.min(20,r*.45);
+    ctx.save(); ctx.translate(c.x,c.y); ctx.scale(1/cam.scale,1/cam.scale);
+    ctx.strokeStyle = ctx.fillStyle = '#ffdb77'; ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (const x of [-1,1]) for (const y of [-1,1]) {
+      ctx.moveTo(x*(r-corner),y*r); ctx.lineTo(x*r,y*r); ctx.lineTo(x*r,y*(r-corner));
+    }
+    ctx.stroke(); ctx.textAlign = 'center'; ctx.font = 'bold 11px monospace'; ctx.fillText('MARKED',0,r+14);
+    ctx.restore();
+  }
+  // Choose per mount, leaving the ordinary auto target intact for every other
+  // gun. A fixed gun cannot track a priority target behind the ship.
+  function priorityTarget(w, base, range, fallback) {
+    const order = w.order;
+    if (!order || order === 'nearest' || !crewedGun(w) || guest()) return fallback;
+    let best = null, score = Infinity;
+    const intercept = order === 'missiles';
+    for (const t of intercept ? g.missiles : g.hostiles) {
+      if (intercept) {
+        if (t.owner !== 'enemy' || t.life <= 0) continue;
+      } else {
+        if (!live(t)) continue;
+        if (order === 'marked' && t !== g.marked) continue;
+        if (order === 'fighters' && !(t.bay || t.role === 'scout' || (!t.role && t.L <= 120))) continue;
+        if (order === 'capitals' && !(t.role === 'capital' || t.role === 'carrier' ||
+            (!t.role && (t.L >= 300 || t.cls === 'marauder' || t.cls === 'leviathan')))) continue;
+      }
+      const dx = t.x-base.x, dy = t.y-base.y, distance = Math.hypot(dx,dy);
+      if (distance >= range+(intercept ? 0 : Math.max(0,t.L/2-100)*.6)) continue;
+      if (w.fixed && Math.abs(wrap(Math.atan2(dy,dx)-g.player.a)) > .2) continue;
+      const rank = intercept && t.target === g.player ? distance*.45 : distance;
+      if (rank < score) { best = t; score = rank; }
+    }
+    return best || fallback;
+  }
+  // Refine the lead for fast inbound ordnance. A flight time based only on
+  // current separation can send a defensive shot behind the approaching round.
+  function interceptAim(base, target, w, c) {
+    const vx=target.vx-c.vx, vy=target.vy-c.vy;
+    const dx=target.x-base.x, dy=target.y-base.y, speed=w.gun.speed;
+    const a=speed*speed-vx*vx-vy*vy, b=dx*vx+dy*vy;
+    const t=a>0?(b+Math.sqrt(b*b+a*(dx*dx+dy*dy)))/a:0;
+    return {x:target.x+vx*t,y:target.y+vy*t};
+  }
+
   // ---------- Fauna behaviour ----------
   function melee(e, p, dt) {
     e.biteCd -= dt;
@@ -3042,12 +3156,16 @@ const ShipCombat = (() => {
   }
   // Every ship fires through the same rules. The player's weapons are manual or auto; a hostile ship's are all auto,
   // with a gunner's wobble so it does not hit with perfect lead every time.
-  function fireWeapons(c, target, dt) {
+  function fireWeapons(c, defaultTarget, dt) {
     // A mercenary wingman is on the pilot's side but its guns work like a hostile's: on their own, at its target.
     const player = c.side === 'player' && !c.npc, k = player ? ctl(c) : null;
     // On rock, weapons work the biggest piece still facing the ship rather than the centre, which may be bored out.
-    if (target?.rock) target = rockAim(target, c.x, c.y);
+    if (defaultTarget?.rock) defaultTarget = rockAim(defaultTarget, c.x, c.y);
     for (const w of c.weapons) {
+      if (w.offlineUntil > g.t) {
+        w.beam = null; w.flash = 0;
+        continue;
+      }
       const gun = w.gun;
       // Online, a guest's guns fire on the guest's own screen (guestStep) and the host only shows them. Missiles stay
       // with the host.
@@ -3062,10 +3180,12 @@ const ShipCombat = (() => {
       const gunner = crew?.gunners?.[w.post];
       const range = gun.range * (1 + (gunner?.autoRange || 0));
       const output = (1 + (gunner?.autoDamage || 0)) * (1 - (crew?.short || 0));
+      const target = crew ? priorityTarget(w,base,range,defaultTarget) : defaultTarget;
+      const intercept = target?.ordnance ? target : null;
       w.cooldown -= dt; w.flash = Math.max(0, w.flash - dt * 6); w.kick = Math.max(0, (w.kick || 0) - dt * 8);
       if (!player && !target) { w.beam = null; continue; }
       // Shots carry the firing ship's velocity, so the lead is worked out relative to the ship, not the turret's spot.
-      let aim = auto && target ? lead({ x: base.x, y: base.y, vx: gun.missile ? 0 : c.vx, vy: gun.missile ? 0 : c.vy }, target, gun.speed * (gun.missile ? 1.6 : 1)) : gun.ram && target ? target : k ? k.aim : g.aim;
+      let aim = intercept ? interceptAim(base,intercept,w,c) : auto && target ? lead({ x: base.x, y: base.y, vx: gun.missile ? 0 : c.vx, vy: gun.missile ? 0 : c.vy }, target, gun.speed * (gun.missile ? 1.6 : 1)) : gun.ram && target ? target : k ? k.aim : g.aim;
       // By hand on a mining run, the reticle picks the rock: a shot over a gap goes to the nearest chunk instead.
       if (player && !auto && g.mining && g.lock && !gun.seismic) aim = rockSpot(g.lock, g.aim);
       if (!player) {
@@ -3077,7 +3197,7 @@ const ShipCombat = (() => {
       // The drill head swivels a little in its mount, so it keeps on the rock without lining up the whole ship.
       else if (gun.drill) w.angle = toward(w.angle, clamp(wrap(want), -.35, .35), 3 * dt);
       const reach = Math.hypot(target ? target.x - base.x : 0, target ? target.y - base.y : 0);
-      const inRange = target && reach < range + (gun.ram ? target.L * .5 : target.rock ? target.r * .45 : Math.max(0, target.L / 2 - 100) * .6);
+      const inRange = target && reach < range + (gun.ram ? target.L * .5 : target.rock ? target.r * .45 : Math.max(0, (target.L||0) / 2 - 100) * .6);
       // The Seismic Charge is thrown one at a time from its own key, never by holding the mouse or on auto.
       const trigger = gun.seismic ? player && k.throwCharge : auto ? inRange : (g.gunner != null && c === g.player ? k.down || k.down2 : held(w, k)) && (!gun.ram || inRange);
       if (gun.missile && guest()) continue;
@@ -3085,7 +3205,7 @@ const ShipCombat = (() => {
       if (gun.missile && auto && target?.rock) continue;
       if (gun.beam) { beamWeapon(c, w, target, auto, dt, range, output); continue; }
       const requiresAlignment = (!w.fixed || auto || gun.ram) && !gun.seismic;
-      if (!trigger || w.cooldown > 0 || requiresAlignment && Math.abs(wrap(want - w.angle)) > (gun.ram ? .26 : .14)) continue;
+      if (!trigger || w.cooldown > 0 || requiresAlignment && Math.abs(wrap(want - w.angle)) > (gun.ram ? .26 : intercept ? .035 : .14)) continue;
       if (!feed(c, w)) continue;
       // Jammed: the shot goes wide, or the missile never gets its lock.
       const jammed = g.jam > 0 && c.side === 'enemy' && target === g.player && Math.random() < g.jam;
@@ -3114,7 +3234,7 @@ const ShipCombat = (() => {
         const a = dir + rand(-gun.spread, gun.spread);
         g.shots.push({ owner: c.side, from: c, wi: c.weapons.indexOf(w), x: muzzle.x, y: muzzle.y, vx: Math.cos(a) * gun.speed + c.vx, vy: Math.sin(a) * gun.speed + c.vy,
           life, damage, knock, type: w.type, color: gun.color, width: gun.width, length: gun.length, glob: gun.glob, burst: gun.burst,
-          mining: w.mining, yieldBonus: w.miningYield, seismic: gun.seismic, ram: gun.ram });
+          intercept, mining: w.mining, yieldBonus: w.miningYield, seismic: gun.seismic, ram: gun.ram });
       }
       // Fixed kinetic guns kick back through the hull; a light frame feels every rail slug.
       if (w.fixed && w.type === 'Kinetic' && !gun.ram) shove(c, damage * (gun.pellets || 1) * KNOCK.Kinetic * .35, -Math.cos(dir), -Math.sin(dir));
@@ -3138,6 +3258,12 @@ const ShipCombat = (() => {
     // A player beam burns whatever it meets first: any hostile, or rock on a mining run.
     let hit = player ? rayFirst(tip.x, tip.y, dx, dy, range, p) : rayHit(tip.x, tip.y, dx, dy, range, target);
     if (!player && g.props.length) { const cover = propRay(tip.x, tip.y, dx, dy, hit ? hit.d ?? range : range); if (cover) hit = cover; }
+    if (target?.ordnance) {
+      const along = (target.x-tip.x)*dx + (target.y-tip.y)*dy;
+      const off = Math.abs((target.x-tip.x)*dy - (target.y-tip.y)*dx);
+      if (along >= 0 && along <= (hit?.d ?? range) && off <= 15)
+        hit = { x:tip.x+dx*along, y:tip.y+dy*along, missile:target };
+    }
     const firing = auto ? Boolean(hit) : held(w, ctl(p));
     // A hostile beam that ran its bank dry waits for a third of it before it lights again.
     if (!player && p.cap.resting && p.cap.hp > p.cap.max * .33) p.cap.resting = false;
@@ -3151,6 +3277,7 @@ const ShipCombat = (() => {
     if (player) noise(VIS.fire * dt);
     const end = hit || { x: tip.x + dx * range, y: tip.y + dy * range };
     w.beam = { x0: tip.x, y0: tip.y, x1: end.x, y1: end.y, hit: Boolean(hit), material:hit?.rock?.material };
+    if (hit?.missile) { interceptMissile(hit.missile); w.beamAcc = 0; return; }
     w.beamTick = (w.beamTick ?? 0) - dt;
     if (hit) w.beamAcc = (w.beamAcc || 0) + gun.damage(w.power) * dt * output;
     if (w.beamTick <= 0) {
@@ -3206,7 +3333,7 @@ const ShipCombat = (() => {
   function launch(from, target, base, dir, damage, gun = {}) {
     const barb = Boolean(gun.volley);
     g.missiles.push({ owner: from.side, from, x: base.x, y: base.y, vx: from.vx + Math.cos(dir) * (barb ? 200 : 120), vy: from.vy + Math.sin(dir) * (barb ? 200 : 120), a: dir,
-      target: target && target.hull > 0 && !target.rock ? target : null, life: barb ? 3.4 : 7, damage, speed: barb ? 200 : 120,
+      ordnance:true, target: target && (target.ordnance || target.hull > 0 && !target.rock) ? target : null, life: barb ? 3.4 : 7, damage, speed: barb ? 200 : 120,
       type: barb ? gun.type : 'Missile', turn: barb ? 4.2 : 2.6, top: barb ? gun.speed + 220 : 540, barb, color: gun.color });
     sfx(barb ? 'barbs' : 'missile', base.x, base.y, 1, from);
   }
@@ -3238,6 +3365,23 @@ const ShipCombat = (() => {
   // Shots meet whichever live craft on the other side they touch first; on a mining run, rock stops them too.
   // With friendly fire on, a pilot's shots also hit every other pilot.
   const foes = (side, from) => g.operation && from ? operationOpponents(from) : side === 'player' ? (g.pvp ? [...g.hostiles, ...pilots().filter(c => c !== from)] : g.hostiles).filter(live) : [...pilots(), ...(g.allies || [])].filter(live);
+  // Swept relative motion prevents fast rail slugs and closing missiles
+  // tunnelling through each other between simulation ticks.
+  function crossesMissile(round, missile, offset, dt) {
+    if (missile.life <= 0) return false;
+    const dx = missile.x + missile.vx*offset - round.x, dy = missile.y + missile.vy*offset - round.y;
+    const vx = missile.vx-round.vx, vy = missile.vy-round.vy;
+    const t = clamp(-(dx*vx+dy*vy)/(vx*vx+vy*vy || 1),0,dt);
+    return (dx+vx*t)**2 + (dy+vy*t)**2 <= (missile.barb ? 12 : 17)**2;
+  }
+  function interceptMissile(missile) {
+    missile.life = 0;
+    spark(missile.x,missile.y,'#9bfff2',12);
+    if (!(g.lastIntercept > g.t)) {
+      label(missile.x,missile.y,'INTERCEPT','#9bfff2');
+      g.lastIntercept = g.t+.6;
+    }
+  }
   function moveShots(dt) {
     const out = [];
     for (const s of g.shots) {
@@ -3246,6 +3390,7 @@ const ShipCombat = (() => {
       const steps = g.rocks.length ? clamp(Math.ceil(Math.hypot(s.vx, s.vy) * dt / 5), 2, 12) : 2, targets = foes(s.owner, s.from);
       let hit = false, struck = null, rock = null;
       for (let i = 0; i < steps && !hit; i++) {
+        if (s.intercept && crossesMissile(s,s.intercept,i*dt/steps,dt/steps)) { interceptMissile(s.intercept); hit = true; break; }
         s.x += s.vx * dt / steps; s.y += s.vy * dt / steps;
         for (const t of targets) {
           // A guest's shot shown on the host: the guest reports its own hits, so this one only stops where it lands.
@@ -3272,10 +3417,17 @@ const ShipCombat = (() => {
   }
   function moveMissiles(dt) {
     const out = [];
+    // Resolve counter-missiles together, before either projectile moves.
     for (const m of g.missiles) {
+      if (m.target?.ordnance && m.life > 0 && crossesMissile(m,m.target,0,dt)) {
+        interceptMissile(m.target); m.life = 0;
+      }
+    }
+    for (const m of g.missiles) {
+      if (m.life <= 0 || (m.target?.ordnance && m.target.life <= 0)) continue;
       m.life -= dt;
       const targets = foes(m.owner, m.from);
-      if (m.target && m.target.hull > 0 && !m.target.gone) {
+      if (m.target && (m.target.ordnance || m.target.hull > 0 && !m.target.gone)) {
         const want = Math.atan2(m.target.y - m.y, m.target.x - m.x);
         // Charged particles in a pulsar's cloud blur the seeker: it turns slower and wavers.
         const blur = g.nebulaFx?.ecmShimmer;
@@ -3293,7 +3445,7 @@ const ShipCombat = (() => {
       if (!hit && g.props.length && propAt(m.x, m.y)) hit = true;
       const rock = !hit && g.rocks.length ? rockAt(m.x, m.y) : null;
       if (rock) { hit = true; biteRock(rock, m.x, m.y, m.damage * 1.3, { blast: true }); }
-      if (hit) { if (m.barb) spark(m.x, m.y, m.color, 6, m.vx, m.vy); else boom(m.x, m.y, .7); continue; }
+      if (hit) { m.life = 0; if (m.barb) spark(m.x, m.y, m.color, 6, m.vx, m.vy); else boom(m.x, m.y, .7); continue; }
       if (m.life > 0) out.push(m); else if (!m.barb) boom(m.x, m.y, .35);
     }
     g.missiles = out;
@@ -3365,6 +3517,10 @@ const ShipCombat = (() => {
       if (fresh && !g.net && !c.quiet) { label(x, y - 14, 'PLATING STRIPPED', '#ffc46b'); g.hitstop = Math.max(g.hitstop || 0, .05); }
     }
     const loss = raw * T.hull, before = c.hull;
+    if (mine && g.damageControl && loss > 0) {
+      const incident = DeckAction.impact(g, facing);
+      if (incident) say(incident, c);
+    }
     c.hull -= loss;
     float(x, y, loss, '#ff6a52');
     impactFx(c, x, y, vx, vy, type, 'hull', loss / 10);
@@ -6295,6 +6451,7 @@ const ShipCombat = (() => {
     for (const wr of g.wrecks) drawWreck(ctx, wr);
     if (g.operation || g.crew?.length || g.allies?.length) nameTags(ctx, cam);
     if (g.operation) drawOperation(ctx,cam);
+    if (g.marked) drawMark(ctx,cam);
     if (g.mining) miningOverlay(ctx, cam);
     ctx.globalCompositeOperation = 'lighter';
     for (const s of g.shots) {
@@ -7585,7 +7742,7 @@ const ShipCombat = (() => {
       let tx = bx;
       ctx.fillText(lead, tx, wy); tx += ctx.measureText(lead).width;
       // Fire mode tag: AUTO, or G1 / G2 for the mouse button that fires it.
-      if (weapon.auto || g.autofire) { ctx.fillStyle = '#8fe3a2'; ctx.fillText('AUTO', tx, wy); tx += ctx.measureText('AUTO ').width; ctx.fillStyle = color; }
+      if (weapon.auto || g.autofire) { ctx.fillStyle = '#8fe3a2'; const tag = crewedGun(weapon) && !guest() ? ORDERS[weapon.order]?.[1] || 'AUTO' : 'AUTO'; ctx.fillText(tag, tx, wy); tx += ctx.measureText(tag + ' ').width; ctx.fillStyle = color; }
       else { ctx.fillStyle = weapon.group === 2 ? '#f0b46a' : '#8fc3f0'; ctx.fillText('G' + weapon.group, tx, wy); tx += ctx.measureText('G' + weapon.group + ' ').width; ctx.fillStyle = color; }
       let label = weapon.name + (stocked ? ' · ' + p.ammo[weapon.type] + '/' + p.ammoMax[weapon.type] : weapon.gun.beam ? (weapon.gun.drain ? ' · ' + weapon.gun.drain + ' charge/s' : ' · continuous') : weapon.gun.charge ? ' · ' + weapon.gun.charge + ' charge' : '');
       const room = bx + bw - 46 - tx;
@@ -8230,5 +8387,5 @@ const ShipCombat = (() => {
     };
   }
 
-  return { open, close, partyFight, renderPractice, savePracticeFit, renderSoundLab, landingFlight, mineralIconURL, get active() { return Boolean(g); }, get session() { return g; } };
+  return { open, close, partyFight, orderControl, renderPractice, savePracticeFit, renderSoundLab, landingFlight, mineralIconURL, get active() { return Boolean(g); }, get session() { return g; } };
 })();

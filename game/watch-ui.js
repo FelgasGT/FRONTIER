@@ -3,8 +3,9 @@ const WatchUI=(()=>{
   const W=ShipWatch,esc=v=>portEscape(String(v));
   let test=null,ship,hullId,room,level=0,busy=false,camera,watch,recovery;
   function unmount(){
-    camera?.stop();camera=null;clearTimeout(recovery);
+    camera?.stop();camera=null;clearTimeout(recovery);clearInterval(countdown);
   }
+  let countdown;
   function reset(){
     unmount();watch=null;
     test=ship=hullId=room=null;level=0;
@@ -25,13 +26,15 @@ const WatchUI=(()=>{
     }
     const s=test||state;
     const due=F.modules.serviceParts.find(part=>F.modules.condition(s,part).wear>50);
-    focus(s,destination||W.incident(s)?.room||W.stations(s)[s.systemFault?.part||due]?.title);
+    focus(s,destination||W.emergencies(s)[0]?.room||W.incident(s)?.room||W.stations(s)[s.systemFault?.part||due]?.title);
     if(shipBay.panel==='crew')shipBay.panel='fitting';
     shipBay.deck='decks';view='ship';render();window.scrollTo(0,0);
   }
   const action=(id,label,disabled=false)=>'<button type="button" data-watch="'+esc(id)+'"'+(disabled?' disabled':'')+'>'+esc(label)+'</button>';
   function banner(){
     if(shipDeckMode()==='decks')return '';
+    const alert=W.emergencies(state)[0];
+    if(alert)return '<div class="fleet-repair panel">'+W.risks[alert.kind].name+' · '+esc(alert.room)+' '+action('open','Damage control')+'</div>';
     if(W.active(state))return '<div class="fleet-repair panel">Power drain · The Empty Bay '+action('open','Inspect '+W.incident(state).room)+'</div>';
     if(F.modules.serviceParts.some(part=>F.modules.condition(state,part).wear>50))
       return '<div class="fleet-repair panel">Components need maintenance '+action('open','Review condition')+'</div>';
@@ -87,6 +90,31 @@ const WatchUI=(()=>{
     if(/Workshop|Drydock/.test(title))lines.push('Service any ship system here using materials in the hold.');
     return lines.map(line=>'<p class="watch-spec">'+esc(line)+'</p>').join('');
   }
+  const timer=end=>'<b data-response-end="'+end+'">'+Math.max(0,Math.ceil((end-Date.now())/1000))+'s</b>';
+  function emergencyPanel(s,title,people){
+    const alerts=W.emergencies(s);
+    const alert=alerts.find(a=>a.room===title);
+    const current=alert&&W.risks[alert.kind];
+    const responder=people.find(p=>p.responding?.room===title);
+    const alarm=alert?'<div class="watch-part"><strong>'+current.name+'</strong> · '+timer(alert.end)+
+      '<p>'+esc(alert.weapon?alert.weapon+' offline at start of combat':current.effect)+'</p><small>'+
+      (responder?esc(responder.nick)+' · '+current.work:'Automated containment')+'</small>'+
+      (!alert.priority&&alert.end-Date.now()>12000&&!practiceFit&&!test?'<div class="actions">'+action('priority','Prioritize · 12s')+'</div>':'')+'</div>':'';
+    const care=W.ward(s);
+    if(title!==care.title)return alarm;
+    const crew=FrontierCrew.crewAboard(s);
+    const medic=crew.find(m=>m.role==='medic'&&!FrontierCrew.injured(m)?.serious);
+    return alarm+crew.filter(m=>FrontierCrew.injured(m)?.serious).map(m=>{
+      const {transit,stabilized}=m.injury;
+      const moving=transit?.ship===s.activeShip&&transit.end>Date.now();
+      const arrival=moving?'Stretcher en route · '+timer(transit.end):'In care';
+      return '<div class="watch-part"><strong>'+esc(m.nick)+'</strong> · '+arrival+
+        '<p>'+esc(m.injury.what)+' · '+Math.max(1,Math.ceil((m.injury.until-Date.now())/60000))+' min left</p><small>'+
+        (care.tile===6?'Medbay · 25% shorter recovery':'Field care')+' · '+(stabilized?'Stabilized':medic?esc(medic.nick)+' on duty':'No medic on duty')+'</small>'+
+        (medic&&!stabilized&&!moving&&!practiceFit&&!test?'<div class="actions">'+
+          action('stabilize','Stabilize · −20% recovery time').replace('data-watch','data-member="'+esc(m.id)+'" data-watch')+'</div>':'')+'</div>';
+    }).join('');
+  }
   function details(s,title,people){
     if(!title)return '';
     const occupants=people.filter(p=>p.room===title);
@@ -99,7 +127,7 @@ const WatchUI=(()=>{
     const candidates=people.filter(p=>p.id&&!p.off&&p.room!==title);
     const picker=!test&&!practiceFit&&candidates.length?'<div class="watch-select"><select aria-label="Assign crew to '+esc(title)+'">'+
       candidates.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name+' · '+p.role)+'</option>').join('')+'</select>'+action('post','Assign')+'</div>':'';
-    return '<section class="watch-room"><h3>'+esc(title)+'</h3>'+roomReport(s,title)+
+    return '<section class="watch-room"><h3>'+esc(title)+'</h3>'+emergencyPanel(s,title,people)+roomReport(s,title)+
       (fault?.room===title?'<p>'+esc(fault.text)+'</p><div class="actions">'+Object.entries(fault.options).map(([id,label])=>action(id,label)).join('')+'</div>':'')+
       (occupantsHTML||'<p class="subtle">No crew assigned</p>')+
       (tending?'<small>Engineer on watch · 25% less wear</small>':'')+picker+maintenance(s,title)+'</section>';
@@ -113,7 +141,17 @@ const WatchUI=(()=>{
     watch??=CrewCamera.session();
     camera=CrewCamera.mount(canvas,hull,people,watch,DeckPlans.outfit(F,s),guests);
     const now=Date.now();
-    const until=Math.min(...FrontierCrew.crewAboard(s).map(m=>FrontierCrew.injured(m,now)?.until||Infinity));
+    const alerts=W.emergencies(s,now);
+    const patients=FrontierCrew.crewAboard(s).filter(m=>FrontierCrew.injured(m,now)?.serious);
+    const transits=patients.map(m=>m.injury.transit?.end).filter(end=>end>now);
+    const until=Math.min(...alerts.map(a=>a.end),...transits,...FrontierCrew.crewAboard(s).map(m=>FrontierCrew.injured(m,now)?.until||Infinity));
+    if(alerts.length||transits.length)countdown=setInterval(()=>{
+      if(!canvas.isConnected){clearInterval(countdown);return;}
+      for(const clock of grid.querySelectorAll('[data-response-end]'))
+        clock.textContent=Math.max(0,Math.ceil((Number(clock.dataset.responseEnd)-Date.now())/1000))+'s';
+      const priority=grid.querySelector('[data-watch=priority]');
+      if(priority&&priority.closest('.watch-part').querySelector('[data-response-end]').dataset.responseEnd-Date.now()<=12000)priority.hidden=true;
+    },500);
     if(Number.isFinite(until))recovery=setTimeout(()=>{
       if(canvas.isConnected&&view==='ship')renderShip();
     },Math.min(until-now+50,2147483647));
@@ -132,9 +170,15 @@ const WatchUI=(()=>{
       const v=F.modules.condition(s,part),name=W.stations(s)[part].title;
       if(name!==fault?.room&&(v.wear>50||v.fault)&&labels[name]!=='⚠ Fault')labels[name]=v.fault?'⚠ Fault':'Service';
     }
+    if(patients.length)labels[W.ward(s).title]='Triage · '+patients.length;
+    for(const a of alerts)labels[a.room]=W.risks[a.kind].name;
     const debugTools=F.debugMode(state)&&!test&&!practiceFit;
     const capacity=FrontierCrew.staffing(s).max;
-    status.innerHTML=(debugTools&&capacity>1?'<div class="watch-call"><span>Crew · '+people.length+' / '+capacity+'</span>'+
+    status.innerHTML=alerts.map(a=>'<div class="watch-call"><span>'+W.risks[a.kind].name+' · '+timer(a.end)+'</span>'+
+      action('room',a.room).replace('data-watch','data-room="'+esc(a.room)+'" data-watch')+'</div>').join('')+
+      (patients.length?'<div class="watch-call">Triage · '+patients.length+' off duty '+
+        action('room',W.ward(s).title).replace('data-watch','data-room="'+esc(W.ward(s).title)+'" data-watch')+'</div>':'')+
+      (debugTools&&capacity>1?'<div class="watch-call"><span>Crew · '+people.length+' / '+capacity+'</span>'+
       (s.shipWatch?.testHands?.length?action('clear-test','Clear test crew'):action('fill','Fill & auto-assign',people.length>=capacity))+'</div>':'')+
       (debugTools&&hull.sizeClass>0?'<div class="watch-guests"><div class="watch-call"><span>Test passengers</span><span>'+guests.free+' free seats</span></div>'+
         '<div class="watch-boarding">'+action('add-passenger','+ Passenger',!guests.free)+action('add-prisoner','+ Prisoner',!guests.free)+
@@ -143,6 +187,10 @@ const WatchUI=(()=>{
       (fault?'<div class="watch-call">The Empty Bay · −12% capacitor recharge '+action('locate','Inspect '+fault.room)+'</div>':'')+
       (s.shipWatch?.last?'<p aria-live="polite">'+esc(s.shipWatch.last)+'</p>':'')+
       (test?.shipWatch?.echo?.choice==='keep'?action('follow','Follow recording · The Vacant Berth'):'')+
+      (debugTools?'<div class="watch-guests"><small>Emergency drills</small><div class="watch-boarding">'+
+        action('debug-fire','Fire')+action('debug-breach','Breach')+action('debug-bay','Weapon bay',!FrontierCrew.gunMounts(s).length)+
+        action('debug-medevac','Medevac',people.length<2)+
+        (patients.some(p=>p.injury.drill)||alerts.some(a=>a.drill)?action('debug-stand-down','End drills'):'')+'</div></div>':'')+
       '<span role="status"></span>';
     // Keep the live deck and camera mounted when switching between rooms and crew.
     const panel=info.closest('.watch-panel');
@@ -176,6 +224,7 @@ const WatchUI=(()=>{
         if(info.getBoundingClientRect().top<panel.getBoundingClientRect().top)panel.scrollTop=0;
       }
     }
+    if(!room&&(alerts.length||patients.length))focus(s,alerts[0]?.room||W.ward(s).title);
     if(!room&&fault)focus(s,fault.room);
     if(!room)focus(s,DeckPlans.plans(hull)[level]?.rooms[0]?.title);
     if(watch.mode==='room')watch.room=room;
@@ -209,6 +258,11 @@ const WatchUI=(()=>{
       else if(practiceFit||!await change(cmd)){
         if(status)status.textContent=$('feedback').textContent||'Please retry.';
         return;
+      }
+      if(op.startsWith('debug-')&&op!=='debug-stand-down'){
+        focus(state,op==='debug-medevac'?W.ward(state).title:W.emergencies(state)[0]?.room);
+        watch.mode='room';watch.room=room;
+        watch.zoom=1;watch.x=0;watch.y=50;
       }
       if(op==='add-passenger'||op==='add-prisoner'){
         focus(state,op==='add-prisoner'?'Brig':'Crew Quarters');

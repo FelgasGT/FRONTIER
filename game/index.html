@@ -28,8 +28,8 @@
 <script src="hull-geometry.js?v=1" defer></script>
 <script src="deckplans.js?v=7" defer></script>
 <script src="deck-detail.js?v=2" defer></script>
-<script src="crew-motion.js?v=3" defer></script>
-<script src="crew-art.js?v=4" defer></script>
+<script src="crew-motion.js?v=4" defer></script>
+<script src="crew-art.js?v=5" defer></script>
 <script src="crew-camera.js?v=6" defer></script>
 <script src="shipview.js?v=30" defer></script>
 <script src="homebase-v2.js?v=6" defer></script>
@@ -42,24 +42,28 @@
 <script src="comets.js?v=1" defer></script>
 <script src="catalogue.js?v=23" defer></script>
 <script src="extraction.js?v=2" defer></script>
-<script src="combat.js?v=87" defer></script>
+<script src="combat.js?v=88" defer></script>
 <script src="oddities.js?v=12" defer></script>
 <script src="ports.js?v=20" defer></script>
 <script src="social.js?v=4" defer></script>
 <script src="party.js?v=2" defer></script>
 <script src="career.js?v=7" defer></script>
-<script src="crew.js?v=8" defer></script>
+<script src="crew.js?v=9" defer></script>
+<script src="crew-life.js?v=1" defer></script>
+<script src="derelicts.js?v=1" defer></script>
+<link rel="stylesheet" href="derelicts.css?v=1">
+<script src="derelict-ui.js?v=1" defer></script>
 <link rel="stylesheet" href="crew-comms.css?v=2">
-<script src="crew-comms.js?v=3" defer></script>
+<script src="crew-comms.js?v=4" defer></script>
 <script src="cockpit-layouts.js?v=2" defer></script>
 <script src="landing.js?v=25" defer></script>
 <script src="patrols.js?v=5" defer></script>
 <script src="practice.js?v=6" defer></script>
 <script src="port-comms.js?v=5" defer></script>
-<script src="watch.js?v=7" defer></script>
-<link rel="stylesheet" href="crew-roster.css?v=2">
-<script src="crew-roster.js?v=3" defer></script>
-<script src="watch-ui.js?v=8" defer></script>
+<script src="watch.js?v=8" defer></script>
+<link rel="stylesheet" href="crew-roster.css?v=3">
+<script src="crew-roster.js?v=4" defer></script>
+<script src="watch-ui.js?v=9" defer></script>
 <script src="discoveries.js?v=6" defer></script>
 <script src="discovery-ui.js?v=6" defer></script>
 <script src="operations.js?v=4" defer></script>
@@ -77,9 +81,9 @@
 <script src="receiver.js?v=1" defer></script>
 <script src="receiver-ui.js?v=2" defer></script>
 <link rel="stylesheet" href="chart-decks.css?v=2">
-<script src="deck-action.js?v=1" defer></script>
+<script src="deck-action.js?v=2" defer></script>
 <script src="chart-decks.js?v=4" defer></script>
-<script src="app.js?v=411" defer></script>
+<script src="app.js?v=412" defer></script>
 </head>
 <body>
 <button type="button" id="front-resume" data-resume hidden>Resume sortie / withdraw</button>
@@ -155,6 +159,7 @@
       <aside class="panel inspect" id="inspect" aria-label="Selected system"></aside>
       <aside class="chart-decks" id="chart-decks" aria-label="Ship decks" hidden></aside>
       <div class="system-debug-controls"><button type="button" id="orbital-debug-mode" data-action="debug-mode" aria-pressed="false">Debug mode OFF</button><div id="orbital-debug-target"></div>
+      <button hidden type="button" id="debug-wreck">Board a derelict</button>
       <button hidden type="button" id="debug-chatter">Trigger crew chatter</button>
       <small hidden id="debug-chatter-status" role="status"></small>
       <button hidden type="button" id="battle-lab">Fleet simulator</button>

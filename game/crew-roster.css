@@ -79,3 +79,19 @@
   .roll-offer>div:has(select) {grid-column:1/-1;}
   .roll-change {justify-self:end;}
 }
+
+.crew-file,.crew-tale {
+  margin-top:.85rem; padding-top:.7rem; border-top:1px solid var(--roll-line,var(--border));
+  line-height:1.45; overflow-wrap:anywhere;
+}
+.crew-file>div:first-child {display:flex;justify-content:space-between;align-items:baseline;gap:.45rem;flex-wrap:wrap;}
+.crew-file>div>span,.crew-tale>strong,.crew-tale .kept {color:var(--amber);}
+.crew-tale p,.crew-file p {margin:.3rem 0 .45rem;}
+.crew-tale ol {padding-left:1.25rem; margin:.6rem 0;}
+.crew-tale small,.crew-file small {display:block;color:var(--muted);}
+.crew-tale .actions {display:flex;flex-wrap:wrap;gap:.4rem;}
+.crew-letter .crew-tale {font-size:.92rem;}
+.crew-letter .roll-person small {display:block;}
+.crew-letter .roll-person {gap:.65rem;}
+.crew-letter .crew-tale>strong {font-size:1.05rem;}
+.crew-letter .crew-tale>p:first-of-type {line-height:1.55;}

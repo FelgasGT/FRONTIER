@@ -2213,7 +2213,7 @@ cockpitPicker.addEventListener('change',()=>{
   if(serverReady&&view==='chart')renderChart();
 });
 const flightStrips=[['fuel','Fuel'],['hull','Hull'],['heat','Heat'],['hold','Hold']];
-const panoramicStrips=[...flightStrips,['power','Power'],['crew','Seats']];
+const panoramicStrips=[...flightStrips,['power','Power'],['crew','Crew']];
 function fuelRising(fraction){
   const job=state.scoop,now=harvestNow();
   return !!job&&job.location===state.location&&job.fuel>0&&fraction<1&&
@@ -2250,11 +2250,11 @@ function claudeStripsMarkup(){
   const wallet='<button type="button" class="pan-wallet" data-view="economy" title="Open Economy · '+formatMorrows(balance)+'">'+
     '<span>'+stripIcon('morrows')+'Morrows</span><strong data-balance="'+balance+'">'+cockpitMorrows(balance)+'</strong></button>';
   return '<div class="claude-strips" role="group" aria-label="Ship systems">'+strips.map(([key,label])=>
-    '<div class="claude-strip claude-strip-'+key+'" data-strip="'+key+'"'+(key==='fuel'&&fuelRising(r.fuel[0])?' data-filling':'')+(key==='crew'?' title="People aboard (including passengers and survivors) / seat capacity"':'')+'><span>'+stripIcon(key)+label+'</span>'+
+    '<div class="claude-strip claude-strip-'+key+'" data-strip="'+key+'"'+(key==='fuel'&&fuelRising(r.fuel[0])?' data-filling':'')+(key==='crew'?' title="Crew aboard including you / crew capacity"':'')+'><span>'+stripIcon(key)+label+'</span>'+
     '<b role="meter" aria-label="'+label+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.round(100*Math.min(1,r[key][0]))+'">'+
     '<i style="width:'+Math.min(100,100*r[key][0])+'%"></i></b><output>'+r[key][1]+'</output>'+
     (key==='power'?'<button type="button" class="claude-strip-edit" data-route-power aria-label="Power routing" title="Power routing · installed load / supply"></button>':'')+
-    (key==='crew'&&!state.interstice?'<button type="button" class="claude-strip-edit" data-chart-decks aria-controls="chart-decks" aria-label="Toggle ship decks" title="People aboard · Open ship decks"></button>':'')+
+    (key==='crew'&&!state.interstice?'<button type="button" class="claude-strip-edit" data-chart-decks aria-controls="chart-decks" aria-label="Toggle ship decks" title="Crew aboard · Open ship decks"></button>':'')+
     (key==='hold'?'<button type="button" class="claude-strip-edit" data-inventory aria-label="Open inventory" title="Inventory · occupied slots"></button>':'')+
     (key==='fuel'&&F.debugMode(state)&&!flight&&!state.scoop&&!state.interstice&&!state.battle
       ?'<button type="button" class="claude-strip-edit" data-action="debug-open-fuel" aria-label="Set fuel in Debug Mode" title="Debug: set fuel"></button>':'')+'</div>').join('')+wallet+'</div>';
@@ -2865,6 +2865,7 @@ function orbitalMenuButton(system,kind){
 }
 
 function orbitalSignalIcon(signal){
+  if(signal.id==='derelict')return '⟐';
   if(signal.id==='front')return '⚔';
   if(signal.id==='maw')return '◎';
   if(signal.id==='patrol')return '⚔';
@@ -4250,7 +4251,7 @@ function systemArt(star, surveyed) {
       continue;
     }
     const signal=star.signals?.find(entry=>entry.id===id);
-    const site=signal?.site??(id.startsWith('clue-')?id:id==='patrol'?'Patrol':'Faint interference');
+    const site=signal?.site??(id==='derelict'||id.startsWith('clue-')?id:id==='patrol'?'Patrol':'Faint interference');
     const index=stacked.get(site)??0;
     stacked.set(site,index+1);
     const angle=F.random(star.id+'/signal-position/'+site)*2*Math.PI;
@@ -7550,7 +7551,7 @@ function renderChart() {
   debugToggle.setAttribute('aria-pressed',String(debug));
   orbitalDebugControls.querySelector('#orbital-debug-target').innerHTML=(quote?debugTeleportButton(star):'')+
     (canPreviewMirrorFlare(star)?button('Mirror-Flare','debug-mirror-flare',''):'');
-  $('debug-chatter').hidden=$('signal-lab').hidden=$('discovery-lab').hidden=$('battle-lab').hidden=!debug;
+  $('debug-wreck').hidden=$('debug-chatter').hidden=$('signal-lab').hidden=$('discovery-lab').hidden=$('battle-lab').hidden=!debug;
   if(!debug)$('debug-chatter-status').hidden=true;
   orbitalDebugControls.querySelector('#debug-name-jump').hidden=!debug;
   $('routes').innerHTML = [-1, 1].map(direction => {
@@ -7589,7 +7590,11 @@ function renderChart() {
   const hasFaint=pendingSignals.length>revealed.length;
   // Keep the marker and ORBIT list in sync without adding synthetic contacts to survey puzzles.
   const events=[...revealed];
-  if(showContacts&&!state.battle)events.push(...DiscoveryUI.contacts(),...FleetOps.contact(star));
+  if(showContacts&&!state.battle){
+    events.push(...DiscoveryUI.contacts(),...FleetOps.contact(star));
+    const wreck=FrontierDerelicts.contact(state);
+    if(wreck)events.push({id:'derelict',name:'Derelict · '+wreck.name,site:'Drifting hull · '+wreck.log.length+'/3 searches'});
+  }
   const battle=showContacts&&state.battle;
   const maw=battle?.fauna==='maw';
   const reading=showContacts&&star.type==='Rogue system'&&!state.battle&&!state.mawSlain?.includes(star.id);
@@ -7749,6 +7754,7 @@ function renderChart() {
     if(marker||event.target.closest('[data-orbital-dismiss]')){
       if(marker){orbitalMenu=null;orbitalFocus=null;}
       const id=marker?.dataset.orbitalContact;
+      if(id==='derelict'){DerelictUI.open();return;}
       if(id==='front'){FleetOps.briefing();return;}
       if(id?.startsWith('clue-')){DiscoveryUI.open(id.slice(5));return;}
       orbitalSignal=id&&id!=='faint'?{system:star.id,id}:null;
@@ -8757,7 +8763,8 @@ function renderMissions() {
   const anomalies=discoveryGoals||eaterGoal||ruinsGoal;
   const contractReady=contract&&contract.progress>=(F.contracts.offers.find(o=>o.id===contract.id)?.goal??Infinity);
   const readyEntries=all.filter(entry=>entry.ready&&entry.mission.id!=='tutorial');
-  const ready=readyEntries.length+(school.ready?1:0)+(contractReady?1:0);
+  const crewRequests=CrewRoster.requests(state);
+  const ready=readyEntries.length+(school.ready?1:0)+(contractReady?1:0)+crewRequests.ready;
   const status=complete?'Campaign goal complete':(claimed.includes('trade')||byId.trade.progress?'Supply line established':'Supply line pending')+
     ' · '+(claimed.includes('vesper')||byId.vesper.progress>=2?'Vesper surveyed':'Vesper survey pending');
   const group=(eyebrow,title,intro,body)=>'<section class="mission-group"><div class="mission-group-head"><div class="eyebrow">'+eyebrow+'</div><h2>'+title+'</h2>'+
@@ -8767,12 +8774,14 @@ function renderMissions() {
     ...(school.redeemed?[]:[['school','Flight school',school.progress+'/'+school.mission.goal]]),
     ['campaign','Campaign',doneCount+'/'+campaign.length],
     ['contracts','Contracts',contract?(contractReady?'ready':'1 active'):offers.length+' open'],
+    ['crew','Crew',crewRequests.label],
     ['exploration','Exploration',anomalies?'goals · anomalies':'goals'],
     ['story','Story','']];
   if(!categories.some(([id])=>id===missionTab))missionTab=ready?'ready':school.redeemed?'campaign':'school';
   const bodies={
     ready:()=>group('Rewards waiting','Ready to claim','Everything you can claim right now, across every category.',
-      (school.ready?schoolPanel:'')+'<div class="mission-grid">'+readyEntries.map(card).join('')+'</div>'+(contractReady?board:'')),
+      (school.ready?schoolPanel:'')+'<div class="mission-grid">'+readyEntries.map(card).join('')+'</div>'+(contractReady?board:'')+crewRequests.waiting),
+    crew:()=>group('Shipboard','Crew requests','Personal requests follow their owner. Keep them on duty and complete each step in order.',crewRequests.body),
     school:()=>schoolPanel,
     campaign:()=>group('Campaign · '+doneCount+'/'+campaign.length+' claimed','Reach Vesper','Establish a staffed supply line and survey your first system in Vesper. Rewards are delivered to homebase.',
       '<p class="mission-status">'+status+'</p><div class="mission-total"><progress max="'+campaign.length+'" value="'+doneCount+'" aria-label="Campaign progress"></progress></div>'+campaignBody),
@@ -8801,6 +8810,7 @@ document.addEventListener('click',async event=>{
   const {crewCmd:type,id,nick,berth}=control.dataset;
   const command={type,id};
   const choice=control.parentElement.querySelector('select')?.value;
+  if(type==='crew-story')command.op=control.dataset.op;
   if(type==='crew-rename'){
     const value=prompt('New nickname (up to 18 characters)',nick);
     if(!value?.trim())return;
@@ -9148,6 +9158,11 @@ document.addEventListener('click', async event => {
   if (target.hasAttribute('data-claude-notify')) {
     setClaudeNotify(!claudeNotifyOpen);
     document.querySelector('[data-claude-notify]')?.focus({ preventScroll: true });
+    return;
+  }
+  if(target.id==='debug-wreck'&&F.debugMode(state)&&view==='chart'){
+    if(pilotTools.matches(':popover-open'))pilotTools.hidePopover();
+    DerelictUI.open(true);
     return;
   }
   if(target.id==='debug-chatter'){

@@ -148,3 +148,27 @@ A hard beating can hurt the crew. After a fight in which you lose more than 35% 
 Mercenaries are never injured; their ship goes in for repairs instead.
 
 Each recruit keeps the same portrait on the hiring board, in **Ship → Crew** and on the ship’s decks. You can change their nickname in the roster.
+
+### Personal requests and bonds
+
+Open **Missions → Crew** or expand a name in **Ship → Crew**. Each working crewmate has a trait, a fear and a two-part request. Accept a request before doing its objectives. If someone wants to visit a wreck, put them on the boarding team. Someone left ashore or seriously injured can resume once they return to duty.
+
+The final conversation gives its owner 25 loyalty. Choose either 150 XP for that person or 5 loyalty for every other crewmate aboard. At 75 loyalty, training earns 25% more XP. A shaken crewmate earns 25% less until they recover.
+
+Jumps and victories build bonds between pairs on duty. At three shared experiences, close friends help each other through scares. A frightened crewmate normally needs two jumps to settle down, or one with a close friend. Landing at home or docking at a port also helps.
+
+### Gunner orders
+
+Give each mount orders through **Ship → Crew** or **Orders** in combat. Use manual fire groups 1 and 2, or set automatic priority to nearest, fighters, capitals, missiles or marked target. Press **T** over a hostile to mark it. Automatic guns still need a clear shot within their arc. Priorities are saved on this device for each hull type and mount. Guests follow the host's fire groups.
+
+### Boarding derelicts
+
+Check **ORBIT** in fully scanned systems. About 8% have a drifting hull. Send one or two fit crewmates to search a compartment. The room preview shows the likely danger, specialist and salvage. A second pair of hands, the right specialty and medical support reduce the risk. Leave space in your hold for the recovered supplies.
+
+You have three searches. Two restore power to the bridge. Use the last crossing for the recorder or search another room for supplies. Closing the window between searches preserves progress. You can try **Board a derelict** from the debug controls on the chart. The drill uses your roster but gives no loot, wounds or mission credit.
+
+### Damage control and evacuation
+
+In solo combat, hits through plating can start fires, breach the hull or disable a weapon feed. Fire cuts capacitor recharge by 25%. A breach cuts acceleration by 20%. The watch responds even when the deck is closed. Heavy hull loss can leave a compartment damaged after battle or mining. An engineer shortens containment time. Select the affected room in **Ship → Decks → Rooms** to prioritize containment. See [[Deck Watch]] for longer-term wear.
+
+A stretcher carries a serious casualty to the medbay or the best available berth. A medbay cuts recovery time by 25%. After arrival, a working medic can **Stabilize** the patient once to cut the remaining time by another 20%. Try **Emergency drills** under **Rooms** in debug mode. **End drills** clears training incidents and leaves real casualties alone.

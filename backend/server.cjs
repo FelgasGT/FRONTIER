@@ -475,6 +475,8 @@ async function persist(c,p,s,action,before){const stored=structuredClone(s);dele
 const Ports=require('./game/ports.js')(F);
 const Career=require('./game/career.js')(F);
 const Crew=require('./game/crew.js')(F);
+const Life=require('./game/crew-life.js')(F,Crew);
+const Derelicts=require('./game/derelicts.js')(F,Crew,require('./game/deckplans.js'));
 const Watch=require('./game/watch.js')(F,Crew,require('./game/deckplans.js'));
 // What the crew and squadron layer needs from the server.
 const PartyHelp={hydrate,payload,persist,system,balances,wallet:s=>Ports.wallet(s),error};
@@ -960,6 +962,8 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
  if(p.revision!==data.revision)throw error(409,'Your game changed in another tab/device. Refreshing the server save; try the action again');const s=await hydrate(c,p),before=balances(s);Crew.settle(s,Date.now());let result;
  if(s.sortie&&data.command.type!=='front-end')result={error:'Finish the current operation or withdraw first.'};
  else if(data.command.type==='ship-watch')result=Watch.act(s,data.command);
+ else if(data.command.type==='crew-story')result=Life.act(s,data.command);
+ else if(data.command.type==='derelict')result=Derelicts.act(s,data.command);
  else if(data.command.type==='receiver')result=Radio.act(s,data.command);
  else if(['front-start','front-end','field-repair'].includes(data.command.type)){
   const here=await system(c,p,s.location);
@@ -1045,7 +1049,8 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
  Radio.observe(s,next,data.command);
  Crew.commission(next);
  Watch.observe(s,next,data.command,result);
- if(data.command.type==='bookmark-remove')delete next.bookmarkNames?.[data.command.target];Career.award(s,next,data.command,Ports.wallet);Crew.award(s,next);await Party.after(c,WORLD,ctx,s,next,data.command,PartyHelp);validateSave(next);if(data.command.type==='mine')await c.query('INSERT INTO world_salvage(world_id,system_id,mined_at,player_id) VALUES($1,$2,$3,$4) ON CONFLICT(world_id,system_id) DO UPDATE SET mined_at=excluded.mined_at,player_id=excluded.player_id',[WORLD,next.location,Date.now(),p.id]);if(data.command.type==='base-barter'){const ready=next.home?.beaconTrades?.[data.command.target];if(ready)await c.query('INSERT INTO world_market(world_id,offer_id,ready_at) VALUES($1,$2,$3) ON CONFLICT(world_id,offer_id) DO UPDATE SET ready_at=excluded.ready_at',[WORLD,data.command.target,ready]);}await system(c,p,next.location,s.location!==next.location);if(result.scanned)await system(c,p,result.scanned.id);await persist(c,p,next,data.command.type,before);p.started=true;await c.query('UPDATE players SET started=true WHERE id=$1',[p.id]);const response={...await payload(c,p,await hydrate(c,p),user),message:result.message,scanned:result.scanned,...(result.encounter?{encounter:result.encounter}:{}),...(result.eventOutcome?{eventOutcome:result.eventOutcome}:{})};await c.query('INSERT INTO commands(player_id,request_id,command,response) VALUES($1,$2,$3,$4)',[p.id,data.requestId,data.command,response]);return Party.dress(c,WORLD,ctx,response);}));}
+ Life.observe(s,next,data.command,result);
+ if(data.command.type==='bookmark-remove')delete next.bookmarkNames?.[data.command.target];Career.award(s,next,data.command,Ports.wallet);Crew.award(s,next);await Party.after(c,WORLD,ctx,s,next,data.command,PartyHelp);validateSave(next);if(data.command.type==='mine')await c.query('INSERT INTO world_salvage(world_id,system_id,mined_at,player_id) VALUES($1,$2,$3,$4) ON CONFLICT(world_id,system_id) DO UPDATE SET mined_at=excluded.mined_at,player_id=excluded.player_id',[WORLD,next.location,Date.now(),p.id]);if(data.command.type==='base-barter'){const ready=next.home?.beaconTrades?.[data.command.target];if(ready)await c.query('INSERT INTO world_market(world_id,offer_id,ready_at) VALUES($1,$2,$3) ON CONFLICT(world_id,offer_id) DO UPDATE SET ready_at=excluded.ready_at',[WORLD,data.command.target,ready]);}await system(c,p,next.location,s.location!==next.location);if(result.scanned)await system(c,p,result.scanned.id);await persist(c,p,next,data.command.type,before);p.started=true;await c.query('UPDATE players SET started=true WHERE id=$1',[p.id]);const response={...await payload(c,p,await hydrate(c,p),user),message:result.message,scanned:result.scanned,...(result.derelict?{derelict:result.derelict}:{}),...(result.encounter?{encounter:result.encounter}:{}),...(result.eventOutcome?{eventOutcome:result.eventOutcome}:{})};await c.query('INSERT INTO commands(player_id,request_id,command,response) VALUES($1,$2,$3,$4)',[p.id,data.requestId,data.command,response]);return Party.dress(c,WORLD,ctx,response);}));}
  throw error(404,'Not found');
 }
 // Once, before rogue systems first generate in a world: every system it already knows keeps the star it had.

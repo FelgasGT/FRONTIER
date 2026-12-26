@@ -170,6 +170,7 @@
     switch(p.task){
       case 'helm':return 'helm';
       case 'rest':return 'rest';
+      case 'damage':return 'weld';
       case 'fault':return [2,13,14].includes(tile)?'weld':'scan';
       case 'engineer':return [2,13,14].includes(tile)?'fit':'tablet';
       case 'post':return postActions[tile];
@@ -240,9 +241,21 @@
   }
   function build(hull,level,roster,moves){
     const rooms=D.plans(hull)[level].rooms,net=network(hull,level,rooms);
-    const actors=[],guests=new Map();
+    const actors=[],guests=new Map(),evacuations=[];
+    // The stretcher follows the real passage graph. For a transfer between
+    // decks, the two halves meet at the central service lift on each deck.
+    const lift=net.bays.slice().sort((a,b)=>Math.hypot(a.hub.x,a.hub.y-50)-Math.hypot(b.hub.x,b.hub.y-50))[0];
+    const alerts=(roster.find(p=>p.task==='helm')?.alerts||[]).filter(a=>rooms.some(r=>r.title===a.room));
     for(const p of roster){
       const home=net.bays.find(b=>b.r.title===p.room);
+      if(p.evac&&!home){
+        const from=net.bays.find(b=>b.r.title===p.evac.from);
+        if(from){
+          const path=trip(net.route(from.positions[0].anchor,lift.hub));
+          evacuations.push({actor:{p,home:from,color:colors[p.roleId]||colors.pilot},path,
+            start:p.evac.start,end:(p.evac.start+p.evac.end)/2,to:lift.r});
+        }
+      }
       if(!home)continue;
       let seed=31;
       for(const ch of String(p.id??'pilot'))seed=(Math.imul(seed,31)+ch.charCodeAt(0))>>>0;
@@ -256,12 +269,20 @@
         a.color=colors[p.roleId]||colors.pilot;
         a.action=activity(p,home.r.tile);
       }
+      const call=p.evac||p.responding;
+      if(call){
+        const from=net.bays.find(b=>b.r.title===call.from);
+        const start=p.evac&&!from?(call.start+call.end)/2:call.start;
+        const source=from?.positions[0].anchor||lift.hub;
+        const path=trip([...net.route(source,home.hub),a.post.anchor]);
+        a.run={path,start,end:p.evac?call.end:Math.min(call.end,start+Math.min(8000,path.duration*500)),to:home.r};
+      }
       actors.push(a);
     }
     let moving=0;
     for(const a of actors){
       const {p,post,home}=a;
-      if(p.guest||p.off||p.task==='helm'||post.fixed)continue;
+      if(p.guest||p.off||p.responding||p.task==='helm'||post.fixed)continue;
       const move=moves?.get(p.id);
       if(move?.level===level&&move.room===p.room){
         const path=trip(net.redirect(move,post.anchor));
@@ -280,11 +301,11 @@
       a.round={target,away,path,work,visit,period,offset,action:visitAction(p,target.r)};
     }
     for(const group of guests.values())group.forEach(guestRound);
-    return {actors,rooms,doors:net.doors,level,net};
+    return {actors,rooms,doors:net.doors,level,net,alerts,evacuations};
   }
 
   function responders(deck){
-    const team=deck.actors.filter(({p,post})=>!p.guest&&!p.off&&!post.fixed&&
+    const team=deck.actors.filter(({p,post})=>!p.guest&&!p.off&&!post.fixed&&!p.responding&&
       p.roleId!=='pilot'&&p.task!=='helm'&&p.task!=='rest'&&p.task!=='treat');
     const engineers=team.filter(a=>a.p.roleId==='engineer');
     return engineers.length?engineers:team;
@@ -347,7 +368,22 @@
       action:carry?'carry':'walk',fade:1,gait:clamp(Math.min(t,left)/ramp),stride:travelled*2.35+a.seed,
       ...(a.p.guest?{room:a.home.r}:{destination:destination||(reverse?a.home.r:r.target.r)})};
   }
-  function sample(a,time){
+  function responseRun(actor,{path,start,end,to},now){
+    if(!path.legs.length||now>=end)return;
+    const t=clamp((now-start)/(end-start))*path.duration;
+    const spot=walking(actor,path,t,false,{face:path.legs[0].angle},{face:path.legs.at(-1).angle},to);
+    if(actor.p.evac)spot.action='stretcher';
+    else spot.repair='running';
+    return spot;
+  }
+  function sample(a,time,now=Date.now()){
+    if(a.run){
+      const moving=responseRun(a,a.run,now);
+      if(moving)return moving;
+      if(a.p.responding&&a.p.responding.end>now)
+        return {...atPost(a,a.post,a.home.r,'weld',time,Infinity),repair:'working'};
+      if(a.p.responding)return atPost(a,a.post,a.home.r,'tablet',time,Infinity);
+    }
     const r=a.round,job=a.repair&&time>=a.repair.start?a.repair:null;
     if(job){
       const {room,start,arrive,leave,end,work,run,home}=job;
@@ -370,13 +406,17 @@
     if(t<r.visit)return atPost(a,r.away,r.target.r,r.action,t,r.visit-t);
     return walking(a,r.path,t-r.visit,true);
   }
-  function frame(deck,t){
+  function frame(deck,t,now=Date.now()){
     if(deck.response&&t>=deck.response.end)deck.response=null;
-    const crew=deck.actors.map(a=>sample(a,t));
+    const crew=deck.actors.filter(a=>!a.p.evac||!a.run||a.run.start<=now).map(a=>sample(a,t,now));
+    for(const job of deck.evacuations){
+      const moving=responseRun(job.actor,job,now);
+      if(moving)crew.push(moving);
+    }
     // Give way in a passage or when passing a colleague at a console.
     for(let i=0;i<crew.length;i++)for(let j=0;j<i;j++){
       const a=crew[i],b=crew[j];
-      if(a.actor.p.guest||b.actor.p.guest)continue;
+      if(a.actor.p.guest||b.actor.p.guest||a.action==='stretcher'||b.action==='stretcher')continue;
       const d=distance(a,b);
       if(d>=2.25||(!a.destination&&!b.destination))continue;
       const walker=a.destination?a:b,other=walker===a?b:a;

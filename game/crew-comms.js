@@ -202,6 +202,14 @@
     }
     function conversation(team,key,preview){
       if(!team.length||key==='casual'&&team.length<2&&!preview)return;
+      if(key==='casual'&&globalThis.FrontierLife&&roll()<.45){
+        const chat=FrontierLife.exchange(team,roll);
+        if(chat&&!recent.includes(chat.line)){
+          const msg=message(chat.a,fresh([chat.line]));
+          msg.reply={id:chat.other.id,text:chat.response};
+          return msg;
+        }
+      }
       const scripts=conversations[key].filter(([role,line])=>
         (!role||team.some(m=>m.role===role))&&(team.length>1||!line.includes('{other}')));
       // Cycle through eligible exchanges in each scene before repeating one.

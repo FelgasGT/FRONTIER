@@ -106,6 +106,22 @@ function walker(w,t,scale){
  c.save();c.translate(w.x,w.y);c.scale(scale,scale);
  oval(.12,.22,1.19,1.09,'#00000061');oval(.06,.12,1,1,'#00000068');
  c.rotate(w.angle);c.lineCap='round';c.lineJoin='round';
+ if(r==='stretcher'){
+  // A low profile powered litter with side runners, patient restraints,
+  // a pulse trace and a pair of cyan guide lamps on the leading edge.
+  glow(0,0,3.8,'#39e4e6',.3+.1*sin(t*6));
+  round(-.93,-1.7,1.86,3.4,.37,'#14283c','#98dbed',.12);
+  round(-.74,-1.48,1.48,2.95,.32,'#d7e4dc');
+  for(const s of [-1,1]){
+   rect(s*.93-.1,-1.22,.2,2.5,'#527793');
+   dot(s*.71,-1.49,.12,'#dcffff');glow(s*.71,-1.49,.8,'#4cfafe',.68);
+  }
+  oval(0,-.83,.42,.46,col);rect(-.39,-1,.78,.26,'#182a34');
+  round(-.55,-.29,1.1,1.52,.23,'#2d4d62');
+  for(const y of [.04,.81])rect(-.71,y,1.42,.15,'#99c1c4');
+  rect(-.32,.42,.64,.15,'#ff746d');rect(-.08,.18,.16,.63,'#ff746d');
+  c.restore();return;
+ }
  if(r==='rest'){
   round(-.74,-.35,1.48,1.96,.4,'#375066',dark,.1);
   for(const a of [-1,1])line(-.64,.8+a*.33,.64,.8+a*.33,.095,'#557488');
@@ -260,6 +276,38 @@ function floor(context,deck){
  }
  c=null;
 }
+function emergency(r,kind,t){
+ const x=r.x-r.w/2,y=r.y-r.h/2,breach=kind==='breach',bay=kind==='bay';
+ const ink=breach?'#87ddff':bay?'#ffbf57':'#ff623f';
+ c.save();c.beginPath();c.rect(x,y,r.w,r.h);c.clip();
+ rect(x,y,r.w,r.h,ink+'23');
+ frame(x+.18,y+.18,r.w-.36,r.h-.36,ink,1.6,.33);
+ c.translate(r.x-r.w*.12,r.y-r.h*.2);
+ if(breach){
+  // Torn plate with cold gas escaping toward the hull.
+  c.rotate(r.x>0?pi:0);
+  path([[-1,-1.54],[.66,-.81],[-.38,-.16],[1.16,.65],[-.78,1.49],[.14,.67],[-1.28,-.01]],0,'#05080f',true);
+  path([[-1,-1.54],[.66,-.81],[-.38,-.16],[1.16,.65],[-.78,1.49]],.12,ink);
+  for(let i=0;i<18;i++){
+   const f=span(t+i*.41,.59);
+   c.globalAlpha=1-f;
+   const u=-f*4,v=sin(i*17)*(.41+f);
+   line(u,v,u-.8,v*1.14,.08,ink);
+  }
+ }else if(bay){
+  weld(t,1,0,0,.92,true);
+  c.rotate(pi*.25);rect(-1.3,-.17,2.6,.34,ink);rect(-.17,-1.3,.34,2.6,ink);
+ }else{
+  glow(0,0,5,'#fc5d12',.42+.1*cos(t*19));
+  for(let i=0;i<18;i++){
+   const f=span(t+i*1.34,.73+(i%3)*.17),x=sin(i*3.4)*1.23+f*.42*sin(i+t*7);
+   c.globalAlpha=(1-f)*.94;
+   if(f>.65)dot(x,-f*2.7,.64,'#3b373b');
+   else oval(x,-f*2.6+.5,.4-f*.25,.9-f*.72,f<.16?'#ffeb91':f<.4?'#ff9721':'#ff4629');
+  }
+ }
+ c.restore();
+}
 function draw(context,deck,crew,t,camera,focus){
  c=context;
  const {x,y,w,h}=camera;
@@ -271,6 +319,9 @@ function draw(context,deck,crew,t,camera,focus){
   if(r.tile===0||r.tile===4)radar(r.x,r.y-r.h*.275,r.w*.09,t);
   if(r.tile===9)radar(r.x,r.y,r.w*.178,t);
   if(r.tile===2)glow(r.x,r.y-r.h*.08,r.w*.28,'#00cbf9',.2+.05*sin(t*3.4));
+  const alert=deck.alerts?.find(a=>a.room===r.title&&a.end>Date.now());
+  if(alert)emergency(r,alert.kind,t);
+  if(deck.incident?.room===r.title&&deck.incident.until>t)emergency(r,deck.incident.kind,t);
  }
  const job=deck.response;
  if(job&&t<job.leave){

@@ -3,9 +3,31 @@
 // owns all armor, hull, injuries and cargo, including in network play.
 const DeckAction=(()=>{
   const facings={front:'Bow',right:'Starboard',rear:'Stern',left:'Port'};
+  // Damage is calculated in the simulation, whether or not the deck is
+  // pinned. Only the crew animation follows the monitor's pause/zoom clock.
+  function impact(run,side){
+    if(run.t<(run.nextIncident||0)||run.player.hull<=0)return;
+    const s=run.options.state;
+    const engineer=FrontierCrew.crewAboard(s).some(m=>m.role==='engineer'&&!FrontierCrew.injured(m)?.serious);
+    const guns=FrontierCrew.gunMounts(s),gun=guns[Math.floor(Math.random()*guns.length)];
+    const kind=side==='front'&&gun?'bay':side==='rear'?'fire':'breach';
+    const at=ShipWatch.stations(s);
+    const room=kind==='fire'?at.reactor:kind==='breach'?at.bay:
+      ShipWatch.rooms(s).find(r=>gun.kind==='weapon'&&r.turret===gun.point)||at.shield;
+    const duration=(kind==='bay'?5:10)*(engineer?.7:1);
+    const incident={kind,room:room.title,duration};
+    if(kind==='bay')incident.post=gun.kind+':'+gun.point;
+    run.nextIncident=run.t+duration+8;
+    ShipWatch.impair(run.player,incident,run.t+duration);
+    run.decks?.hit(side,room.x,room.y,true,incident);
+    return ShipWatch.risks[kind].name+' · '+(kind==='bay'?gun.weapon.name:room.title)+' · '+Math.ceil(duration)+' s';
+  }
+  function tick(run){
+    ShipWatch.tickDamage(run.player,run.t);
+  }
   function duties(people,mining){
     for(const p of people){
-      if(p.off||p.task==='treat'||p.task==='fault')continue;
+      if(p.off||p.responding||p.task==='treat'||p.task==='fault')continue;
       if(p.roleId==='pilot')p.duty=mining?'Flying the mining run':'At the combat helm';
       if(p.roleId==='engineer')p.duty='On damage control';
       if(p.roleId==='gunner')p.duty=mining?'Monitoring hardpoints':'Tracking hostiles';
@@ -46,7 +68,7 @@ const DeckAction=(()=>{
     // The impact is projected onto the closest compartment on a staffed deck.
     // The network only reports a damaged face, so use its centre as a fallback.
     function dispatch(hit,t){
-      const {side,x,y}=hit;
+      const {side,x,y,incident}=hit;
       const px=side==='right'?24:side==='left'?-24:x??0;
       const py=side==='front'?0:side==='rear'?100:y??50;
       let best=Infinity,deck,room;
@@ -54,14 +76,22 @@ const DeckAction=(()=>{
         const dist=Math.hypot(px-r.x,py-r.y);
         if(dist<best){best=dist;deck=d;room=r;}
       }
+      if(incident){
+        const target=decks.find(d=>d.rooms.some(r=>r.title===incident.room));
+        if(target){
+          deck=target;
+          room=deck.rooms.find(r=>r.title===incident.room);
+          deck.incident={...incident,until:t+incident.duration};
+        }
+      }
       const job=deck&&CrewMotion.respond(deck,t,room);
       active={...hit,deck,job,end:job?.end??t+3.5};
       if(follow&&session.watch.zoom===1)locate();
     }
-    function hit(side,x,y,hullHit){
+    function hit(side,x,y,hullHit,incident){
       // A stream of fire must not keep restarting a run. Keep one follow-up,
       // with hull damage taking precedence over a new scrape to the armor.
-      if(!pending||hullHit||!pending.hullHit)pending={side,x,y,hullHit};
+      if(incident||!pending||!pending.incident&&(hullHit||!pending.hullHit))pending={side,x,y,hullHit,incident};
     }
     function status(phase,title,summary,detail){
       const key=phase+title+summary+detail;
@@ -84,10 +114,12 @@ const DeckAction=(()=>{
         owner=p;active=pending=null;
         for(const d of decks){
           d.response=null;
+          d.incident=null;
           for(const a of d.actors)delete a.repair;
         }
       }
       if(active&&t>=active.end)active=null;
+      if(pending?.incident&&active&&!active.incident)active=null;
       if(!active&&pending){dispatch(pending,t);pending=null;}
       if(lastSample>=0&&t-lastSample<.10)return;
       lastSample=t;
@@ -110,14 +142,15 @@ const DeckAction=(()=>{
           teams.length?'Damage control standing by':'No spare hands for repairs');
       }
       const {job,side,hullHit}=active;
-      const heading=(facings[side]?facings[side]+' · ':'')+(hullHit?'Hull hit':'Armor hit');
-      if(!job)return status('uncrewed',heading,'No repair crew available','All hands committed');
+      const heading=(facings[side]?facings[side]+' · ':'')+(active.incident?ShipWatch.risks[active.incident.kind].name:hullHit?'Hull hit':'Armor hit');
+      if(!job)return active.incident?status('uncrewed',heading,'Remote containment',active.incident.room):
+        status('uncrewed',heading,'No repair crew available','All hands committed');
       const name=job.actor.p.nick||job.actor.p.name;
       const phase=t<job.arrive?'running':t<job.leave?'working':'returning';
-      const duty=phase==='running'?'Responding':phase==='working'?'Welding':'Returning to post';
+      const duty=phase==='running'?'Responding':phase==='working'?(active.incident?.kind==='fire'?'Suppressing':'Welding'):'Returning to post';
       status(phase,heading,name+' · '+duty,plans[active.deck.level].name+' / '+job.room.title);
     }
     return {decks,update,hit,get frozen(){return run.paused&&!run.net;}};
   }
-  return {mount,duties};
+  return {mount,duties,impact,tick};
 })();

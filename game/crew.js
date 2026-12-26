@@ -271,12 +271,13 @@
   function injuryText(m,now=Date.now()){
     const i=injured(m,now);
     if(!i)return '';
-    const h=Math.max(1,Math.ceil((i.until-now)/HOUR));
-    return 'Injured · '+i.what+' · '+h+' h to heal · '+(i.serious?'off duty':'bonus halved');
+    const minutes=Math.max(1,Math.ceil((i.until-now)/60000));
+    const remaining=minutes<60?minutes+' min':Math.ceil(minutes/60)+' h';
+    return 'Injured · '+i.what+' · '+remaining+' to heal · '+(i.serious?'off duty':'bonus halved');
   }
   function healCost(m,now=Date.now()){
     const i=injured(m,now);
-    if(!i)return 0;
+    if(!i||i.drill)return 0;
     return Math.max(20,Math.ceil((i.until-now)/HOUR*(i.serious?14:7)));
   }
   function displayName(m){return m.first+' “'+m.nick+'” '+m.last;}
@@ -466,6 +467,10 @@
     }
     return changed;
   }
+  function trainingRate(m){
+    if(m.life?.shaken)return .75;
+    return m.life?.loyalty>=75?1.25:1;
+  }
   // Crew learn alongside the pilot: a share of the career XP earned on their role's paths, a little from the rest.
   function award(before,after){
     const list=roster(after);
@@ -484,7 +489,7 @@
       for(const [path,n] of Object.entries(gained))xp+=n*(paths.includes(path)?.6:.1)*(hurt?.5:1);
       if(!(xp>0))continue;
       const old=m.level;
-      m.xp=Math.round((m.xp||0)+xp);
+      m.xp=Math.round((m.xp||0)+xp*trainingRate(m));
       m.level=levelOf(m.xp);
       if(m.level>old){
         const text=displayName(m)+' reached level '+m.level+(m.kind==='merc'?'.':' · '+ROLES[m.role].line(m.level)+'.');
@@ -653,6 +658,6 @@
     return list;
   }
   return {DAY,WEEK,MAX_MERCS,SHORT_SEAT,SHORT_CAP,berths,manning,crewAll,crewAshore,MAX_LEVEL,CLAN_DAYS,ROLES,MERC_SHIPS,levelOf,xpFor,wage,fee,roster,crewAboard,testHands,merc,mercAny,bonuses,displayName,
-    staffing,stockStaffing,gunMounts,gunBonuses,commission,manifest,compatible,assignable,suggested,offers,hireQuote,act,clanQuote,settle,award,hails,demand,haggleWorks,bluffWorks,bluffOdds,ignoreWorks,payTribute,demandText,threat,portrait,
+    trainingRate,staffing,stockStaffing,gunMounts,gunBonuses,commission,manifest,compatible,assignable,suggested,offers,hireQuote,act,clanQuote,settle,award,hails,demand,haggleWorks,bluffWorks,bluffOdds,ignoreWorks,payTribute,demandText,threat,portrait,
     injured,injure,injuryChance,injuryText,healCost,wanted,weekOf,captainName,captainBounty,claimed,grudgeOf,zoneOf,captainFor,captainCheck,claimCaptain,grudge};
 });
