@@ -132,7 +132,7 @@ function catalogueReference(entry){
     return {ranges:min?[[min,max],[(min/12742)**3*density*.74,(max/12742)**3*density*1.26]]:[],description,
       ingame:F.fuelCollectionMethod(entry.type)??(deposits?.length?'Survey deposits may include '+deposits.join(', ')+'.':'Recorded during an orbital survey.')};
   }
-  if(entry.kind==='nebula')return {ranges:[],description:entry.example.object.detail,ingame:'Dust can interfere with spectrum tuning.'};
+  if(entry.kind==='nebula')return {ranges:[],description:entry.example.object.detail,ingame:entry.example.object.effectsSummary};
   if(entry.kind==='life')return {ranges:[],description:'A category of biological activity.',ingame:F.lifeTypes[entry.type].description+'.'};
   return {ranges:[],description:'An expedition contact or anomaly.',ingame:entry.example.object.action+'.'};
 }
@@ -167,6 +167,15 @@ addEventListener('space-models-ready',()=>{
   for(const element of document.querySelectorAll('.catalogue-card canvas')){
     const entry=cataloguePreviews.get(element);
     if(!/debris|belt|comet|black hole|quasar|nova star/i.test(entry?.type??'')&&!SpaceWorlds.has(entry?.example?.object?.type))continue;
+    cataloguePreviewSizes.delete(element);
+    cataloguePreview(element,entry);
+  }
+});
+
+addEventListener('nebula-art-ready',()=>{
+  for(const element of document.querySelectorAll('.catalogue-card canvas')){
+    const entry=cataloguePreviews.get(element);
+    if(entry?.kind!=='nebula')continue;
     cataloguePreviewSizes.delete(element);
     cataloguePreview(element,entry);
   }

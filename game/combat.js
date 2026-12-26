@@ -67,6 +67,9 @@ const ShipCombat = (() => {
     Planetary: { src: 'fauna-drifter-planetary.webp', glow: '#94ffe3' },
     'Supernova remnant': { src: 'fauna-drifter-supernova.webp', glow: '#ffb379' },
     'Molecular cloud': { src: 'fauna-drifter-molecular.webp', glow: '#bca8e9' },
+    'Wolf–Rayet wind bubble': { src: 'fauna-drifter-planetary.webp', glow: '#4eeaff' },
+    'Herbig–Haro jet nursery': { src: 'fauna-drifter-supernova.webp', glow: '#ffb959' },
+    'Pulsar wind plerion': { src: 'fauna-drifter-molecular.webp', glow: '#c69cff' },
   };
   const DRIFTER_L = 165;
   // Fauna exercises in the simulator: a small pack, a full swarm (the pack's 6–24 range) and the apex.
@@ -1648,6 +1651,10 @@ const ShipCombat = (() => {
     if (DRIFTER[options.scene?.nebula] && !mining?.showcase) setupDrifters(options.scene.nebula);
     if (g.ambush) setupAmbush();
     const F0 = globalThis.Frontier, st = options.state || {}, C = globalThis.FrontierCrew, frame = F0.logistics.hulls[st.hull ?? 0];
+    // The cloud outside works on everyone in it alike. Online rooms and the arena bring pilots together from
+    // different systems, so fights there stay in clear space.
+    const cloud = options.scene?.nebula;
+    g.nebulaFx = cloud && !arena && (mining || !options.net) ? F0.nebulaEffects(cloud) : null;
     // A stealth hull makes less noise and is harder to hold in a gunsight; a tactician jams whatever is left.
     g.hush = frame?.stealth || 1;
     g.jam = Math.min(.6, (g.bonus.ewEvade || 0) + (frame?.stealth ? .12 : 0));
@@ -1699,8 +1706,8 @@ const ShipCombat = (() => {
     Sound.init();
     if (g.hail) { openHail(); g.frame = requestAnimationFrame(loop); return; }
     if (mining && !mining.showcase) g.comms?.say('mining');
-    say(g.operation ? g.operation.title : party ? partyIntro(kind) : mining ? (g.net ? (g.net.host ? 'Mining room ' + g.net.code + ' is open: give the code to the pilots you want to mine with. ' : 'Joined mining room ' + g.net.code + '. ') : '') + mining.intro : g.net ? (g.net.host ? 'Room ' + g.net.code + ' is open. Give the code to the pilots you want to fly with.' : 'Joined room ' + g.net.code + '.')
-      : arena ? 'Arena open. Call in enemies from the bar, or start endless waves.' : g.ambush ? g.ambush.intro : kind === 'Dummy' ? 'Target dummy deployed. Each side carries different plating.' : g.enemy.intro);
+    say((g.operation ? g.operation.title : party ? partyIntro(kind) : mining ? (g.net ? (g.net.host ? 'Mining room ' + g.net.code + ' is open: give the code to the pilots you want to mine with. ' : 'Joined mining room ' + g.net.code + '. ') : '') + mining.intro : g.net ? (g.net.host ? 'Room ' + g.net.code + ' is open. Give the code to the pilots you want to fly with.' : 'Joined room ' + g.net.code + '.')
+      : arena ? 'Arena open. Call in enemies from the bar, or start endless waves.' : g.ambush ? g.ambush.intro : kind === 'Dummy' ? 'Target dummy deployed. Each side carries different plating.' : g.enemy.intro) + cloudNote());
     g.frame = requestAnimationFrame(loop);
   }
 
@@ -1866,6 +1873,15 @@ const ShipCombat = (() => {
   // A few glide through the field around the ship and a few more far off behind the dust. Each is a picture cut into
   // strips: the wings ripple in a wave that runs out to their tips, the tendrils sway behind, and the creature glows
   // softly in its cloud's colour. They are scenery: every pilot sees their own, and nothing can hit them.
+  // What the cloud does to this flight, for the opening message.
+  function cloudNote() {
+    const fx = g.nebulaFx, name = g.options.scene?.nebula, notes = [];
+    if (!fx) return '';
+    if (g.mining && fx.miningMult > 1) notes.push('+' + Math.round((fx.miningMult - 1) * 100) + '% ore');
+    if (fx.capRegenMult > 1) notes.push('+' + Math.round((fx.capRegenMult - 1) * 100) + '% capacitor recharge');
+    if (fx.ecmShimmer) notes.push('missiles drift');
+    return notes.length ? ' ' + name + (/cloud|remnant|bubble|nursery|plerion/.test(name) ? '' : ' nebula') + ': ' + notes.join(', ') + '.' : '';
+  }
   function setupDrifters(nebula) {
     const def = DRIFTER[nebula], p = g.player, low = () => g.lowFx;
     const near = Array.from({ length: 3 + Math.floor(Math.random() * 3) }, () => spawnDrifter({}, p, rand(300, 1500), rand(0, TAU)));
@@ -2494,7 +2510,8 @@ const ShipCombat = (() => {
     for (const a of allies) if (a.hull > 0 && !g.ended) fireWeapons(a, a.target || null, dt);
     for (const h of g.hostiles) if (h.hull > 0 && !g.ended && h.prey?.hull > 0) fireWeapons(h, h.prey, dt);
     for (const c of all) shields(c, dt);
-    for (const c of all) if (!c.boosting && !c.shield?.charging) c.cap.hp = Math.min(c.cap.max, c.cap.hp + c.cap.regen * dt);
+    const recharge = dt * (g.nebulaFx?.capRegenMult || 1);
+    for (const c of all) if (!c.boosting && !c.shield?.charging) c.cap.hp = Math.min(c.cap.max, c.cap.hp + c.cap.regen * recharge);
     for (const h of g.hostiles) if (h.regrow && h.hull > 0) for (const f of FACINGS) h.armor[f].hp = Math.min(h.armor[f].max, h.armor[f].hp + h.regrow * dt);
     moveShots(dt);
     moveMissiles(dt);
@@ -3257,7 +3274,9 @@ const ShipCombat = (() => {
       const targets = foes(m.owner, m.from);
       if (m.target && m.target.hull > 0 && !m.target.gone) {
         const want = Math.atan2(m.target.y - m.y, m.target.x - m.x);
-        m.a = toward(m.a, want, (m.turn || 2.6) * dt);
+        // Charged particles in a pulsar's cloud blur the seeker: it turns slower and wavers.
+        const blur = g.nebulaFx?.ecmShimmer;
+        m.a = toward(m.a, want, (m.turn || 2.6) * (blur ? .78 : 1) * dt) + (blur ? Math.sin(g.t * 9 + m.x * .02) * .35 * dt : 0);
       }
       m.speed = Math.min(m.top || 540, m.speed + 420 * dt);
       m.vx = m.vx * (1 - dt * 3) + Math.cos(m.a) * m.speed * dt * 3;
@@ -3890,7 +3909,7 @@ const ShipCombat = (() => {
       say('Geode cracked: ' + rock.minerals[0].mineral + ' is pouring out!');
       Sound.play('geodeCrack', { x, y });
     }
-    Extraction.separate(g.mining.residue,rock,area,keep,mineral=>{
+    Extraction.separate(g.mining.residue,rock,area*(g.nebulaFx?.miningMult||1),keep,mineral=>{
       const a=rand(0,TAU),v=rand(20,70);
       g.ore.push({x:x+rand(-6,6),y:y+rand(-6,6),vx:rock.vx+Math.cos(a)*v,vy:rock.vy+Math.sin(a)*v,
         mineral,color:MINERAL_TINT[mineral]||'#ffd27a',t:0});
@@ -5889,7 +5908,7 @@ const ShipCombat = (() => {
     if (p.hull > 0 && !g.ended && !net.gone) fireWeapons(p, playerTarget(), dt);
     else for (const w of p.weapons) { w.beam = null; w.flash = Math.max(0, w.flash - dt * 6); }
     if (p.shield?.charging && !gunner) p.cap.hp = Math.max(0, p.cap.hp - Math.max(8, p.shield.max / CHARGE_TIME) * dt);
-    else if (p.hull > 0 && !p.boosting && !gunner) p.cap.hp = Math.min(p.cap.max, p.cap.hp + p.cap.regen * dt);
+    else if (p.hull > 0 && !p.boosting && !gunner) p.cap.hp = Math.min(p.cap.max, p.cap.hp + p.cap.regen * dt * (g.nebulaFx?.capRegenMult || 1));
     for (const s of g.shots) if (s.from === p && !s.sent) { s.sent = true; net.shots.push([s.wi, r1(s.x - p.x), r1(s.y - p.y), r1(s.vx), r1(s.vy)]); }
     for (const c of [...g.crew, ...g.hostiles]) {
       if (c.hull <= 0) continue;
@@ -7649,7 +7668,7 @@ const ShipCombat = (() => {
       if(recovery>keep){best=tool;keep=recovery;}
     }
     const label={laser:'Laser',drill:'Drill',gun:'Guns',charge:'Seismic'}[best];
-    const ore=Extraction.recoverable(rock,rock.area,keep);
+    const ore=Extraction.recoverable(rock,rock.area*(g.nebulaFx?.miningMult||1),keep);
     return label+' '+Math.round(keep*100)+'% recovery · '+(ore<1?'<1':'~'+Math.floor(ore))+' t'+
       (rock.fractured?' · fractured':rock.hardness>=1.8&&best!=='charge'&&tools.includes('charge')?' · breach first':'');
   }

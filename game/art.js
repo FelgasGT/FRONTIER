@@ -3049,12 +3049,51 @@ const nebulaPalettes = {
   Planetary: [[16,58,82],[46,192,174],[216,252,210]],
   'Supernova remnant': [[42,102,158],[216,88,44],[255,216,144]],
   'Molecular cloud': [[28,24,68],[112,72,164],[222,184,242]],
+  'Wolf–Rayet wind bubble': [[14,72,96],[44,202,226],[214,252,255]],
+  'Herbig–Haro jet nursery': [[72,38,16],[212,126,48],[255,222,164]],
+  'Pulsar wind plerion': [[42,26,88],[132,92,226],[224,208,255]],
 };
 const nebulaForms = {
   Emission:['Butterfly','Mushroom','Veil'], Reflection:['Veil','Butterfly'],
   Dark:['Pillars','Mushroom'], Planetary:['Shell','Butterfly'],
   'Supernova remnant':['Shell','Veil'], 'Molecular cloud':['Mushroom','Pillars'],
+  'Wolf–Rayet wind bubble':['Shell','Veil'],
+  'Herbig–Haro jet nursery':['Pillars','Butterfly'],
+  'Pulsar wind plerion':['Shell','Butterfly'],
 };
+// Some clouds of the first six kinds keep the drawn look (null); the rest use a picture.
+const nebulaSpriteVariants = {
+  Emission: [null, 'nebulas/emission-carina-pillars.webp', 'nebulas/emission-rosette-cavity.webp'],
+  Reflection: [null, 'nebulas/reflection-pleiades-cirrus.webp', 'nebulas/reflection-iris-dust-halo.webp'],
+  Dark: [null, 'nebulas/dark-horsehead-ridge.webp', 'nebulas/dark-barnard-bok-web.webp'],
+  Planetary: [null, 'nebulas/planetary-helix-knots.webp', 'nebulas/planetary-catseye-lobes.webp'],
+  'Supernova remnant': [null, 'nebulas/remnant-crab-synchrotron.webp', 'nebulas/remnant-cygnus-veil.webp'],
+  'Molecular cloud': [null, 'nebulas/molecular-orion-spine.webp', 'nebulas/molecular-rho-ophiuchi.webp'],
+  'Wolf–Rayet wind bubble': ['nebulas/wolfrayet-crescent-shell.webp', 'nebulas/wolfrayet-thors-helmet.webp', 'nebulas/wolfrayet-ruptured-ring.webp'],
+  'Herbig–Haro jet nursery': ['nebulas/herbig-haro-twin-jets.webp', 'nebulas/herbig-haro-hourglass-outflow.webp', 'nebulas/herbig-haro-pillar-breakout.webp'],
+  'Pulsar wind plerion': ['nebulas/plerion-torus-polar-jets.webp', 'nebulas/plerion-magnetar-cage.webp', 'nebulas/plerion-bowshock-comet.webp'],
+};
+const nebulaSpriteCache = new Map();
+let nebulaNotifyTimer = 0;
+// The cloud's picture, null for a drawn cloud, or undefined while its picture is still on the way.
+function nebulaSprite(cloud) {
+  const pool = nebulaSpriteVariants[cloud.type];
+  const pick = pool?.[Math.floor(F.random((cloud.name || cloud.type) + '/sprite-variant') * pool.length)];
+  if (!pick || typeof Image === 'undefined') return null;
+  let entry = nebulaSpriteCache.get(pick);
+  if (!entry) {
+    entry = { image: new Image(), state: 'loading' };
+    nebulaSpriteCache.set(pick, entry);
+    const settle = state => () => {
+      entry.state = state;
+      nebulaNotifyTimer ||= setTimeout(() => { nebulaNotifyTimer = 0; dispatchEvent(new Event('nebula-art-ready')); }, 60);
+    };
+    entry.image.onload = settle('ready');
+    entry.image.onerror = settle('failed');
+    entry.image.src = pick;
+  }
+  return entry.state === 'ready' ? entry.image : entry.state === 'failed' ? null : undefined;
+}
 
 function nebulaVisualForm(cloud) {
   const forms=nebulaForms[cloud.type]??nebulaForms.Emission;
@@ -3271,12 +3310,16 @@ function nebulaTexture(cloud) {
 }
 
 function paintNebulaCloud(ctx,cloud,x,y,radius,opacity=1){
+  // Nothing yet while a picture loads: whoever drew this repaints on nebula-art-ready.
+  const sprite=nebulaSprite(cloud);
+  if(sprite===undefined)return;
   ctx.save();
   ctx.translate(x,y);
   ctx.rotate(cloud.rotation);
   ctx.scale(1,.74+cloud.aspect*.26);
   ctx.globalAlpha*=opacity;
-  ctx.drawImage(nebulaTexture(cloud),-radius*1.35,-radius*1.35,radius*2.7,radius*2.7);
+  if(sprite&&cloud.type!=='Dark')ctx.globalCompositeOperation='screen';
+  ctx.drawImage(sprite??nebulaTexture(cloud),-radius*1.35,-radius*1.35,radius*2.7,radius*2.7);
   ctx.restore();
 }
 

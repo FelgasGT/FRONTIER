@@ -14,3 +14,24 @@ Tidal locking is more common on close moons and inner rocky worlds around red an
 The **Galaxy map** shows explored parts of [[Morrow Galaxy]]. The **Catalogue** records discovered object types, observed ranges, and first arrivals credited to your pilot. Exploration points reflect the rarity of the discoveries you have recorded. Check the in-game **Library** for reference material and faction dossiers.
 
 See [[Fuel and Heat]] before planning a long leg and [[Rings and Prospecting]] if a survey reveals rings.
+
+## Nebulae
+
+About one chart tile in forty holds a nebula. Its kind decides which star sits in it and what happens inside. The Library and the Catalogue show the same numbers.
+
+| Nebula | Star inside | Fuel collection | Stellar scoop heat | Ring ore | Capacitor in fights | Scan noise | Anomaly |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Emission | Blue giant, rarely Wolf–Rayet | +25% | +8% | – | – | −10% | 58% |
+| Reflection | Blue giant | – | −5% | – | – | −38% | 54% |
+| Dark | Protostar or red dwarf | – | −15% | +15% | – | +22% | 62% |
+| Planetary | White dwarf | +15% | – | +10% | +8% | −28% | 60% |
+| Supernova remnant | Neutron star, pulsar, rarely magnetar | – | +12% | +20% | +10% | +5% | 68% |
+| Molecular cloud | Protostar | – | −18% | +25% | – | – | 58% |
+| Wolf–Rayet wind bubble | Wolf–Rayet | ×2 | +32% | +15% | +12% | −5% | 72% |
+| Herbig–Haro jet nursery | Protostar with jets and a young disk | −10% | −8% | +45% | – | +25% | 62% |
+| Pulsar wind plerion | Pulsar or magnetar | +10% | +15% | – | +30% | +40% | 80% |
+
+- The capacitor bonus helps everyone in the fight, enemies included. In a pulsar wind plerion all missiles turn slower and waver.
+- Online rooms and the arena are clear space. Mining rooms use the host's nebula.
+- Dark clouds, planetary nebulae, remnants, molecular clouds and the three newest kinds also add a little salvage to systems nobody had charted before December 2026.
+- The last three kinds only appear away from systems that were already charted then. Known nebulae kept their kind and their star.

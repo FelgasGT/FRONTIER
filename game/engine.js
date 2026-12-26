@@ -42,6 +42,19 @@
     preservedVarietyCatalog.clear();
     for(const id of ids)preservedVarietyCatalog.add(id);
   }
+  // Systems already charted when three more kinds of nebula joined generation keep their signals and salvage, and the
+  // clouds in and around their tiles keep the kind and the star they had.
+  const preservedNebulaCatalog=new Set(), preservedNebulaTiles=new Set();
+  function preserveNebulaCatalog(ids){
+    preservedNebulaCatalog.clear();
+    preservedNebulaTiles.clear();
+    for(const id of ids){
+      preservedNebulaCatalog.add(id);
+      const {galaxy,sector,cell}=address(id),column=cell%frontierSide,row=Math.floor(cell/frontierSide);
+      for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++)preservedNebulaTiles.add([galaxy,sector,
+        ((row+dy+frontierHeight)%frontierHeight)*frontierSide+(column+dx+frontierSide)%frontierSide].join(':'));
+    }
+  }
   // Systems the world had already charted when rogue systems joined generation keep the stars they had.
   function preserveRogueCatalog(ids){
     preservedRogueCatalog.clear();
@@ -110,13 +123,52 @@
     return signals.filter(signal=>!humanSignalKinds.has(signal.kind)||preservedHumanSignals.has(signal.id));
   }
   const nebulaTypes = Object.freeze([
-    { name: 'Emission', color: '#843253', haze: '#f786ab', detail: 'Ionized gas glows under nearby ultraviolet light.' },
-    { name: 'Reflection', color: '#354f89', haze: '#8eb8ff', detail: 'Fine dust scatters the light of nearby stars.' },
-    { name: 'Dark', color: '#242540', haze: '#696586', detail: 'Dense dust blocks the light of stars behind it.' },
-    { name: 'Planetary', color: '#2e7169', haze: '#94ffe3', detail: 'An aging star has shed its outer layers.' },
-    { name: 'Supernova remnant', color: '#814b33', haze: '#ffb379', detail: 'Shock-heated filaments expand from a stellar explosion.' },
-    { name: 'Molecular cloud', color: '#53556e', haze: '#bca8e9', detail: 'A cold reservoir of gas and dust where stars can form.' }
+    { name: 'Emission', color: '#843253', haze: '#f786ab',
+      detail: 'Ionized gas glows under nearby ultraviolet light.',
+      effectsSummary: '+25% fuel scooping from ionized hydrogen · moderate scanner dust.',
+      effects: Object.freeze({ fuelMult: 1.25, heatMult: 1.08, miningMult: 1.0, capRegenMult: 1.0, scanNoise: .90, anomalyOdds: .58, salvageBonus: Object.freeze([0, 0, 0]) }) },
+    { name: 'Reflection', color: '#354f89', haze: '#8eb8ff',
+      detail: 'Fine dust scatters the light of nearby stars.',
+      effectsSummary: '38% less scanner interference · mild thermal cooling.',
+      effects: Object.freeze({ fuelMult: 1.0, heatMult: .95, miningMult: 1.0, capRegenMult: 1.0, scanNoise: .62, anomalyOdds: .54, salvageBonus: Object.freeze([0, 0, 0]) }) },
+    { name: 'Dark', color: '#242540', haze: '#696586',
+      detail: 'Dense dust blocks the light of stars behind it.',
+      effectsSummary: 'Heavy scan interference (+22%) · −15% scoop heat · +15% ring mining yield.',
+      effects: Object.freeze({ fuelMult: 1.0, heatMult: .85, miningMult: 1.15, capRegenMult: 1.0, scanNoise: 1.22, anomalyOdds: .62, salvageBonus: Object.freeze([4, 2, 0]) }) },
+    { name: 'Planetary', color: '#2e7169', haze: '#94ffe3',
+      detail: 'An aging star has shed its outer layers.',
+      effectsSummary: '+15% fuel scooping · +8% combat capacitor regen · low scan noise · trace exotics.',
+      effects: Object.freeze({ fuelMult: 1.15, heatMult: 1.0, miningMult: 1.10, capRegenMult: 1.08, scanNoise: .72, anomalyOdds: .60, salvageBonus: Object.freeze([0, 2, 2]) }) },
+    { name: 'Supernova remnant', color: '#814b33', haze: '#ffb379',
+      detail: 'Shock-heated filaments expand from a stellar explosion.',
+      effectsSummary: 'Rich heavy-element salvage · +20% ring mining · +10% capacitor regen · high anomaly odds.',
+      effects: Object.freeze({ fuelMult: 1.0, heatMult: 1.12, miningMult: 1.20, capRegenMult: 1.10, scanNoise: 1.05, anomalyOdds: .68, salvageBonus: Object.freeze([6, 3, 2]) }) },
+    { name: 'Molecular cloud', color: '#53556e', haze: '#bca8e9',
+      detail: 'A cold reservoir of gas and dust where stars can form.',
+      effectsSummary: 'Coldest clouds (−18% scoop heat) · +25% ring mining yield · rich protostar crystals.',
+      effects: Object.freeze({ fuelMult: 1.0, heatMult: .82, miningMult: 1.25, capRegenMult: 1.0, scanNoise: 1.0, anomalyOdds: .58, salvageBonus: Object.freeze([2, 6, 1]) }) },
+    { name: 'Wolf–Rayet wind bubble', color: '#156f82', haze: '#4eeaff',
+      detail: 'A luminous cyan shell carved by ferocious stellar winds from a dying Wolf–Rayet star.',
+      effectsSummary: '2× fuel scoop speed with +32% scoop heat · +12% capacitor regen · high anomaly & exotic yields.',
+      effects: Object.freeze({ fuelMult: 2.0, heatMult: 1.32, miningMult: 1.15, capRegenMult: 1.12, scanNoise: .95, anomalyOdds: .72, salvageBonus: Object.freeze([5, 2, 4]) }) },
+    { name: 'Herbig–Haro jet nursery', color: '#7c471b', haze: '#ffb959',
+      detail: 'Twin supersonic shock jets erupt from an infant protostar through dense amber dust.',
+      effectsSummary: '+45% ring mining yield & crystal-rich salvage · guaranteed protostar jets · heavy dust (+25% scan noise).',
+      effects: Object.freeze({ fuelMult: .90, heatMult: .92, miningMult: 1.45, capRegenMult: 1.0, scanNoise: 1.25, anomalyOdds: .62, salvageBonus: Object.freeze([4, 12, 3]), jetDrift: true }) },
+    { name: 'Pulsar wind plerion', color: '#4d2f87', haze: '#c69cff',
+      detail: 'Relativistic electrons from a spinning pulsar or magnetar fill a synchrotron cage.',
+      effectsSummary: '+30% combat capacitor regen · highest anomaly & exotic odds · severe EM static (+40% scan noise, light missile drift).',
+      effects: Object.freeze({ fuelMult: 1.10, heatMult: 1.15, miningMult: 1.0, capRegenMult: 1.30, scanNoise: 1.40, anomalyOdds: .80, salvageBonus: Object.freeze([0, 3, 6]), ecmShimmer: true }) },
   ].map(Object.freeze));
+  // The first six are the original kinds. Clouds draw from them exactly as they always did.
+  const firstNebulaTypes = 6;
+  const nebulaEffectsByName = Object.freeze(Object.fromEntries(nebulaTypes.map(t => [t.name, t.effects])));
+  const defaultNebulaEffects = Object.freeze({ fuelMult: 1, heatMult: 1, miningMult: 1, capRegenMult: 1, scanNoise: 1, anomalyOdds: .58, salvageBonus: Object.freeze([0, 0, 0]) });
+  const nebulaEffects = cloudOrType => {
+    if (!cloudOrType) return defaultNebulaEffects;
+    const key = typeof cloudOrType === 'string' ? cloudOrType : (cloudOrType.type || cloudOrType.name);
+    return nebulaEffectsByName[key] ?? defaultNebulaEffects;
+  };
   const cloudNames = ['Cinder', 'Mothlight', 'Harrow', 'Knell', 'Sable', 'Glasswake', 'Vesper', 'Ashfall', 'Rime', 'Horizon', 'Vigil', 'Ember'];
   const cloudForms = ['Veil', 'Shroud', 'Drift', 'Wreath', 'Reach', 'Coil', 'Basin', 'Lace'];
   const cloudChance = .025;
@@ -190,7 +242,10 @@
     }
     const roll = tag => random([seed, 'nebula-v2', galaxy, sector, cell, tag].join('/'));
     if (roll('presence') >= cloudChance) return null;
-    const type = nebulaTypes[Math.floor(roll('type') * nebulaTypes.length)];
+    let type = nebulaTypes[Math.floor(roll('type') * firstNebulaTypes)];
+    // A third of the clouds that nobody has come near are one of the newer kinds, so all nine are equally common there.
+    if (roll('newer-v1') < 1 / 3 && !preservedNebulaTiles.has([galaxy, sector, cell].join(':')))
+      type = nebulaTypes[firstNebulaTypes + Math.floor(roll('newer-kind-v1') * (nebulaTypes.length - firstNebulaTypes))];
     const name = cloudNames[Math.floor(roll('name') * cloudNames.length)];
     const form = cloudForms[Math.floor(roll('form') * cloudForms.length)];
     const designation = (((galaxy * sectors.length + sector) * frontierSide * frontierHeight) + cell)
@@ -405,6 +460,9 @@
       Planetary:['White dwarf',.53,.92],
       'Supernova remnant':choice<.04?['Magnetar',1.25,2]:choice<.38?['Pulsar',1.2,2]:['Neutron star',1.2,2.1],
       'Molecular cloud':['Protostar',.18,2.4],
+      'Wolf–Rayet wind bubble':['Wolf–Rayet',15,48],
+      'Herbig–Haro jet nursery':['Protostar',.3,3.2],
+      'Pulsar wind plerion':choice<.35?['Magnetar',1.3,2.1]:['Pulsar',1.2,2],
     }[cloud.type];
     const mass=Number((min+(max-min)*roll('mass')).toFixed(2));
     // Sample the inner ellipse in cloud coordinates, leaving existing map markers clear.
@@ -685,7 +743,10 @@
     const fallback = revised && rawCount === 0 && roll('debris-fallback-v2') < .90;
     const bodyShowcase=bodyShowcases[id];
     const expandedGasShowcase = bodyShowcase?.name === 'Banded Court';
-    const jetProtostar=type==='Protostar'&&localNebula(seed,galaxy,sector,record)?.type==='Molecular cloud'&&roll('jet-protostar')<.21;
+    const systemCloud=localNebula(seed,galaxy,sector,record);
+    const cloudFx=systemCloud&&!preservedNebulaCatalog.has(id)?nebulaEffects(systemCloud):null;
+    const jetProtostar=type==='Protostar'&&(systemCloud?.type==='Herbig–Haro jet nursery'||
+      systemCloud?.type==='Molecular cloud'&&roll('jet-protostar')<.21);
     const youngDisk=id===protoplanetaryShowcaseId;
     const count = youngDisk ? protoplanets.length : bodyShowcase ? (expandedGasShowcase ? 14 : 4) : id===anomalyShowcaseId ? 3 : id===closeBinaryId ? 2 : showcase ? 20 : type === 'Rogue system' ? 3 :
       type === 'Brown dwarf' || fallback ? Math.max(1,rawCount) : rawCount;
@@ -743,7 +804,7 @@
       }
     });
     if (i && (roll('wreckage') < .18 || (sector === 0 && i === 1))) addSignal('wreck', 'Outer orbit', 'wreck');
-    if (i && (roll('anomaly') < (anomalyRichSystem(seed, galaxy, sector, record) ? .58 : .14) ||
+    if (i && (roll('anomaly') < Math.max(cloudFx?.anomalyOdds ?? 0, anomalyRichSystem(seed, galaxy, sector, record) ? .58 : .14) ||
         (sector === 1 && i === 2) || id === '0:0:8')) {
       addSignal(roll('anomalyType') < .7 ? 'dust' : 'echo', 'Deep-system signal', 'anomaly');
     }
@@ -756,6 +817,7 @@
     const salvage = i === 0 ? [0, 0, 0] : [9 + sector * 5 + Math.floor(roll('a') * 7),
       5 + sector * 3 + Math.floor(roll('c') * 5), sector + (rare.includes(type) || i >= 12 ? 5 : 0)];
     if (type === 'Protostar') { salvage[1] += 18; salvage[2] += 6; }
+    if (i && cloudFx) cloudFx.salvageBonus.forEach((bonus, resource) => { salvage[resource] += bonus; });
     const debrisSource = { name: 'Debris field', type: 'Debris field', deposit: [0, 0, 0] };
     planets.forEach(planet => { planet.deposit = [0, 0, 0]; });
     const sources = [...(expandedGasShowcase ? planets.slice(0,4) : planets), debrisSource];
@@ -1207,7 +1269,7 @@
       case 'Blue supergiant': return 'O/B Ia+ · Blue supergiant';
       case 'Red giant': return carbonStar(star) ? 'C class · Carbon star' : 'M class · Red giant';
       case 'White star': return 'A class · White star';
-      case 'Protostar': return 'Protostar · T Tauri';
+      case 'Protostar': return star.nebulaHost==='Herbig–Haro jet nursery' ? 'Protostar · Herbig–Haro' : 'Protostar · T Tauri';
       case 'Blue giant':
         if(star.nebulaHost==='Emission')return 'O class';
         if(star.nebulaHost==='Reflection')return 'B class';
@@ -1354,7 +1416,9 @@
   function fuelSources(system, state) {
     const stats = state && api.modules.stats(state);
     const tier = state ? stats.scoop : 0;
-    const collectionFactor = state ? stats.utilityFactor*(perk(state,'quick-scoop')?1.15:1) : 1;
+    const { galaxy, sector } = address(system.id);
+    const cloud = state ? localNebula(state.seed, galaxy, sector, system) : null;
+    const collectionFactor = state ? stats.utilityFactor*(perk(state,'quick-scoop')?1.15:1)*nebulaEffects(cloud).fuelMult : 1;
     return [
       primaryFuelSource(system, tier),
       ...(system.companions??[]).map((body,index)=>fuelSource({
@@ -1400,9 +1464,10 @@
     const width = (mode === 'faint' ? 3 : 5)+array*(mode==='faint'?2:1);
     const strength = frequency => Math.max(0, Math.round(100 - Math.abs(center - frequency) *
       (mode === 'faint' ? 18 : 20)/width));
+    const noise = cloud ? Math.max(.08, .9*nebulaEffects(cloud).scanNoise-array*.31) : 0;
     const bands = Array.from({ length: 26 }, (_, i) => {
       const peak = Math.exp(-(((i * 4 - center) / (width + 3)) ** 2) / 2);
-      const dust = cloud ? (.9-array*.31) * Math.exp(-(((i * 4 - decoy) / 14) ** 2) / 2) : 0;
+      const dust = noise * Math.exp(-(((i * 4 - decoy) / 14) ** 2) / 2);
       return Math.min(100, Math.round((peak * .76 + dust + roll('noise' + i) * .12 + .08) * 100));
     });
     return { bands, strength, center, width };
@@ -1877,7 +1942,11 @@
             target:core?75:25+50*relative,frequency:50};
           if(core)next.scoop.thermal.warmup=2000;
         }
-        if(next.scoop.thermal&&perk(next,'heat-discipline'))next.scoop.thermal.calm=.8;
+        if(next.scoop.thermal){
+          // Below 1 the scoop warms slower: training helps, and so does cold gas. Hot clouds push it past 1.
+          const calm=(perk(next,'heat-discipline')?.8:1)*nebulaEffects(localNebula(next.seed,next.galaxy,next.sector,here)).heatMult;
+          if(calm!==1)next.scoop.thermal.calm=Number(calm.toFixed(3));
+        }
         message = fuelCollectionMethod(source.type) + ' started at ' + source.name + '.';
         break;
       }
@@ -2013,7 +2082,7 @@
     const mission=missions.find(entry=>entry.id===id);
     return state.missionClaims?.includes(id)||mission.progress(state)>=mission.goal;
   });
-  const api = { drives, tanks, weapons, opponents, planetTypes, bodyTypes, moonTypes, carbonStar, bodyFamilies, bodyRegionWeights, bodyWeights, giantBody, landableBody, preserveBodyCatalog, preserveAmmoniaCatalog, preserveEarthlikeCatalog, preserveRogueCatalog, preserveVarietyCatalog, lifeChance, lifeTypes, signalTypes, nebulaTypes, nebulaEdge, regionalStarTypes, regionalStarOdds, surveys,missions,tutorial,campaignComplete,
+  const api = { drives, tanks, weapons, opponents, planetTypes, bodyTypes, moonTypes, carbonStar, bodyFamilies, bodyRegionWeights, bodyWeights, giantBody, landableBody, preserveBodyCatalog, preserveAmmoniaCatalog, preserveEarthlikeCatalog, preserveRogueCatalog, preserveVarietyCatalog, preserveNebulaCatalog, lifeChance, lifeTypes, signalTypes, nebulaTypes, nebulaEffects, nebulaEdge, regionalStarTypes, regionalStarOdds, surveys,missions,tutorial,campaignComplete,
     jumpFuel, spectrum, signalMode, signalPuzzle, faintSignal, patrolSignal, deepQuote, deepPuzzle, deepScanner, deepScanRange, catalog,stateCatalog,
     generateSystem,address,frontierSide,frontierHeight,originFor,recordAt,worldPoint,
     compass,jumpHeading,navigationDistance,exploredOrigins,visibleCatalog,revealRange,primaryGalaxy,isMorrow,mainBubble,regionName,galacticStructure,

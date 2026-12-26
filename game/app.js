@@ -603,6 +603,7 @@ function acceptServer(data) {
   F.preserveEarthlikeCatalog(data.world?.preservedEarthlikeSystems ?? []);
   F.preserveRogueCatalog(data.world?.preservedRogueSystems ?? []);
   F.preserveVarietyCatalog(data.world?.preservedVarietySystems ?? []);
+  F.preserveNebulaCatalog(data.world?.preservedNebulaSystems ?? []);
   systemNames=new Map((data.systemNames||[]).map(entry=>[entry.id,entry]));
   if (serverReady) announceRescue(state, data.state);
   const wasActive=serverPollingActive(state);
@@ -2983,6 +2984,7 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
   const cockpitControls={...cockpitContext,orbitalMenus,bookmark,beyondRange,ly:quote?.ly,jump:beyondRange?
     button('PLAN','plan-mode','target','','class="cockpit-jump" aria-label="Plan route to selected system"'):quote&&known?button('JUMP','jump',star.id,state.battle?'Finish the engagement first.':quote.error,
     'class="cockpit-jump" aria-label="Jump to selected system"'):''};
+  const starCloud=F.localNebula(state.seed,F.address(star.id).galaxy,F.address(star.id).sector,star);
   const systemReadout=(nav=false)=>cockpitConsole(systemName(star),orbitalStats([
     '<div class="system-owner-row" hidden><dt><span aria-hidden="true">⌂</span> Owned by</dt><dd id="system-owners" data-system="'+star.id+'"></dd></div>',
     orbitalStat('◈','System mass',mass(star)+' M☉'),
@@ -2990,7 +2992,8 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
     surveyed&&orbitalStat('✦','Primary',stellarDisplayType(star.type)),
     surveyed&&orbitalStat('●','Planets',star.planets.length),
     surveyed&&star.disk&&orbitalStat('⊚','Disk',star.diskRadiusAu&&star.type==='Protostar'?'Protoplanetary':star.disk==='asteroid-belt'?'Asteroid belt':'Debris'),
-  ]) + (!orbitalFocus&&surveyed?'<small id="system-discovery" data-system="'+star.id+'" hidden></small>':''),{...cockpitControls,nav});
+    starCloud&&orbitalStat('☁','Nebula',starCloud.type),
+  ]) + (starCloud?'<small class="readout-cloud">'+starCloud.effectsSummary+'</small>':'') + (!orbitalFocus&&surveyed?'<small id="system-discovery" data-system="'+star.id+'" hidden></small>':''),{...cockpitControls,nav});
   const sites=surveyed?FrontierPorts.sites(state.seed,star,state.warFront):[];
   const settled=new Set(sites.filter(site=>site.body&&site.category!=='space_station').map(site=>site.body));
   const house='<span class="orbital-home-symbol" aria-hidden="true">⌂</span>';
@@ -8649,7 +8652,7 @@ function renderLibrary() {
       ['Solid and ocean worlds', 'Visible rings are rare, ranging from 0.3% on ocean worlds to 2% on ice worlds.'],
       ['Stars', 'Some surveyed stars have a circumstellar debris disk. The yellow-dwarf setting is 15%.'],
     ]);
-  const nebulae = entries('Nebulae', 'Rare dust and gas clouds can interfere with scans.', F.nebulaTypes.map(type => [type.name, type.detail]).concat([
+  const nebulae = entries('Nebulae', 'Rare clouds of dust and gas. Each kind changes scans, fuel collection, ring mining and fights inside it.', F.nebulaTypes.map(type => [type.name, type.detail, type.effectsSummary]).concat([
       ['Threnody Nebula', 'Morrow · Main Bubble · 15 ly around Threnody', 'Guaranteed anomaly at Threnody']
     ]));
   const standing = entries('Pilot standing', 'Frontier Standing measures your reliability. Faction reputation affects port prices and access.', [
@@ -9433,6 +9436,11 @@ function resizeFlightView(){
   else if (view === 'atlas') galaxyArt();
 }
 new ResizeObserver(resizeFlightView).observe(document.querySelector('main'));
+// Nebula pictures load on demand. The sky behind a system is kept once drawn, so draw it again with the picture in it.
+addEventListener('nebula-art-ready',()=>{
+  headingSkies.clear();
+  if(!flight)resizeFlightView();
+});
 // Passive production is advanced transactionally by the server.
 let lastLogisticsTick=Date.now();
 let lastJobPoll=0;
