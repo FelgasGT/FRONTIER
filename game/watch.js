@@ -98,11 +98,20 @@
     const hurt=list.some(m=>C.injured(m,now));
     const counts=new Map();
     const fitted=F.modules.layout(s);
+    // Match relief hires to their berth's actual hardpoint, even with holes in
+    // the loadout or another gunner assigned to a different room by hand.
+    const guns=new Map(C.manifest(s).filter(b=>b.member&&b.gun).map(b=>[b.member.id,b.gun]));
+    function gunPost(gun){
+      if(gun.kind==='weapon')return deck.find(r=>r.turret===gun.point);
+      // Forward guns are fixed to the hull, with no rotating bay beneath them.
+      const consoles=['Tactical Ops','Armory'].map(t=>deck.find(r=>r.title===t)).filter(Boolean);
+      return consoles[gun.point]||at.helm;
+    }
     function autoPost(role){
       const n=counts.get(role)||0;
       counts.set(role,n+1);
       const prefer={
-        gunner:[r=>r.turret!==undefined&&fitted.weapons[r.turret]!=null,r=>r.turret!==undefined,r=>r.tile===7],
+        gunner:[r=>r.title==='Armory',r=>r.title==='Tactical Ops'],
         engineer:[r=>r.title===at.reactor.title,r=>r.title===at.thrusters.title,r=>r.tile===14],
         medic:[r=>r.tile===6],quartermaster:[r=>r.cells>0],
         tactician:[r=>/Tactical|EW Ops|Sensor/.test(r.title)],
@@ -114,7 +123,9 @@
     }
     const assigned=list.map(m=>{
       const injury=C.injured(m,now),custom=savedRoom(deck,s.shipWatch?.posts?.[m.id]);
-      const post=custom||autoPost(m.role);
+      const gun=guns.get(m.id),station=gun&&gunPost(gun);
+      const post=custom||station||autoPost(m.role);
+      const mount=gun&&(gun.kind==='weapon'?'Turret ':'Forward mount ')+(gun.point+1)+' · '+gun.weapon.name;
       const room=injury?.serious?deck.find(r=>r.tile===6)||deck.find(r=>r.tile===1)||post:post;
       // The room readout and the animation use the same duty and priority order.
       const [task,duty]=injury?.serious?['rest','Off duty · '+C.injuryText(m,now)]:
@@ -124,7 +135,8 @@
         room.title===at.bay.title&&s.cargo?.evidence?.scar?['scan','Monitoring the transmitter in quarantine']:
         m.role==='engineer'&&s.systemFault?['fault','Isolating the '+s.systemFault.part+' fault']:
         m.role==='engineer'&&s.scoop?['keys','Regulating intake heat']:
-        m.role==='gunner'&&(s.battle||s.sortie)?['keys','Engaging hostiles']:
+        m.role==='gunner'&&(s.battle||s.sortie)?['keys',mount?'Engaging hostiles · '+mount:'Engaging hostiles']:
+        gun&&room===station?['post','Checking '+mount]:
         room.turret!==undefined?['post',fitted.weapons[room.turret]==null?'Inspecting the empty turret mount':'Checking the '+F.modules.specs.weapon[fitted.weapons[room.turret]].name+' feed']:
         room.tile===15?['post',guests(s).prisoner.total?'Monitoring detained passengers':'Checking the cell locks']:
         custom&&!posts[m.role]?.test(custom.title)?['post',duties[room.tile]||'Inspecting '+room.title]:

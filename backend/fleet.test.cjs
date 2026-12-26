@@ -39,9 +39,9 @@ const offDuty=index=>{
   for(const m of Crew.crewAboard(s))m.injury=injured();
   return s;
 };
-assert.equal(Crew.berths(crewed(0,[])),2);
+assert.equal(Crew.berths(crewed(0,[])),3);
 assert.equal(Crew.manning(crewed(0,[])).penalty,0);
-assert.equal(Crew.manning(offDuty(4)).penalty,.36);
+assert.equal(Crew.manning(offDuty(4)).penalty,.24);
 assert.equal(Crew.manning(offDuty(5)).penalty,.5);
 assert.equal(Crew.manning(crewed(4,[member('medic'),member('gunner'),member('pilot')])).penalty,0);
 const gunner=member('gunner',1);
@@ -58,10 +58,10 @@ assert.equal(Crew.hireQuote(crewed(0,[member('engineer')]),member('medic')),'');
 const trio=crewed(0,[member('engineer'),member('pilot'),member('tactician')]);
 assert.equal(Crew.crewAshore(trio).length,1);
 assert.equal(Crew.bonuses(trio).radarRange,0);
-const swapped=Crew.act(trio,{type:'crew-board',id:'crew-tactician0',berth:1},{now});
+const swapped=Crew.act(trio,{type:'crew-board',id:'crew-tactician0',berth:2},{now});
 assert.ok(!swapped.error&&Crew.bonuses(swapped.state).radarRange>.3);
 assert.equal(Crew.crewAshore(swapped.state)[0].role,'pilot');
-assert.ok(Crew.act(swapped.state,{type:'crew-board',id:'crew-tactician0',berth:1},{now}).error);
+assert.ok(Crew.act(swapped.state,{type:'crew-board',id:'crew-tactician0',berth:2},{now}).error);
 // Specialists stack in full until a cap.
 const pair=crewed(4,[member('flight_chief'),member('flight_chief',1)]);
 assert.ok(Math.abs(Crew.bonuses(pair).hangarTurnaround-.8)<1e-9);

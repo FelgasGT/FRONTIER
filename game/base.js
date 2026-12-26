@@ -3291,7 +3291,7 @@ function shipyardOrderRows() {
       hull.largeHardpoints && hull.largeHardpoints + ' forward' + (hull.miningHardpoints ? ' (mining)' : '')].filter(Boolean).join(' · ');
     return '<div class="base-row hull-row"><img class="hull-thumb" src="' + hullSprite(hull.id) + '" alt="" loading="lazy"><div><strong>' + hull.name + '</strong><small class="hull-class">' + hull.className + ' · ' + hull.maker + '</small><p>' +
       hull.role + ' · Shipyard L' + hull.shipyardLevelReq + ' · ' + hull.hull + ' hull · ' + hull.cells + ' cells · ' + hull.inventorySlots + ' inventory slots' +
-      '</p><p>' + (mounts || 'No mounts') + ' · ' + (hull.crew.required-1) + ' crew included · ' + (hull.crew.max-hull.crew.required) + ' optional' + (hull.stealth ? ' · Stealth hull' : '') +
+      '</p><p>' + (mounts || 'No mounts') + ' · ' + (FrontierCrew.stockStaffing(index).required-1) + ' crew included · ' + (hull.crew.max-hull.crew.required) + ' optional' + (hull.stealth ? ' · Stealth hull' : '') +
       '</p><p>' + costText + ' · ' + durationText(logistics.jobDuration(state, 'shipyard', hull.time)) + '</p>' +
       reasonText(reason) + '</div>' +
       button('Build', 'base-hull', String(index), reason, 'data-tier="' + index + '"') + '</div>';
@@ -4792,7 +4792,7 @@ function clanDrydockView() {
         '<div><dt>Hull / Shield</dt><dd>' + logistics.hulls[tier].hull + ' / ' + (spec.shield || 0) + '</dd></div>' +
         '<div><dt>Cells / Slots</dt><dd>' + spec.cells + ' / ' + spec.inventorySlots + '</dd></div>' +
         '<div><dt>Mounts</dt><dd>' + spec.hardpoints + ' turrets' + (spec.largeHardpoints ? ' · ' + spec.largeHardpoints + ' forward' : '') + (isCarrier ? ' · ' + spec.hangar + ' hangar bays' : '') + '</dd></div>' +
-        '<div><dt>Crew</dt><dd>' + (spec.crew.required-1) + ' included · ' + (spec.crew.max-spec.crew.required) + ' optional</dd></div>' +
+        '<div><dt>Crew</dt><dd>' + (FrontierCrew.stockStaffing(tier).required-1) + ' included · ' + (spec.crew.max-spec.crew.required) + ' optional</dd></div>' +
         '<div><dt>Build time</dt><dd>' + (debug ? 'Instant' : buildTime) + '</dd></div>' +
         '</dl>' +
         '<p class="drydock-cost"><strong>Cost:</strong> ' + materials(spec.cost) + ' · ' + spec.parts + ' ship parts</p>' +

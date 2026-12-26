@@ -68,10 +68,12 @@ Open **Ship → Crew** to see each crewmate’s post and bonus, change an assign
 
 ### Who comes with the ship
 
-You take the helm. Every ship with room for crew comes with level 1 specialists for its **essential** posts. That includes at least one engineer and any gunners the hull requires. Single-seat craft fly solo. See [[Homebase and Fleet]] for the seat counts.
+You take the helm. Every ship includes level 1 specialists for its **essential** posts. Each fitted turret or forward gun adds a dedicated gunner, including on tiny craft. Empty mounts, mining equipment and the Chain Bumper need no gunner. See [[Homebase and Fleet]] for the stock crews.
+
+**Ship → Crew** shows the weapon and mount for each gunner. Hire a veteran at a port and choose which gun to improve. Removing the gun sends a hired gunner to reserve. The included gunner keeps their experience and returns when you fit another gun in that mount.
 
 - **Essential posts** need a matching specialist. Put a veteran engineer in charge of engineering and the ship’s own engineer stands by. Move the veteran back to reserve and the original engineer returns.
-- **Optional berths** accept any specialist. Leave them empty without penalty or hire for the work you do most. On a Pathfinder, for example, you can add an explorer for mining and keep the included engineer.
+- **Optional berths** accept support specialists. Gunner posts are separate. Leave them empty without penalty or hire for the work you do most. On a Pathfinder, for example, you can add an explorer for mining and keep the included engineer.
 - **Reserve** holds the specialists you’ve hired who have no post on your current ship. You can use them across your fleet. They earn no XP and give no bonus while in reserve.
 
 Each essential post left without a fit crewmate reduces thrust, capacitor recharge and automatic turret damage by 12%, up to 50% in total.
@@ -84,7 +86,7 @@ Crew on duty earn 60% of your career XP on their role’s paths and 10% on other
 
 | Role | Learns from | Bonus per level |
 | --- | --- | --- |
-| Gunner | Combat | +5% damage and +4% range for weapons on auto |
+| Gunner | Combat | +5% damage and +4% range for their own gun on auto |
 | Engineer | Industry, mining | +6% capacitor regen, +5% shield regen, patches 2 hull after each fight |
 | Pilot | Exploration, trade | +4% thrust, +5% turn, 5% faster jump spool |
 | Explorer | Exploration, mining | +5% chance of an extra ore unit, 8% faster rock scans |

@@ -13,7 +13,7 @@
   // Career paths each role learns from: a member takes a share of the XP the pilot earns on those paths.
   const ROLES={
     gunner:{name:'Gunner',icon:'✛',color:'#ff7a5c',paths:['combat'],
-      info:'Runs the turrets. Weapons on auto hit harder and reach further.',
+      info:'Operates one fitted gun. Automatic fire from that gun hits harder and reaches further.',
       bonus:l=>({autoDamage:.05*l,autoRange:.04*l}),line:l=>'+'+Math.round(5*l)+'% auto damage · +'+Math.round(4*l)+'% auto range'},
     engineer:{name:'Engineer',icon:'⚙',color:'#ffc35c',paths:['industry','mining'],
       info:'Keeps the reactor and shield generator tuned, and patches the hull after a fight.',
@@ -64,8 +64,30 @@
   const fee=m=>m.kind==='merc'?wage(m):60*m.level**2;
   const hires=state=>state?.crew?.members??[];
   const crewAll=state=>hires(state).filter(m=>m.kind!=='merc');
-  const seats=state=>F.logistics?.hulls?.[state?.hull??0]?.crew||{required:1,max:3};
-  const berths=state=>Math.max(0,seats(state).max-1);
+  // A gun brings its own station. Hull data still defines non-gunnery jobs
+  // and the number of discretionary berths, independent of the current fit.
+  const mountKey=gun=>gun.kind+':'+gun.point;
+  function gunMounts(s){
+    // Avoid reprocessing the cargo and equipment grid on every HUD update.
+    const fit=s.layout?.weapons?.length===F.logistics.hulls[s.hull??0].hardpoints?s.layout:undefined;
+    return F.modules.mountedWeapons(s,fit).filter(({weapon})=>
+      !weapon.miningYield&&!weapon.miningHardware&&!weapon.ram);
+  }
+  function staffing(s){
+    const hull=F.logistics.hulls[s.hull??0];
+    const guns=gunMounts(s);
+    const roles={...hull.stations.required};
+    delete roles.gunner;
+    if(guns.length)roles.gunner=guns.length;
+    const required=1+Object.values(roles).reduce((a,b)=>a+b,0);
+    return {roles,guns,required,max:required+hull.crew.max-hull.crew.required};
+  }
+  const stock=new Map();
+  function stockStaffing(tier){
+    if(!stock.has(tier))stock.set(tier,staffing(F.logistics.newShip('preview',tier)));
+    return stock.get(tier);
+  }
+  const berths=s=>staffing(s).max-1;
   const complement=s=>s.shipWatch?.complement;
   const roster=s=>[...hires(s),...(complement(s)?.included||[])];
 
@@ -74,50 +96,97 @@
   // Paid specialists belong to the pilot. Only their IDs go in the ship manifest.
   function commission(s,now=Date.now()){
     const hull=F.logistics.hulls[s.hull??0];
-    if(!hull||!berths(s))return false;
-    const watch=s.shipWatch??={};
-    const roles=Object.entries(hull.stations.required).flatMap(([role,n])=>Array(n).fill(role));
-    const prior=watch.complement;
-    if(prior?.model===hull.id&&prior.slots.length===berths(s)&&prior.included.length===roles.length&&
-        roles.every((role,i)=>prior.included[i].role===role))return false;
+    if(!hull)return false;
+    const {roles,guns,max}=staffing(s),keys=guns.map(mountKey);
+    const prior=complement(s)?.model===hull.id?complement(s):null;
+    if(max===1&&!prior)return false;
+    const jobs=Object.entries(roles).flatMap(([role,n])=>Array(n).fill(role));
+    if(prior?.gunKeys?.length===keys.length&&keys.every((key,i)=>prior.gunKeys[i]===key)&&
+        prior.slots.length===max-1&&prior.included.length===jobs.length&&
+        jobs.every((role,i)=>prior.included[i].role===role))return false;
+
     const pool=crewAll(s).sort((a,b)=>b.level-a.level);
-    const names=new Set(pool.map(m=>m.nick));
-    const included=roles.map((role,i)=>{
-      const id='staff-'+(s.activeShip||hull.id)+'-'+role+'-'+i;
-      const saved=prior?.included.find(m=>m.id===id);
-      if(saved)return saved;
+    const names=new Set([...pool,...(prior?.included||[]),...Object.values(prior?.standby||{})].map(m=>m.nick));
+    const slots=Array(max-1).fill(null),standby={...prior?.standby};
+    const oldCrew=prior?.included||[];
+    // Keep the seat holders on unchanged mounts even if a lower numbered
+    // slot is cleared. Old fixed rosters map to occupied guns in order.
+    const unusedMounts=Array.from({length:hull.hardpoints},(_,i)=>'weapon:'+i).filter(key=>!keys.includes(key));
+    let gunIndex=0;
+    const previous=oldCrew.map((m,i)=>{
+      if(m.role!=='gunner')return {m,i};
+      const index=gunIndex++;
+      const key=prior.gunKeys?.[index]??keys[index]??unusedMounts[index-keys.length];
+      standby[key]=m;
+      return {m,i,key};
+    });
+    const firstGun=jobs.length-keys.length;
+    const included=jobs.map((role,i)=>{
+      const key=keys[i-firstGun];
+      const index=previous.findIndex(p=>p.m.role===role&&p.key===key);
+      if(index>=0){
+        const old=previous.splice(index,1)[0];
+        slots[i]=prior.slots[old.i];
+        if(key)delete standby[key];
+        return old.m;
+      }
+      if(key&&standby[key]){
+        const saved=standby[key];
+        delete standby[key];
+        return saved;
+      }
+      const id='staff-'+(s.activeShip||hull.id)+'-'+role+'-'+(key||i);
       const m=rollMember(s.seed+'/'+hull.id+'/'+id+'/'+now,'crew');
       distinctNick(m,names);
       return {...m,id,role,level:1,xp:0,hiredAt:now,included:true};
     });
     assignPortraits(included.filter(m=>!m.portraitIndex),pool.concat(included.filter(m=>m.portraitIndex)));
-    // Old saves and a first boarding keep the pilot's existing specialists.
-    const slots=Array.from({length:berths(s)},(_,i)=>{
-      const index=included[i]?pool.findIndex(m=>m.role===included[i].role&&!injured(m,now)?.serious):0;
-      return index<0?null:pool.splice(index,1)[0]?.id??null;
-    });
-    watch.complement={model:hull.id,included,slots};
+    if(prior){
+      // Preserve optional hires and deliberate reserve choices on refits.
+      // An old optional gunner can relieve an included gunner, or wait ashore.
+      prior.slots.slice(oldCrew.length).forEach((id,i)=>{
+        const hire=pool.find(m=>m.id===id);
+        if(!hire)return;
+        if(hire.role!=='gunner')slots[included.length+i]=id;
+        else{
+          const vacant=included.findIndex((m,j)=>m.role==='gunner'&&!slots[j]);
+          if(vacant>=0)slots[vacant]=id;
+        }
+      });
+    }else{
+      // First boarding, including legacy saves without a complement.
+      for(let i=0;i<slots.length;i++){
+        const index=pool.findIndex(m=>included[i]?m.role===included[i].role&&!injured(m,now)?.serious:m.role!=='gunner');
+        if(index>=0)slots[i]=pool.splice(index,1)[0].id;
+      }
+    }
+    const watch=s.shipWatch??={};
+    watch.complement={model:hull.id,included,slots,gunKeys:keys,standby};
     return true;
   }
   function manifest(s){
-    const paid=crewAll(s),watch=complement(s);
+    const paid=crewAll(s),watch=complement(s),{max,guns}=staffing(s);
     // Simulator fixtures can supply a plain roster without owning a ship.
-    return Array.from({length:berths(s)},(_,index)=>{
+    let gunIndex=0;
+    return Array.from({length:max-1},(_,index)=>{
       const base=watch?.included[index];
       const member=watch?paid.find(m=>m.id===watch.slots[index]&&(!base||base.role===m.role))||base:paid[index];
-      return {index,base,member};
+      const gun=member?.role==='gunner'?guns[gunIndex++]:undefined;
+      return {index,base,member,gun};
     });
   }
   function crewAboard(state){
-    const hired=manifest(state).map(slot=>slot.member).filter(Boolean),trial=state?.shipWatch?.testHands;
-    return (trial&&F.debugMode(state)?hired.concat(trial):hired).slice(0,berths(state));
+    const slots=manifest(state),hired=slots.map(slot=>slot.member).filter(Boolean);
+    const trial=state?.shipWatch?.testHands?.filter(m=>m.role!=='gunner');
+    return (trial&&F.debugMode(state)?hired.concat(trial):hired).slice(0,slots.length);
   }
   function crewAshore(s){
     const aboard=new Set(crewAboard(s));
     return crewAll(s).filter(m=>!aboard.has(m));
   }
+  const compatible=(slot,m)=>slot.base?slot.base.role===m.role:m.role!=='gunner';
   function assignable(s,m){
-    return manifest(s).filter(slot=>!slot.base||slot.base.role===m.role);
+    return manifest(s).filter(slot=>compatible(slot,m));
   }
   // Prefer a genuine upgrade, then a free optional slot. Replacing another
   // paid specialist always needs an explicit choice on the hiring board.
@@ -128,8 +197,8 @@
   }
   function testHands(state){
     const hull=F.logistics.hulls[state.hull??0];
-    const jobs=[hull.stations.required,hull.stations.optional].flatMap(stations=>
-      Object.entries(stations).flatMap(([role,n])=>Array(n).fill(role)));
+    const jobs=[staffing(state).roles,hull.stations.optional].flatMap(stations=>
+      Object.entries(stations).flatMap(([role,n])=>role==='gunner'?[]:Array(n).fill(role)));
     const real=manifest(state).map(slot=>slot.member).filter(Boolean);
     const taken=new Set(real.map(m=>m.nick));
     for(const m of real){
@@ -143,7 +212,7 @@
     }),real);
   }
   function manning(state,now=Date.now()){
-    const required=Math.max(0,seats(state).required-1),team=crewAboard(state);
+    const required=staffing(state).required-1,team=crewAboard(state);
     const fit=complement(state)?manifest(state).filter(({base,member})=>base&&!injured(member,now)?.serious).length:
       team.filter(m=>!injured(m,now)?.serious).length;
     const missing=Math.max(0,required-fit);
@@ -151,14 +220,24 @@
   }
   function merc(state,now=Date.now()){return roster(state).find(m=>m.kind==='merc'&&!(m.downUntil>now))||null;}
   function mercAny(state){return roster(state).find(m=>m.kind==='merc')||null;}
-  // Summed role bonuses for everyone aboard. Mercenaries fly their own ship and add none.
+  // A gunner's bonus belongs to that mount, never to the whole battery.
+  function gunBonuses(s,now=Date.now()){
+    const out={};
+    for(const {member,gun} of manifest(s)){
+      if(!gun)continue;
+      const hurt=injured(member,now);
+      if(!hurt?.serious)out[mountKey(gun)]=ROLES.gunner.bonus(member.level*(hurt?.5:1));
+    }
+    return out;
+  }
+  // Ship-wide bonuses. Mercenaries fly their own ship and add none.
   function bonuses(state){
-    const out={autoDamage:0,autoRange:0,capRegen:0,shieldRegen:0,patch:0,thrust:0,turn:0,spool:0,ore:0,scan:0,bounty:0,tribute:0,
+    const out={capRegen:0,shieldRegen:0,patch:0,thrust:0,turn:0,spool:0,ore:0,scan:0,bounty:0,tribute:0,
       injuryResist:0,healRate:0,seriousMitigation:0,radarRange:0,stealthDetect:0,ewEvade:0,hangarTurnaround:0,wingmanRepair:0,tractorSpeed:0};
     const now=Date.now();
     for(const m of crewAboard(state)){
       const hurt=injured(m,now);
-      if(hurt?.serious)continue;
+      if(hurt?.serious||m.role==='gunner')continue;
       const b=ROLES[m.role]?.bonus(m.level)||{};
       for(const [k,v] of Object.entries(b))out[k]=(out[k]||0)+v*(hurt?.5:1);
     }
@@ -226,13 +305,14 @@
     const day=dayOf(now),key=site.id+'/crew-board/'+day,bubble=F.regionName?.(F.worldPoint(star))==='Main Bubble';
     const list=[];
     // Bigger ships need more hands, so their captains hear of more people looking for work.
-    const count=(site.category==='space_station'?3:2)+(berths(state)>=3?2:0);
+    const {roles,max}=staffing(state);
+    const count=(site.category==='space_station'?3:2)+(max>=4?2:0);
     for(let i=0;i<count;i++){
       const m=rollMember(key+'/'+i,'crew',bubble?0:1);
       list.push({...m,id:key+'/'+i,wage:wage(m)});
     }
     // Include a specialist for each required role on the daily board.
-    for(const role of Object.keys(F.logistics.hulls[state.hull??0].stations.required)){
+    for(const role of Object.keys(roles)){
       if(list.some(o=>o.role===role&&o.level>1))continue;
       const id=key+'/specialist/'+role;
       list.push({...rollMember(id,'crew',1),id,role});
@@ -242,7 +322,8 @@
       list.push({...m,id:key+'/m',wage:wage(m)});
     }
     const taken=new Set(state.crew?.taken??[]);
-    const available=list.filter(o=>!taken.has(o.id)),existing=roster(state);
+    const hasGun=!!roles.gunner;
+    const available=list.filter(o=>!taken.has(o.id)&&(hasGun||o.role!=='gunner')),existing=roster(state);
     const names=new Set(existing.map(m=>m.nick));
     for(const m of available)distinctNick(m,names);
     return assignPortraits(available,existing);
@@ -253,9 +334,11 @@
       if(mercAny(state))return 'You already have a mercenary wingman.';
     }else{
       if(!berths(state))return 'This ship only seats its pilot.';
+      const choices=assignable(state,offer);
+      if(!choices.length)return 'No compatible crew position on this ship.';
       if(berth===undefined){
         if(!suggested(state,offer))return 'No free crew berths. Choose who to relieve.';
-      }else if(!assignable(state,offer).some(slot=>slot.index===berth))return 'Choose a compatible berth.';
+      }else if(!choices.some(slot=>slot.index===berth))return 'Choose a compatible berth.';
     }
     if(wallet(state)<fee(offer))return 'Requires '+fee(offer)+' Mr'+(offer.kind==='merc'?' for the first week.':'.');
     return '';
@@ -570,6 +653,6 @@
     return list;
   }
   return {DAY,WEEK,MAX_MERCS,SHORT_SEAT,SHORT_CAP,berths,manning,crewAll,crewAshore,MAX_LEVEL,CLAN_DAYS,ROLES,MERC_SHIPS,levelOf,xpFor,wage,fee,roster,crewAboard,testHands,merc,mercAny,bonuses,displayName,
-    commission,manifest,assignable,suggested,offers,hireQuote,act,clanQuote,settle,award,hails,demand,haggleWorks,bluffWorks,bluffOdds,ignoreWorks,payTribute,demandText,threat,portrait,
+    staffing,stockStaffing,gunMounts,gunBonuses,commission,manifest,compatible,assignable,suggested,offers,hireQuote,act,clanQuote,settle,award,hails,demand,haggleWorks,bluffWorks,bluffOdds,ignoreWorks,payTribute,demandText,threat,portrait,
     injured,injure,injuryChance,injuryText,healCost,wanted,weekOf,captainName,captainBounty,claimed,grudgeOf,zoneOf,captainFor,captainCheck,claimCaptain,grudge};
 });

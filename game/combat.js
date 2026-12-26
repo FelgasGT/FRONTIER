@@ -1248,7 +1248,7 @@ const ShipCombat = (() => {
       const gun=fixed?{...LARGE_GUNS[tier],charge:w.charge,rounds:w.rounds}:w.miningYield?MINING_LASER:GUNS[w.type];
       const mount=(fixed?art.underslung:art.shoulders)[point]||[.5,.1];
       return { tier,fixed,mining:Boolean(w.miningYield),miningYield:w.miningYield||0,name:w.name,type:w.type,gun,power:w.power*(F.career?.has(state,'weapons-tuning')?1.1:1),
-        mount,angle:0,cooldown:rand(0,.2),flash:0,key:weaponKey(state,kind,point),...fireMode(prefs.fire[weaponKey(state,kind,point)]) };
+        mount,post:kind+':'+point,angle:0,cooldown:rand(0,.2),flash:0,key:weaponKey(state,kind,point),...fireMode(prefs.fire[weaponKey(state,kind,point)]) };
     });
     // A Prospector survey bay scans every rock in a wide radius on its own.
     const prospector = (F.modules.layout(state).grid || []).some(item => item.kind === 'survey' && F.modules.specs.survey[item.tier]?.surveyLevel === 0);
@@ -1271,7 +1271,7 @@ const ShipCombat = (() => {
   // with required seats empty loses thrust, capacitor recharge and automatic turret fire (`short`).
   function crewBonus(state) {
     const C = globalThis.FrontierCrew;
-    return C && state ? { ...C.bonuses(state), short: C.manning(state).penalty } : {};
+    return C && state ? { ...C.bonuses(state), gunners: C.gunBonuses(state), short: C.manning(state).penalty } : {};
   }
   function applyCrew(c, b) {
     if (!b) return c;
@@ -1635,10 +1635,11 @@ const ShipCombat = (() => {
         hostiles.push(h);
       }
     }
+    const bonus = options.practice ? {} : crewBonus(options.state);
     g = {
       options, fresh, practice: Boolean(options.practice), t: 0, last: performance.now(), frame: 0, paused: false, ended: null, ending: 0,
-      player: applyCrew(playerCraft(options.state, options.practice, Boolean(mining)), options.practice ? null : crewBonus(options.state)), hostiles, enemy: hostiles[0] || null,
-      bonus: options.practice ? {} : crewBonus(options.state), allies: [],
+      player: applyCrew(playerCraft(options.state, options.practice, Boolean(mining)), bonus), hostiles, enemy: hostiles[0] || null,
+      bonus, allies: [],
       shots: [], missiles: [], particles: [], wrecks: [], texts: [], keys: new Set(), pointer: { x: 0, y: 0, sx: 0, sy: 0, down: false },
       zoom: 1, shake: 0, absorbed: 0, autofire: false, spool: 0, spooling: false, hintUntil: 14, respawn: 0, binds: settings().keys,
       dummyLog: [], mining, arena: arena ? { auto: false, wave: 0, next: 3, deaths: 0, best: 0 } : null, crew: arena || options.net ? [] : null, party, gunners: party && !party.guest ? [] : null, pvp: false, nidSeq: 1, ambush: options.ambush || null, props: [], rocks: [], frags: [], ore: [], haul: {}, pulses: [], charges: [], scan: null, lock: null,
@@ -3056,9 +3057,11 @@ const ShipCombat = (() => {
       if (g.gunner != null && c === g.player && c.weapons.indexOf(w) !== g.gunner) continue;
       const base = artPoint(c, w.mount[0], w.mount[1]);
       const auto = !player || k.autofire || w.auto;
-      // A gunner aboard runs the guns on auto: they hit harder and reach further.
-      const crew = player && auto && c === g.player && g.bonus && !gun.missile && !w.mining ? g.bonus : null;
-      const range = gun.range * (1 + (crew?.autoRange || 0));
+      // Use the physical mount, since empty slots are absent from this firing list.
+      const crew = player && auto && c === g.player && !w.mining ? g.bonus : null;
+      const gunner = crew?.gunners?.[w.post];
+      const range = gun.range * (1 + (gunner?.autoRange || 0));
+      const output = (1 + (gunner?.autoDamage || 0)) * (1 - (crew?.short || 0));
       w.cooldown -= dt; w.flash = Math.max(0, w.flash - dt * 6); w.kick = Math.max(0, (w.kick || 0) - dt * 8);
       if (!player && !target) { w.beam = null; continue; }
       // Shots carry the firing ship's velocity, so the lead is worked out relative to the ship, not the turret's spot.
@@ -3080,7 +3083,7 @@ const ShipCombat = (() => {
       if (gun.missile && guest()) continue;
       // Missiles are for ships: an auto rack holds fire on rock, and one fired by hand at rock flies straight.
       if (gun.missile && auto && target?.rock) continue;
-      if (gun.beam) { beamWeapon(c, w, target, auto, dt); continue; }
+      if (gun.beam) { beamWeapon(c, w, target, auto, dt, range, output); continue; }
       const requiresAlignment = (!w.fixed || auto || gun.ram) && !gun.seismic;
       if (!trigger || w.cooldown > 0 || requiresAlignment && Math.abs(wrap(want - w.angle)) > (gun.ram ? .26 : .14)) continue;
       if (!feed(c, w)) continue;
@@ -3090,7 +3093,7 @@ const ShipCombat = (() => {
       w.cooldown = 1 / gun.rate * (player ? 1 : rand(.9, 1.15) * HOSTILE_PACE);
       if (gun.missile) {
         if (player) noise(VIS.missile);
-        for (let i = 0; i < (gun.volley || 1); i++) launch(c, jammed ? null : target, base, dir + (gun.volley ? (i - (gun.volley - 1) / 2) * .28 : 0), gun.damage(w.power), gun);
+        for (let i = 0; i < (gun.volley || 1); i++) launch(c, jammed ? null : target, base, dir + (gun.volley ? (i - (gun.volley - 1) / 2) * .28 : 0), gun.damage(w.power) * output, gun);
         if (c.side !== 'player') say(gun.volley ? 'Barb swarm inbound.' : 'Missile inbound.', target);
         continue;
       }
@@ -3099,7 +3102,7 @@ const ShipCombat = (() => {
       const muzzle = { x: base.x + Math.cos(dir) * 13, y: base.y + Math.sin(dir) * 13 };
       // The Chain Bumper hits with the ship behind it: heavier hulls ram harder and shove the target further.
       const heft = gun.ram ? clamp(Math.sqrt(c.mass / 50), .75, 2) : 1;
-      const damage = gun.damage(w.power) * heft * (1 + (crew?.autoDamage || 0)) * (1 - (crew?.short || 0)), knock = (KNOCK[w.type] || 0) * (gun.ram ? 3.5 * heft : 1);
+      const damage = gun.damage(w.power) * heft * output, knock = (KNOCK[w.type] || 0) * (gun.ram ? 3.5 * heft : 1);
       // A spore pod bursts where the target will be, or on contact.
       const life = gun.burst ? clamp(reach / gun.speed, .25, range / gun.speed) : range / gun.speed;
       // Muzzle flash: a short bright cone out of the barrel.
@@ -3129,12 +3132,12 @@ const ShipCombat = (() => {
   }
   // A beam fires while the mouse is held (manual) or while the target is in its line (auto). Damage builds up and
   // lands in short ticks so the hit numbers and sparks stay readable.
-  function beamWeapon(p, w, target, auto, dt) {
+  function beamWeapon(p, w, target, auto, dt, range, output) {
     const gun = w.gun, tip = artPoint(p, w.mount[0], w.mount[1] - .055), dir = p.a + w.angle, dx = Math.cos(dir), dy = Math.sin(dir);
     const player = p.side === 'player';
     // A player beam burns whatever it meets first: any hostile, or rock on a mining run.
-    let hit = player ? rayFirst(tip.x, tip.y, dx, dy, gun.range, p) : rayHit(tip.x, tip.y, dx, dy, gun.range, target);
-    if (!player && g.props.length) { const cover = propRay(tip.x, tip.y, dx, dy, hit ? hit.d ?? gun.range : gun.range); if (cover) hit = cover; }
+    let hit = player ? rayFirst(tip.x, tip.y, dx, dy, range, p) : rayHit(tip.x, tip.y, dx, dy, range, target);
+    if (!player && g.props.length) { const cover = propRay(tip.x, tip.y, dx, dy, hit ? hit.d ?? range : range); if (cover) hit = cover; }
     const firing = auto ? Boolean(hit) : held(w, ctl(p));
     // A hostile beam that ran its bank dry waits for a third of it before it lights again.
     if (!player && p.cap.resting && p.cap.hp > p.cap.max * .33) p.cap.resting = false;
@@ -3146,10 +3149,10 @@ const ShipCombat = (() => {
     }
     p.cap.hp -= gun.drain * dt; p.cap.warned = false; w.starved = false;
     if (player) noise(VIS.fire * dt);
-    const end = hit || { x: tip.x + dx * gun.range, y: tip.y + dy * gun.range };
+    const end = hit || { x: tip.x + dx * range, y: tip.y + dy * range };
     w.beam = { x0: tip.x, y0: tip.y, x1: end.x, y1: end.y, hit: Boolean(hit), material:hit?.rock?.material };
     w.beamTick = (w.beamTick ?? 0) - dt;
-    if (hit) w.beamAcc = (w.beamAcc || 0) + gun.damage(w.power) * dt;
+    if (hit) w.beamAcc = (w.beamAcc || 0) + gun.damage(w.power) * dt * output;
     if (w.beamTick <= 0) {
       w.beamTick = .12;
       if (hit && w.beamAcc > 0) {

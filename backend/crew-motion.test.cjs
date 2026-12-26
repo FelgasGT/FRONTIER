@@ -13,11 +13,12 @@ function ship(tier,roles){
 const decks=s=>D.plans(F.logistics.hulls[s.hull]).map((_,i)=>motion.build(F.logistics.hulls[s.hull],i,W.roster(s)));
 let hulls=0,floors=0;
 F.logistics.hulls.forEach((h,tier)=>{
-  const s=ship(tier,Array.from({length:h.crew.max+1},(_,i)=>jobs[i%jobs.length]));
+  const max=C.staffing(F.logistics.newShip('demo',tier)).max;
+  const s=ship(tier,Array.from({length:max+1},(_,i)=>jobs[i%jobs.length]));
   const plans=decks(s),roster=W.roster(s);
   const aboard=plans.flatMap(d=>d.actors.map(a=>a.p.id));
   assert.deepEqual(aboard.sort(),[undefined,...C.crewAboard(s).map(m=>m.id)].sort(),h.id);
-  assert.equal(aboard.length,h.crew.max);
+  assert.equal(aboard.length,max);
   hulls++;floors+=plans.length;
   for(const d of plans){
     const paths=D.passages(h.id,d.rooms,d.level);

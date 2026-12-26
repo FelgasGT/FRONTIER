@@ -33,7 +33,7 @@ const trial={...vacant,shipWatch:{testHands:[explorer]},debugMode:true};
 assert.equal(ready()(trial,'survey').name,explorer.nick);
 assert.equal(ready()({...trial,debugMode:false},'survey'),undefined);
 const off={...eng,injury:{serious:true,until:Date.now()+60000}};
-const crew={members:[off,{...eng,kind:'merc'},explorer,eng]};
+const crew={members:[off,{...eng,kind:'merc'},member('Bolt','gunner'),explorer,eng]};
 assert.equal(ready()({...s,hull:0,crew},'shieldDown'),undefined,'injured, mercenary and ashore excluded');
 assert.equal(ready()(s,'launch'),undefined,'no flight chief');
 const roles={pilot:'escape',gunner:'kill',medic:'damage',quartermaster:'ore',flight_chief:'launch',

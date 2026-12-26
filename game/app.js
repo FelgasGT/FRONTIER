@@ -551,7 +551,7 @@ function telemetryReadout(kind,label,value){
 function renderPassengerHud() {
   const destinations = passengerDestinations(state);
   const survivors = passengerCount(destinations);
-  const crew = F.peopleAboard(state) - survivors;
+  const crew = 1 + FrontierCrew.crewAboard(state).length;
   const telemetry = $('telemetry');
   $('telemetry-passengers').innerHTML=telemetryReadout('crew','Crew',crew)+telemetryReadout('survivors','Survivors',survivors);
   if (!survivors) return;
@@ -2226,7 +2226,7 @@ function claudeStripReadings(){
   const heat=Math.round(F.thermalReading(state,harvestNow()).heat);
   const fraction=(current,limit)=>[limit?current/limit:0,current+'/'+limit];
   return {fuel:fraction(fuel,F.capacity(state)),hull:fraction(hp,stats.hull),heat:[heat/100,heat+'%'],hold:fraction(held,room),
-    power:fraction(stats.draw,stats.supply),crew:fraction(F.peopleAboard(state),stats.people)};
+    power:fraction(stats.draw,stats.supply),crew:fraction(1+FrontierCrew.crewAboard(state).length,FrontierCrew.staffing(state).max)};
 }
 const compactBalance=new Intl.NumberFormat('en',{notation:'compact',maximumFractionDigits:2});
 function cockpitMorrows(amount){
@@ -7954,7 +7954,7 @@ function renderShip() {
   $('ship').innerHTML='<div class="ship-bay ship-workbench"><div class="bay-top">'+shipBayHead(portEscape(activeName),stats)+shipInstruments(stats)+'</div>'+
     '<div class="ship-stage"><div class="bay-tools-row">'+shipDeckSwitch()+hullPicker+'</div>'+
     '<div class="bay-model">'+viewMarkup+'</div>'+
-    '<div class="bay-summary">'+[['Jump range',stats.range+' ly'],['Mass',stats.mass+' t'],['Shield',stats.shield||'None'],deckMode==='decks'||panel==='crew'?['Crew aboard',(FrontierCrew.crewAboard(state).length+1)+' / '+logistics.hulls[state.hull??0].crew.max]:['Seats',F.peopleAboard(state)+' / '+stats.people]].map(([key,v])=>'<span>'+key+'<b>'+v+'</b></span>').join('')+'</div></div>'+
+    '<div class="bay-summary">'+[['Jump range',stats.range+' ly'],['Mass',stats.mass+' t'],['Shield',stats.shield||'None'],deckMode==='decks'||panel==='crew'?['Crew aboard',(FrontierCrew.crewAboard(state).length+1)+' / '+FrontierCrew.staffing(state).max]:['Seats',F.peopleAboard(state)+' / '+stats.people]].map(([key,v])=>'<span>'+key+'<b>'+v+'</b></span>').join('')+'</div></div>'+
     '<div class="bay-inspector">'+(deckMode==='decks'?
       '<div class="bay-content watch-panel"><div class="watch-status"></div><div class="watch-readout"></div><div class="cutaway-directory"></div><h3>Storage</h3><div class="cutaway-storage">'+
       '<span>Built-in slots <b>'+M.hullSpec(state).inventorySlots+'</b></span><span>Slots with current fit <b>'+stats.slots+'</b></span>'+

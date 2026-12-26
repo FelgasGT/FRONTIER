@@ -11,54 +11,54 @@ Ship power and base power are separate. A second ship needs its own viable modul
 
 Four makers build hulls. A personal shipyard builds everything up to Large. Capital ships and carriers are laid down at a clan's Capital Drydock (shipyard level 3; carriers also need a planet-scale base).
 
-The crew counts include your pilot seat. A **2 / 3** ship comes with one essential crewmate and has room for one optional hire. See [[Combat and Crew]] for hiring and assignments.
+The tables show stock ships and include you at the helm. A Pathfinder starts at **3 / 4** with you, an engineer, a gunner and one open berth. Fitting a second gun brings a second gunner and changes that to **4 / 5**. Your optional berth stays open. See [[Combat and Crew]] for hiring and assignments.
 
 **Frontier Ironworks**
 
 | Hull | Class | Role | Hull | Cells | Mounts | Crew needed / seats | Built at |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Wasp | Tiny | Carrier interceptor | 18 | 0 | 2 forward | 1 / 1 | Shipyard 1 |
-| Pathfinder | Small | Scout | 40 | 4 | 2 turrets | 2 / 3 | Shipyard 1 |
+| Wasp | Tiny | Carrier interceptor | 18 | 0 | 2 forward | 2 / 2 | Shipyard 1 |
+| Pathfinder | Small | Scout | 40 | 4 | 2 turrets | 3 / 4 | Shipyard 1 |
 | Vanguard | Medium | Combat escort | 60 | 8 | 2 turrets, 1 forward | 3 / 4 | Shipyard 2 |
-| Bulk Hauler | Large | Freighter | 44 | 16 | 2 turrets, 1 forward (mining) | 3 / 6 | Shipyard 2 |
-| Bastion | Large | Battleship | 104 | 8 | 2 turrets, 2 forward | 4 / 7 | Shipyard 3 |
-| Citadel | Capital | Dreadnought | 240 | 12 | 4 turrets, 2 forward | 6 / 11 | Clan drydock |
-| Fleet Carrier | Carrier | Supercarrier | 320 | 16 | 8 turrets | 10 / 16 | Clan drydock |
+| Bulk Hauler | Large | Freighter | 44 | 16 | 2 turrets, 1 forward (mining) | 4 / 7 | Shipyard 2 |
+| Bastion | Large | Battleship | 104 | 8 | 2 turrets, 2 forward | 3 / 6 | Shipyard 3 |
+| Citadel | Capital | Dreadnought | 240 | 12 | 4 turrets, 2 forward | 4 / 9 | Clan drydock |
+| Fleet Carrier | Carrier | Supercarrier | 320 | 16 | 8 turrets | 7 / 13 | Clan drydock |
 
 **Halcyon Starlines**
 
 | Hull | Class | Role | Hull | Cells | Mounts | Crew needed / seats | Built at |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Lark | Tiny | Recon shuttle | 16 | 0 | 1 forward | 1 / 1 | Shipyard 1 |
-| Solstice | Small | Explorer clipper | 38 | 6 | 1 turret | 2 / 3 | Shipyard 1 |
-| Celeste | Medium | Multi-role cruiser | 58 | 10 | 2 turrets, 1 forward | 2 / 4 | Shipyard 2 |
+| Lark | Tiny | Recon shuttle | 16 | 0 | 1 forward | 2 / 2 | Shipyard 1 |
+| Solstice | Small | Explorer clipper | 38 | 6 | 1 turret | 3 / 4 | Shipyard 1 |
+| Celeste | Medium | Multi-role cruiser | 58 | 10 | 2 turrets, 1 forward | 3 / 5 | Shipyard 2 |
 | Charter | Medium | Patrol corvette | 66 | 8 | 2 turrets, 1 forward | 3 / 4 | Shipyard 2 |
-| Argosy | Large | Fast container hauler | 56 | 16 + 4 built in | 2 turrets | 3 / 6 | Shipyard 3 |
-| Aurelia | Large | Luxury liner | 62 | 16 + 2 built in | 2 turrets | 3 / 7 | Shipyard 3 |
-| Sovereign | Capital | Diplomatic flagship | 210 | 16 + 4 built in | 4 turrets, 2 forward | 6 / 12 | Clan drydock |
-| Ark | Carrier | Civic fleet carrier | 290 | 16 + 6 built in | 8 turrets | 10 / 18 | Clan drydock |
+| Argosy | Large | Fast container hauler | 56 | 16 + 4 built in | 2 turrets | 4 / 7 | Shipyard 3 |
+| Aurelia | Large | Luxury liner | 62 | 16 + 2 built in | 2 turrets | 4 / 8 | Shipyard 3 |
+| Sovereign | Capital | Diplomatic flagship | 210 | 16 + 4 built in | 4 turrets, 2 forward | 5 / 11 | Clan drydock |
+| Ark | Carrier | Civic fleet carrier | 290 | 16 + 6 built in | 8 turrets | 7 / 15 | Clan drydock |
 
 **Vane-Krupp Heavy Yards**
 
 | Hull | Class | Role | Hull | Cells | Mounts | Crew needed / seats | Built at |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Mule | Tiny | Armored ore tug | 24 | 0 | 1 forward (mining) | 1 / 1 | Shipyard 1 |
-| Rivet | Small | Salvage prospector | 52 | 6 | 1 turret, 1 forward (mining) | 2 / 3 | Shipyard 1 |
-| Kiln | Medium | Ring miner | 78 | 12 | 2 turrets, 1 forward (mining) | 2 / 4 | Shipyard 2 |
-| Smelter | Large | Deep-core mining barge | 112 | 16 + 2 built in | 2 turrets, 2 forward (mining) | 3 / 6 | Shipyard 3 |
-| Foundry | Capital | Refinery dreadnought | 270 | 16 + 8 built in | 4 turrets, 2 forward (mining) | 6 / 11 | Clan drydock |
-| Mammoth | Capital | Capital super-freighter | 230 | 16 + 20 built in | 4 turrets | 5 / 10 | Clan drydock |
-| Gantry | Carrier | Drydock carrier | 360 | 16 + 12 built in | 6 turrets | 10 / 16 | Clan drydock |
+| Rivet | Small | Salvage prospector | 52 | 6 | 1 turret, 1 forward (mining) | 3 / 4 | Shipyard 1 |
+| Kiln | Medium | Ring miner | 78 | 12 | 2 turrets, 1 forward (mining) | 3 / 5 | Shipyard 2 |
+| Smelter | Large | Deep-core mining barge | 112 | 16 + 2 built in | 2 turrets, 2 forward (mining) | 4 / 7 | Shipyard 3 |
+| Foundry | Capital | Refinery dreadnought | 270 | 16 + 8 built in | 4 turrets, 2 forward (mining) | 5 / 10 | Clan drydock |
+| Mammoth | Capital | Capital super-freighter | 230 | 16 + 20 built in | 4 turrets | 4 / 9 | Clan drydock |
+| Gantry | Carrier | Drydock carrier | 360 | 16 + 12 built in | 6 turrets | 8 / 14 | Clan drydock |
 
 **Meridian Skunkworks**
 
 | Hull | Class | Role | Hull | Cells | Mounts | Crew needed / seats | Built at |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Needle | Tiny | Stealth micro-assassin | 14 | 0 | 1 forward | 1 / 1 | Shipyard 2 |
-| Wraith | Small | Stealth strike dart | 42 | 4 | 2 forward | 1 / 1 | Shipyard 2 |
-| Spectre | Medium | Stealth ambush craft | 64 | 6 | 2 forward | 2 / 3 | Shipyard 3 |
+| Needle | Tiny | Stealth micro-assassin | 14 | 0 | 1 forward | 2 / 2 | Shipyard 2 |
+| Wraith | Small | Stealth strike dart | 42 | 4 | 2 forward | 2 / 2 | Shipyard 2 |
+| Spectre | Medium | Stealth ambush craft | 64 | 6 | 2 forward | 3 / 4 | Shipyard 3 |
 
-- **Tiny** hulls seat one pilot and have no cargo cells.
+- **Tiny** hulls carry a pilot and one gunner for each fitted gun. They have no cargo cells.
 - **Stealth** hulls (Needle, Wraith, Spectre) are picked up at half the usual range.
 - **Carriers** start with four empty launch pads. In Ship → Hangar, select a pad and fit a Wasp, Lark, Mule or Needle. Each adds its hull mass. Removing or replacing a built craft returns it to home storage. In solo combat and faction battles, only fitted pads launch. A damaged craft flies home to re-arm, and each occupied pad has two spares.
 - Built-in cells add inventory slots but take no modules.

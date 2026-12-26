@@ -133,8 +133,9 @@ const WatchUI=(()=>{
       if(name!==fault?.room&&(v.wear>50||v.fault)&&labels[name]!=='⚠ Fault')labels[name]=v.fault?'⚠ Fault':'Service';
     }
     const debugTools=F.debugMode(state)&&!test&&!practiceFit;
-    status.innerHTML=(debugTools&&hull.crew.max>1?'<div class="watch-call"><span>Crew · '+people.length+' / '+hull.crew.max+'</span>'+
-      (s.shipWatch?.testHands?.length?action('clear-test','Clear test crew'):action('fill','Fill & auto-assign',people.length>=hull.crew.max))+'</div>':'')+
+    const capacity=FrontierCrew.staffing(s).max;
+    status.innerHTML=(debugTools&&capacity>1?'<div class="watch-call"><span>Crew · '+people.length+' / '+capacity+'</span>'+
+      (s.shipWatch?.testHands?.length?action('clear-test','Clear test crew'):action('fill','Fill & auto-assign',people.length>=capacity))+'</div>':'')+
       (debugTools&&hull.sizeClass>0?'<div class="watch-guests"><div class="watch-call"><span>Test passengers</span><span>'+guests.free+' free seats</span></div>'+
         '<div class="watch-boarding">'+action('add-passenger','+ Passenger',!guests.free)+action('add-prisoner','+ Prisoner',!guests.free)+
         (guests.hasTests?action('clear-guests','Clear test guests'):'')+'</div></div>':'')+

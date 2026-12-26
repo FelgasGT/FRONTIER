@@ -152,7 +152,7 @@ const ChartDecks=(()=>{
     const esc=portEscape;
     panel.innerHTML='<header>'+icon('layers')+'<div><strong title="'+esc(title)+'">'+esc(title)+'</strong><small>'+
       esc(title===hull.name?hull.className+' · '+hull.role:hull.name)+'</small></div>'+
-      '<span title="Crew aboard, including pilot">'+icon('people')+people.length+' / '+hull.crew.max+'</span>'+
+      '<span title="Crew aboard, including pilot">'+icon('people')+people.length+' / '+FrontierCrew.staffing(subject).max+'</span>'+
       '<button class="deck-pin">'+icon('pin')+'</button><button class="deck-close" title="Close decks" aria-label="Close decks">'+icon('close')+'</button></header>'+
       '<div class="deck-switch"></div>'+
       '<div class="crew-stage"><canvas class="cutaway-model" role="img" tabindex="0"></canvas>'+

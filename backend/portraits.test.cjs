@@ -23,7 +23,8 @@ for(let day=1;day<=45;day++){
   checkBoard(offers);
   assert.ok(offers.length>=3);
   for(const offer of offers){
-    const hire=C.act(state,{type:'crew-hire',offer:offer.id},ctx);
+    const berth=offer.role==='gunner'?C.assignable(state,offer)[0].index:undefined;
+    const hire=C.act(state,{type:'crew-hire',offer:offer.id,berth},ctx);
     assert.ok(hire.state,hire.error);
     const m=hire.state.crew.members[0];
     const renamed=C.act(hire.state,{type:'crew-rename',id:m.id,nick:'Signal'},ctx);

@@ -27,26 +27,39 @@ for(const [i,h] of L.hulls.entries()){
     s.debugMode=false;
     assert.ok(command(s,'fill').error);
     s.debugMode=true;
-    const fill=command(s,'fill');
-    if(h.crew.max===1)assert.ok(fill.error);
+    const commissioned=structuredClone(s);
+    C.settle(commissioned);
+    const fill=command(commissioned,'fill');
+    const {roles,required,max}=C.staffing(s);
+    assert.equal(W.roster(commissioned).length,required,h.id);
+    for(const {member,gun} of C.manifest(commissioned)){
+      if(!gun)continue;
+      const post=W.roster(commissioned).find(p=>p.id===member.id);
+      assert.ok(post.duty.includes(gun.weapon.name),h.id);
+      if(gun.kind==='weapon')assert.equal(post.room,'Weapon bay '+(gun.point+1),h.id);
+      else if(!h.sizeClass)assert.equal(post.room,'Bridge',h.id);
+    }
+    if(max===required)assert.ok(fill.error);
     else{
       assert.ifError(fill.error);
       const full=fill.state,team=C.crewAboard(full);
-      assert.equal(W.roster(full).length,h.crew.max,h.id);
+      assert.equal(W.roster(full).length,max,h.id);
       assert.equal(C.crewAll(full).length,0);
       assert.ok(W.roster(full).every(m=>rooms.includes(m.room)),h.id);
-      for(const [role,n] of Object.entries(h.stations.required))
+      for(const [role,n] of Object.entries(roles))
         assert.ok(team.filter(m=>m.role===role).length>=n,h.id+' '+role);
-      assert.equal(C.crewAboard({...full,debugMode:false}).length,0);
-      assert.equal(C.crewAboard(command(full,'clear-test').state).length,0);
+      assert.equal(team.filter(m=>m.role==='gunner').length,roles.gunner||0);
+      assert.deepEqual(C.crewAboard({...full,debugMode:false}),C.crewAboard(commissioned));
+      assert.deepEqual(C.crewAboard(command(full,'clear-test').state),C.crewAboard(commissioned));
       const paid=member('real','engineer');
       s.crew={members:[paid]};
       s.shipWatch={posts:{real:rooms[0]}};
-      if(h.crew.max>2){
+      if(max>2){
+        C.settle(s);
         const mixed=command(s,'fill').state;
-        assert.equal(C.crewAboard(mixed).length,h.crew.max-1);
+        assert.equal(C.crewAboard(mixed).length,max-1);
         assert.equal(W.roster(mixed).find(m=>m.id==='real').room,rooms[0]);
-        assert.deepEqual(command(mixed,'clear-test').state.crew.members,[paid]);
+        assert.deepEqual(command(mixed,'clear-test').state.crew.members,s.crew.members);
       }
       delete s.crew;delete s.shipWatch;
     }
@@ -71,6 +84,22 @@ for(const [i,h] of L.hulls.entries()){
   const loaded=M.stats(s);
   assert.equal(loaded.mass,fit.mass+100);
   assert.ok(loaded.agility<fit.agility&&loaded.driveMass<=loaded.mass);
+}
+{
+  const ship=Object.assign(pilot(),L.newShip('test',4),{activeShip:'test',shipWatch:{}});
+  ship.layout={...M.layout(ship),weapons:[4,0],largeWeapons:[0,1]};
+  C.settle(ship);
+  const gunners=s=>W.roster(s).filter(p=>p.roleId==='gunner');
+  const crew=gunners(ship);
+  assert.equal(crew.length,3);
+  assert.equal(crew[0].room,'Weapon bay 2','skip the mining laser');
+  assert.match(crew[1].duty,/Forward mount 1 · Rail Gun/);
+  assert.match(crew[2].duty,/Forward mount 2 · Concentrated Laser/);
+  assert.ok(crew.slice(1).every(p=>['Armory','Bridge'].includes(p.room)));
+  const custom=command(ship,'post','Engineering',{member:crew[0].id}).state;
+  assert.equal(gunners(custom)[0].room,'Engineering');
+  assert.deepEqual(gunners(custom).slice(1),crew.slice(1));
+  assert.equal(gunners(command(custom,'post','',{member:crew[0].id}).state)[0].room,'Weapon bay 2');
 }
 {
   let demo=Object.assign(pilot(),L.newShip('demo',5),{activeShip:'demo',debugMode:false,crew:{members:[]},
@@ -131,9 +160,9 @@ s=command(s,'post','Expansion Bays',{member:'test'}).state;
 jump(s);
 assert.equal(s.shipWatch.wear.thrusters,1.75);
 s=pilot();
-s.crew={members:[member('a','engineer'),member('b','quartermaster'),member('c','gunner')]};
-assert.deepEqual(W.roster(s).map(x=>x.room),['Bridge','Engineering','Expansion Bays']);
-assert.ok(command(s,'post','Bridge',{member:'c'}).error);
+s.crew={members:[member('a','engineer'),member('b','quartermaster'),member('c','gunner'),member('d','medic')]};
+assert.deepEqual(W.roster(s).map(x=>x.room),['Bridge','Engineering','Expansion Bays','Weapon bay 1']);
+assert.ok(command(s,'post','Bridge',{member:'d'}).error);
 assert.ok(command(s,'post','Void',{member:'a'}).error);
 assert.ok(command(s,'post','Expansion Bays',{ship:'wrong',member:'a'}).error);
 s=command(s,'post','Expansion Bays',{member:'a'}).state;
