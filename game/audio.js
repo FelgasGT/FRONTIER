@@ -245,61 +245,66 @@ const FlightAudio = (() => {
     src.start(start);src.stop(start+duration);
   }
 
+  // A continuous pressure swell. Unequal playback rates keep the two sides of
+  // the noise bed from repeating in step on long crossings.
+  function driveWash(time,d,from,to,level,bus=output){
+    if(!noiseBuffer)noiseBuffer=makeNoise();
+    for(const side of [-1,1]){
+      const src=context.createBufferSource(),filter=context.createBiquadFilter();
+      const gain=context.createGain(),pan=context.createStereoPanner();
+      src.buffer=noiseBuffer;src.loop=true;
+      src.playbackRate.setValueAtTime(.8+side*.17,time);
+      src.playbackRate.linearRampToValueAtTime(.94+side*.12,time+d);
+      filter.type='lowpass';
+      filter.frequency.setValueAtTime(from,time);
+      filter.frequency.exponentialRampToValueAtTime(to,time+d);
+      gain.gain.setValueAtTime(0,time);
+      gain.gain.linearRampToValueAtTime(level,time+Math.min(.38,d*.28));
+      gain.gain.linearRampToValueAtTime(level*.84,time+d*.8);
+      gain.gain.linearRampToValueAtTime(0,time+d);
+      pan.pan.value=side*.77;
+      src.connect(filter).connect(gain).connect(pan).connect(bus);
+      src.onended=()=>{src.disconnect();filter.disconnect();gain.disconnect();pan.disconnect();};
+      src.start(time);src.stop(time+d);
+    }
+  }
+
   function chargeDrive(time,duration){
     const d=Math.max(.35,duration);
-    // Two turbines converge on a fifth above the rising drive tone.
+    voice(output,time,d,[[0,31],[.68,44],[1,60]],[[0,0],[.27,.14],[.9,.33],[1,0]]);
     for(const side of [-1,1]){
-      voice(output,time,d,[[0,79+side*7],[.55,118+side*4],[.88,215+side],[1,280]],
-        [[0,0],[.2,.032],[.76,.087],[.94,.127],[1,0]],side*.66,'triangle');
-      voice(output,time,d,[[0,151+side*32],[.65,214+side*13],[.93,369+side*2],[1,420]],
-        [[0,0],[.48,.012],[.89,.054],[1,0]],-side*.78);
+      voice(output,time,d,[[0,64+side*2],[.7,91+side],[1,120]],
+        [[0,0],[.36,.038],[.92,.1],[1,0]],side*.66,'triangle');
     }
-    voice(output,time,d,[[0,36],[.66,57],[1,88]],[[0,0],[.23,.21],[.87,.32],[1,0]]);
-    air(time,d,115,2300,.28,.90);
-    // Stagger the drive contacts, then leave a short pocket before ignition.
-    for(const beat of [0,.38,.66,.82]){
-      const at=time+d*beat;
-      tone(at,.16,158,47,.12,'triangle',.005);
-      air(at,.09,2200,320,.24,.055);
-    }
+    driveWash(time,d,85,320,.94);
+    air(time,d,110,560,.43,.89);
   }
 
   function warpPass(time,d){
     const bus=output;
-    // The low wake lasts exactly as long as transit. Short flybys cross the stereo field.
+    driveWash(time,d,340,145,1.12);
+    voice(bus,time,d,[[0,48],[.38,44],[.82,46],[1,39]],
+      [[0,0],[.16,.19],[.62,.16],[.88,.18],[1,0]]);
     for(const side of [-1,1]){
-      voice(bus,time,d,[[0,62],[.35,76+side*2],[.8,66],[1,38]],
-        [[0,0],[.18,.084],[.75,.073],[1,0]],side*.55,'triangle');
-    }
-    const count=Math.ceil(d*2.7);
-    for(let i=0;i<count;i++){
-      const side=i%2?1:-1,span=Math.min(.52,d*.26);
-      const at=time+.06*d+(d*.88-span)*(i+.35*Math.random())/count;
-      const pan=context.createStereoPanner();
-      pan.pan.setValueAtTime(side*.82,at);
-      pan.pan.linearRampToValueAtTime(-side*.95,at+span);
-      pan.connect(bus);
-      air(at,span,3600+Math.random()*1800,190,.25,.23,pan);
-      voice(pan,at,span,[[0,420+i%4*80],[.27,300],[1,71]],[[0,0],[.21,.033],[1,0]]);
+      voice(bus,time,d,[[0,96+side],[.5,87+side*1.6],[1,78+side]],
+        [[0,0],[.17,.067],[.76,.062],[1,0]],side*.6,'triangle');
     }
     const arrival=time+d;
-    air(arrival-.22,.68,1500,100,.42,.33);
-    tone(arrival,.64,119,38,.23,'sine',.009);
-    tone(arrival+.065,.26,226,79,.064,'triangle',.012);
+    air(arrival-.28,1.04,265,80,.72,.27);
+    voice(bus,arrival,.92,[[0,68],[.2,49],[1,32]],[[0,0],[.045,.33],[.38,.13],[1,0]]);
   }
 
   function breakThrough(time){
     const bus=spaceBus();
-    voice(bus,time,1.52,[[0,138],[.055,64],[.24,44],[1,30]],[[0,0],[.012,.62],[.15,.42],[.53,.145],[1,0]]);
+    voice(bus,time,1.65,[[0,94],[.06,54],[.28,41],[1,32]],
+      [[0,0],[.014,.64],[.18,.4],[.58,.12],[1,0]]);
     for(const side of [-1,1]){
-      voice(bus,time,1.3,[[0,280],[.07,132+side*4],[.35,80+side*2],[1,51]],
-        [[0,0],[.02,.16],[.27,.094],[1,0]],side*.73,'triangle');
-      voice(bus,time+.08,1.45,[[0,620+side*28],[.15,214],[1,95+side*4]],
-        [[0,0],[.04,.04],[.38,.014],[1,0]],-side*.8);
+      voice(bus,time,1.45,[[0,164],[.12,102+side*3],[1,68+side]],
+        [[0,0],[.02,.16],[.32,.087],[1,0]],side*.73,'triangle');
     }
-    air(time,.21,3900,310,.61,.038);
-    air(time,1.98,1600,66,.87,.084,bus);
-    rumble(time,.95,420,.82);
+    air(time,.53,680,150,.7,.07);
+    air(time,2,340,62,1.08,.085,bus);
+    rumble(time,.97,280,.95);
   }
 
   function spaceBus(){
