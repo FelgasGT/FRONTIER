@@ -1,12 +1,12 @@
-/* Signals and Inventory share the bottom row of the panoramic flight deck. */
-html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbit-cockpit .claude-buttons:has(.receiver-trigger){
+/* One scanner key for local and long-range work. */
+#chart .orbit-cockpit .claude-buttons:has(.receiver-trigger){
   grid-template-columns:repeat(6,minmax(0,1fr));
 }
-html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbit-cockpit .claude-buttons:has(.receiver-trigger) .claude-key{
-  grid-column:span 2;
-}
-html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .orbit-cockpit .claude-buttons .claude-key:is(.inventory-trigger,.receiver-trigger){
-  grid-column:span 3;
+#chart .orbit-cockpit .claude-buttons:has(.receiver-trigger) .claude-key{grid-column:span 2}
+#chart .orbit-cockpit .claude-buttons .claude-key:is(.inventory-trigger,.receiver-trigger){grid-column:span 3}
+#chart .claude-key .scanner-count{
+  font:700 11px/1.35 system-ui;color:var(--pan-accent,#ffd18c);min-width:1.45em;
+  background:#080909aa;border-radius:4px;padding:1px 3px;text-align:center;
 }
 #signal-lab{width:100%}
 dialog.rx {
@@ -86,9 +86,6 @@ dialog.rx {
 .rx .rx-arrived{visibility:hidden;opacity:0;transition:opacity .55s;margin-top:15px}
 .rx .rx-arrived.visible{visibility:visible;opacity:1}
 .rx .rx-arrived span{display:inline-block;font-size:12px;color:var(--rx-dim)}
-.system-art .rx-observer{position:absolute;left:63%;top:30%;z-index:5;width:52px;height:40px;padding:0;border:0;background:transparent;filter:drop-shadow(0 0 6px #b19dff99);animation:rx-drift 23s ease-in-out infinite alternate}
-.system-art .rx-observer::before{content:'';position:absolute;inset:5px 10px;background:linear-gradient(145deg,#997cf6,#09091a 38%,#000 75%,#c49bff);clip-path:polygon(47% 0,98% 90%,46% 65%,0 87%)}
-@keyframes rx-drift{to{transform:translate(4vw,14vh) rotate(45deg)}}
 @media(max-width:730px){
  .rx .rx-grid{grid-template-columns:1fr;gap:5px}
  .rx .rx-samples{grid-template-columns:repeat(2,1fr)}
@@ -97,7 +94,7 @@ dialog.rx {
  .rx nav button{padding:7px}
  .rx #rx-map{height:230px}
 }
-@media(prefers-reduced-motion:reduce){.system-art .rx-observer{animation:none}}
+
 
 .rx p.rx-transmission{border-left:2px solid var(--rx-accent);padding-left:10px;font:italic 13px/1.45 system-ui;color:var(--rx-dim)}
 @media(max-height:810px) and (min-width:731px){
@@ -122,3 +119,121 @@ dialog.rx {
   width:min(440px,75vw);font:500 14px/1.45 system-ui;box-shadow:0 6px 26px #000b;
 }
 .rx-incoming strong{display:block;color:var(--pan-accent,#ffd38a);margin:0 0 3px}
+
+/* The ship's local scanner groups signals by their actual origin. */
+.rx .scan-split{display:grid;grid-template-columns:41% minmax(0,1fr);gap:22px}
+.rx .scan-sources{max-height:clamp(280px,54dvh,484px);overflow:auto;scrollbar-width:thin;padding-right:8px;scrollbar-color:var(--rx-line) transparent}
+.rx .scan-sources h4{margin:14px 0 7px;display:flex;align-items:center;gap:8px;color:var(--rx-dim);font:700 11px/1.5 system-ui;letter-spacing:.13em;text-transform:uppercase}
+.rx .scan-sources h4:first-child{margin-top:0}
+.rx .scan-sources h4::after{content:'';flex:1;height:1px;background:var(--rx-line);opacity:.68}
+.rx .scan-sources h4 span{color:var(--rx-accent)}
+.rx .scan-sources button{
+  display:grid;align-items:center;grid-template-columns:54px minmax(0,1fr) 12px;gap:12px;width:100%;
+  margin:2px 0;padding:7px 10px 7px 7px;text-align:left;background:none;border-color:transparent;
+}
+.rx .scan-sources button:is(:hover,[aria-pressed=true]){
+  border-color:var(--rx-line);background:var(--pan-row-stripe,#ffffff08);
+}
+.rx .scan-sources button[aria-pressed=true]{box-shadow:inset 3px 0 var(--rx-accent);color:var(--rx-accent)}
+.rx .scan-sources :is(img,canvas){display:block;width:54px;height:40px;border-radius:4px;object-fit:cover;background:#06090c}
+.rx .scan-sources :is(strong,span span){display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rx .scan-sources strong{font-size:14px}
+.rx .scan-sources span span{margin-top:3px;color:var(--rx-dim);font-size:12px;font-weight:450}
+.rx .scan-sources i{font:400 20px/1 system-ui;opacity:.5}
+.rx .scan-target{display:flex;flex-direction:column;border-radius:7px;overflow:hidden;background:#05090c69;border:1px solid var(--rx-line)}
+.rx .scan-target-copy{padding:18px 20px 4px;flex:1}
+.rx .scan-target h3{margin-top:5px;font-size:23px;line-height:1.2;letter-spacing:-.02em}
+.rx .scan-target p{color:var(--rx-ink);opacity:.86;max-width:49ch}
+.rx .scan-target-actions{display:flex;flex-wrap:wrap;gap:8px;margin:6px 20px 18px}
+.rx .scan-target-actions button{flex:1 1 auto;padding:11px 12px}
+.rx .scan-target-actions .rx-main:only-child{display:flex;justify-content:space-between;align-items:center}
+.rx .scan-target .rx-main span{font-size:18px;line-height:1}
+.rx .scan-plate,.rx .rx-scope-icon{
+  position:relative;overflow:hidden;color:var(--rx-accent);min-height:110px;
+  background:linear-gradient(#a2cdf409 1px,transparent 1px) center/30px 30px,linear-gradient(90deg,#a2cdf409 1px,transparent 1px) center/30px 30px,
+   radial-gradient(ellipse at center,#1d3043,#080e17 70%);height:clamp(144px,27dvh,262px);
+}
+.rx .scan-plate :is(canvas,img){position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.rx .scan-plate img{object-fit:cover}
+.rx .scan-plate::after{
+  content:'';position:absolute;inset:13px;opacity:.55;
+  background:linear-gradient(currentColor,currentColor) left top/14px 1px,linear-gradient(currentColor,currentColor) left top/1px 14px,
+    linear-gradient(currentColor,currentColor) right bottom/14px 1px,linear-gradient(currentColor,currentColor) right bottom/1px 14px,
+    linear-gradient(currentColor,currentColor) right top/14px 1px,linear-gradient(currentColor,currentColor) right top/1px 14px,
+    linear-gradient(currentColor,currentColor) left bottom/14px 1px,linear-gradient(currentColor,currentColor) left bottom/1px 14px;
+  background-repeat:no-repeat;
+}
+.rx .scan-plate:not(.surface)::before,.rx .rx-scope-icon::after{
+  content:'';position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);height:76%;aspect-ratio:1;border-radius:50%;
+  border:1px dashed #b6dafe42;box-shadow:0 0 0 14px #97caff07,0 0 0 36px #97caff05;
+}
+.rx .rx-remote{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:10px;font-size:13px}
+.rx .rx-clear{text-align:center;padding:24px 18px}
+.rx .rx-scope-icon{margin:0 auto 20px;width:118px;height:118px;border-radius:50%;background:repeating-radial-gradient(circle,#fff1 0 1px,transparent 1px 15px),conic-gradient(transparent 65%,#8fe7db44,transparent 90%)}
+.rx .rx-clear h3{font-size:21px}
+.rx .rx-clear p{color:var(--rx-dim);margin-bottom:20px}
+@media(max-width:700px){
+  .rx .scan-split{grid-template-columns:minmax(0,1fr);gap:10px}
+  .rx .scan-sources{max-height:26dvh;min-height:110px}
+  .rx .scan-plate{height:17dvh}
+  .rx .scan-target h3{font-size:19px}
+  .rx .scan-target-copy{padding:12px 12px 2px}
+  .rx .scan-target-actions{margin:4px 12px 12px}
+}
+
+#chart .orbit-planet-list .orbit-scan-row.attached{margin-left:17px;border-left:1px solid var(--pan-trim-soft,#675637);padding-left:6px}
+#chart .orbit-scan-row button{grid-template-columns:42px minmax(0,1fr);background:none;border-color:transparent;color:var(--pan-accent,#ffd18c)}
+#chart .orbit-scan-row button:hover{background:var(--pan-row-stripe,#ffffff0a);border-color:var(--pan-trim,#917752)}
+#chart .orbit-scan-row .orbit-planet-thumb{width:37px;height:30px;object-fit:cover;border-radius:4px}
+#chart .orbital-designation .signal-tag{
+  display:inline-flex;align-items:center;gap:2px;padding:1px 3px;min-width:19px;min-height:19px;
+  color:var(--pan-accent,#ffd18c);background:#0306097d;border:0;border-radius:5px;font-size:11px;
+}
+#chart .signal-tag:hover{background:#010309;color:white}
+#chart .moon-return,#chart .planet-site.scan-link{color:var(--pan-accent,#ffd18c)}
+#chart .event-site{
+  background:var(--pan-crt,#111a28);border-color:var(--pan-trim,#917752);color:var(--pan-ink,#fff2ce);
+}
+#chart .event-site i,#chart .event-site i::after{background:var(--pan-accent,#ffd18c)}
+#chart .event-site:is([aria-pressed=true],:hover){border-color:var(--pan-accent,#ffd18c)}
+#chart .event-site small{color:var(--pan-accent,#ffd18c)}
+#chart .system-art .space-contact{
+  --extent:44px;position:absolute;display:grid;place-items:center;overflow:visible;
+  width:var(--extent);height:var(--extent);border:0;background:transparent;
+  opacity:1;box-shadow:none;padding:0;line-height:1;
+}
+#chart .system-art .space-contact[hidden]{display:none}
+#chart .system-art .space-contact canvas.orbit-planet-thumb{
+  display:block;width:var(--extent);height:var(--extent);position:static;pointer-events:none;
+  object-fit:contain;filter:drop-shadow(0 1px 2px #000b);
+}
+#chart .space-contact span{
+  position:absolute;visibility:hidden;left:50%;top:95%;transform:translateX(-50%);white-space:nowrap;
+  color:var(--pan-ink,#fff2ce);background:var(--pan-crt,#111a28);font-size:12px;line-height:1.3;
+  padding:4px 8px;border-radius:4px;border:1px solid var(--pan-trim-soft,#665940);pointer-events:none;
+}
+#chart .space-contact:is(:hover,:focus-visible,[aria-pressed=true]) span{visibility:visible}
+#chart .system-art .space-contact:is(:hover,:focus-visible,[aria-pressed=true]) canvas{filter:drop-shadow(0 0 5px var(--pan-accent,#ffd18c))}
+#chart .system-art:has(> .contact-minigame-takeover) :is(.event-site,.space-contact,.surface-contact,.orbital-fuel-callouts,.ring-band-controls){display:none}
+
+/* Leave the host body and its moving return visible during inspection. */
+#chart .system-art:has(.orbit-cockpit) .orbital-signal-card{
+  top:74px;bottom:auto;left:auto;right:16px;width:clamp(258px,25%,340px);
+  max-width:calc(100% - 32px);max-height:calc(100% - var(--pan-h,clamp(124px,24%,215px)) - 100px);
+  padding:0;scrollbar-width:thin;
+}
+#chart .decks-open .system-art:has(.orbit-cockpit) .orbital-signal-card{right:calc(var(--deck-gap) + 14px)}
+#chart .orbital-signal-card > [data-orbital-dismiss]{position:absolute;top:7px;right:7px;float:none;background:#090d12eb}
+#chart .orbital-signal-card .contact-card{border:0}
+#chart .orbital-signal-card .contact-card figure{margin:0;aspect-ratio:1.88;max-height:21vh}
+#chart .orbital-signal-card .signal-row{display:grid;grid-template-columns:1fr;gap:14px;padding:14px}
+#chart .orbital-signal-card .signal-row strong{display:block;font-size:17px}
+#chart .orbital-signal-card .signal-row p{font-size:13px;line-height:1.45;margin:7px 0 0}
+#chart .orbital-signal-card .signal-row p:first-of-type{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--pan-accent,#ffd18c)}
+#chart .orbital-signal-card .signal-row button{width:100%;min-height:36px}
+#chart .orbital-signal-card .combat{padding:14px}
+#chart .orbital-signal-card .combat h3{margin-right:28px}
+@media(max-height:680px){
+  #chart .orbital-signal-card .contact-card figure{max-height:94px}
+  #chart .orbital-signal-card .signal-row{padding:9px;gap:9px}
+}

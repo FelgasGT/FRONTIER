@@ -1,0 +1,115 @@
+'use strict';
+
+function contactLocation(row){
+  if(row.area==='moon')return row.site+' · '+row.bodyType;
+  if(row.area==='planet')return row.site+' · '+(Frontier.giantBody(row.bodyType)?'Upper atmosphere':row.bodyType);
+  return row.site;
+}
+
+function contactDescription(row){
+  if(row.pending)return 'The capsule is open. Decide where to bring the survivors.';
+  if(row.detail)return row.detail;
+  if(row.life==='Territorial')return 'Defensive behavior detected. Send a remote probe with 1 optical glass.';
+  if(row.life==='Microbial')return Frontier.giantBody(row.bodyType)?
+    'Trace organics in the cloud deck. Track the echo to isolate a sample.':
+    'A patch of microscopic life is returning the probe pulse. Track the echo to isolate a sample.';
+  if(row.life)return 'Several distinct life signs move together. Follow the returning pulse.';
+  if(row.area==='planet'&&Frontier.giantBody(row.bodyType)){
+    if(row.kind==='cache')return 'A cargo container is drifting between cloud bands. Use probes to pinpoint its position.';
+    if(row.kind==='wreck')return 'A broken hull is descending into the clouds. Triangulate the return to recover salvage.';
+  }
+  if(row.kind==='wreck')return row.bodyKey?
+    'A debris trail ends at a broken hull. Triangulate the strongest return to recover salvage.':
+    'Hull fragments are drifting together. Triangulate the source and check for salvage.';
+  return ({
+    cache:'A dense pocket of manufactured material lies under the surface. Locate the buried cargo with probes.',
+    beacon:'A transmitter is cycling through a damaged message. Reconstruct the missing sequence.',
+    rescue:'An emergency capsule is broadcasting a weak reply. Locate it and check for survivors.',
+    ruins:'The remains of an observatory are still transmitting. Reconstruct the signal to recover its data.',
+    dust:'The dust scatters a repeating pattern. Reconstruct the sequence to identify its source.',
+    echo:'A delayed copy of your scan is arriving from empty space. Reconstruct the distorted return.',
+    fossil:'A fragment of ancient stellar material retains a coherent signal. Recover its pattern.',
+    relay:'A relay is drifting without power. Use probes to locate its intact components.',
+    wr_collector:'The remains of a wind collector are still hot. Use probes to find its core.',
+    hh_probe:'A probe is still gathering data in the jet. Reconstruct its last transmission.',
+    plerion_relay:'A dead relay is repeating the pulsar’s signal. Recover the carrier pattern.',
+    patrol:'A hostile formation is moving through the system. Check its defenses before engaging.',
+    maw:'The scanner keeps finding a heartbeat at the empty center of the system.',
+    front:'Open the operations briefing to see who controls this sector and how to get involved.',
+    cartographer:'An unlit vessel has followed your route home. Check the latest entry in the signal log.',
+    faint:'Several frequencies overlap here. Tune the receiver to separate any hidden contacts.'
+  })[row.kind]||'Follow this return to investigate its source.';
+}
+
+const LocalScan=(()=>{
+  let selectedId=null;
+  const esc=v=>portEscape(String(v));
+  function reset(){
+    const focus=orbitalFocus?.id===state.location?orbitalFocus.key:null;
+    selectedId=orbitalSignal?.id||systemScan().find(row=>focus&&row.bodyKey===focus)?.id;
+  }
+  function preview(row){
+    const location=contactLocation(row);
+    const image=row.bodyKey&&row.source==='local';
+    const action=row.id==='faint'||row.id==='derelict'||row.id==='observer'||row.id==='front'||row.id.startsWith('clue-')
+      ?row.action:row.pending?'Answer rescue call':row.area==='moon'?'Inspect on moon':row.bodyKey?'Inspect on planet':'Inspect contact';
+    const analyze=row.source==='local'&&!row.pending;
+    const block=analyze&&signalActionError(row);
+    const buttons='<button data-rx="inspect" data-key="'+esc(row.id)+'"'+(analyze?'':' class="rx-main"')+'>'+esc(action)+
+      ' <span aria-hidden="true">→</span></button>'+(analyze?'<button class="rx-main" data-rx="analyze" data-key="'+esc(row.id)+'"'+
+        (block?' disabled title="'+esc(block)+'"':'')+'>'+esc(row.action)+'</button>':'');
+    const frame=image?'<img src="'+catalogueSignalPhoto(row)+'" alt="">':
+      '<canvas width="640" height="340" data-contact-art="'+esc(row.id)+'" aria-hidden="true"></canvas>';
+    return '<div class="scan-plate'+(image?' surface':'')+'">'+frame+'<span aria-hidden="true"></span></div>'+
+      '<div class="scan-target-copy"><small>'+esc(location)+'</small><h3>'+esc(row.name)+'</h3>'+
+      '<p>'+esc(contactDescription(row))+'</p></div>'+
+      '<div class="scan-target-actions">'+buttons+'</div>';
+  }
+  function show(dialog,id){
+    const rows=systemScan(),row=rows.find(item=>item.id===id);
+    if(!row)return;
+    selectedId=id;
+    for(const button of dialog.querySelectorAll('[data-rx="contact"]'))
+      button.setAttribute('aria-pressed',String(button.dataset.key===id));
+    const panel=dialog.querySelector('.scan-target');
+    panel.innerHTML=preview(row);
+    paintContactArt(panel,rows);
+  }
+  function screen(){
+    const local=F.originFor(state),name=esc(systemName(local));
+    const scanned=surveyedAt(local.id),rows=systemScan();
+    const remote=selected!==local.id&&spectrumControl.find();
+    const remoteLink=remote?'<div class="rx-remote">Nav target · '+esc(systemName(F.recordAt(state.seed,selected)))+
+      '<button data-rx="survey">Spectral survey ↗</button></div>':'';
+    const start='<section class="rx-local">'+remoteLink;
+    if(!scanned||!rows.length)return start+'<div class="rx-clear"><div class="rx-scope-icon" aria-hidden="true"></div>'+
+      '<small>'+name+'</small><h3>'+(scanned?'No unresolved contacts':'System scan required')+'</h3>'+
+      '<p>'+(scanned?'Listen for transmissions beyond this system.':'Tune the local spectrum to reveal planets, moons and nearby objects.')+'</p>'+
+      (scanned?'<button class="rx-main" data-rx="tab" data-key="scope">Listen at long range →</button>':
+        '<button class="rx-main" data-rx="tune-local">Tune system spectrum →</button>')+'</div></section>';
+    const groups=[['Worlds',rows.filter(r=>r.bodyKey)],['Open space',rows.filter(r=>r.area==='space')],['On board',rows.filter(r=>r.area==='ship')]];
+    const selectedRow=rows.find(row=>row.id===selectedId)||rows.find(r=>r.pending)||groups.find(([,items])=>items.length)[1][0];
+    const list=groups.map(([group,items])=>items.length?
+      '<h4>'+group+'<span>'+items.length+'</span></h4>'+items.map(row=>{
+        const art=row.bodyKey&&row.source==='local'?'<img alt="" src="'+catalogueSignalPhoto(row)+'">':contactThumb(row);
+        return '<button data-rx="contact" data-key="'+esc(row.id)+'" aria-pressed="'+(selectedRow===row)+'">'+art+
+          '<span><strong>'+esc(row.name)+'</strong><span>'+esc(row.site)+'</span></span><i aria-hidden="true">›</i></button>';
+      }).join(''):'').join('');
+    return start+'<div class="scan-split"><div class="scan-sources">'+list+'</div><div class="scan-target" aria-live="polite">'+
+      preview(selectedRow)+'</div></div></section>';
+  }
+  function paint(dialog){
+    paintContactArt(dialog,systemScan());
+    dialog.querySelector('[data-rx="contact"][aria-pressed="true"]')?.scrollIntoView({block:'nearest'});
+  }
+  function survey(local){
+    if(local&&(selected!==state.location||orbitalPhoto||!spectrumControl.find())){
+      selected=state.location;
+      orbitalMenu=orbitalSignal=orbitalFocus=orbitalPhoto=puzzle=null;
+      renderChart();
+    }
+    const control=spectrumControl.find();
+    if(control)spectrumControl.go(control);
+  }
+  return {screen,paint,show,survey,reset};
+})();

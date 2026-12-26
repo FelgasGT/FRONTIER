@@ -2,7 +2,7 @@
 
 ## Done
 
-- [x] Open a signal through ORBIT or resume it in Missions → Exploration → Anomalies. The journal keeps your evidence and endings.
+- [x] Open a signal through **Scanner → Local contacts** or **ORBIT**, or resume it in Missions → Exploration → Anomalies. The journal keeps your evidence and endings.
 - [x] The Silent Convoy uses a Prospector, a flight recorder and a seven-ship wreck site. Scuttle, sell the coordinates or recover a 3 t specimen.
 - [x] The First Garden takes a 1 t sample through your homebase lab and a comet scan. The family name stays in your personal Catalogue.
 - [x] Through the Mirror continues the Mirror-Flare trace. Compare another neutron star, follow the return vector and answer your double.

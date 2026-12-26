@@ -1,6 +1,15 @@
 # Signal receiver
 
-Open **Signals** beside Inventory on the cockpit. The receiver listens from your current ship position, even when the star chart has another system selected.
+Open **Scanner** beside **Inventory**. It listens from your current system, even when the star chart has another destination selected.
+
+## Local contacts
+
+- Tune the system spectrum on arrival. The number on **Scanner** counts unresolved contacts. **Faint interference** counts as one return until you isolate it.
+- Select a contact to inspect its location or start its investigation directly. **ORBIT** lists the same contacts beside their hosts. A moon’s signal appears under its parent planet, then beside the moon in the planet view.
+- Open a planet or moon and follow its surface markers. In open space, select the drifting hull, capsule, relay or other object itself. **On board** lists signals inside the ship.
+- Resolving a contact removes it from all three views. A rescue remains available until you decide what to do with the survivors.
+
+Use **Scanner → Long range** to track a transmission beyond this system.
 
 ## Finding a source
 
@@ -13,7 +22,7 @@ You can track one source at a time. Your readings survive reloads and jumps. **R
 
 ## Equipment
 
-The basic receiver is standard on every hull. Dock at a port or land at home to install successive upgrades in **Signals → Arrays**. Installed upgrades follow your pilot.
+The basic receiver is standard on every hull. Dock at a port or land at home to install successive upgrades in **Scanner → Arrays**. Installed upgrades follow your pilot.
 
 | Equipment | Range | Cone half-angle | Cost |
 | --- | ---: | ---: | ---: |
@@ -29,7 +38,7 @@ Two readings with Array III or better can resolve a source when they cross at 30
 
 Civilian traffic, distress beacons, military bursts and research telemetry pay Morrows. Salvage, mining and ancient sites offer machine parts, iron–nickel or a fold relic. Check your hold before recovery.
 
-Three other carriers start investigations. Reopen them under **Signals → Signal log** or **Missions → Exploration → Anomalies**. Your homebase can receive incoming calls or handle quarantine. Pilots without a base can dock at Haven.
+Three other carriers start investigations. Reopen them under **Scanner → Signal log** or **Missions → Exploration → Anomalies**. Your homebase can receive incoming calls or handle quarantine. Pilots without a base can dock at Haven.
 
 - **The Returning Signal** closes the distance after each jump. Take the recorder home and decide whether to answer.
 - **The Cartographer** draws a route toward home. Look for an unlit ship in the orbital view.
@@ -37,6 +46,6 @@ Three other carriers start investigations. Reopen them under **Signals → Signa
 
 ## Testing
 
-Enable Debug Mode. Use **Pilot → Signal lab** or **Signals → Signal lab**. Choose an array and a contact. Tune manually or use **Tune test carrier**. Record each bearing, then use the lettered jump buttons to change observation points. Test jumps refill the tank. After recovery, the log can simulate additional jumps, return home and simulate landing. Closing the receiver discards this simulation. It never writes to the pilot save.
+Enable Debug Mode. Use **Pilot → Signal lab** or **Scanner → Signal lab**. Choose an array and a contact. Tune manually or use **Tune test carrier**. Record each bearing, then use the lettered jump buttons to change observation points. Test jumps refill the tank. After recovery, the log can simulate additional jumps, return home and simulate landing. Closing the receiver discards this simulation. It never writes to the pilot save.
 
 See [[Discovery Chains]] and [[Flight and Exploration]].

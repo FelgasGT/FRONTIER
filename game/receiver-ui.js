@@ -3,7 +3,7 @@ const ReceiverUI=(()=>{
   const R=Radio,TAU=2*Math.PI;
   const dialog=document.createElement('dialog');
   dialog.className='rx';
-  dialog.setAttribute('aria-label','Signal receiver');
+  dialog.setAttribute('aria-label','Scanner');
   document.body.append(dialog);
   const el=id=>dialog.querySelector('#rx-'+id);
   const esc=v=>portEscape(String(v));
@@ -15,7 +15,7 @@ const ReceiverUI=(()=>{
   const restricted=s=>s.scoop||s.interstice||s.battle||s.sortie;
   const kinds=R.kinds;
   let lab=null,page='scope',rows=[],near=[],dial=50,frame=0,last=0,recording=null,busy=false,
-    note='',sceneTime=0,art=null,armed=false,testTier=0;
+    note='',sceneTime=0,armed=false,testTier=0;
 
   // Both maps project the very same measurements. No source marker until the rays intersect.
   function overlay(c,s,x,y,scale,full=false){
@@ -137,7 +137,7 @@ const ReceiverUI=(()=>{
     path.lineTo(w,base);path.lineTo(0,base);path.closePath();
     const grad=c.createLinearGradient(0,0,0,base);
     grad.addColorStop(0,'#ffde973b');grad.addColorStop(1,'#ffffff08');c.fillStyle=grad;c.fill(path);
-    c.fillStyle=t?'#77f0d7':'#eff8ff';c.fillRect(dial*w/100-1,2,2,h-4);
+    c.fillStyle=self().radio?.track?'#77f0d7':'#eff8ff';c.fillRect(dial*w/100-1,2,2,h-4);
   }
   const levels=new Map();
   function scope(s){
@@ -245,11 +245,6 @@ const ReceiverUI=(()=>{
     };
     callTimer=setTimeout(show,500);
   }
-  function observer(s,id){
-    const q=s.radio?.stories?.cartographer;
-    return q?.stage==='watching'&&id===R.home(s)&&s.location===id?
-      '<button class="rx-observer" data-receiver="log" title="Silent observer" aria-label="Investigate silent observer"></button>':'';
-  }
   function journal(s){
     const radio=s.radio||{};
     const stories=Object.entries(radio.stories||{}).sort((a,b)=>Number(a[1].done)-Number(b[1].done));
@@ -281,13 +276,9 @@ const ReceiverUI=(()=>{
       '<div class="rx-samples">'+Object.entries(kinds).map(([id,row])=>btn('sample','<small>'+row[1]+'</small><strong>'+row[0]+'</strong>',id)).join('')+'</div>'+
       '</div>';
   }
-  const sprites={mining:'ship-sprites/bulk-hauler',salvage:'wreck-1',returning:'wreck-2',distress:'wreck-3',military:'enemy-pirate-hammerhead-corvette',organism:'ship-sprites/bio-leviathan'};
   function visit(s){
     const t=s.radio.track,id=t.kind,[title,site,,text]=kinds[id],[label,pay]=R.jobs[id],trip=R.approach(s,t);
-    sceneTime=performance.now();art=null;
-    if(sprites[id]){
-      art=new Image();art.src=sprites[id]+'.webp?v=1';
-    }
+    sceneTime=performance.now();
     return '<canvas id="rx-visit" aria-label="'+site+'"></canvas><div class="rx-arrived">'+
       '<small>'+title+' · '+trip.ly.toFixed(1)+' ly from '+esc(name(s))+'</small><h3>'+site+'</h3><p>'+text+'</p>'+
       btn('recover',label+(pay?' · +'+pay+' Mr':''),'',main)+btn('pass','Leave site')+
@@ -311,30 +302,7 @@ const ReceiverUI=(()=>{
     const size=Math.min(w*.75,h*.83)*(.03+.97*phase**3),glow=c.createRadialGradient(0,0,0,0,0,size*.9);
     glow.addColorStop(0,color+'65');glow.addColorStop(.4,color+'1e');glow.addColorStop(1,color+'00');
     c.fillStyle=glow;c.fillRect(-size,-size,size*2,size*2);
-    c.rotate(-.63+.05*seconds);
-    if(art?.naturalWidth){
-      const k=size/Math.max(art.naturalWidth,art.naturalHeight),a=art.naturalWidth*k,b=art.naturalHeight*k;
-      c.drawImage(art,-a/2,-b/2,a,b);
-    }else{
-      c.scale(size/200,size/200);
-      const grad=c.createLinearGradient(-60,-40,70,50);
-      for(const [x,col] of [[0,'#2d3742'],[.28,'#a4a8aa'],[.45,'#282e33'],[.8,'#121721'],[1,'#667782']])grad.addColorStop(x,col);
-      c.fillStyle=grad;c.strokeStyle='#b8d5df';c.lineWidth=.6;
-      if(['science','civilian'].includes(t.kind)){
-        c.fillRect(-90,-3,180,6);
-        for(const side of [-1,1])for(let i=0;i<6;i++)for(let j=0;j<7;j++){
-          c.fillStyle=j%3===0?'#394f71':'#152b49';c.fillRect(side*(31+i*11),j*7-24,side*10,6);
-        }
-        c.fillStyle=grad;c.fillRect(-10,-49,20,104);
-      }
-      const n=t.kind==='ancient'?5:3;
-      for(let i=0;i<n;i++){
-        c.save();c.rotate(i*2+seconds*.12*(i%2?-1:1));c.lineWidth=7;
-        c.strokeStyle=grad;c.beginPath();c.ellipse(0,0,31+i*12,18+i*6,0,0,TAU);c.stroke();
-        c.lineWidth=1;c.strokeStyle=color;c.stroke();c.restore();
-      }
-      c.fillStyle=color;c.shadowColor=color;c.shadowBlur=15;c.beginPath();c.arc(0,0,6+Math.sin(seconds*2),0,TAU);c.fill();
-    }
+    ContactArt.draw(c,t,0,0,size*.89,seconds);
     c.restore();FlightAudio.receiver(kinds[t.kind][2],.56);
     if(f===1)dialog.querySelector('.rx-arrived').classList.add('visible');
   }
@@ -350,15 +318,16 @@ const ReceiverUI=(()=>{
     const s=self(),t=s.radio?.track,gear=R.array(s);
     FlightAudio.receiver();
     cancelAnimationFrame(frame);
-    const panels={scope:'Receiver',log:'Signal log',gear:'Arrays'};
+    const panels={...(!lab?{local:'Local contacts'}:{}),scope:'Long range',log:'Signal log',gear:'Arrays'};
     if(F.debugMode(state))panels.lab='Signal lab';
     const tabs=Object.entries(panels).map(([key,title])=>btn('tab',title,key,'aria-pressed="'+(page===key)+'"')).join('');
-    const content=page==='lab'?labPage():page==='log'?journal(s):page==='gear'?equipment(s):page==='visit'?visit(s):scope(s);
-    dialog.innerHTML='<header><div><small>'+(lab?'Simulation · ':'')+esc(name(s))+'</small><h2>Signals</h2></div>'+
+    const content=page==='local'?LocalScan.screen():page==='lab'?labPage():page==='log'?journal(s):page==='gear'?equipment(s):page==='visit'?visit(s):scope(s);
+    dialog.innerHTML='<header><div><small>'+(lab?'Simulation · ':'')+esc(lab?name(s):systemName(F.originFor(s)))+'</small><h2>Scanner</h2></div>'+
       '<div class="rx-hardware">'+gear.name+'<small>'+gear.range+' ly · ±'+gear.error+'°</small></div>'+
-      btn('close','×','','aria-label="Close signals"')+'</header><nav>'+tabs+
+      btn('close','×','','aria-label="Close scanner"')+'</header><nav>'+tabs+
       (lab?btn('leave','End simulation'):'')+'</nav><div class="rx-content">'+content+
       '<div role="status" id="rx-note">'+esc(note)+'</div></div>';
+    if(page==='local')LocalScan.paint(dialog);
     if(page==='scope'){
       el('dial').oninput=e=>{dial=+e.target.value;armed=false;update(performance.now());};
       plot(el('map'),s,t);
@@ -369,9 +338,10 @@ const ReceiverUI=(()=>{
   function open(tab){
     if(tab==='lab'&&!F.debugMode(state))return;
     if(flight||restricted(state)||practiceFit){
-      $('feedback').textContent='Finish your current flight activity before using Signals.';return;
+      $('feedback').textContent='Finish your current flight activity before using the scanner.';return;
     }
     dismiss();
+    LocalScan.reset();
     lab=null;page=tab;note='';armed=false;recording=null;
     dial=state.radio?.track?.freq??50;
     dialog.showModal();draw();
@@ -410,7 +380,7 @@ const ReceiverUI=(()=>{
   }
   dialog.addEventListener('keydown',e=>e.stopPropagation());
   dialog.addEventListener('close',()=>{
-    cancelAnimationFrame(frame);FlightAudio.receiver();lab=null;recording=null;art=null;
+    cancelAnimationFrame(frame);FlightAudio.receiver();lab=null;recording=null;
   });
   dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
   dialog.addEventListener('click',e=>{
@@ -421,6 +391,13 @@ const ReceiverUI=(()=>{
     const {rx:op,key:v}=key.dataset,s=self(),t=s.radio?.track;
     note='';recording=null;
     if(op==='close'){dialog.close();return;}
+    if(op==='contact'){LocalScan.show(dialog,v);return;}
+    if(op==='inspect'||op==='analyze'){
+      if(!systemScan().some(r=>r.id===v)){note='This contact has cleared.';draw();return;}
+      if(v==='observer'){page='log';draw();return;}
+      dialog.close();openSystemContact(v,op==='analyze');return;
+    }
+    if(op==='survey'||op==='tune-local'){dialog.close();LocalScan.survey(op==='tune-local');return;}
     if(op==='tab'){page=v;armed=false;}
     if(op==='sample'&&F.debugMode(state)){
       testTier=+el('tier').value;lab=R.lab(v,testTier);dial=50;page='scope';
@@ -461,5 +438,5 @@ const ReceiverUI=(()=>{
   new ResizeObserver(()=>{
     if(dialog.open&&page==='scope'&&el('map'))plot(el('map'),self(),self().radio?.track);
   }).observe(dialog);
-  return {open,cards,overlay,observer,arrive,homeNotice};
+  return {open,cards,overlay,arrive,homeNotice};
 })();

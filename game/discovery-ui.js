@@ -31,7 +31,18 @@ const DiscoveryUI=(()=>{
       const t=D.describe(state,id);
       if(t&&(!t.target||t.target===state.location||id==='mirror'&&D.entry(state,id).step===1&&
         ['Neutron star','Pulsar'].includes(F.recordAt(state.seed,state.location).type))&&Object.keys(t.choices).length)
-        rows.push({id:'clue-'+id,name,kind:'echo',site:'Anomalous signal'});
+      {
+        const q=D.entry(state,id),step=q.step;
+        const aboard=id==='knock'||id==='skin'&&step===0||id==='passenger'&&(step===2||step===3);
+        const port=t.needsDock!==undefined||id==='passenger'&&step===4&&q.choice!=='home';
+        const base=(id==='garden'&&step===1||id==='mirror'&&step===4||port)&&state.home?.system===state.location;
+        const site=id==='garden'&&step===0?q.body:base?(state.home.planet||'Homebase'):aboard?'Aboard ship':port?'Port facilities':'Anomalous signal';
+        const row={id:'clue-'+id,name,kind:id,site,detail:t.text,action:'Follow lead',area:aboard||port?'ship':'space'};
+        if(id==='garden'&&step===2&&FrontierComet(F,state.seed,F.originFor(state))){
+          row.bodyKey=row.parentKey='comet';row.site='Passing comet';row.area='comet';
+        }
+        rows.push(row);
+      }
     }
     return rows;
   }
