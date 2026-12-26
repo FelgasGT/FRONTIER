@@ -101,7 +101,7 @@ function catalogueEntries(){
         if(moon.life)add('life',moon.life,star,moon);
       }
     }
-    for(const signal of star.signals)if(investigated.has(signal.id))add('signal',signal.name,star,signal);
+    for(const signal of F.systemSignals(state.seed,star))if(investigated.has(signal.id))add('signal',signal.name,star,signal);
   }
   for(const [id,type] of Object.entries(state.deepScans??{})){
     const star=F.recordAt(state.seed,id);

@@ -16,7 +16,7 @@
     const bodies=new Map(),rows=[];
     star.planets.forEach((world,i)=>{
       const parentKey='body-'+i;
-      bodies.set(world.name,{bodyKey:parentKey,parentKey,area:'planet',bodyType:world.type});
+      bodies.set(world.name,{bodyKey:parentKey,parentKey,area:F.fieldBody(world.type)?'field':'planet',bodyType:world.type});
       world.moons?.forEach((moon,j)=>bodies.set(moon.name,{bodyKey:'moon-'+i+'-'+j,parentKey,area:'moon',bodyType:moon.type}));
     });
     function add(row){
@@ -25,7 +25,7 @@
     }
     const done=new Set(s.investigated),resolved=s.faintScans?.includes(star.id);
     let interference=false;
-    for(const signal of star.signals||[]){
+    for(const signal of F.systemSignals(s.seed,star)){
       if(done.has(signal.id))continue;
       if(!resolved&&F.faintSignal(signal)){interference=true;continue;}
       const pending=!!s.rescueOffers?.[signal.id];

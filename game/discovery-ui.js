@@ -72,17 +72,19 @@ const DiscoveryUI=(()=>{
     if(e.target.closest('#discovery-lab')&&F.debugMode(state))lab();
   });
   function lab(){
-    test=structuredClone(state);
-    test.discoveries={};delete test.mirrorMission;
+    test={};
     shell('<h2>Discovery lab</h2><p>Simulates travel, equipment and cargo. Your pilot stays here.</p><div class="actions"><button data-bay-drill>The Empty Bay · Deck drill</button>'+
       Object.entries(D.names).map(([id,title])=>'<button data-test="'+id+'">'+title+'</button>').join('')+'</div>');
     dialog.querySelector('[data-bay-drill]').onclick=()=>{dialog.close();WatchUI.open(true);};
-    dialog.querySelectorAll('[data-test]').forEach(b=>b.onclick=()=>{
-      const id=b.dataset.test;
-      D.begin(test,id,'Viridian I');
-      if(id==='mirror')test.discoveries.mirror.previous=test.location;
-      open(id,true);
-    });
+    dialog.querySelectorAll('[data-test]').forEach(b=>b.onclick=()=>sample(b.dataset.test));
+  }
+  function sample(id){
+    if(busy||!Object.hasOwn(D.names,id))return;
+    test=structuredClone(state);
+    test.discoveries={};delete test.mirrorMission;
+    D.begin(test,id,'Viridian I');
+    if(id==='mirror')test.discoveries.mirror.previous=test.location;
+    open(id,true);
   }
   function open(id,sim=false){
     if(!sim)test=null;
@@ -103,7 +105,7 @@ const DiscoveryUI=(()=>{
       (play==='name'?'<input maxlength="32" aria-label="Family name" placeholder="Family name">':'')+
       '<p role="status"></p><div class="actions">'+(travel?'<button data-locate>Locate system</button>':'')+
       (!travel&&needsDock?'<small>Land at '+(s.home?.system?'your homebase':'a port')+' to continue.</small>':!travel||play?controls:'')+(test?(t&&!choices.length?'<button data-travel>Simulate three jumps</button>':'')+
-        '<button data-reset>Back to lab</button>':'')+'</div>');
+        (F.debugMode(state)?'<button data-reset>Back to lab</button>':''):'')+'</div>');
     dialog.querySelector('[data-reset]')?.addEventListener('click',lab);
     dialog.querySelector('[data-travel]')?.addEventListener('click',()=>{
       for(let i=0;i<3;i++)D.observe({location:'sim'},test,{type:'jump'},{},()=>1);
@@ -260,5 +262,5 @@ const DiscoveryUI=(()=>{
     test=structuredClone(s);
     open('berth',true);
   }
-  return {cards,contacts,open,arrive,manifest,berthDrill};
+  return {cards,contacts,open,arrive,manifest,berthDrill,sample};
 })();

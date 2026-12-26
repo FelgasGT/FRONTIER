@@ -1784,7 +1784,9 @@ const ShipCombat = (() => {
     g.dom = { root, canvas, ctx: canvas.getContext('2d', { alpha: false }), status: root.querySelector('.sc-status'), panel: root.querySelector('.sc-panel'), tally: root.querySelector('.sc-tally') };
     arenaTally();
     g.onResize = () => { resize(); setBackground(); };
-    g.decks = ChartDecks.enter(root, g);
+    // Standalone event practice has no ship-deck panel.
+    if (typeof ChartDecks !== 'undefined') g.decks = ChartDecks.enter(root, g);
+    else root.querySelector('[data-sc="decks"]').hidden = true;
     g.comms = globalThis.CrewComms?.enter(root, g);
     g.onResize();
     addEventListener('resize', g.onResize);
@@ -1821,7 +1823,7 @@ const ShipCombat = (() => {
       if (action === 'automine') toggleAutoMine();
       if (action === 'charge') { if (guest()) guestSend({ t: 'act', a: 'charge' }); else chargeShield(); }
       if (action === 'disengage') toggleSpool();
-      if (action === 'decks') g.decks.toggle();
+      if (action === 'decks') g.decks?.toggle();
       if (action === 'pause') togglePause();
       if (action === 'resume') togglePause(false);
       // Ending a practice run returns to the simulator at once; a real fight still jumps out with its debrief.
@@ -6614,7 +6616,7 @@ const ShipCombat = (() => {
     removeEventListener('blur', g.onBlur);
     document.removeEventListener('visibilitychange', g.onVisibility);
     g.comms?.close();
-    g.decks.close();
+    g.decks?.close();
     g.dom.root.remove();
     document.documentElement.style.overflow = g.overflow || '';
     Sound.stop();

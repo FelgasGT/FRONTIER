@@ -2,6 +2,7 @@
 // Personal narrative unlocks derive only from saved, completed investigations.
 // This layer never changes the universe, economy, or player save.
 const FrontierDossiers = (() => {
+  const engine=typeof module==='object'?require('./engine'):Frontier;
   const factions = [
     ['Vane-Krupp Logistics','Rust-orange freighters, refinery leases and corporate toll gates. Their public promise: fuel where you need it. Independent captains read the fine print.'],
     ['The Iron Reavers','Welded salvage hulls and brutal boarding crews. Relay cores fetch unusually high prices in their scrap markets. Nobody agrees why.'],
@@ -16,7 +17,7 @@ const FrontierDossiers = (() => {
   function progress(state, systems) {
     const surveyed=new Set(state.surveyed || state.visited || []);
     const done=new Set(state.investigated || []);
-    const signals=systems.filter(s=>surveyed.has(s.id)).flatMap(s=>s.signals || []).filter(s=>done.has(s.id));
+    const signals=systems.filter(s=>surveyed.has(s.id)).flatMap(s=>engine.systemSignals(state.seed,s)).filter(s=>done.has(s.id));
     const kinds=new Set(signals.map(s=>s.kind));
     const count=systems.filter(s=>surveyed.has(s.id)&&!s.depot).length;
     const conditions=[kinds.has('wreck'),count>=3&&kinds.has('cache'),kinds.has('echo')];

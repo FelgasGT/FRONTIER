@@ -35,7 +35,8 @@
   ];
   const legacyBodyTiles = new Set([0,5999,6000,11999,23998,41996,47994,59994,71992,83990,95989,107988,125986]);
   const giantBody = type => type==='Gas giant'||type==='Ice giant'||type==='Sub-Neptune';
-  const landableBody = type => !giantBody(type)&&type!=='Debris field'&&type!=='Asteroid / Proto-belt';
+  const fieldBody = type => type==='Debris field'||type==='Asteroid / Proto-belt';
+  const landableBody = type => !giantBody(type)&&!fieldBody(type);
   const preservedBodyCatalog=new Set(), preservedAmmoniaCatalog=new Set(), preservedEarthlikeCatalog=new Set(), preservedRogueCatalog=new Set(), preservedVarietyCatalog=new Set();
   // Systems already charted or classified when the newer stars, worlds and moons joined generation stay as they were.
   function preserveVarietyCatalog(ids){
@@ -133,6 +134,42 @@
   function filterHumanSignals(seed, record, signals) {
     if (humanActivity(seed,record)) return signals;
     return signals.filter(signal=>!humanSignalKinds.has(signal.kind)||preservedHumanSignals.has(signal.id));
+  }
+  // Overlay additional salvage on the actual orbiting clusters. Every system
+  // has an aggregate debris yield, even if it has no field to investigate.
+  // Leave stored surveys untouched so existing sites keep their IDs and rolls.
+  const fieldNames={wreck:'Drifting wreck',cache:'Salvage cache'};
+  function systemSignals(seed,system) {
+    const original=system.signals||[];
+    let rows=original;
+    system.planets?.forEach((body,p)=>{
+      if(!fieldBody(body.type))return;
+      const existing=original.findIndex(signal=>signal.site===body.name);
+      if(existing>=0){
+        const signal=original[existing],name=fieldNames[signal.kind];
+        if(name&&name!==signal.name){
+          if(rows===original)rows=original.slice();
+          rows[existing]={...signal,name};
+        }
+        return;
+      }
+      const key=seed+'/'+system.id+'/field-v1/'+p;
+      if(random(key)>=(body.type==='Debris field'?.70:.24))return;
+      // Beyond human traffic the scanner finds only natural remnants.
+      const pick=random(key+'/kind'),human=humanActivity(seed,system);
+      let kind=pick<.5?'dust':'fossil';
+      if(human){
+        if(pick<.22)kind='wreck';
+        else if(pick<.38)kind=rows.some(s=>s.kind==='rescue')?'wreck':'rescue';
+        else if(pick<.56)kind='relay';
+        else if(pick<.70)kind='cache';
+        else if(pick<.80)kind='beacon';
+        else kind=pick<.9?'fossil':'dust';
+      }
+      if(rows===original)rows=original.slice();
+      rows.push({id:system.id+'/field-'+p,kind,site:body.name,...signalTypes[kind],name:fieldNames[kind]||signalTypes[kind].name});
+    });
+    return rows;
   }
   const nebulaTypes = Object.freeze([
     { name: 'Emission', color: '#843253', haze: '#f786ab',
@@ -1242,7 +1279,7 @@
     const target=home?.star || fallback || port?.record;
     if(!target)return null;
     const quickPort = port && navigationDistance(system,port.record)<navigationDistance(system,target) ? port : null;
-    return {id:signal.id,source:system.id,target:target.id,name:target.name, people,
+    return {id:signal.id,source:system.id,site:signal.site,target:target.id,name:target.name, people,
       ly:navigationDistance(system,target), faction:home?.colony.ownerFaction || 'independent', homeSite:home?.colony.name,
       quickTarget:quickPort?.record.id || null, quickSite:quickPort?.site.name, quickFaction:quickPort?.site.ownerFaction};
   }
@@ -1716,7 +1753,7 @@
     // Signal sense: faint interference shows from orbit in surveyed systems.
     function senseFaint(target, system) {
       if (!perk(next,'signal-sense') || !surveys(next).includes(target.id) || next.faintScans.includes(target.id)) return;
-      if ((system || generateSystem(next.seed, target)).signals.some(faintSignal)) next.faintScans.push(target.id);
+      if (systemSignals(next.seed,system || generateSystem(next.seed, target)).some(faintSignal)) next.faintScans.push(target.id);
     }
     function jumpTo(target,fuel,allowInterception){
       next.heading=jumpHeading(state.interstice||worldPoint(record),worldPoint(target),next.heading);
@@ -1865,12 +1902,12 @@
         if(scanned.planets.some(body=>body.type==='Iron world'))api.contracts.record(next,'iron-survey',here.id,1);
         senseFaint(record, scanned);
         message = 'Survey complete at ' + here.name + ' · ' + here.type + '.';
-        kind = rare.includes(here.type) || here.mass > 1e6 || scanned.signals.length ? 'discovery' : 'flight';
+        kind = rare.includes(here.type) || here.mass > 1e6 || systemSignals(next.seed,scanned).length ? 'discovery' : 'flight';
         break;
       }
       case 'faint': {
         if (!surveys(next).includes(here.id)) return fail('Complete the system survey first.');
-        if (next.faintScans.includes(here.id) || !here.signals.some(faintSignal)) return fail('No faint contacts to isolate.');
+        if (next.faintScans.includes(here.id) || !systemSignals(next.seed,here).some(faintSignal)) return fail('No faint contacts to isolate.');
         const scan = spectrum(next, here.id, 'faint');
         if (!Number.isInteger(command.frequency) || Math.abs(command.frequency - scan.center) > scan.width) {
           return fail('No lock. Keep the tuner on the drifting signal until the lock reaches 100%.');
@@ -1892,7 +1929,7 @@
       }
       case 'investigate': {
         if (!surveys(next).includes(here.id)) return fail('Complete the system scan first.');
-        const signal = here.signals.find(item => item.id === command.target);
+        const signal = systemSignals(next.seed,here).find(item => item.id === command.target);
         if (!signal || next.investigated.includes(signal.id)) return fail('No new signal to investigate.');
         if (faintSignal(signal) && !next.faintScans.includes(here.id)) return fail('Isolate the faint signal first.');
         if (String(command.proof) !== String(signalPuzzle(next.seed, signal).answer)) return fail('The signal is still unresolved. Try again.');
@@ -2098,7 +2135,7 @@
     return state.missionClaims?.includes(id)||mission.progress(state)>=mission.goal;
   });
   const api = { drives, tanks, weapons, opponents, planetTypes, bodyTypes, moonTypes, carbonStar, bodyFamilies, bodyRegionWeights, bodyWeights, giantBody, landableBody, preserveBodyCatalog, preserveAmmoniaCatalog, preserveEarthlikeCatalog, preserveRogueCatalog, preserveVarietyCatalog, preserveNebulaCatalog, preserveNebulaFinds, lifeChance, lifeTypes, signalTypes, nebulaTypes, nebulaEffects, nebulaEdge, regionalStarTypes, regionalStarOdds, surveys,missions,tutorial,campaignComplete,
-    jumpFuel, spectrum, signalMode, signalPuzzle, faintSignal, patrolSignal, deepQuote, deepPuzzle, deepScanner, deepScanRange, catalog,stateCatalog,
+    jumpFuel, spectrum, signalMode, signalPuzzle, faintSignal, fieldBody, systemSignals, patrolSignal, deepQuote, deepPuzzle, deepScanner, deepScanRange, catalog,stateCatalog,
     generateSystem,address,frontierSide,frontierHeight,originFor,recordAt,worldPoint,
     compass,jumpHeading,navigationDistance,exploredOrigins,visibleCatalog,revealRange,primaryGalaxy,isMorrow,mainBubble,regionName,galacticStructure,
     activityZone,activityEncounter,withStellarDiameters,withPlanetaryBodies,dwarfPlanets,

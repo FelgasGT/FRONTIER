@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="/style.css?v=220">
 <link rel="stylesheet" href="/cockpit-layouts.css?v=33">
 <link rel="stylesheet" href="/power-routing.css?v=1">
-<script src="/engine.js?v=97" defer></script>
+<script src="/engine.js?v=98" defer></script>
 <script src="/mixer.js?v=3" defer></script>
 <script src="/audio.js?v=34" defer></script>
 <script src="/industry.js?v=1" defer></script>
@@ -16,13 +16,27 @@
 <script src="/hull-geometry.js?v=1" defer></script>
 <script src="/shipview.js?v=30" defer></script>
 <script src="/extraction.js?v=2" defer></script>
-<script src="/combat.js?v=89" defer></script>
-<script src="/stellar-plasma.js?v=16" defer></script>
+<script src="/combat.js?v=90" defer></script>
+<script src="/rings.js?v=6" defer></script>
+<script src="/art.js?v=190" defer></script>
+<script src="/stellar-plasma.js?v=17" defer></script>
+<script src="/space-models.js?v=3" defer></script>
+<script src="/comets.js?v=1" defer></script>
+<script src="/ports.js?v=20" defer></script>
+<script src="/receiver.js?v=1" defer></script>
+<script src="/discoveries.js?v=6" defer></script>
+<script src="/deckplans.js?v=7" defer></script>
+<script src="/crew.js?v=9" defer></script>
+<script src="/derelicts.js?v=1" defer></script>
+<script src="/derelict-ui.js?v=1" defer></script>
+<link rel="stylesheet" href="/derelicts.css?v=1">
+<script src="/contact-art.js?v=2" defer></script>
+<script src="/contact-simulator.js?v=1" defer></script>
 <script src="/oddities.js?v=12" defer></script>
-<script src="/port-comms.js?v=4" defer></script>
+<script src="/port-comms.js?v=5" defer></script>
 <script src="/landing.js?v=25" defer></script>
 <script src="/patrols.js?v=5" defer></script>
-<script src="practice.js?v=6" defer></script>
+<script src="practice.js?v=7" defer></script>
 <script src="/cockpit-layouts.js?v=2" defer></script>
 <style>
   .sim-topbar,.sim-landing {flex-wrap:wrap}
@@ -363,6 +377,7 @@
     .sim-sidebar { border-right: 0; border-bottom: 1px solid rgba(130, 165, 210, 0.18); }
   }
 </style>
+<link rel="stylesheet" href="/contact-simulator.css?v=1">
 </head>
 <body>
 <div class="sim-app">
@@ -383,10 +398,11 @@
 
   <div class="sim-workspace">
     <div class="sim-sidebar" role="navigation" aria-label="Event catalog">
+      <select class="sim-filter" id="sim-filter" aria-label="Contact category"><option value="">All contacts</option></select>
       <div class="sim-event-list" id="sim-event-list"></div>
       <div class="sim-sidebar-foot">
         <div class="sim-height-row">
-          <span>Canopy gap height</span>
+          <span>Preview height</span>
           <strong id="sim-height-val">390 px</strong>
         </div>
         <input id="sim-height-slider" type="range" min="250" max="580" step="10" value="390" aria-label="Simulated canopy gap height">
@@ -400,16 +416,17 @@
           <span id="sim-active-sub">Probe triangulation · Outer orbit</span>
         </div>
         <div class="sim-toolbar-actions">
-          <button type="button" id="sim-btn-play">Play Minigame</button>
-          <button type="button" id="sim-btn-complete" class="primary">Preview Completed Popup</button>
-          <button type="button" id="sim-btn-seed">New Seed</button>
+          <button type="button" id="sim-btn-contact">Close-up</button>
+          <button type="button" id="sim-btn-seed">New seed</button>
+          <button type="button" id="sim-btn-complete">Outcome</button>
+          <button type="button" id="sim-btn-play" class="primary">Investigate</button>
         </div>
       </div>
 
       <div class="sim-stage-wrap">
         <div class="sim-cockpit-mock" id="sim-cockpit-mock" style="--sim-canopy-h: 390px;">
           <div class="sim-cockpit-top-bezel">
-            <strong>SIMULATED TOP COCKPIT BAR</strong>
+            <strong>CONTACT SIMULATION</strong>
             <span id="sim-bezel-mode">PANORAMIC AMBER · CANOPY GAP 390px</span>
           </div>
           <div class="sim-canopy-slot">
@@ -418,7 +435,7 @@
             </div>
           </div>
           <div class="sim-cockpit-bottom-bezel">
-            <span><strong>SIMULATED BOTTOM COCKPIT CONSOLE</strong> · Verify zero bottom cutoff above this line</span>
+            <span><strong>Practice</strong> · Pilot and cargo unchanged</span>
             <span id="sim-status-note">Ready</span>
           </div>
         </div>
@@ -446,7 +463,7 @@ window.addEventListener('DOMContentLoaded', () => {
   FlightPractice.install();
   const embedded=window.parent!==window&&location.search==='?embedded';
   document.querySelector('.sim-topbar').hidden=embedded;
-  const AudioFX = window.FlightAudio || { unlock() {}, play() {} };
+  const AudioFX = FlightAudio;
   const compass = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
   const puzzleLabels = {
     triangulate: 'Probe triangulation',
@@ -471,7 +488,7 @@ window.addEventListener('DOMContentLoaded', () => {
     'patrol-alien': '/events/alien-patrol.jpg',
   };
 
-  const EVENTS = [
+  const EVENTS = ContactSimulator.catalog([
     { group: '1. Probe Triangulation', id: 'wreck', kind: 'wreck', name: 'Crashed ship', site: 'Outer orbit', mode: 'triangulate', photo: signalPhotos.wreck },
     { group: '1. Probe Triangulation', id: 'cache', kind: 'cache', name: 'Buried cache', site: 'Vespera II', mode: 'triangulate', photo: signalPhotos.cache },
     { group: '1. Probe Triangulation', id: 'relay', kind: 'relay', name: 'Derelict relay', site: 'Outer orbit', mode: 'triangulate', photo: signalPhotos.relay },
@@ -492,11 +509,14 @@ window.addEventListener('DOMContentLoaded', () => {
     { group: '3. Signal Reconstruction', id: 'fossil', kind: 'fossil', name: 'Stellar fossil', site: 'Deep-system signal', mode: 'reconstruct', photo: signalPhotos.fossil },
     { group: '3. Signal Reconstruction', id: 'hh_probe', kind: 'hh_probe', name: 'Outflow Research Probe', site: 'Harrow Shroud', mode: 'reconstruct', photo: signalPhotos.hh_probe },
     { group: '3. Signal Reconstruction', id: 'plerion_relay', kind: 'plerion_relay', name: 'Pulsar Ghost Relay', site: 'Vigil Coil', mode: 'reconstruct', photo: signalPhotos.plerion_relay },
-  ];
+  ]);
+  const filter = document.getElementById('sim-filter');
+  for(const name of new Set(EVENTS.map(e=>e.group)))filter.append(new Option(name,name));
 
   let activeEvent = EVENTS[0];
   let simSeed = 'sim-' + Math.random().toString(36).slice(2, 8);
-  let simView = 'minigame'; // 'minigame' | 'complete'
+  let simView = 'contact';
+  let outcomeRequest = 0, pendingOutcome;
   let simPuzzle = {};
   let simOutcome = null;
   let activeTheme = 'panoramic';
@@ -521,7 +541,7 @@ window.addEventListener('DOMContentLoaded', () => {
       'panoramic-blue': 'PANORAMIC BLUE',
     };
     const label = names[activeTheme] || activeTheme.toUpperCase();
-    document.getElementById('sim-bezel-mode').textContent = label + ' · CANOPY GAP ' + canopyGapPx + 'px';
+    document.getElementById('sim-bezel-mode').textContent = label;
     document.getElementById('sim-cockpit-mock').style.setProperty('--sim-canopy-h', canopyGapPx + 'px');
   }
 
@@ -529,6 +549,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const host = document.getElementById('sim-event-list');
     const groups = new Map();
     for (const ev of EVENTS) {
+      if (filter.value && ev.group !== filter.value) continue;
       if (!groups.has(ev.group)) groups.set(ev.group, []);
       groups.get(ev.group).push(ev);
     }
@@ -536,7 +557,7 @@ window.addEventListener('DOMContentLoaded', () => {
       '<section class="sim-group"><h2>' + esc(gName) + '</h2><div class="sim-group-items">' +
       items.map(ev =>
         '<button type="button" class="sim-event-btn' + (ev.id === activeEvent.id ? ' is-active' : '') + '" data-ev="' + esc(ev.id) + '">' +
-        '<span>' + esc(ev.name) + '</span><small>' + esc(ev.mode) + '</small></button>'
+        '<span>' + esc(ev.name) + '</span><small>' + esc(ev.label || ev.mode) + '</small></button>'
       ).join('') +
       '</div></section>'
     ).join('');
@@ -573,17 +594,27 @@ window.addEventListener('DOMContentLoaded', () => {
     if (activeEvent.enemy) params.set('enemy', activeEvent.enemy);
     if (activeEvent.survivors) params.set('survivors', '1');
     const r = await fetch('/api/sim-outcome?' + params.toString(), { cache: 'no-store' });
+    if (!r.ok) throw new Error('Outcome unavailable');
     const data = await r.json();
     if (data.photo && !data.photo.startsWith('/')) data.photo = '/' + data.photo;
     return data;
   }
 
   async function showCompletedPopup() {
-    document.getElementById('sim-status-note').textContent = 'Rolling randomized outcome…';
-    simOutcome = await fetchSimOutcome();
-    simView = 'complete';
-    document.getElementById('sim-status-note').textContent = 'Outcome: ' + simOutcome.title;
-    renderStage();
+    if (!activeEvent.mode) return;
+    clearTimeout(pendingOutcome);
+    const token = ++outcomeRequest;
+    const status = document.getElementById('sim-status-note');
+    status.textContent = 'Reading signal…';
+    try {
+      const result = await fetchSimOutcome();
+      if (token !== outcomeRequest) return;
+      simOutcome = {...result, signalName: activeEvent.name};
+      simView = 'complete';
+      renderStage();
+    } catch (error) {
+      if (token === outcomeRequest) status.textContent = 'No response. Retry with Outcome.';
+    }
   }
 
   function renderCompletedHTML(outcome) {
@@ -610,7 +641,7 @@ window.addEventListener('DOMContentLoaded', () => {
         '<button type="button" data-sim-act="sim-replay">Replay Minigame</button>';
     } else if (outcome.patrolReady) {
       actionsHtml =
-        '<button type="button" class="primary" data-sim-act="sim-reroll">Engage patrol (Roll Next)</button>' +
+        '<button type="button" class="primary" data-sim-act="sim-combat">Engage patrol</button>' +
         '<button type="button" data-sim-act="sim-replay">Replay Minigame</button>';
     } else {
       actionsHtml =
@@ -661,8 +692,20 @@ window.addEventListener('DOMContentLoaded', () => {
 
   function renderStage() {
     document.getElementById('sim-active-title').textContent = activeEvent.name;
-    document.getElementById('sim-active-sub').textContent = puzzleLabels[activeEvent.mode] + ' · ' + activeEvent.site;
+    clearTimeout(pendingOutcome);
+    outcomeRequest++;
     const stage = document.getElementById('sim-stage');
+    const contact = simView === 'contact';
+    document.getElementById('sim-active-sub').textContent = activeEvent.site;
+    document.getElementById('sim-btn-contact').hidden = contact;
+    document.getElementById('sim-btn-complete').hidden = !activeEvent.mode || simView === 'complete';
+    document.getElementById('sim-btn-seed').hidden = !activeEvent.mode;
+    document.getElementById('sim-btn-play').textContent = contact ? activeEvent.action || 'Investigate' : 'Restart';
+    document.getElementById('sim-status-note').textContent = simView === 'complete' ? 'Contact resolved' : puzzleLabels[activeEvent.mode] || activeEvent.group;
+    if (contact) {
+      ContactSimulator.preview(stage,activeEvent,simSeed);
+      return;
+    }
     if (simView === 'complete' && simOutcome) {
       stage.innerHTML = renderCompletedHTML(simOutcome);
       return;
@@ -850,7 +893,7 @@ window.addEventListener('DOMContentLoaded', () => {
           lockFlash = 1;
           AudioFX.play('lock');
           syncDock();
-          setTimeout(showCompletedPopup, 260);
+          pendingOutcome = setTimeout(showCompletedPopup, 260);
         } else {
           missFlash = 1;
           AudioFX.play('miss');
@@ -997,7 +1040,7 @@ window.addEventListener('DOMContentLoaded', () => {
             simPuzzle.locks.push(targetBearing);
             if (simPuzzle.locks.length >= 2) {
               lockedNow = true;
-              setTimeout(showCompletedPopup, 220);
+              pendingOutcome = setTimeout(showCompletedPopup, 220);
             } else {
               activeIndex = 1;
               targetBearing = task.bearings[1];
@@ -1141,7 +1184,7 @@ window.addEventListener('DOMContentLoaded', () => {
           if (lockCharge >= 1) {
             solved = true;
             AudioFX.play('lock');
-            setTimeout(showCompletedPopup, 160);
+            pendingOutcome = setTimeout(showCompletedPopup, 160);
           }
         } else {
           lockCharge = Math.max(0, lockCharge - dt * 0.9);
@@ -1227,28 +1270,37 @@ window.addEventListener('DOMContentLoaded', () => {
     if (themeBtn) { cockpitLayouts.save(themeBtn.dataset.theme);setTheme(themeBtn.dataset.theme); return; }
     const evBtn = e.target.closest('[data-ev]');
     if (evBtn) {
-      activeEvent = EVENTS.find(x => x.id === evBtn.dataset.ev) || EVENTS[0];
-      simPuzzle = {};
-      simView = 'minigame';
-      renderSidebar();
-      renderStage();
+      selectEvent(EVENTS.find(x => x.id === evBtn.dataset.ev));
+      document.querySelector('.sim-event-btn.is-active')?.classList.remove('is-active');
+      evBtn.classList.add('is-active');
       return;
     }
     const simAct = e.target.closest('[data-sim-act]');
     if (simAct) {
       const act = simAct.dataset.simAct;
       if (act === 'sim-complete' || act === 'sim-reroll') showCompletedPopup();
+      else if (act === 'sim-combat') FlightPractice.fight(activeEvent.id);
       else if (act === 'sim-replay') { simPuzzle = {}; simView = 'minigame'; renderStage(); }
       else if (act === 'tri-reset') { simPuzzle.buoys = []; renderStage(); }
-      else if (act === 'sim-ambush' && !ShipCombat.active) {
-        const pilot = FlightPractice.pilot();
-        ShipCombat.open({ state: pilot, practice: true, enemy: 'Pirate', scene: {},
-          ambush: { kind: activeEvent.kind, signal: 'sim/' + Math.random(), name: activeEvent.name, site: activeEvent.site } });
-      }
+      else if (act === 'sim-ambush') FlightPractice.fight('ambush',activeEvent);
     }
   });
 
+  function selectEvent(ev) {
+    activeEvent = ev;
+    simPuzzle = {};
+    simView = 'contact';
+    renderStage();
+  }
+
+  filter.onchange = () => {
+    if (filter.value && filter.value !== activeEvent.group) selectEvent(EVENTS.find(e=>e.group===filter.value));
+    renderSidebar();
+    document.querySelector('.sim-event-btn.is-active')?.scrollIntoView({block:'nearest'});
+  };
+  document.getElementById('sim-btn-contact').onclick = () => selectEvent(activeEvent);
   document.getElementById('sim-btn-play').addEventListener('click', () => {
+    if (!activeEvent.mode) return ContactSimulator.launch(activeEvent);
     simPuzzle = {};
     simView = 'minigame';
     renderStage();

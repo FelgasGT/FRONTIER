@@ -1,6 +1,7 @@
 'use strict';
 
 function contactLocation(row){
+  if(row.area==='field')return row.site+' · '+(row.bodyType==='Debris field'?'Debris field':'Asteroid belt');
   if(row.area==='moon')return row.site+' · '+row.bodyType;
   if(row.area==='planet')return row.site+' · '+(Frontier.giantBody(row.bodyType)?'Upper atmosphere':row.bodyType);
   return row.site;
@@ -14,6 +15,18 @@ function contactDescription(row){
     'Trace organics in the cloud deck. Track the echo to isolate a sample.':
     'A patch of microscopic life is returning the probe pulse. Track the echo to isolate a sample.';
   if(row.life)return 'Several distinct life signs move together. Follow the returning pulse.';
+  if(row.area==='field'){
+    const description={
+      wreck:'A section of broken hull tumbles among the fragments. Triangulate its position to recover salvage.',
+      cache:'A metal case is lodged in a tumbling rock. Triangulate its position before extracting the cargo.',
+      rescue:'An escape capsule is drifting between the rocks. Follow its echo and check for survivors.',
+      relay:'A relay has lost its antenna array. Triangulate the central chassis to recover working parts.',
+      beacon:'A beacon transmits only when its host rock turns toward you. Reconstruct the missing sequence.',
+      fossil:'The scanner detects stellar material trapped inside an ancient fragment. Reconstruct its spectrum.',
+      dust:'A filament of dust winds between the fragments against their motion. Reconstruct the pattern.'
+    }[row.kind];
+    if(description)return description;
+  }
   if(row.area==='planet'&&Frontier.giantBody(row.bodyType)){
     if(row.kind==='cache')return 'A cargo container is drifting between cloud bands. Use probes to pinpoint its position.';
     if(row.kind==='wreck')return 'A broken hull is descending into the clouds. Triangulate the return to recover salvage.';
@@ -50,9 +63,9 @@ const LocalScan=(()=>{
   }
   function preview(row){
     const location=contactLocation(row);
-    const image=row.bodyKey&&row.source==='local';
-    const action=row.id==='faint'||row.id==='derelict'||row.id==='observer'||row.id==='front'||row.id.startsWith('clue-')
-      ?row.action:row.pending?'Answer rescue call':row.area==='moon'?'Inspect on moon':row.bodyKey?'Inspect on planet':'Inspect contact';
+    const image=row.bodyKey&&row.area!=='field'&&row.source==='local';
+    const action=row.id==='faint'||row.id.startsWith('clue-')&&row.area!=='space'
+      ?row.action:row.pending?'Answer rescue call':row.area==='field'?'Inspect in field':row.area==='moon'?'Inspect on moon':row.bodyKey?'Inspect on planet':'Inspect contact';
     const analyze=row.source==='local'&&!row.pending;
     const block=analyze&&signalActionError(row);
     const buttons='<button data-rx="inspect" data-key="'+esc(row.id)+'"'+(analyze?'':' class="rx-main"')+'>'+esc(action)+
@@ -87,11 +100,11 @@ const LocalScan=(()=>{
       '<p>'+(scanned?'Listen for transmissions beyond this system.':'Tune the local spectrum to reveal planets, moons and nearby objects.')+'</p>'+
       (scanned?'<button class="rx-main" data-rx="tab" data-key="scope">Listen at long range →</button>':
         '<button class="rx-main" data-rx="tune-local">Tune system spectrum →</button>')+'</div></section>';
-    const groups=[['Worlds',rows.filter(r=>r.bodyKey)],['Open space',rows.filter(r=>r.area==='space')],['On board',rows.filter(r=>r.area==='ship')]];
+    const groups=[['Worlds',rows.filter(r=>r.bodyKey&&r.area!=='field')],['Debris fields',rows.filter(r=>r.area==='field')],['Open space',rows.filter(r=>r.area==='space')],['On board',rows.filter(r=>r.area==='ship')]];
     const selectedRow=rows.find(row=>row.id===selectedId)||rows.find(r=>r.pending)||groups.find(([,items])=>items.length)[1][0];
     const list=groups.map(([group,items])=>items.length?
       '<h4>'+group+'<span>'+items.length+'</span></h4>'+items.map(row=>{
-        const art=row.bodyKey&&row.source==='local'?'<img alt="" src="'+catalogueSignalPhoto(row)+'">':contactThumb(row);
+        const art=row.bodyKey&&row.area!=='field'&&row.source==='local'?'<img alt="" src="'+catalogueSignalPhoto(row)+'">':contactThumb(row);
         return '<button data-rx="contact" data-key="'+esc(row.id)+'" aria-pressed="'+(selectedRow===row)+'">'+art+
           '<span><strong>'+esc(row.name)+'</strong><span>'+esc(row.site)+'</span></span><i aria-hidden="true">›</i></button>';
       }).join(''):'').join('');

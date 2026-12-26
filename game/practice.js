@@ -11,9 +11,30 @@ const FlightPractice = (() => {
     if (selected) return structuredClone(selected);
     const s = Frontier.create();
     Frontier.logistics.init(s);
-    Object.assign(s,Frontier.logistics.newShip('practice',Number(byId('sim-hull').value)));
+    Object.assign(s,Frontier.logistics.newShip('practice',Number(byId('sim-hull')?.value || 0)));
     Frontier.modules.sync(s);
     return s;
+  }
+
+  // Embedded events fly in the main simulator, with the selected loadout,
+  // full-size cockpit and deck monitor. Standalone practice uses the same path.
+  function fight(id, ambush) {
+    if (window.frameElement?.id === 'event-practice') {
+      window.frameElement.dispatchEvent(new CustomEvent('practice-contact', {detail:{lab:'combat',kind:id,ambush}}));
+      return;
+    }
+    if (ShipCombat.active) return;
+    const options = {state:pilot(), scene:{}, practice:'spar'};
+    if (id === 'maw') Object.assign(options, {enemy:'Fauna', enemyClass:'maw'});
+    else if (id === 'front' || id === 'relief') {
+      options.operation = {side:id === 'relief' ? 'escort' : 0, sides:['vane_krupp','freehold'], scores:[0,0], winner:-1, zone:'Borderlands'};
+    } else if (id === 'patrol-alien') options.enemy = 'Alien';
+    else if (id === 'patrol-pirate') options.enemy = 'Pirate';
+    else if (id === 'ambush' && ['wreck','relay','cache'].includes(ambush?.kind)) {
+      options.enemy = 'Pirate';
+      options.ambush = {kind:ambush.kind, signal:'sim/' + Math.random(), name:ambush.name, site:ambush.site};
+    } else return;
+    ShipCombat.open(options);
   }
 
   function install() {
@@ -52,6 +73,14 @@ const FlightPractice = (() => {
       if (picker && selected) picker.value = selected.hull ?? 0;
     }
     events.onload = syncFrame;
+    // The events frame runs in isolation. Only no-save practice actions can be launched here.
+    events.addEventListener('practice-contact', e => {
+      if (events.hidden || e.target !== events) return;
+      const {lab,kind} = e.detail || {};
+      if (lab === 'combat') fight(kind,e.detail.ambush);
+      if (lab === 'radio' && Object.hasOwn(Radio.kinds,kind)) ReceiverUI.sample(kind);
+      if (lab === 'discovery' && Object.hasOwn(Discoveries.names,kind)) DiscoveryUI.sample(kind);
+    });
     for (const i of ships) {
       const h = F.logistics.hulls[i], button = document.createElement('button');
       button.value = i;
@@ -79,5 +108,5 @@ const FlightPractice = (() => {
       if (tab.dataset.practice === 'sound-practice') ShipCombat.renderSoundLab(byId('sound-practice'));
     };
   }
-  return {install,pilot};
+  return {install,pilot,fight};
 })();

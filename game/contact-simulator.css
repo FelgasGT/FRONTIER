@@ -1,0 +1,51 @@
+/* Simulator contacts use the same deck palette and dark canvas as the cockpit. */
+.sim-app [hidden] {display:none!important}
+.sim-workspace {grid-template-columns:clamp(205px,27%,285px) minmax(0,1fr)}
+.sim-sidebar,.sim-sidebar-foot {background:var(--pan-well);border-color:var(--pan-trim-soft)}
+.sim-filter {margin:12px 12px 0;padding:.48rem .6rem;border-radius:4px;
+  background:var(--pan-bezel-tight);border:1px solid var(--pan-trim-soft);color:var(--pan-heading);font-weight:600}
+.sim-event-list {scrollbar-color:var(--pan-trim) transparent;scrollbar-width:thin}
+.sim-group h2 {color:var(--pan-muted);font:600 .68rem system-ui;letter-spacing:.13em;text-transform:uppercase}
+.sim-event-btn {background:transparent;color:var(--pan-ink);border-color:transparent;text-align:left}
+.sim-event-btn:hover,.sim-toolbar-actions button:hover {background:var(--pan-bezel);border-color:var(--pan-trim-soft)}
+.sim-event-btn.is-active,.sim-toolbar-actions button.primary {
+  background:var(--pan-row-stripe);border-color:var(--pan-trim);color:var(--pan-heading)}
+.sim-event-btn.is-active {box-shadow:inset 2px 0 var(--pan-accent)}
+.sim-event-btn small {color:var(--pan-label-ink);font:500 .68rem system-ui}
+.sim-height-row,.sim-height-row strong {color:var(--pan-muted)}
+.sim-sidebar-foot input[type="range"] {accent-color:var(--pan-accent)}
+.sim-main {background:var(--pan-canvas-well);padding:clamp(10px,1.8vw,22px)}
+.sim-toolbar {gap:12px}
+.sim-active-meta {display:grid;gap:4px}
+.sim-active-meta h1 {white-space:normal;color:var(--pan-heading);font-size:1.16rem}
+.sim-active-meta span {color:var(--pan-muted);font:500 .81rem system-ui}
+.sim-toolbar-actions button {color:var(--pan-ink);background:var(--pan-key-bg);border-color:var(--pan-trim-soft)}
+.sim-toolbar-actions button.primary {background:var(--pan-accent);color:#110f0d;font-weight:700}
+.sim-toolbar-actions button.primary:hover {filter:brightness(1.13)}
+.sim-stage-wrap {align-items:safe center}
+.sim-cockpit-mock {height:calc(var(--sim-canopy-h) + 82px);border-color:var(--pan-trim-soft)}
+.sim-cockpit-top-bezel,.sim-cockpit-bottom-bezel {flex-basis:40px;padding:0 12px;gap:8px;font-size:.69rem}
+.sim-cockpit-top-bezel strong {letter-spacing:.12em}
+.sim-cockpit-bottom-bezel {font-family:system-ui;font-size:.76rem}
+.sim-canopy-slot {background:radial-gradient(ellipse at 42% 42%,#182333,#080c18 60%,#04060a)}
+.sim-canopy-slot canvas.sim-closeup {
+  pointer-events:none;position:absolute;inset:0;display:block;width:100%;height:100%;max-width:none;max-height:none}
+.sim-brief {position:absolute;bottom:0;left:0;right:0;margin:auto;max-width:48ch;padding:12px;
+  color:#d5e0ee;text-align:center;font:.87rem/1.48 system-ui;text-shadow:0 1px 5px #000}
+.sim-brief:empty {display:none}
+.sim-brief input {width:100%;accent-color:var(--pan-accent)}
+.sim-brief button {font-size:.76rem;margin-left:10px}
+.sim-spectrum {display:flex;align-items:end;gap:2%;height:56px}
+.sim-spectrum i {background:var(--pan-accent);flex:1}
+@media (max-width:860px) {
+  .sim-workspace {grid-template-columns:minmax(173px,28%) minmax(0,1fr);grid-template-rows:100%}
+  .sim-sidebar {border-right:1px solid var(--pan-trim-soft)}
+  .sim-event-btn small,.sim-cockpit-bottom-bezel #sim-status-note,.sim-cockpit-top-bezel #sim-bezel-mode {display:none}
+  .sim-event-btn {font-size:.77rem}
+}
+@media (max-width:580px) {
+  .sim-workspace {grid-template-columns:minmax(0,1fr);grid-template-rows:148px minmax(0,1fr)}
+  .sim-sidebar-foot {display:none}
+  .sim-toolbar-actions {gap:4px}
+  .sim-toolbar-actions button {font-size:.74rem;padding:.33rem .56rem}
+}

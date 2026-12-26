@@ -198,14 +198,14 @@ dialog.rx {
 #chart .event-site:is([aria-pressed=true],:hover){border-color:var(--pan-accent,#ffd18c)}
 #chart .event-site small{color:var(--pan-accent,#ffd18c)}
 #chart .system-art .space-contact{
-  --extent:44px;position:absolute;display:grid;place-items:center;overflow:visible;
+  --extent:32px;position:absolute;left:0;top:0;overflow:visible;
   width:var(--extent);height:var(--extent);border:0;background:transparent;
-  opacity:1;box-shadow:none;padding:0;line-height:1;
+  opacity:1;box-shadow:none;padding:0;line-height:1;will-change:transform;
 }
 #chart .system-art .space-contact[hidden]{display:none}
-#chart .system-art .space-contact canvas.orbit-planet-thumb{
-  display:block;width:var(--extent);height:var(--extent);position:static;pointer-events:none;
-  object-fit:contain;filter:drop-shadow(0 1px 2px #000b);
+#chart .system-art .field-target{
+  position:absolute;transform:translate(-50%,-50%);width:64px;height:64px;background:transparent;
+  border:0;border-radius:50%;box-shadow:none;z-index:2;
 }
 #chart .space-contact span{
   position:absolute;visibility:hidden;left:50%;top:95%;transform:translateX(-50%);white-space:nowrap;
@@ -213,7 +213,12 @@ dialog.rx {
   padding:4px 8px;border-radius:4px;border:1px solid var(--pan-trim-soft,#665940);pointer-events:none;
 }
 #chart .space-contact:is(:hover,:focus-visible,[aria-pressed=true]) span{visibility:visible}
-#chart .system-art .space-contact:is(:hover,:focus-visible,[aria-pressed=true]) canvas{filter:drop-shadow(0 0 5px var(--pan-accent,#ffd18c))}
+#chart .system-art :is(.field-target,.space-contact):is(:hover,:focus-visible){
+  box-shadow:0 0 0 1px var(--pan-accent,#ffd18c),inset 0 0 9px #fff3;
+}
+#chart .contact-focus .orbital-signal-card .contact-card figure{display:none}
+#chart .contact-focus .orbital-signal-card .signal-row strong{padding-right:26px}
+#chart .contact-focus .orbital-signal-card .signal-row{padding:18px}
 #chart .system-art:has(> .contact-minigame-takeover) :is(.event-site,.space-contact,.surface-contact,.orbital-fuel-callouts,.ring-band-controls){display:none}
 
 /* Leave the host body and its moving return visible during inspection. */

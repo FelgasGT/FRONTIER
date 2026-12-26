@@ -14,7 +14,7 @@ const ReceiverUI=(()=>{
   const main='class="rx-main"';
   const restricted=s=>s.scoop||s.interstice||s.battle||s.sortie;
   const kinds=R.kinds;
-  let lab=null,page='scope',rows=[],near=[],dial=50,frame=0,last=0,recording=null,busy=false,
+  let simulatorSession=false,lab=null,page='scope',rows=[],near=[],dial=50,frame=0,last=0,recording=null,busy=false,
     note='',sceneTime=0,armed=false,testTier=0;
 
   // Both maps project the very same measurements. No source marker until the rays intersect.
@@ -302,7 +302,7 @@ const ReceiverUI=(()=>{
     const size=Math.min(w*.75,h*.83)*(.03+.97*phase**3),glow=c.createRadialGradient(0,0,0,0,0,size*.9);
     glow.addColorStop(0,color+'65');glow.addColorStop(.4,color+'1e');glow.addColorStop(1,color+'00');
     c.fillStyle=glow;c.fillRect(-size,-size,size*2,size*2);
-    ContactArt.draw(c,t,0,0,size*.89,seconds);
+    ContactArt.drawClose(c,t,0,0,size*.89,seconds);
     c.restore();FlightAudio.receiver(kinds[t.kind][2],.56);
     if(f===1)dialog.querySelector('.rx-arrived').classList.add('visible');
   }
@@ -335,6 +335,13 @@ const ReceiverUI=(()=>{
     }
     if(page==='scope'||page==='visit')frame=requestAnimationFrame(tick);
   }
+  function sample(kind){
+    if(!Object.hasOwn(kinds,kind)||busy||dialog.open)return;
+    dismiss();
+    simulatorSession=true;
+    testTier=0;lab=R.lab(kind);page='scope';dial=50;note='';armed=false;recording=null;
+    dialog.showModal();draw();
+  }
   function open(tab){
     if(tab==='lab'&&!F.debugMode(state))return;
     if(flight||restricted(state)||practiceFit){
@@ -342,6 +349,7 @@ const ReceiverUI=(()=>{
     }
     dismiss();
     LocalScan.reset();
+    simulatorSession=false;
     lab=null;page=tab;note='';armed=false;recording=null;
     dial=state.radio?.track?.freq??50;
     dialog.showModal();draw();
@@ -394,7 +402,6 @@ const ReceiverUI=(()=>{
     if(op==='contact'){LocalScan.show(dialog,v);return;}
     if(op==='inspect'||op==='analyze'){
       if(!systemScan().some(r=>r.id===v)){note='This contact has cleared.';draw();return;}
-      if(v==='observer'){page='log';draw();return;}
       dialog.close();openSystemContact(v,op==='analyze');return;
     }
     if(op==='survey'||op==='tune-local'){dialog.close();LocalScan.survey(op==='tune-local');return;}
@@ -402,6 +409,7 @@ const ReceiverUI=(()=>{
     if(op==='sample'&&F.debugMode(state)){
       testTier=+el('tier').value;lab=R.lab(v,testTier);dial=50;page='scope';
     }
+    if(op==='leave'&&simulatorSession){dialog.close();return;}
     if(op==='leave'){lab=null;page='scope';dial=state.radio?.track?.freq??50;}
     if(op==='tune'&&lab)dial=t.freq;
     if(op==='listen'){
@@ -438,5 +446,5 @@ const ReceiverUI=(()=>{
   new ResizeObserver(()=>{
     if(dialog.open&&page==='scope'&&el('map'))plot(el('map'),self(),self().radio?.track);
   }).observe(dialog);
-  return {open,cards,overlay,arrive,homeNotice};
+  return {open,sample,cards,overlay,arrive,homeNotice};
 })();

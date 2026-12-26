@@ -11,6 +11,18 @@ Open **Scanner** beside **Inventory**. It listens from your current system, even
 
 Use **Scanner → Long range** to track a transmission beyond this system.
 
+## Orbital objects and debris
+
+Select an object in open space to zoom in and see its available actions. Use **Orbital plane** to return. **ORBIT → Show orbit lines** adds dashed paths for free-moving contacts. A site inside a field follows the host’s orbit. The central reading in rogue systems stays at the center.
+
+**Scanner → Local contacts → Debris fields** lists returns from debris fields and asteroid belts. Open the field and select the marked wreck, capsule or other source, or inspect it directly from the scanner. **Back to field** returns you to the surrounding debris.
+
+Empty debris fields have a 70% chance of an additional signal. Asteroid and proto-belts use 24%. The roll is fixed by location, so reloading cannot reroll a site. New finds outside human traffic are stellar fossils or anomalous dust. This does not change the stored planets or reset completed investigations.
+
+## Practicing encounters
+
+Open **Simulator → Events**, choose a ship and filter by encounter type. Select a contact to preview it, then use its action to try the encounter. Simulated rewards and damage do not carry over to the live pilot.
+
 ## Finding a source
 
 1. Tune the slider to a peak. Its strength, sound and decoded carrier change as you tune. Select **Record bearing** and hold the frequency for 5.6 seconds.

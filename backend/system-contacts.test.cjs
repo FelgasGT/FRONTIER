@@ -61,6 +61,71 @@ function fixture(id){
   assert.ok(!collect({...s,mawSlain:[star.id],victories:[star.id]},rogue).some(r=>['maw','patrol'].includes(r.id)));
 }
 
+function investigate(s,signal){
+  return F.act(s,{type:'investigate',target:signal.id,proof:String(F.signalPuzzle(s.seed,signal).answer)});
+}
+
+// Wreck Drift has four real clusters. Keep its saved beacon and cache intact.
+{
+  const {s,star}=fixture('0:0:285:10');
+  const saved=structuredClone(star);
+  const sites=F.systemSignals(s.seed,star);
+  assert.deepEqual(star,saved);
+  assert.deepEqual(star.signals.map(t=>t.id),[star.id+'/site1',star.id+'/site3']);
+  assert.deepEqual(F.systemSignals(s.seed,{...star,signals:sites}),sites);
+  assert.deepEqual(sites.map(t=>t.kind),['beacon','cache','wreck','rescue']);
+  const rows=collect(s,star);
+  assert.equal(rows.filter(t=>t.area==='field').length,3);
+  assert.equal(forBody(rows,'body-0')[0].name,'Drifting wreck');
+  assert.equal(forBody(rows,'body-2')[0].kind,'rescue');
+  assert.equal(forBody(rows,'body-3')[0].name,'Salvage cache');
+  const wreck=sites.find(t=>t.kind==='wreck');
+  assert.match(investigate({...s,surveyed:[]},wreck).error,/system scan/);
+  assert.ok(F.act(s,{type:'investigate',target:wreck.id,proof:'invalid'}).error);
+  const result=investigate(s,wreck);
+  assert.ifError(result.error);
+  assert.ok(result.state.investigated.includes(wreck.id));
+  assert.ok(!collect(result.state,star).some(t=>t.id===wreck.id));
+  assert.ok(investigate(result.state,wreck).error);
+  assert.equal(forBody(collect({...s,investigated:[star.id+'/site3']},star),'body-3').length,0);
+  // A generic yield or circumstellar disk does not count as a field body.
+  const empty={...star,disk:'debris',planets:[],signals:[]};
+  assert.deepEqual(F.systemSignals(s.seed,empty),[]);
+}
+
+{
+  const {s,star}=fixture('0:0:7:4');
+  const beacon=F.systemSignals(s.seed,star).find(t=>t.kind==='beacon'&&t.id.includes('/field-'));
+  assert.ok(!star.signals.some(F.faintSignal));
+  assert.ok(collect(s,star).some(t=>t.id==='faint'));
+  assert.deepEqual(forBody(collect(s,star),'body-3'),[]);
+  assert.match(investigate(s,beacon).error,/faint/);
+  const scan=F.act(s,{type:'faint',frequency:F.spectrum(s,s.location,'faint').center});
+  assert.ifError(scan.error);
+  assert.equal(forBody(collect(scan.state,star),'body-3')[0].id,beacon.id);
+  assert.ifError(investigate(scan.state,beacon).error);
+}
+
+{
+  const {s,star}=fixture('0:0:5:2');
+  const capsule=forBody(collect(s,star),'body-1')[0];
+  const pending=investigate(s,capsule);
+  assert.ifError(pending.error);
+  assert.equal(pending.state.rescueOffers[capsule.id].site,capsule.site);
+  assert.ok(forBody(collect(pending.state,star),'body-1')[0].pending);
+  const leave=F.act(pending.state,{type:'rescue-choice',target:'leave|'+capsule.id});
+  assert.ifError(leave.error);
+  assert.deepEqual(forBody(collect(leave.state,star),'body-1'),[]);
+}
+
+{
+  const {s,star}=fixture('0:0:297214:0');
+  assert.deepEqual(F.filterHumanSignals(s.seed,star,[{kind:'wreck'}]),[]);
+  const rows=collect(s,star).filter(r=>r.area==='field');
+  assert.ok(rows.some(t=>t.kind==='dust'));
+  assert.deepEqual(F.filterHumanSignals(s.seed,star,rows),rows);
+}
+
 // After isolation every generated site has exactly one contact, on its own host.
 const seed=F.create().seed;
 for(let cell=1;cell<=24;cell++){
@@ -69,7 +134,7 @@ for(let cell=1;cell<=24;cell++){
     s.faintScans.push(star.id);
     const rows=collect(s,star);
     assert.equal(new Set(rows.map(r=>r.id)).size,rows.length);
-    assert.deepEqual(rows.filter(r=>r.source==='local').map(r=>r.id),star.signals.map(t=>t.id));
+    assert.deepEqual(rows.filter(r=>r.source==='local').map(r=>r.id),F.systemSignals(s.seed,star).map(t=>t.id));
     for(const row of rows.filter(r=>r.bodyKey)){
       const [kind,p,m]=row.bodyKey.split('-');
       const parent=star.planets[p];
@@ -77,4 +142,4 @@ for(let cell=1;cell<=24;cell++){
     }
   }
 }
-console.log('System contacts, signal isolation and host links passed.');
+console.log('System contacts, field encounters, signal isolation and host links passed.');

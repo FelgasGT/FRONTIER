@@ -96,7 +96,7 @@ function ambushFor(state,here,signal){
 // After an ambush is beaten, the site pays out as an investigation would.
 function ambushSpoils(next,ambush){
  const here=F.generateSystem(next.seed,F.originFor(next));
- const signal=here.signals.find(item=>item.id===ambush.signal);
+ const signal=F.systemSignals(next.seed,here).find(item=>item.id===ambush.signal);
  if(!signal||(next.investigated||[]).includes(signal.id))return null;
  next.investigated??=[];next.investigated.push(signal.id);
  const variant=pickOne(EVENT_OUTCOME_TABLES[signal.kind]||EVENT_OUTCOME_TABLES.dust);
@@ -383,7 +383,7 @@ function investigateWithRandomRewards(state,command,now){
  const origin=F.originFor(state);
  if(!F.surveys(state).includes(origin.id))return {error:'Complete the system scan first.'};
  const here=F.generateSystem(state.seed,origin);
- const signal=here.signals.find(item=>item.id===command.target);
+ const signal=F.systemSignals(state.seed,here).find(item=>item.id===command.target);
  if(!signal||(state.investigated||[]).includes(signal.id))return {error:'No new signal to investigate.'};
  if(F.faintSignal(signal)&&!(state.faintScans||[]).includes(here.id))return {error:'Isolate the faint signal first.'};
  if(String(command.proof)!==String(F.signalPuzzle(state.seed,signal).answer))return {error:'The signal is still unresolved. Try again.'};
@@ -456,16 +456,16 @@ function rescueChoiceWithOutcome(state,command,now){
  const priorOffer=state.rescueOffers?.[signalId];
  const baseRes=F.act(state,command,now);
  if(baseRes.error)return baseRes;
- const next=baseRes.state,photo=SIGNAL_EVENT_PHOTOS.rescue;
+ const next=baseRes.state,photo=SIGNAL_EVENT_PHOTOS.rescue,site=priorOffer?.site||'Outer orbit';
  if(decision==='take'&&priorOffer){
   const peopleText=priorOffer.people===1?'1 survivor':priorOffer.people+' survivors';
-  return {...baseRes,eventOutcome:{kind:'rescue',mode:'echo',signalId,signalName:'Distress capsule',site:'Outer orbit',photo,title:'Survivors Safely Aboard',description:'You cycled the airlock and brought '+peopleText+' aboard into passenger quarters. Deliver them to '+priorOffer.name+' to claim the full rescue bounty and frontier standing.',materials:[0,0,0],credits:0,fuel:0,hull:0,good:null,overflow:false,passengersAdded:priorOffer.people,dropOffName:priorOffer.name}};
+  return {...baseRes,eventOutcome:{kind:'rescue',mode:'echo',signalId,signalName:'Distress capsule',site,photo,title:'Survivors Safely Aboard',description:'You cycled the airlock and brought '+peopleText+' aboard into passenger quarters. Deliver them to '+priorOffer.name+' to claim the full rescue bounty and frontier standing.',materials:[0,0,0],credits:0,fuel:0,hull:0,good:null,overflow:false,passengersAdded:priorOffer.people,dropOffName:priorOffer.name}};
  }
  if(decision==='leave'&&priorOffer){
   const extraCredits=randRange(20,60);
   next.credits=Ports.wallet(next)+extraCredits;
   const fuelGain=Math.max(0,next.fuel-state.fuel);
-  return {...baseRes,state:next,eventOutcome:{kind:'rescue',mode:'echo',signalId,signalName:'Distress capsule',site:'Outer orbit',photo,title:'Emergency Supplies Stripped',description:'You left the distress capsule adrift and stripped its auxiliary battery, hull frame, and beacon transponder. Frontier Standing fell by 6.',materials:[2,0,0],credits:extraCredits,fuel:fuelGain,hull:0,good:null,overflow:false}};
+  return {...baseRes,state:next,eventOutcome:{kind:'rescue',mode:'echo',signalId,signalName:'Distress capsule',site,photo,title:'Emergency Supplies Stripped',description:'You left the distress capsule adrift and stripped its auxiliary battery, hull frame, and beacon transponder. Frontier Standing fell by 6.',materials:[2,0,0],credits:extraCredits,fuel:fuelGain,hull:0,good:null,overflow:false}};
  }
  return baseRes;
 }

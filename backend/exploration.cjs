@@ -47,7 +47,7 @@ function explorationData(state,systems){
         if(moon.life)foundLife.add(moon.life);
       }
     }
-    for(const signal of system.signals){
+    for(const signal of F.systemSignals(state.seed,system)){
       if(investigated.has(signal.id))foundSignals.add(signal.kind);
     }
   }
