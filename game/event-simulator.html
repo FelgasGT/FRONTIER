@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FRONTIER | Event Simulator</title>
-<link rel="stylesheet" href="/style.css?v=218">
+<link rel="stylesheet" href="/style.css?v=220">
 <link rel="stylesheet" href="/cockpit-layouts.css?v=33">
 <link rel="stylesheet" href="/power-routing.css?v=1">
-<script src="/engine.js?v=96" defer></script>
+<script src="/engine.js?v=97" defer></script>
 <script src="/mixer.js?v=3" defer></script>
 <script src="/audio.js?v=32" defer></script>
 <script src="/industry.js?v=1" defer></script>
@@ -16,7 +16,7 @@
 <script src="/hull-geometry.js?v=1" defer></script>
 <script src="/shipview.js?v=30" defer></script>
 <script src="/extraction.js?v=2" defer></script>
-<script src="/combat.js?v=88" defer></script>
+<script src="/combat.js?v=89" defer></script>
 <script src="/stellar-plasma.js?v=16" defer></script>
 <script src="/oddities.js?v=12" defer></script>
 <script src="/port-comms.js?v=4" defer></script>
@@ -463,6 +463,9 @@ window.addEventListener('DOMContentLoaded', () => {
     dust: '/events/cosmic-anomaly.jpg',
     echo: '/events/cosmic-anomaly.jpg',
     fossil: '/events/stellar-fossil.jpg',
+    wr_collector: '/events/wolfrayet-collector.jpg',
+    hh_probe: '/events/herbig-haro-probe.jpg',
+    plerion_relay: '/events/plerion-relay.jpg',
     bio: '/events/alien-biosignature.jpg',
     'patrol-pirate': '/events/pirate-patrol.jpg',
     'patrol-alien': '/events/alien-patrol.jpg',
@@ -472,6 +475,7 @@ window.addEventListener('DOMContentLoaded', () => {
     { group: '1. Probe Triangulation', id: 'wreck', kind: 'wreck', name: 'Crashed ship', site: 'Outer orbit', mode: 'triangulate', photo: signalPhotos.wreck },
     { group: '1. Probe Triangulation', id: 'cache', kind: 'cache', name: 'Buried cache', site: 'Vespera II', mode: 'triangulate', photo: signalPhotos.cache },
     { group: '1. Probe Triangulation', id: 'relay', kind: 'relay', name: 'Derelict relay', site: 'Outer orbit', mode: 'triangulate', photo: signalPhotos.relay },
+    { group: '1. Probe Triangulation', id: 'wr_collector', kind: 'wr_collector', name: 'Wind-Siphon Wreck', site: 'Cinder Veil', mode: 'triangulate', photo: signalPhotos.wr_collector },
 
     { group: '2. Echo Tracking', id: 'bio-microbial', kind: 'bio', life: 'Microbial', name: 'Microbial life', site: 'Kepler IV', mode: 'echo', photo: signalPhotos.bio },
     { group: '2. Echo Tracking', id: 'bio-complex', kind: 'bio', life: 'Complex', name: 'Complex life', site: 'Aurelia III', mode: 'echo', photo: signalPhotos.bio },
@@ -486,6 +490,8 @@ window.addEventListener('DOMContentLoaded', () => {
     { group: '3. Signal Reconstruction', id: 'echo', kind: 'echo', name: 'Gravitational echo', site: 'Deep-system signal', mode: 'reconstruct', photo: signalPhotos.echo },
     { group: '3. Signal Reconstruction', id: 'ruins', kind: 'ruins', name: 'Buried observatory', site: 'Solis III', mode: 'reconstruct', photo: signalPhotos.ruins },
     { group: '3. Signal Reconstruction', id: 'fossil', kind: 'fossil', name: 'Stellar fossil', site: 'Deep-system signal', mode: 'reconstruct', photo: signalPhotos.fossil },
+    { group: '3. Signal Reconstruction', id: 'hh_probe', kind: 'hh_probe', name: 'Outflow Research Probe', site: 'Harrow Shroud', mode: 'reconstruct', photo: signalPhotos.hh_probe },
+    { group: '3. Signal Reconstruction', id: 'plerion_relay', kind: 'plerion_relay', name: 'Pulsar Ghost Relay', site: 'Vigil Coil', mode: 'reconstruct', photo: signalPhotos.plerion_relay },
   ];
 
   let activeEvent = EVENTS[0];

@@ -37,6 +37,39 @@ const surveyed=F.generateSystem(seed,host(rich)).yield;
 assert.ok(before[0]>surveyed[0]&&before[1]>surveyed[1]);
 F.preserveNebulaCatalog([]);
 
+// Each newer kind holds a find of its own: always at the star that lights it, at about half of the others, nowhere else.
+const finds={'Wolf–Rayet wind bubble':'wr_collector','Herbig–Haro jet nursery':'hh_probe','Pulsar wind plerion':'plerion_relay'};
+const kinds=Object.values(finds),found={host:0,hosts:0,other:0,others:0};
+for(const [cell,cloud] of open.slice(0,700)){
+  const star=host(cell),signals=F.generateSystem(seed,star).signals.filter(signal=>kinds.includes(signal.kind));
+  if(!finds[cloud.type]){assert.equal(signals.length,0,cloud.type);continue;}
+  assert.deepEqual(signals.map(signal=>[signal.kind,signal.site,signal.id]),[[finds[cloud.type],cloud.name,star.id+'/nebula-event']]);
+  assert.deepEqual([signals[0].name,signals[0].reward],[F.signalTypes[signals[0].kind].name,F.signalTypes[signals[0].kind].reward]);
+  for(let i=1;i<14;i++){
+    const near=F.recordAt(seed,'0:0:'+cell+':'+i);
+    if(!near||F.localNebula(seed,0,0,near)?.type!==cloud.type)continue;
+    found.others++;found.other+=F.generateSystem(seed,near).signals.some(signal=>signal.kind===finds[cloud.type]);
+  }
+}
+assert.ok(found.others>100&&found.other/found.others>.4&&found.other/found.others<.7,JSON.stringify(found));
+// A system charted before the finds joined keeps the signals it was surveyed with, and nothing else about it changes.
+F.preserveNebulaFinds([known]);
+const charted=JSON.parse(JSON.stringify(F.generateSystem(seed,host(cell)))),whole=JSON.parse(fresh);
+assert.deepEqual(charted.signals,whole.signals.filter(signal=>!kinds.includes(signal.kind)));
+assert.deepEqual({...charted,signals:0},{...whole,signals:0});
+F.preserveNebulaFinds([]);
+assert.equal(JSON.stringify(F.generateSystem(seed,host(cell))),fresh);
+// The server pays each find out with its own story and picture, and every screen knows it.
+const read=file=>fs.readFileSync(__dirname+'/'+file,'utf8'),server=read('server.cjs');
+for(const kind of kinds){
+  const photo=server.match(new RegExp(kind+":'(events/[a-z-]+\\.jpg)'"))?.[1];
+  assert.ok(photo&&fs.existsSync(__dirname+'/../game/'+photo),kind);
+  assert.ok(server.includes('\n '+kind+':['),kind+' outcomes');
+  assert.ok(fs.existsSync(__dirname+'/../game/events/signal-'+kind+'.jpg'),kind+' still');
+  for(const file of ['app.js','event-simulator.html'])assert.ok(read('../game/'+file).includes(photo),kind+' in '+file);
+}
+assert.deepEqual(kinds.map(kind=>[F.signalMode({kind}),F.faintSignal({kind})]),[['triangulate',false],['reconstruct',false],['reconstruct',true]]);
+
 // Fuel comes in faster where the gas is thick.
 const state=F.create(),tried=new Set();
 for(const [cell,cloud] of open.slice(0,400)){
@@ -53,11 +86,16 @@ assert.deepEqual([none.fuelMult,none.heatMult,none.miningMult,none.capRegenMult]
 
 // Every kind has a drawn look to fall back on, a drifter, a line for the Library, and pictures that exist offline too.
 const art=fs.readFileSync(__dirname+'/../game/art.js','utf8'),combat=fs.readFileSync(__dirname+'/../game/combat.js','utf8');
+const drifters=new Set();
 for(const type of F.nebulaTypes){
   assert.ok(type.effectsSummary&&type.detail,type.name);
   assert.ok(art.split(type.name).length>3,type.name);
   assert.ok(combat.includes(type.name),type.name);
+  const sprite=combat.match(new RegExp("(?:'"+type.name+"'|\\b"+type.name+"): \\{ src: '(fauna-drifter-[a-z-]+\\.webp)'"))?.[1];
+  assert.ok(sprite&&fs.existsSync(__dirname+'/../game/'+sprite),type.name+' drifter');
+  drifters.add(sprite);
 }
+assert.equal(drifters.size,9);
 const pictures=[...art.matchAll(/'nebulas\/([a-z-]+)\.webp'/g)].map(match=>match[1]);
 assert.equal(new Set(pictures).size,21);
 console.log('Nebulae: '+open.length+' clouds in '+(to-from)+' tiles, nine kinds');

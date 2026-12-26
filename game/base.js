@@ -86,8 +86,9 @@ function surface(w, h = w) {
 // ---------- Facility top-down WebP sprites ----------
 const facilitySprites = new Map();
 const SPRITE_IDS = [
-  'dock', 'garage', 'factory', 'depot', 'shipyard', 'power', 'scanner', 'trade',
+  'dock', 'habitat', 'garage', 'factory', 'depot', 'shipyard', 'power', 'scanner', 'trade',
   'refinery', 'lab', 'beacon', 'wormhole', 'solar', 'turrets', 'shield', 'rig', 'drill', 'atmos',
+  'waterplant', 'hydroponics', 'arcology',
 ];
 
 function getFacilitySprite(id) {
@@ -109,6 +110,40 @@ function getFacilitySprite(id) {
 
 function preloadFacilitySprites() {
   for (const id of SPRITE_IDS) getFacilitySprite(id);
+}
+
+// ---------- Overhead satellite biome terrain textures ----------
+// Rocky, icy and green ground have no picture yet and keep the plain planet surface.
+const BIOME_TERRAIN_ART = new Set(['desert', 'volcanic', 'ocean', 'ammonia']);
+const biomeTerrainSprites = new Map();
+function biomeTerrainKey(worldType, isWater) {
+  if (isWater) return 'ocean';
+  const resolved = resolveWorldType(worldType);
+  if (resolved === 'Desert') return 'desert';
+  if (resolved === 'Volcanic / Magma') return 'volcanic';
+  if (resolved === 'Ice world') return 'ice';
+  if (resolved === 'Earthlike world') return 'lush';
+  if (resolved === 'Ocean world' || resolved === 'Ammonia ocean world') return 'ocean';
+  if (resolved === 'Ammonia terrestrial world') return 'ammonia';
+  return 'rocky';
+}
+function getBiomeTerrainSprite(key) {
+  if (!BIOME_TERRAIN_ART.has(key)) return null;
+  let entry = biomeTerrainSprites.get(key);
+  if (!entry) {
+    const img = new Image();
+    entry = { img, loaded: false, failed: false };
+    img.onload = () => {
+      entry.loaded = true;
+      landingPatchCache.clear();
+      if (yard.canvas?.isConnected) withYardState(() => drawYard(performance.now()));
+      if ($('landing-site-dialog')?.open) drawSitePickerPreview();
+    };
+    img.onerror = () => { entry.failed = true; };
+    img.src = 'outpost/terrain-' + key + '.webp';
+    biomeTerrainSprites.set(key, entry);
+  }
+  return entry.loaded ? entry.img : null;
 }
 
 // ---------- Planet texture extraction & landing site sampling ----------
@@ -458,6 +493,24 @@ function buildLandingPatch(worldType, planetKey, site, size = 1024, cropHalf = 4
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(flat, scx - cropHalf, scy - cropHalf, cropHalf * 2, cropHalf * 2, 0, 0, size, size);
+
+  // Blend high-resolution overhead satellite biome geology over the zoomed planet sample
+  const bioKey = biomeTerrainKey(resolved, Boolean(site.water));
+  const bioImg = getBiomeTerrainSprite(bioKey);
+  if (bioImg && bioImg.naturalWidth > 0) {
+    const sw = bioImg.naturalWidth, sh = bioImg.naturalHeight;
+    const sq = Math.min(sw, sh);
+    const sx = Math.max(0, Math.round((sw - sq) * (0.5 + u * 0.45)));
+    const sy = Math.max(0, Math.round((sh - sq) * (0.5 + v * 0.45)));
+    ctx.save();
+    ctx.globalAlpha = 0.56;
+    ctx.globalCompositeOperation = 'soft-light';
+    ctx.drawImage(bioImg, sx, sy, sq, sq, 0, 0, size, size);
+    ctx.globalAlpha = 0.38;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(bioImg, sx, sy, sq, sq, 0, 0, size, size);
+    ctx.restore();
+  }
 
   paintMicroRelief(ctx, size, resolved, cacheKey, Boolean(site.water));
 
@@ -2129,9 +2182,9 @@ function drawFacility(ctx, area, isWater) {
     ctx.restore();
   }
 
-  // Draw crisp orthographic top-down facility sprite (or bespoke procedural structure) at true aspect ratio
-  const procedural = PROCEDURAL_FACILITIES[area.id];
-  const sprite = procedural ? null : getFacilitySprite(area.id);
+  // Draw the facility's top-down picture at true aspect ratio. Until it has loaded, a drawn structure stands in.
+  const sprite = getFacilitySprite(area.id);
+  const procedural = sprite ? null : PROCEDURAL_FACILITIES[area.id];
   const movingThis = yard.mode?.kind === 'move' && yard.mode.id === area.id;
   ctx.save();
   if (movingThis) ctx.globalAlpha = 0.34;
@@ -2415,19 +2468,11 @@ function drawPlacementGhost(ctx, ghost, layout) {
   ctx.lineWidth = 2.4;
   ctx.stroke();
 
-  const procedural = PROCEDURAL_FACILITIES[ghost.id];
-  if (procedural) {
-    ctx.globalAlpha = 0.68;
-    procedural(ctx, vis, facilityLevel(ghost.id) || 1);
-    ctx.globalAlpha = 1;
-  } else {
-    const sprite = getFacilitySprite(ghost.id);
-    if (sprite) {
-      ctx.globalAlpha = 0.68;
-      drawSpriteAspectFit(ctx, sprite, cx, sy + dh / 2, dw, dh);
-      ctx.globalAlpha = 1;
-    }
-  }
+  const sprite = getFacilitySprite(ghost.id);
+  ctx.globalAlpha = 0.68;
+  if (sprite) drawSpriteAspectFit(ctx, sprite, cx, sy + dh / 2, dw, dh);
+  else PROCEDURAL_FACILITIES[ghost.id]?.(ctx, vis, facilityLevel(ghost.id) || 1);
+  ctx.globalAlpha = 1;
 
   // Preview potential touching-partner synergy links when spot is valid
   if (ok) {
@@ -3358,17 +3403,7 @@ const buildingTiming = id => {
   return durationText(logistics.constructionTime(state, id));
 };
 
-const PROCEDURAL_SVG_ICONS = {
-  habitat: '<svg viewBox="0 0 44 44" width="38" height="38"><circle cx="22" cy="22" r="18" fill="#1e3c3c" stroke="#8fe2b8" stroke-width="2"/><circle cx="22" cy="22" r="12" fill="#3b7a62" stroke="#ffe09a" stroke-width="1.5"/><circle cx="22" cy="22" r="4.5" fill="#ffeab0"/><path d="M22 4v36M4 22h36" stroke="rgba(220,248,240,0.35)" stroke-width="1"/></svg>',
-  waterplant: '<svg viewBox="0 0 44 44" width="38" height="38"><rect x="4" y="4" width="36" height="36" rx="7" fill="#1e2a38" stroke="#6ad2f0" stroke-width="1.8"/><rect x="8" y="23" width="28" height="13" rx="3" fill="#2a8eb6" stroke="#b6f2ff" stroke-width="1"/><circle cx="15" cy="14" r="6" fill="#7cd8f4" stroke="#dff8ff" stroke-width="1.2"/><circle cx="29" cy="14" r="6" fill="#7cd8f4" stroke="#dff8ff" stroke-width="1.2"/><circle cx="22" cy="14" r="2.2" fill="#e6fcff"/></svg>',
-  hydroponics: '<svg viewBox="0 0 44 44" width="38" height="38"><rect x="4" y="4" width="36" height="36" rx="7" fill="#1e2d32" stroke="#74db8a" stroke-width="1.8"/><rect x="8" y="8" width="12" height="28" rx="6" fill="#3f965c" stroke="#c8ffd8" stroke-width="1.2"/><rect x="24" y="8" width="12" height="28" rx="6" fill="#3f965c" stroke="#c8ffd8" stroke-width="1.2"/><circle cx="22" cy="22" r="3" fill="#a8ffb8"/></svg>',
-  arcology: '<svg viewBox="0 0 44 44" width="38" height="38"><polygon points="15,4 29,4 40,15 40,29 29,40 15,40 4,29 4,15" fill="#25303d" stroke="#f0d492" stroke-width="1.8"/><polygon points="17,10 27,10 34,17 34,27 27,34 17,34 10,27 10,17" fill="#3f8b5e" stroke="#d8f8e4" stroke-width="1.2"/><polygon points="19,15 25,15 29,19 29,25 25,29 19,29 15,25 15,19" fill="#9cb8d4" stroke="#ffe49e" stroke-width="1.5"/><circle cx="22" cy="22" r="3.4" fill="#fff5d4"/></svg>',
-};
-
 function facilityThumb(id, sm = false) {
-  if (PROCEDURAL_SVG_ICONS[id]) {
-    return '<span class="yard-thumb yard-thumb-habitat' + (sm ? ' yard-thumb-sm' : '') + '" aria-hidden="true">' + PROCEDURAL_SVG_ICONS[id] + '</span>';
-  }
   return '<img class="yard-thumb' + (sm ? ' yard-thumb-sm' : '') + '" src="outpost/facility-' + id + '.webp" alt="" onerror="this.style.display=\'none\'">';
 }
 
@@ -3392,7 +3427,7 @@ function facilityPanel(id) {
     const rate = FrontierColony.growthRatePerMin(state);
     const cappedByHab = housing >= habCap && Math.floor(v2.population || 0) >= habCap;
     const ownHousing = Array.isArray(spec.housingTable) ? (spec.housingTable[Math.min(6, tier)] || 0) : null;
-    const ownGrowth = spec.growthPerLvl ? spec.growthPerLvl * tier : null;
+    const ownGrowth = spec.growthPerLvl ? Number((FrontierColony.growthPerLevel(state, id) * tier).toFixed(1)) : null;
     body = '<div class="colony-hab-readout">' +
       '<div><span>' + (ownHousing != null ? 'This facility' : 'Housing capacity') + '</span><strong>' +
       (ownHousing != null ? '+' + ownHousing.toLocaleString() + ' housing' : housing.toLocaleString() + ' colonists') + '</strong></div>' +
@@ -3406,7 +3441,7 @@ function facilityPanel(id) {
   } else if (id === 'solar' && v2) {
     const grid = FrontierColony.gridStats(state);
     body = '<div class="colony-hab-readout">' +
-      '<div><span>Array output</span><strong>+' + (tier * (spec.powerSupply || 5)) + ' grid</strong></div>' +
+      '<div><span>Array output</span><strong>+' + Math.round(tier * FrontierColony.powerPerLevel(state, id)) + ' grid</strong></div>' +
       '<div><span>Grid load</span><strong>' + grid.draw + ' / ' + grid.supply + '</strong></div>' +
       '<div><span>Power draw</span><strong>0</strong></div>' +
       '</div>';
@@ -3423,7 +3458,7 @@ function facilityPanel(id) {
     const out = rate.map((n, i) => n > 0 ? '+' + n + ' ' + F.resources[i].toLowerCase() + '/h' : '').filter(Boolean).join(' · ');
     const tfPct = Math.round((v2.tfStage || 0) * 25);
     const linkPct = FrontierColony.linksOf(state, id).length * 10;
-    body = '<p class="trade-rate">' + (out || 'Idle') + (id === 'drill' ? ' · +' + (tier * (spec.powerSupply || 6)) + ' grid power' : '') + '</p>' +
+    body = '<p class="trade-rate">' + (out || 'Idle') + (id === 'drill' ? ' · +' + Math.round(tier * FrontierColony.powerPerLevel(state, id)) + ' grid power' : '') + '</p>' +
       '<p class="subtle">Passive planetary yield delivered straight into ' + (yardOwner ? 'clan treasury' : 'colony stock') +
       (tfPct ? ' · +' + tfPct + '% terraforming bonus' : '') +
       (linkPct ? ' · +' + linkPct + '% synergy links' : '') +
@@ -3505,7 +3540,7 @@ function facilityPanel(id) {
       : (id === 'trade' ? tier + ' berth' + (tier === 1 ? '' : 's') : 'Level ' + tier + ' of ' + maxTier);
 
   const powerTag = spec.powerSupply
-    ? ' · +' + spec.powerSupply + ' grid/lvl'
+    ? ' · +' + FrontierColony.powerPerLevel(state, id) + ' grid/lvl'
     : (spec.power ? ' · ' + spec.power + ' power/lvl' : '');
 
   const levelShowcase = maxTier > 1
@@ -3554,8 +3589,8 @@ function renderLevelShowcase() {
 
   const cellW = cw / maxTier;
   const [fw, fh] = facilityFootprint(id);
-  const procedural = PROCEDURAL_FACILITIES[id];
-  const sprite = procedural ? null : getFacilitySprite(id);
+  const sprite = getFacilitySprite(id);
+  const procedural = sprite ? null : PROCEDURAL_FACILITIES[id];
 
   for (let lvl = 1; lvl <= maxTier; lvl++) {
     const cellX = (lvl - 1) * cellW;
@@ -3613,24 +3648,26 @@ function upgradeDeltaSummary(id, tier, v2) {
       return 'Grid ' + (8 + tier * 8) + ' → ' + (8 + next * 8) + ' (+8) · Housing +' + (b - a);
     }
     if (id === 'solar') {
-      return 'Grid supply ' + (tier * 5) + ' → ' + (next * 5) + ' (+5)';
+      const per = FrontierColony.powerPerLevel(state, id), a = Math.round(tier * per), b = Math.round(next * per);
+      return 'Grid supply ' + a + ' → ' + b + ' (+' + (b - a) + ')';
     }
     if (Array.isArray(spec.housingTable)) {
       const a = spec.housingTable[Math.min(6, tier)] || 0;
       const b = spec.housingTable[Math.min(6, next)] || a;
       const parts = ['Housing ' + a.toLocaleString() + ' → ' + b.toLocaleString() + ' (+' + (b - a).toLocaleString() + ')'];
-      if (spec.growthPerLvl) parts.push('+' + spec.growthPerLvl + ' pop/min');
-      if (id === 'atmos') parts.push('−10% terraform time · −4% cost');
+      if (spec.growthPerLvl) parts.push('+' + FrontierColony.growthPerLevel(state, id) + ' pop/min');
+      if (id === 'atmos') parts.push('−' + Math.round(10 * (FrontierColony.biomeBonus(state)?.atmosSpeedMult || 1)) + '% terraform time · −4% cost');
       return parts.join(' · ');
     }
     if (id === 'rig' || id === 'drill') {
       const mul = (1 + 0.25 * (v2.tfStage || 0)) * (1 + 0.1 * FrontierColony.linksOf(state, id).length);
       const parts = [];
-      if (spec.powerSupply) parts.push('+' + spec.powerSupply + ' grid');
+      if (spec.powerSupply) parts.push('+' + FrontierColony.powerPerLevel(state, id) + ' grid');
       (spec.extractPerLvl || []).forEach((base, i) => {
         if (!base) return;
-        const a = Math.round(base * tier * mul * 10) / 10;
-        const b = Math.round(base * next * mul * 10) / 10;
+        const here = base * mul * FrontierColony.biomeExtractMult(state, id, i);
+        const a = Math.round(here * tier * 10) / 10;
+        const b = Math.round(here * next * 10) / 10;
         parts.push(F.resources[i] + ' ' + a + ' → ' + b + '/h');
       });
       if (id === 'drill') parts.push('−6% terraform time');
@@ -3714,7 +3751,7 @@ function blueprintPanel() {
       const [w, h] = spec.footprint;
       const isLocked = !goal.unlocked || (spec.minTier || 1) > curTier.tier;
       const costText = F.debugMode(state) ? 'Instant (Debug)' : materials(spec.base) + ' · ' + buildingTiming(id);
-      const powerNote = spec.powerSupply ? ' · +' + spec.powerSupply + ' grid' : (spec.power ? ' · ' + spec.power + ' power' : '');
+      const powerNote = spec.powerSupply ? ' · +' + FrontierColony.powerPerLevel(state, id) + ' grid' : (spec.power ? ' · ' + spec.power + ' power' : '');
       const rightMeta = isLocked ? goal.text : w + '×' + h + ' plot';
       return '<button type="button" class="yard-blueprint' + (isLocked ? ' is-locked' : '') + '" data-action="yard-blueprint" data-value="' + id + '"' + (reason ? ' aria-describedby="why-' + id + '"' : '') + '>' +
         facilityThumb(id, true) +
@@ -4308,6 +4345,7 @@ function baseTerraforming() {
     '<div class="eyebrow">' + escClan(v2.originalWorld || state.home.world) + '</div>' +
     '<h3>' + escClan(state.home.planet) + '</h3>' +
     '<p class="subtle">' + escClan(profile.short) + '</p>' +
+    biomeBonusLine() +
     '<div class="colony-tf-canvas-wrap"><canvas id="personal-tf-canvas" width="216" height="216" aria-label="Orbital terraforming preview stage ' + shown + ' of 4"></canvas>' +
     '<span class="tf-globe-caption">' + (shown !== stage ? 'Preview · ' : '') + 'Stage ' + shown + ' of 4 · ' + (shown === 0 ? 'Raw surface' : profile.stages[shown - 1].title) + '</span></div>' +
     '<div class="colony-tf-status-row"><div><span>Habitability</span><strong>' + habPct + '%</strong></div><div><span>Atmosphere</span><strong>' + (domes ? 'Pressure domes' : 'Open air') + '</strong></div></div>' +
@@ -4417,7 +4455,7 @@ function renderHomebase() {
     yard.canvas = null;
     yard.structureKey = 'personal/none';
     $('homebase').innerHTML = switcher + card('Personal Homebase', 'Survey a system and choose an eligible world from the Star Chart to drop your colony ship.',
-      '<p class="detail-note">Eligible worlds: <strong>Rocky, Desert, Ocean world, Ice world, Ammonia terrestrial world, Iron world,</strong> or <strong>Earthlike world</strong>.</p>' +
+      '<p class="detail-note">Eligible worlds: <strong>Rocky, Desert, Ocean world, Ice world, Ammonia terrestrial world, Iron world, Volcanic / Magma,</strong> or <strong>Earthlike world</strong>.</p>' +
       '<p class="subtle">Founding drops all 12 Level-1 prefabs on a 12×9 plot with ~40 colonists (under pressure domes on non-Earthlike worlds). Upgrade habitats, push population to your habitability cap, and terraform to unlock larger rings and higher building tiers.</p>');
     return;
   }
@@ -4867,6 +4905,12 @@ function clanDrydockView() {
   return '<div class="clan-drydock-wrap">' + slipwayHtml + fleetHtml + '</div>';
 }
 
+// What this kind of world gives the colony built on it.
+function biomeBonusLine() {
+  const bonus = FrontierColony.biomeBonus(state);
+  return bonus ? '<p class="subtle"><strong>' + escClan(bonus.label) + ':</strong> ' + escClan(bonus.summary) + '</p>' : '';
+}
+
 // ---------- Clan Base v2 Terraforming, Stellar Dyson Sphere & System Mastery ----------
 function clanTerraformingView() {
   const real = yardOwner || state, base = real.clan.base;
@@ -4970,6 +5014,7 @@ function clanTerraformingView() {
     '<div class="eyebrow">' + escClan(v2.originalWorld || base.world) + '</div>' +
     '<h3>' + escClan(base.planet) + '</h3>' +
     '<p class="subtle">' + escClan(profile.short) + '</p>' +
+    biomeBonusLine() +
     '<div class="colony-tf-canvas-wrap"><canvas id="personal-tf-canvas" width="216" height="216" aria-label="Orbital terraforming preview stage ' + shown + ' of 4"></canvas>' +
     '<span class="tf-globe-caption">' + (shown !== stage ? 'Preview · ' : '') + 'Stage ' + shown + ' of 4 · ' + (shown === 0 ? 'Raw surface' : profile.stages[shown - 1].title) + '</span></div>' +
     '<div class="colony-tf-status-row"><div><span>Habitability</span><strong>' + habPct + '%</strong></div><div><span>Atmosphere</span><strong>' + (domes ? 'Pressure domes' : 'Open air') + '</strong></div></div>' +

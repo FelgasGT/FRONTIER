@@ -3533,11 +3533,6 @@ html[data-cockpit=claude] {
   margin-right:.25rem;
 }
 
-.yard-thumb-habitat {
-  display:inline-flex;
-  align-items:center;
-  justify-content:center;
-}
 .yard-tier-tag {
   font-size:.77rem;
   font-family:ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -3770,10 +3765,6 @@ html[data-cockpit=claude] {
 }
 .yard-blueprint.is-locked {
   opacity:.66;
-}
-.yard-thumb-habitat.yard-thumb-sm svg {
-  width:32px;
-  height:32px;
 }
 .yard-extract-rate {
   display:block;

@@ -67,9 +67,10 @@ const ShipCombat = (() => {
     Planetary: { src: 'fauna-drifter-planetary.webp', glow: '#94ffe3' },
     'Supernova remnant': { src: 'fauna-drifter-supernova.webp', glow: '#ffb379' },
     'Molecular cloud': { src: 'fauna-drifter-molecular.webp', glow: '#bca8e9' },
-    'Wolf–Rayet wind bubble': { src: 'fauna-drifter-planetary.webp', glow: '#4eeaff' },
-    'Herbig–Haro jet nursery': { src: 'fauna-drifter-supernova.webp', glow: '#ffb959' },
-    'Pulsar wind plerion': { src: 'fauna-drifter-molecular.webp', glow: '#c69cff' },
+    // cut: how far down the picture the wings end and the trailing tendrils begin.
+    'Wolf–Rayet wind bubble': { src: 'fauna-drifter-wolfrayet.webp', glow: '#4eeaff', cut: .5 },
+    'Herbig–Haro jet nursery': { src: 'fauna-drifter-herbig-haro.webp', glow: '#ffb959', cut: .5 },
+    'Pulsar wind plerion': { src: 'fauna-drifter-plerion.webp', glow: '#c69cff', cut: .5 },
   };
   const DRIFTER_L = 165;
   // Fauna exercises in the simulator: a small pack, a full swarm (the pack's 6–24 range) and the apex.
@@ -1689,7 +1690,7 @@ const ShipCombat = (() => {
       bonus, allies: [],
       shots: [], missiles: [], particles: [], wrecks: [], texts: [], keys: new Set(), pointer: { x: 0, y: 0, sx: 0, sy: 0, down: false },
       zoom: 1, shake: 0, absorbed: 0, autofire: false, spool: 0, spooling: false, hintUntil: 14, respawn: 0, binds: settings().keys,
-      dummyLog: [], mining, arena: arena ? { auto: false, wave: 0, next: 3, deaths: 0, best: 0 } : null, crew: arena || options.net ? [] : null, party, gunners: party && !party.guest ? [] : null, pvp: false, nidSeq: 1, ambush: options.ambush || null, props: [], rocks: [], frags: [], ore: [], haul: {}, pulses: [], charges: [], scan: null, lock: null,
+      dummyLog: [], mining, arena: arena ? { auto: false, wave: 0, next: 3, deaths: 0, best: 0 } : null, crew: arena || options.net ? [] : null, party, gunners: party && !party.guest ? [] : null, pvp: false, nidSeq: 1, ambush: options.ambush || null, props: [], leviathans: [], rocks: [], frags: [], ore: [], haul: {}, pulses: [], charges: [], scan: null, lock: null,
     };
     // A capital hull starts further back with the camera pulled out, so its nose doesn't sit on the opponent.
     if (g.player.L > 400) { g.player.y += g.player.L / 2 - 52; g.zoom = .55; }
@@ -1986,7 +1987,7 @@ const ShipCombat = (() => {
   function drawDrifter(ctx, d, x, y, size, alpha) {
     const art = drifterArt();
     if (!art) return;
-    const S = art.width, W = d.L * 1.1 * size, k = W / S, wing = S * .68, beat = Math.sin(d.phase);
+    const S = art.width, W = d.L * 1.1 * size, k = W / S, wing = S * (g.drifters.def.cut || .68), beat = Math.sin(d.phase);
     ctx.save();
     ctx.translate(x, y); ctx.rotate(d.a + Math.PI / 2);
     // A soft glow in the cloud's colour, breathing with the wingbeat.
@@ -2009,6 +2010,282 @@ const ShipCombat = (() => {
     }
     ctx.restore();
     ctx.globalAlpha = 1;
+  }
+  // ---------- Solar Ring Leviathan ----------
+  // An ancient, harmless serpent some 2400 long that grazes in sunlit rings. Four pictures (head, legged segment, plain
+  // segment, tail) follow a chain of joints: it slithers, coils over its own body, rows its paddle legs in a wave and
+  // nudges loose rocks and ships aside. Nothing can hit it and it hurts nobody. Online, the host flies it for everyone.
+  const LEV_SCALE = .50, LEV_STEP = 56, LEV_BODY = 36, LEV_TAIL_JOINTS = 7;
+  let levRig = null;
+  function leviathanArt() {
+    if (levRig?.ready) return levRig;
+    levRig ||= {
+      head: image('fauna-solar-leviathan-head.webp'),
+      seg: image('fauna-solar-leviathan-seg.webp'),
+      coil: image('fauna-solar-leviathan-coil.webp'),
+      tail: image('fauna-solar-leviathan-tail.webp'),
+      ready: false
+    };
+    if (!ready(levRig.head) || !ready(levRig.seg) || !ready(levRig.coil) || !ready(levRig.tail)) return null;
+    // Split the legged segment once into armored torso core + hinged left/right feathery paddle-legs so every pair
+    // of legs can row smoothly in a deep-sea metachronal wave while the armored spine stays crisp and solid.
+    const W = 512, H = 320;
+    const mk = (w = W, h = H) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+    // Each piece is trimmed to what shows, because drawing the empty rest some seventy times a frame costs more than the
+    // creature does. front: rows left out where the next segment always lies on top. pad: room for a soft dark rim at
+    // the back (and all round the head), painted in once; a live canvas shadow would have to be blurred every frame.
+    const cut = (src, w, h, front = 0, pad = 0, side = 0) => {
+      const d = src.getContext('2d').getImageData(0, 0, w, h).data;
+      let x0 = w, y0 = h, x1 = 0, y1 = 0;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 4) {
+        if (x < x0) x0 = x; if (x >= x1) x1 = x + 1;
+        if (y < y0) y0 = y; if (y >= y1) y1 = y + 1;
+      }
+      x0 -= side; x1 += side; y0 += front; y1 += pad;
+      const c = mk(x1 - x0, y1 - y0), x = c.getContext('2d');
+      if (pad) { x.shadowColor = 'rgba(0,0,0,.5)'; x.shadowBlur = 22; }
+      x.drawImage(src, -x0, -y0);
+      return { img: c, x: x0 - w / 2, y: y0 - h / 2 };
+    };
+    const whole = (img, w, h, ...rest) => { const c = mk(w, h); c.getContext('2d').drawImage(img, 0, 0, w, h); return cut(c, w, h, ...rest); };
+    const srcC = mk(), sctx = srcC.getContext('2d');
+    sctx.drawImage(levRig.seg, 0, 0, W, H);
+    const sd = sctx.getImageData(0, 0, W, H).data;
+    const coreC = mk(), legLC = mk(), legRC = mk();
+    const cId = coreC.getContext('2d').createImageData(W, H), lId = legLC.getContext('2d').createImageData(W, H), rId = legRC.getContext('2d').createImageData(W, H);
+    const cd = cId.data, ld = lId.data, rd = rId.data;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4, a = sd[i + 3];
+      if (!a) continue;
+      const r = sd[i], g0 = sd[i + 1], b = sd[i + 2], ax = Math.abs(x - 256);
+      const mCore = 1 - smoothstep(66, 76, ax);
+      if (mCore > .005) { cd[i] = r; cd[i + 1] = g0; cd[i + 2] = b; cd[i + 3] = Math.round(a * mCore); }
+      const mL = 1 - smoothstep(192, 206, x);
+      if (mL > .005) { ld[i] = r; ld[i + 1] = g0; ld[i + 2] = b; ld[i + 3] = Math.round(a * mL); }
+      const mR = smoothstep(306, 320, x);
+      if (mR > .005) { rd[i] = r; rd[i + 1] = g0; rd[i + 2] = b; rd[i + 3] = Math.round(a * mR); }
+    }
+    coreC.getContext('2d').putImageData(cId, 0, 0);
+    legLC.getContext('2d').putImageData(lId, 0, 0);
+    legRC.getContext('2d').putImageData(rId, 0, 0);
+    return Object.assign(levRig, { core: cut(coreC, W, H, 56, 26), legL: cut(legLC, W, H), legR: cut(legRC, W, H), plain: whole(levRig.coil, W, H, 46, 26), face: whole(levRig.head, 512, 512, -28, 28, 28), ready: true });
+  }
+  // near: the ship it turns up beside. at: the host's one for a guest, with its head and which way every third joint runs.
+  function spawnLeviathan(near, at) {
+    leviathanArt();
+    const side = rand(0, TAU), dist = 680, curveDir = Math.random() < .5 ? 1 : -1;
+    const hx = at ? at.x : near.x + Math.cos(side) * dist, hy = at ? at.y : near.y + Math.sin(side) * dist;
+    const ha = at ? at.a : wrap(side + Math.PI * .65);
+    const total = 1 + LEV_BODY + LEV_TAIL_JOINTS;
+    // Lay the initial spine along a sweeping serpentine arc so it arrives already coiled gracefully, or in the shape given.
+    const shape = at?.shape || [], last = shape.length - 1;
+    const spine = [{ x: hx, y: hy, a: ha }];
+    let px = hx, py = hy, pa = ha;
+    for (let i = 1; i < total; i++) {
+      const j = Math.min(last, Math.floor(i / 3));
+      pa = shape.length ? wrap(shape[j] + wrap(shape[Math.min(last, j + 1)] - shape[j]) * (i / 3 - j))
+        : wrap(pa - curveDir * (.075 + .035 * Math.sin(i * .24)));
+      px -= Math.cos(pa) * LEV_STEP;
+      py -= Math.sin(pa) * LEV_STEP;
+      spine.push({ x: px, y: py, a: pa });
+    }
+    const ta = rand(0, TAU), tr = rand(450, 1250);
+    return {
+      x: hx, y: hy, a: ha, speed: 78, phase: rand(0, TAU),
+      tx: Math.cos(ta) * tr, ty: Math.sin(ta) * tr,
+      coilTimer: rand(6, 11), coilDur: 0, coilDir: curveDir,
+      spine, netSync: null
+    };
+  }
+  function solveLeviathanSpine(L, dt, ripple) {
+    const sp = L.spine;
+    sp[0].x = L.x; sp[0].y = L.y; sp[0].a = L.a;
+    for (let i = 1; i < sp.length; i++) {
+      const prev = sp[i - 1], cur = sp[i];
+      // Direction from prev backward to cur
+      let backA = Math.atan2(cur.y - prev.y, cur.x - prev.x);
+      const prevBack = wrap(prev.a + Math.PI);
+      const diff = wrap(backA - prevBack);
+      // Soft per-joint bend limit keeps even tight self-loops silky smooth with zero kinks.
+      const maxBend = i <= LEV_BODY ? .27 : .32;
+      if (Math.abs(diff) > maxBend) backA = wrap(prevBack + Math.sign(diff) * maxBend);
+      const sway = ripple ? Math.sin(L.phase - i * .42) * 3.2 * dt : 0;
+      const nx = Math.cos(backA), ny = Math.sin(backA);
+      cur.x = prev.x + nx * LEV_STEP - ny * sway;
+      cur.y = prev.y + ny * LEV_STEP + nx * sway;
+      cur.a = wrap(Math.atan2(prev.y - cur.y, prev.x - cur.x));
+    }
+  }
+  function leviathanStep(dt) {
+    if (!g.leviathans?.length) return;
+    const isGuest = guest();
+    const ships = [g.player, ...(g.crew || []), ...(g.allies || [])].filter(c => c && c.hull > 0);
+    for (const L of g.leviathans) {
+      L.phase = (L.phase + dt * 2.1) % (TAU * 100);
+      if (isGuest && L.netSync) {
+        L.x += (L.netSync.x - L.x) * Math.min(1, dt * 6);
+        L.y += (L.netSync.y - L.y) * Math.min(1, dt * 6);
+        L.a = wrap(L.a + wrap(L.netSync.a - L.a) * Math.min(1, dt * 6));
+      } else {
+        // Periodically enters a wide lazy coil so you can watch it loop gracefully over its own body.
+        let turnRate;
+        const distCenter = Math.hypot(L.x, L.y);
+        if (L.coilDur > 0 && distCenter < 1650) {
+          L.coilDur -= dt;
+          turnRate = L.coilDir * .26;
+        } else {
+          L.coilDur = 0;
+          if ((L.coilTimer -= dt) <= 0 && distCenter < 1150) {
+            L.coilDur = rand(14, 19);
+            L.coilTimer = rand(12, 20);
+            L.coilDir = Math.random() < .5 ? 1 : -1;
+          }
+          if (Math.hypot(L.tx - L.x, L.ty - L.y) < 360 || distCenter > 1750) {
+            const ta = rand(0, TAU), tr = rand(250, 1250);
+            L.tx = Math.cos(ta) * tr; L.ty = Math.sin(ta) * tr;
+          }
+          const want = Math.atan2(L.ty - L.y, L.tx - L.x);
+          turnRate = clamp(wrap(want - L.a) * .65, -.30, .30) + Math.sin(L.phase * .52) * .14;
+        }
+        L.a = wrap(L.a + clamp(turnRate, -.34, .34) * dt);
+        const spd = L.speed * (1 + .08 * Math.sin(L.phase * .7));
+        L.x += Math.cos(L.a) * spd * dt;
+        L.y += Math.sin(L.a) * spd * dt;
+      }
+      solveLeviathanSpine(L, dt, true);
+      if (isGuest) continue;
+      // Gently bumps loose ring rocks out of its path with heavy momentum and a faint puff of grit.
+      if (g.rocks?.length) {
+        const sp = L.spine;
+        for (let i = 0; i <= LEV_BODY; i += 2) {
+          const j = sp[i], segR = (i === 0 ? 44 : 36 * (1 - .25 * (i / LEV_BODY)));
+          for (const r of g.rocks) {
+            if (r.gone) continue;
+            const dx = r.x - j.x, dy = r.y - j.y, reach = segR + r.r;
+            if (Math.abs(dx) >= reach || Math.abs(dy) >= reach) continue;
+            const d = Math.hypot(dx, dy) || 1;
+            if (d >= reach) continue;
+            const nx = dx / d, ny = dy / d, ov = reach - d;
+            r.x += nx * ov; r.y += ny * ov;
+            const push = Math.max(24, L.speed * .55);
+            if (r.vx * nx + r.vy * ny < push) {
+              r.vx += nx * push * .6; r.vy += ny * push * .6;
+              r.va = clamp((r.va || 0) + rand(-.35, .35), -1.2, 1.2);
+              if (Math.random() < .25) g.particles.push({ x: j.x + nx * segR, y: j.y + ny * segR, vx: nx * 35 + rand(-18, 18), vy: ny * 35 + rand(-18, 18), life: .8, max: .8, r: rand(2, 4), color: '#d6c298', chip: true });
+            }
+          }
+        }
+      }
+      // Completely harmless: ships brushing its massive scales are gently cushioned aside with zero damage.
+      for (const c of ships) {
+        const cr = Math.min(c.L, hitWidth(c)) * .45;
+        for (let i = 0; i <= LEV_BODY; i += 2) {
+          const j = L.spine[i], segR = (i === 0 ? 40 : 32 * (1 - .25 * (i / LEV_BODY))), reach = segR + cr;
+          const dx = c.x - j.x, dy = c.y - j.y;
+          if (Math.abs(dx) >= reach || Math.abs(dy) >= reach) continue;
+          const d = Math.hypot(dx, dy) || 1;
+          if (d >= reach) continue;
+          const nx = dx / d, ny = dy / d;
+          c.x += nx * (reach - d) * .5; c.y += ny * (reach - d) * .5;
+          const vn = c.vx * nx + c.vy * ny;
+          if (vn < 20) { c.vx += nx * (20 - vn) * .35; c.vy += ny * (20 - vn) * .35; }
+        }
+      }
+    }
+  }
+  function drawLeviathan(ctx, L, cam) {
+    const art = leviathanArt();
+    if (!art) return;
+    const sp = L.spine, low = g.lowFx;
+    const piece = (p, sc, x = 0, y = 0) => ctx.drawImage(p.img, x + p.x * sc, y + p.y * sc, p.img.width * sc, p.img.height * sc);
+    // 1) Long slender whip-tail bent continuously along the trailing spine joints (zero strip gaps).
+    const tStrips = low ? 16 : 32, tailScale = LEV_SCALE * .75;
+    const tailX = 128, tailW = 256, tailH = 768, dwTail = tailW * tailScale; // the middle half: the rest is empty
+    const jointSpan = (tailH * tailScale) / LEV_STEP, tStart = LEV_BODY + .25;
+    const sampleSpine = pos => {
+      const i1 = clamp(Math.floor(pos), 0, sp.length - 2), t = clamp(pos - i1, 0, 1);
+      const p0 = sp[Math.max(0, i1 - 1)], p1 = sp[i1], p2 = sp[i1 + 1], p3 = sp[Math.min(sp.length - 1, i1 + 2)];
+      const t2 = t * t, t3 = t2 * t;
+      return {
+        x: .5 * ((2 * p1.x) + (-p0.x + p2.x) * t + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3),
+        y: .5 * ((2 * p1.y) + (-p0.y + p2.y) * t + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3)
+      };
+    };
+    const tPts = new Array(tStrips + 1);
+    for (let k = 0; k <= tStrips; k++) tPts[k] = sampleSpine(tStart + (k / tStrips) * jointSpan);
+    for (let s = tStrips - 1; s >= 0; s--) {
+      const A = tPts[s], B = tPts[s + 1], dx = B.x - A.x, dy = B.y - A.y;
+      if (!onScreen((A.x + B.x) * .5, (A.y + B.y) * .5, 220 * cam.scale)) continue;
+      const segLen = Math.hypot(dx, dy) || 1;
+      const sy0 = (s / tStrips) * tailH, sy1 = ((s + 1) / tStrips) * tailH;
+      const srcTop = Math.max(0, sy0 - 1.5), srcBot = Math.min(tailH, sy1 + (low ? 14 : 6));
+      const topPad = (sy0 - srcTop) * tailScale, botPad = (srcBot - sy1) * tailScale;
+      ctx.save();
+      ctx.translate(A.x, A.y); ctx.rotate(Math.atan2(dy, dx) - Math.PI / 2);
+      ctx.drawImage(art.tail, tailX, srcTop, tailW, srcBot - srcTop, -dwTail / 2, -topPad, dwTail, segLen + topPad + botPad);
+      ctx.restore();
+    }
+    // 2) Modular body segments drawn back-to-front so overlapping scale shingles and self-loop crossings read 3D.
+    for (let i = LEV_BODY; i >= 1; i--) {
+      const pt = sp[i];
+      // The soft shadow it throws on whatever it passes over. Laid down a third of the body at a time, so that it also
+      // falls on the older part of a coil.
+      if (i % 12 === 0) {
+        ctx.save(); ctx.strokeStyle = 'rgba(0,0,0,.13)'; ctx.lineJoin = 'round';
+        ctx.beginPath(); ctx.moveTo(pt.x, pt.y);
+        for (let j = i - 1; j >= i - 12; j--) ctx.lineTo(sp[j].x, sp[j].y);
+        for (const wide of [76, 82, 88, 95]) { ctx.lineWidth = wide * (1 - .25 * ((i - 6) / LEV_BODY) ** 1.3); ctx.stroke(); }
+        ctx.restore();
+      }
+      if (!onScreen(pt.x, pt.y, 260 * cam.scale)) continue;
+      const prev = sp[i - 1], next = sp[Math.min(sp.length - 1, i + 1)];
+      const ang = Math.atan2(prev.y - next.y, prev.x - next.x);
+      const u = i / LEV_BODY, taper = 1 - .25 * (u ** 1.3), sc = LEV_SCALE * taper;
+      const legged = i >= 2 && i < LEV_BODY && i % 2 === 0;
+      ctx.save();
+      ctx.translate(pt.x, pt.y); ctx.rotate(ang + Math.PI / 2);
+      if (legged) {
+        // Hypnotic metachronal rowing stroke sweeping down all feathery paddle-legs.
+        const row = Math.sin(L.phase * 1.25 - i * .56) * .26;
+        const shX = 64 * sc, shY = -22 * sc;
+        ctx.save(); ctx.translate(-shX, shY); ctx.rotate(-row);
+        piece(art.legL, sc, shX, -shY);
+        ctx.restore();
+        ctx.save(); ctx.translate(shX, shY); ctx.rotate(row);
+        piece(art.legR, sc, -shX, -shY);
+        ctx.restore();
+        piece(art.core, sc);
+      } else {
+        ctx.scale(((i >> 1) & 1) ? -1 : 1, 1);
+        piece(art.plain, sc);
+      }
+      // Traveling golden solar-flare bioluminescence gliding slowly down the ancient scale seams.
+      const pulse = Math.max(0, Math.sin(L.phase * .72 - i * .28)) ** 4;
+      if (pulse > .08) {
+        const gr = 54 * sc;
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = .24 * pulse;
+        ctx.drawImage(blob('#ffbe55', GLOW_STOPS), -gr, -gr, gr * 2, gr * 2);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 1;
+      }
+      ctx.restore();
+    }
+    // 3) Ancient blind serpent head with curling whiskers and gently pulsing solar-flare collar gills.
+    const hd = sp[0];
+    if (onScreen(hd.x, hd.y, 280 * cam.scale)) {
+      const sc = LEV_SCALE * 1.05;
+      ctx.save();
+      ctx.translate(hd.x, hd.y); ctx.rotate(hd.a + Math.PI / 2);
+      piece(art.face, sc);
+      const gill = .22 + .14 * Math.sin(L.phase * 1.1);
+      const gr = 56 * sc;
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = gill;
+      ctx.drawImage(blob('#ffd06e', GLOW_STOPS), -44 * sc - gr, 4 * sc - gr, gr * 2, gr * 2);
+      ctx.drawImage(blob('#ffd06e', GLOW_STOPS), 44 * sc - gr, 4 * sc - gr, gr * 2, gr * 2);
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+      ctx.restore();
+    }
   }
   // Far drifters live in a slow parallax layer behind the dust, small and faded.
   function farDrifters(ctx, cam) {
@@ -2491,6 +2768,7 @@ const ShipCombat = (() => {
     else if (g.hail && g.hail.stage !== 'done') { fxStep(dt); }
     else if (!g.paused || g.net) { g.t += dt; step(dt); if (g.net) hostTick(dt); }
     if (g.drifters) drifterStep(real * (g.slowmo > 0 ? .35 : 1));
+    if (g.leviathans.length && (!g.paused || g.net)) leviathanStep(dt);
     draw();
     soundFrame();
   }
@@ -3904,8 +4182,11 @@ const ShipCombat = (() => {
       const nest = g.rocks.reduce((a, b) => b.area > a.area ? b : a);
       nest.nest = 10 + Math.floor(Math.random() * 9); nest.kind = 'Gnawer-riddled rock';
     }
+    // About one ring in seven has a leviathan grazing in it, always the same ones.
+    const leviathan = !remote && !m.showcase && hash01(m.ringId + '/solar-leviathan') < .14;
+    if (leviathan) g.leviathans.push(spawnLeviathan(g.player));
     const scanKey = keyLabel(g.binds.scan);
-    m.intro = 'Inside a ' + kind.name.toLowerCase() + ' of ' + m.material.toLowerCase() + ' rock. ' +
+    m.intro = 'Inside a ' + kind.name.toLowerCase() + ' of ' + m.material.toLowerCase() + ' rock. ' + (leviathan ? 'A harmless Solar Ring Leviathan is gliding through the dust nearby. ' : '') +
       (g.player.prospector ? 'Your Prospector scans the rocks around you.' : 'Hold ' + scanKey + ' on a rock to scan it.') + ' '+(bands.length?'Scan before cutting. ':'No mineral signals in this band. ') + keyLabel(g.binds.jump) + ' charges the jump drive when you are done.';
   }
   // ---------- Rock showcase ----------
@@ -5407,7 +5688,7 @@ const ShipCombat = (() => {
     return '<div class="sc-spawn" role="group" aria-label="Arena spawns"><p class="sc-tally"></p>' +
       '<div><span>Pirates</span>' + ENEMY_CLASSES.Pirate.map(c => btn('Pirate', c.id, label(c), c.name)).join('') + '</div>' +
       '<div><span>Aliens</span>' + ENEMY_CLASSES.Alien.map(c => btn('Alien', c.id, label(c), c.name)).join('') + '</div>' +
-      '<div><span>Fauna</span>' + btn('Fauna', 'gnawer', 'Gnawers') + btn('Fauna', 'maw', 'World-Maw') + '</div>' +
+      '<div><span>Fauna</span>' + btn('Fauna', 'gnawer', 'Gnawers') + btn('Fauna', 'maw', 'World-Maw') + btn('Fauna', 'solar-leviathan', 'Solar Leviathan', 'Harmless Solar Ring Leviathan') + '</div>' +
       '<div>' + btn('Random', '', 'Random') + '<button type="button" data-sc="waves" aria-pressed="false">Endless waves</button><button type="button" data-sc="clear">Clear</button>' +
       (g.net?.host ? '<button type="button" data-sc="pvp" aria-pressed="false" title="Pilots can hit each other">Friendly fire</button>' : '') + '</div></div>';
   }
@@ -5431,6 +5712,12 @@ const ShipCombat = (() => {
       [kind, id] = pool[Math.floor(rand(0, pool.length))];
     }
     if (!['Pirate', 'Alien', 'Fauna'].includes(kind)) return;
+    if (kind === 'Fauna' && id === 'solar-leviathan') {
+      if (g.leviathans.length) { say('A Solar Ring Leviathan is already drifting here.'); return; }
+      g.leviathans.push(spawnLeviathan(near.hull > 0 ? near : nearestPilot(near.x, near.y) || near));
+      if (!quiet) say('A Solar Ring Leviathan glides into the arena: ancient, blind and completely harmless.');
+      return;
+    }
     const here = g.hostiles.filter(h => h.hull > 0), maw = kind === 'Fauna' && id === 'maw';
     if (maw && here.some(h => h.fauna === 'maw')) { say('The World-Maw is already here.'); return; }
     const cls = kind === 'Fauna' ? null : ENEMY_CLASSES[kind].find(c => c.id === id) || ENEMY_CLASSES[kind][0];
@@ -5467,7 +5754,7 @@ const ShipCombat = (() => {
   function arenaClear() {
     if (!g?.arena) return;
     for (const h of g.hostiles) if (h.hull > 0) { boom(h.x, h.y, clamp(h.L / 300, .25, 1)); h.hull = 0; h.gone = true; }
-    g.hostiles = []; g.missiles = g.missiles.filter(m => m.owner === 'player'); g.shots = g.shots.filter(s => s.owner === 'player');
+    g.hostiles = []; g.leviathans = []; g.missiles = g.missiles.filter(m => m.owner === 'player'); g.shots = g.shots.filter(s => s.owner === 'player');
     if (g.arena.auto) setWaves(false);
     say('Arena cleared.'); arenaTally();
   }
@@ -5768,6 +6055,7 @@ const ShipCombat = (() => {
     const a = g.arena;
     const snap = { t: 'snap', c: [...pilots(), ...g.hostiles.filter(h => !h.gone || h.hull > 0)].map(craftRecord), s: shots, st: styles, m: missiles, ev: net.ev,
       k: g.kills || 0, wave: a?.wave || 0, best: a?.best || 0, auto: a?.auto ? 1 : 0, pvp: g.pvp ? 1 : 0 };
+    if (g.leviathans.length) snap.lev = g.leviathans.map(L => [r1(L.x), r1(L.y), r3(L.a), r1(L.phase), ...L.spine.filter((_, i) => i % 3 === 0).map(p => r3(p.a))]);
     if (g.mining) mineSnap(net, snap);
     hostSend(null, snap);
     net.ev = [];
@@ -6142,6 +6430,10 @@ const ShipCombat = (() => {
     g.shots = mine.concat((m.s || []).filter(r => !r[5] || r[5] !== g.player.nid || (g.gunner != null && r[6] !== g.gunner)).map(([x, y, vx, vy, i]) => { const [color, width, length, glob] = st[i] || ['#fff', 2, 10, 0]; return { x, y, vx, vy, color, width, length, glob: Boolean(glob) }; }));
     g.missiles = (m.m || []).map(([x, y, a, vx, vy, barb, color, mine]) => ({ x, y, a, vx, vy, barb: Boolean(barb), color: color || undefined, owner: mine ? 'player' : 'enemy' }));
     g.kills = m.k || 0;
+    // Leviathans follow the host's. A new one is laid out as the host has it, so nobody is nudged by a body they don't see.
+    const levs = (m.lev || []).filter(r => Array.isArray(r) && r.length >= 4 && r.length < 40 && r.every(Number.isFinite)).slice(0, 2);
+    g.leviathans.length = Math.min(g.leviathans.length, levs.length);
+    levs.forEach(([x, y, a, phase, ...shape], i) => { Object.assign(g.leviathans[i] ??= spawnLeviathan(null, { x, y, a, shape }), { netSync: { x, y, a }, phase }); });
     if (g.arena) { g.arena.wave = m.wave || 0; g.arena.best = m.best || 0; }
     if (g.arena && g.arena.auto !== Boolean(m.auto)) { g.arena.auto = Boolean(m.auto); g.dom.root.querySelector('[data-sc="waves"]')?.setAttribute('aria-pressed', String(g.arena.auto)); }
     g.pvp = Boolean(m.pvp);
@@ -6437,6 +6729,7 @@ const ShipCombat = (() => {
     for (const q of g.particles) if (q.chip) { ctx.globalAlpha = Math.min(1, 1.5 * q.life / q.max); ctx.fillStyle = q.color; ctx.fillRect(q.x - q.r / 2, q.y - q.r / 2, q.r, q.r); }
     ctx.globalAlpha = 1;
     if (g.drifters) for (const d of g.drifters.near) if (onScreen(d.x, d.y, d.L * cam.scale)) drawDrifter(ctx, d, d.x, d.y, 1, .94);
+    for (const L of g.leviathans) drawLeviathan(ctx, L, cam);
     // Latched gnawers ride on top of the hull they are chewing.
     for (const prop of g.props) drawProp(ctx, prop);
     for (const h of g.hostiles) if (live(h) && !h.latched) drawCraft(ctx, h);

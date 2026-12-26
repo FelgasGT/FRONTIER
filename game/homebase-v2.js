@@ -9,7 +9,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (F) {
   'use strict';
 
-  // 7 eligible colonizable world types with distinct starting profiles & terraforming sinks
+  // Eligible colonizable world types with distinct starting profiles & terraforming sinks
   const ELIGIBLE_WORLDS = {
     Rocky: {
       short: 'Add water and warm it up.',
@@ -368,7 +368,86 @@
         },
       ],
     },
+    'Volcanic / Magma': {
+      short: 'Quench the basalt crust and scrub sulfur skies.',
+      tracks: [
+        { id: 'heat', name: 'Cooling', start: 12 },
+        { id: 'air', name: 'Air', start: 8 },
+        { id: 'water', name: 'Water', start: 4 },
+        { id: 'life', name: 'Life', start: 0 },
+      ],
+      stages: [
+        {
+          stage: 1,
+          title: 'Basalt Crust Quenching',
+          track: 'heat',
+          desc: 'Divert geothermal heat sinks and orbital sunshades to crust active lava rifts.',
+          cost: [110, 95, 4],
+          fuel: 4,
+          time: 12 * 60000,
+          delta: { heat: 30, air: 16, water: 18, life: 4 },
+        },
+        {
+          stage: 2,
+          title: 'Sulfur Scrubber Towers',
+          track: 'air',
+          desc: 'Strip volcanic sulfur dioxide and seed nitrogen-oxygen circulation.',
+          cost: [165, 130, 12],
+          fuel: 0,
+          time: 22 * 60000,
+          delta: { heat: 26, air: 30, water: 22, life: 14 },
+        },
+        {
+          stage: 3,
+          title: 'Geothermal Condensation Seas',
+          track: 'water',
+          desc: 'Condense mineral-rich caldera lakes and bring surface pressure to breathable range.',
+          cost: [225, 170, 26],
+          fuel: 0,
+          time: 35 * 60000,
+          delta: { heat: 20, air: 28, water: 30, life: 30 },
+        },
+        {
+          stage: 4,
+          title: 'Ash-Loam Biosphere',
+          track: 'life',
+          desc: 'Turn mineral-rich volcanic soils into dense highland forests and terraced valleys.',
+          cost: [285, 235, 50],
+          fuel: 0,
+          time: 50 * 60000,
+          delta: { heat: 12, air: 18, water: 26, life: 52 },
+        },
+      ],
+    },
   };
+
+  // World-specific colony biome specializations (gives every biome meaningful industrial/civic identity)
+  const BIOME_BONUSES = {
+    Rocky: { label: 'Stable Bedrock', summary: '+10% Surface Mining Rig output', rigMult: 1.10 },
+    Desert: { label: 'High Insolation', summary: '+25% Solar Array grid power', solarMult: 1.25 },
+    'Ocean world': { label: 'Pelagic Abundance', summary: '+25% Water Plant & Bio-Dome growth', hydroGrowthMult: 1.25 },
+    'Ice world': { label: 'Glacial Aquifers', summary: '+30% Water Plant growth · +10% optical glass from the Core Drill', waterGrowthMult: 1.30, drillCrystalMult: 1.10 },
+    'Ammonia terrestrial world': { label: 'Catalytic Feedstock', summary: '+20% Atmosphere Processor terraforming speed', atmosSpeedMult: 1.20 },
+    'Iron world': { label: 'Ferric Crust', summary: '+30% hull plates from the Surface Mining Rig', rigAlloyMult: 1.30 },
+    'Volcanic / Magma': { label: 'Magma Thermal Core', summary: '+35% Geothermal Core Drill power & extraction', drillPowerMult: 1.35, drillExtractMult: 1.35 },
+    'Earthlike world': { label: 'Native Biosphere', summary: '+20% colony population growth', popGrowthMult: 1.20 },
+  };
+  function biomeBonus(worldOrState) {
+    const type = typeof worldOrState === 'string'
+      ? worldOrState
+      : (worldOrState?.home?.v2?.originalWorld || worldOrState?.home?.world);
+    return BIOME_BONUSES[type] || null;
+  }
+  // What one level of a building really gives on this world: its own figure times the world's specialization.
+  function powerPerLevel(state, id) {
+    const b = biomeBonus(state);
+    return Number(((buildingSpec(id)?.powerSupply || 0) * ((id === 'solar' ? b?.solarMult : id === 'drill' ? b?.drillPowerMult : 0) || 1)).toFixed(2));
+  }
+  function growthPerLevel(state, id) {
+    const b = biomeBonus(state), water = id === 'waterplant';
+    return Number(((buildingSpec(id)?.growthPerLvl || 0) * ((water && b?.waterGrowthMult) || 1) *
+      (((water || id === 'hydroponics') && b?.hydroGrowthMult) || 1)).toFixed(2));
+  }
 
   // Colony tiers — decided strictly by Population!
   // Each tier unlocks a larger plot ring & higher building level cap.
@@ -847,12 +926,9 @@
     if (v2.population >= cap) return 0;
     const hab = levelOf(state, 'habitat');
     let bonus = 0;
-    for (const id of EXPANSION_IDS) {
-      const spec = EXTRA_BUILDINGS[id];
-      const lvl = levelOf(state, id);
-      if (lvl > 0 && spec?.growthPerLvl) bonus += lvl * spec.growthPerLvl;
-    }
-    return 8 + hab * 6 + (v2.tfStage || 0) * 5 + bonus;
+    for (const id of EXPANSION_IDS) bonus += Math.max(0, levelOf(state, id)) * growthPerLevel(state, id);
+    const base = 8 + hab * 6 + (v2.tfStage || 0) * 5 + bonus;
+    return Math.round(base * (biomeBonus(state)?.popGrowthMult || 1) * 10) / 10;
   }
 
   function gridStats(state) {
@@ -868,7 +944,7 @@
       const lvl = levelOf(state, id);
       if (lvl <= 0 || id === 'power') continue;
       const spec = buildingSpec(id);
-      if (spec?.powerSupply) supply += spec.powerSupply * lvl;
+      if (spec?.powerSupply) supply += Math.round(powerPerLevel(state, id) * lvl);
       if (spec?.power) draw += spec.power * lvl;
     }
     return { draw, supply };
@@ -919,7 +995,9 @@
   function terraformModifiers(state) {
     const atmosLvl = levelOf(state, 'atmos');
     const drillLvl = levelOf(state, 'drill');
-    const speedDiscount = Math.min(0.50, atmosLvl * (EXTRA_BUILDINGS.atmos.tfSpeedPerLvl || 0.10) + drillLvl * (EXTRA_BUILDINGS.drill.tfSpeedPerLvl || 0.06));
+    const b = biomeBonus(state);
+    const atmosBoost = b?.atmosSpeedMult || 1;
+    const speedDiscount = Math.min(0.55, atmosLvl * (EXTRA_BUILDINGS.atmos.tfSpeedPerLvl || 0.10) * atmosBoost + drillLvl * (EXTRA_BUILDINGS.drill.tfSpeedPerLvl || 0.06));
     const costDiscount = Math.min(0.24, atmosLvl * (EXTRA_BUILDINGS.atmos.tfCostPerLvl || 0.04));
     return { speedDiscount, costDiscount };
   }
@@ -937,6 +1015,20 @@
     return Math.max(60000, Math.round(stageDef.time * (1 - speedDiscount)));
   }
 
+  function biomeExtractMult(state, id, resourceIndex) {
+    const b = biomeBonus(state);
+    if (!b) return 1;
+    let m = 1;
+    if (id === 'rig') {
+      if (b.rigMult) m *= b.rigMult;
+      if (resourceIndex === 0 && b.rigAlloyMult) m *= b.rigAlloyMult;
+    } else if (id === 'drill') {
+      if (b.drillExtractMult) m *= b.drillExtractMult;
+      if (resourceIndex === 1 && b.drillCrystalMult) m *= b.drillCrystalMult;
+    }
+    return m;
+  }
+
   function extractionRatesPerHour(state) {
     const v2 = state?.home?.v2;
     if (!v2) return [0, 0, 0];
@@ -948,7 +1040,7 @@
       if (lvl <= 0 || !spec?.extractPerLvl) continue;
       const linkMul = 1 + 0.10 * linksOf(state, id).length;
       for (let i = 0; i < 3; i++) {
-        rates[i] += spec.extractPerLvl[i] * lvl * tfMul * linkMul;
+        rates[i] += spec.extractPerLvl[i] * lvl * tfMul * linkMul * biomeExtractMult(state, id, i);
       }
     }
     return rates.map(v => Math.round(v * 100) / 100);
@@ -961,7 +1053,7 @@
     if (!v2 || !spec?.extractPerLvl || lvl <= 0) return [0, 0, 0];
     const tfMul = 1 + 0.25 * (v2.tfStage || 0);
     const linkMul = 1 + 0.10 * linksOf(state, id).length;
-    return spec.extractPerLvl.map(v => Math.round(v * lvl * tfMul * linkMul * 10) / 10);
+    return spec.extractPerLvl.map((v, i) => Math.round(v * lvl * tfMul * linkMul * biomeExtractMult(state, id, i) * 10) / 10);
   }
 
   // Expand plot rings cleanly while keeping ALL placed facilities (prefabs + expansions) centered!
@@ -1683,6 +1775,11 @@
 
   const api = {
     ELIGIBLE_WORLDS,
+    BIOME_BONUSES,
+    biomeBonus,
+    biomeExtractMult,
+    powerPerLevel,
+    growthPerLevel,
     TIERS,
     HABITABILITY_CAPS,
     PREFAB_IDS,

@@ -23,4 +23,6 @@ Scan the rock before firing. A manual scan improves recovery. A fitted **Prospec
 
 Read each cell as unscanned / manual / Prospector. These percentages apply to the ore in the part you remove. A charge fractures dense rock once, making follow-up cuts easier. Tiny fractions of the same mineral add up during a flight. Collect the loose ore before jumping out. Clean Cuts adds one unit for the first pickup of each mineral. Rich Veins adds 15 units per 100 collected, subject to available space.
 
+About one ring in seven is home to a **Solar Ring Leviathan**. It does not attack and cannot be hurt. Its body nudges rocks and ships out of the way without damage, so give it room or use it to bring a rock to you. The arena can call one in under **Fauna**.
+
 Sell your haul at a port or land at home and open [[Industry]].

@@ -3098,6 +3098,9 @@ function paintMicrobialSample(ctx,id){
 }
 
 function paintContact(ctx, w, h, signal, surface) {
+  // The finds inside nebulae are drawn as the kind of craft they are.
+  const craft={wr_collector:'wreck',hh_probe:'beacon',plerion_relay:'relay'}[signal.kind];
+  if(craft)signal={...signal,kind:craft};
   const x = w * .43, y = h * (surface ? .68 : .52);
   const size = Math.min(w / 6, h / 2.9);
   ctx.save();

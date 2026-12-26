@@ -604,6 +604,7 @@ function acceptServer(data) {
   F.preserveRogueCatalog(data.world?.preservedRogueSystems ?? []);
   F.preserveVarietyCatalog(data.world?.preservedVarietySystems ?? []);
   F.preserveNebulaCatalog(data.world?.preservedNebulaSystems ?? []);
+  F.preserveNebulaFinds(data.world?.preservedNebulaFindSystems ?? []);
   systemNames=new Map((data.systemNames||[]).map(entry=>[entry.id,entry]));
   if (serverReady) announceRescue(state, data.state);
   const wasActive=serverPollingActive(state);
@@ -2869,7 +2870,7 @@ function orbitalSignalIcon(signal){
   if(signal.id==='front')return '⚔';
   if(signal.id==='maw')return '◎';
   if(signal.id==='patrol')return '⚔';
-  return signal.kind==='rescue'?'✚':signal.kind==='bio'?'✦':signal.kind==='echo'?'◈':'◆';
+  return {rescue:'✚',bio:'✦',hh_probe:'✦',echo:'◈',plerion_relay:'◈'}[signal.kind]??'◆';
 }
 
 function orbitalMenusMarkup(star,sites,signals,hasFaint){
@@ -5558,6 +5559,9 @@ const signalPhotos = {
   dust: 'events/cosmic-anomaly.jpg',
   echo: 'events/cosmic-anomaly.jpg',
   fossil: 'events/stellar-fossil.jpg',
+  wr_collector: 'events/wolfrayet-collector.jpg',
+  hh_probe: 'events/herbig-haro-probe.jpg',
+  plerion_relay: 'events/plerion-relay.jpg',
   bio: 'events/alien-biosignature.jpg',
   'patrol-pirate': 'events/pirate-patrol.jpg',
   'patrol-alien': 'events/alien-patrol.jpg',

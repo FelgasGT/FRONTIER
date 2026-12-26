@@ -55,6 +55,12 @@
         ((row+dy+frontierHeight)%frontierHeight)*frontierSide+(column+dx+frontierSide)%frontierSide].join(':'));
     }
   }
+  // Systems already charted when the newer nebulae got finds of their own keep the signals they were surveyed with.
+  const preservedNebulaFinds=new Set();
+  function preserveNebulaFinds(ids){
+    preservedNebulaFinds.clear();
+    for(const id of ids)preservedNebulaFinds.add(id);
+  }
   // Systems the world had already charted when rogue systems joined generation keep the stars they had.
   function preserveRogueCatalog(ids){
     preservedRogueCatalog.clear();
@@ -104,7 +110,13 @@
     ruins: { name: 'Buried observatory', action: 'Decode the ruins', reward: [2, 7, 3] },
     fossil: { name: 'Stellar fossil', action: 'Analyze the fossil', reward: [0, 4, 5] },
     relay: { name: 'Derelict relay', action: 'Recover relay components', reward: [9, 5, 2] },
+    wr_collector: { name: 'Wind-Siphon Wreck', action: 'Recover superheated core', reward: [10, 4, 5] },
+    hh_probe: { name: 'Outflow Research Probe', action: 'Download jet telemetry', reward: [4, 14, 4] },
+    plerion_relay: { name: 'Pulsar Ghost Relay', action: 'Stabilize phantom carrier', reward: [3, 5, 8] },
   };
+  // Each of the three newer kinds of nebula holds a find of its own: always at the star that lights the cloud, and at
+  // about half of the others inside it.
+  const nebulaFinds = { 'Wolf–Rayet wind bubble':'wr_collector', 'Herbig–Haro jet nursery':'hh_probe', 'Pulsar wind plerion':'plerion_relay' };
   const humanSignalKinds = new Set(['wreck','cache','beacon','rescue','ruins','relay']);
   const preservedHumanSignals = new Set();
   function preserveHumanSignals(ids) {
@@ -814,6 +826,9 @@
     if(ruin&&i&&roll('ruin')<.18)addSignal('ruins',ruin.name,'ruins');
     if(i&&roll('fossil')<(cell ? .14 : .06))addSignal('fossil','Deep-system signal','fossil');
     if(i&&roll('relay')<.12)addSignal('relay','Outer orbit','relay');
+    const find=nebulaFinds[systemCloud?.type];
+    if(i&&find&&!preservedNebulaFinds.has(id)&&(record.nebulaHost===systemCloud.type||roll('nebula-event')<.55))
+      addSignal(find,systemCloud.name,'nebula-event');
     const salvage = i === 0 ? [0, 0, 0] : [9 + sector * 5 + Math.floor(roll('a') * 7),
       5 + sector * 3 + Math.floor(roll('c') * 5), sector + (rare.includes(type) || i >= 12 ? 5 : 0)];
     if (type === 'Protostar') { salvage[1] += 18; salvage[2] += 6; }
@@ -1452,8 +1467,8 @@
     return { setting: 'space', body: nearest, cloud };
   }
   const signalMode = signal => ['bio','rescue'].includes(signal.kind) ? 'echo' :
-    ['wreck', 'cache','relay'].includes(signal.kind) ? 'triangulate' : 'reconstruct';
-  const faintSignal = signal => ['beacon','echo','fossil'].includes(signal.kind);
+    ['wreck', 'cache','relay','wr_collector'].includes(signal.kind) ? 'triangulate' : 'reconstruct';
+  const faintSignal = signal => ['beacon','echo','fossil','plerion_relay'].includes(signal.kind);
   function spectrum(state, id, mode) {
     const roll = tag => random([state.seed, id, mode, tag].join('/'));
     const center = 12 + Math.floor(roll('center') * 77);
@@ -2082,7 +2097,7 @@
     const mission=missions.find(entry=>entry.id===id);
     return state.missionClaims?.includes(id)||mission.progress(state)>=mission.goal;
   });
-  const api = { drives, tanks, weapons, opponents, planetTypes, bodyTypes, moonTypes, carbonStar, bodyFamilies, bodyRegionWeights, bodyWeights, giantBody, landableBody, preserveBodyCatalog, preserveAmmoniaCatalog, preserveEarthlikeCatalog, preserveRogueCatalog, preserveVarietyCatalog, preserveNebulaCatalog, lifeChance, lifeTypes, signalTypes, nebulaTypes, nebulaEffects, nebulaEdge, regionalStarTypes, regionalStarOdds, surveys,missions,tutorial,campaignComplete,
+  const api = { drives, tanks, weapons, opponents, planetTypes, bodyTypes, moonTypes, carbonStar, bodyFamilies, bodyRegionWeights, bodyWeights, giantBody, landableBody, preserveBodyCatalog, preserveAmmoniaCatalog, preserveEarthlikeCatalog, preserveRogueCatalog, preserveVarietyCatalog, preserveNebulaCatalog, preserveNebulaFinds, lifeChance, lifeTypes, signalTypes, nebulaTypes, nebulaEffects, nebulaEdge, regionalStarTypes, regionalStarOdds, surveys,missions,tutorial,campaignComplete,
     jumpFuel, spectrum, signalMode, signalPuzzle, faintSignal, patrolSignal, deepQuote, deepPuzzle, deepScanner, deepScanRange, catalog,stateCatalog,
     generateSystem,address,frontierSide,frontierHeight,originFor,recordAt,worldPoint,
     compass,jumpHeading,navigationDistance,exploredOrigins,visibleCatalog,revealRange,primaryGalaxy,isMorrow,mainBubble,regionName,galacticStructure,

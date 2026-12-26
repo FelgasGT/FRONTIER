@@ -147,7 +147,7 @@ function catalogueRange(values,unit){
 
 // Photographic stills cut from the event art, one for every signal and family of life.
 const catalogueSignalPhotos=new Set(['wreck','cache','beacon','dust','echo','rescue','ruins','fossil','relay',
-  'life-microbial','life-complex','life-territorial']);
+  'wr_collector','hh_probe','plerion_relay','life-microbial','life-complex','life-territorial']);
 function catalogueSignalPhoto(signal){
   const name=signal.kind==='bio'?'life-'+String(signal.life).toLowerCase():signal.kind;
   return catalogueSignalPhotos.has(name)?'events/signal-'+name+'.jpg?v=1':signalPhotoSrc(signal);

@@ -5,6 +5,21 @@
 3. Build a **Factory** for production and a **Parts depot** for finished goods. Use a **Power plant** to expand the building grid's power capacity.
 4. Build a **Garage** and **Shipyard** to construct and store more ships. Check the requirements on the hull before starting a build.
 
+### Where to settle
+
+A homebase needs one of eight kinds of world. Each gives its colony a lasting bonus, which stays with the colony after terraforming.
+
+| World | Bonus |
+| --- | --- |
+| Rocky | +10% Surface Mining Rig output |
+| Desert | +25% Solar Array power |
+| Ocean world | +25% Water Plant and Bio-Dome growth |
+| Ice world | +30% Water Plant growth, +10% optical glass from the Core Drill |
+| Ammonia terrestrial world | Atmosphere Processor speeds up terraforming 20% more |
+| Iron world | +30% hull plates from the Surface Mining Rig |
+| Volcanic / Magma | +35% Core Drill power and extraction |
+| Earthlike world | +20% population growth |
+
 Ship power and base power are separate. A second ship needs its own viable module fit. The Pathfinder is a general-purpose hull, the Bulk Hauler favors cargo, and the Vanguard and Bastion favor combat.
 
 ## Ship makers
