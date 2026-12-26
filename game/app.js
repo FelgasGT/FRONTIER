@@ -3561,8 +3561,13 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
   const diskRadius=wideDisk?Math.min(width*.43,height*.77):0;
   const bandRadii=wideDisk?[diskRadius*.87]:object.disk||object.key==='disk'?[r*1.95]:
     ringBands.map(band=>r*band.radius);
+  const lighting=localRing&&bodyLighting(star,object);
+  const ringPose=lighting&&WorldMotion.frame(lighting,stellarMotionPreference.matches?0:(performance.now()-stellarMotionEpoch)/1000,tilt);
   ctx.canvas.parentElement.querySelectorAll('.ring-callout').forEach((label,index)=>{
-    const phase=plane?-.28-.16*index:-.9+.38*index;
+    let phase=plane?-.28-.16*index:-.9+.38*index;
+    // Point at a part of the ring in sunlight, not into the globe's shadow.
+    if(ringPose)phase=[0,-.34,-.68,.62,.96,1.3].map(turn=>phase+turn).find(turn=>ringInLight(object.name,object.type,ringPose,ringBands[index].radius,turn))??phase;
+    label.classList.toggle('near',Boolean(plane)&&phase>0);
     const rx=bandRadii[index]*Math.cos(phase);
     const ry=bandRadii[index]*(wideDisk?.31:plane?.flatten??.27)*Math.sin(phase);
     const left=x+rx*Math.cos(diskAngle)-ry*Math.sin(diskAngle);

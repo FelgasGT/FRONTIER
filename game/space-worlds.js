@@ -306,6 +306,171 @@ void main(){
   vec4 glow=air(r,n,mix(pale,vec3(.45,.66,1.),.45),.56,.017);
   frag=finish(c,glow,r);
 }`,
+    // Gas giant: jet streams draw the clouds out into belts and zones, and storms roll between them.
+    giant:globe+`
+uniform vec4 belts[24];   // lower edge as a latitude, tone, roughness, warmth
+uniform vec4 storms[12];  // centre on the globe and half height, below zero for a dark hollow
+uniform vec4 veil[24];    // how much light the rings stop, sampled from their inner to their outer edge
+uniform vec2 rim;         // inner and outer edge of the rings
+uniform vec3 hot;         // hot spots on the edge of the equatorial zone: latitude, number and strength
+uniform vec3 zone,belt,deep,warm,pole;
+uniform float squash,blush,charge,plumes;
+float height(vec3 q){return 0.;}
+// Wind follows the contours of a stream function, which folds the clouds without tearing them.
+vec3 stir(vec3 q,vec3 f,float k){
+  vec3 s=q*f+seed;
+  float o=n3(s);
+  vec3 g=vec3(n3(s+vec3(.3,0.,0.)),n3(s+vec3(0.,.3,0.)),n3(s+vec3(0.,0.,.3)))-o;
+  return normalize(q+k*cross(q,g*f));
+}
+// Rows of eddies roll between the jets. Whole numbers of them fit round each row, so there is no seam.
+vec3 whirl(vec3 q,float cell,float power,float salt){
+  float lat=asin(clamp(q.y,-1.,1.)),row=floor(lat/cell),at=(row+.5)*cell,start=hash(vec3(row,salt,1.));
+  float n=max(3.,floor(6.2832*cos(at)/(cell*1.5)+.5));
+  float lon=(atan(q.x,q.z)/6.2832+start)*n,col=floor(lon);
+  vec3 h=hash3(vec3(mod(col,n),row,salt));
+  float along=((col+.5+.40*(h.x-.5))/n-start)*6.2832,up=at+cell*.18*(h.y-.5);
+  vec3 c=vec3(cos(up)*sin(along),sin(up),cos(up)*cos(along));
+  float w=smoothstep(1.,0.,length(q-c)/(cell*(.20+.27*h.z)));
+  // Stretches of quiet water lie between the crowded ones.
+  float busy=smoothstep(-.25,.45,n3(c*2.6+salt));
+  return axisTurn(c,power*busy*w*w*(.35+.85*h.x)*(hash(vec3(row,salt,4.))<.5?-1.:1.))*q;
+}
+vec3 jets(float y,float soft){
+  vec3 c=belts[0].yzw;
+  for(int i=1;i<24;i++)c=mix(c,belts[i].yzw,smoothstep(-soft,soft,y-belts[i].x));
+  return c;
+}
+// From the dark depths through brown and tan to high white cloud.
+vec3 cloud(float t){
+  vec3 c=mix(deep,belt,smoothstep(-.12,.34,t));
+  c=mix(c,mix(belt,zone,.58),smoothstep(.32,.62,t));
+  c=mix(c,zone*.93,smoothstep(.54,.84,t));
+  return mix(c,min(zone*1.12+.02,vec3(.94)),smoothstep(.80,1.15,t));
+}
+// Sunlight that gets through the rings on its way to the clouds.
+float shaded(vec3 q){
+  vec3 l=inward(sun);
+  if(rim.y<.5||q.y*l.y>=0.)return 1.;
+  vec3 at=q-l*(q.y/l.y);
+  float u=(length(at.xz)-rim.x)/(rim.y-rim.x)*96.-.5;
+  if(u<-1.||u>96.)return 1.;
+  int i=int(max(0.,floor(u))),j=min(95,i+1);
+  return 1.-.86*mix(veil[i/4][i%4],veil[j/4][j%4],fract(max(0.,u)))*smoothstep(-1.,0.,u)*smoothstep(96.,95.,u);
+}
+void main(){
+  vec2 p=(gl_FragCoord.xy/size-.5)*2.*reach;
+  px=2.*reach/size.x;
+  // Fast spin flattens the globe, so the ray meets an ellipsoid.
+  vec3 axis=outward(vec3(0.,1.,0.));
+  float b=1.-squash,k=1./(b*b)-1.,m=dot(p,axis.xy),a=1.+k*axis.z*axis.z,e=k*m*axis.z;
+  float r=sqrt(dot(p,p)+k*m*m/a),z=(sqrt(max(0.,e*e-a*(dot(p,p)+k*m*m-1.)))-e)/a;
+  vec3 v=vec3(p,z),n=normalize(v+axis*k*dot(v,axis)),own=inward(v),q=normalize(vec3(own.x,own.y/b,own.z));
+  float mu=dot(n,sun);
+  vec3 c=vec3(0.);
+  if(r<1.+px*2.){
+    // Storms part the wind, which closes again behind them in a churning wake.
+    vec3 w=q;
+    float wake=0.;
+    for(int i=0;i<12;i++){
+      vec4 s=storms[i];
+      float R=abs(s.w);
+      vec3 d=q-s.xyz;
+      if(R<.001||dot(d,d)>R*R*90.)continue;
+      vec3 east=normalize(vec3(s.z,0.,-s.x)),north=cross(s.xyz,east);
+      vec2 o=vec2(dot(d,east)/1.65,dot(d,north))/R;
+      float l=dot(o,o);
+      w-=north*o.y*R*(l>1.?1./l:1.)*smoothstep(60.,12.,l);
+      if(i==0)wake=smoothstep(-6.8,-2.6,o.x)*smoothstep(-.7,-1.7,o.x)*exp(-sq(o.y*.80+.15));
+    }
+    w=normalize(w);
+    float slow=time*.0035,high0=smoothstep(.85,1.3,abs(asin(clamp(w.y,-1.,1.))));
+    float rough_=clamp(jets(asin(clamp(w.y,-1.,1.)),.03).y+wake*.9+high0*.5,0.,1.3);
+    // Broad waves in the jets, then eddies along their edges, then fine folds.
+    w=stir(w+slow*.2,vec3(2.3,7.,2.3),.012+.018*rough_);
+    w=whirl(w,.150,1.2+4.4*rough_,3.);
+    w=stir(w,vec3(7.,21.,7.),.0056*(.40+rough_));
+    w=whirl(w,.071,.9+4.0*rough_,7.);
+    w=stir(w,vec3(17.,44.,17.),.00130*(.35+rough_));
+    w=stir(w,vec3(37.,83.,37.),.00040*(.35+rough_));
+    float lat=asin(clamp(w.y,-1.,1.)),around=atan(w.x,w.z)/6.2832;
+    // Some edges are cut sharp by the jets, others trail off in veils.
+    float drift=fb(w*vec3(2.1,11.,2.1)+seed*1.3,3);
+    vec3 J=jets(lat+.012*drift,mix(.005,.050,smoothstep(-.10,.45,drift)));
+    rough_=clamp(J.y+wake,0.,1.4);
+    // Haze lines run all the way round. Streaks and curdled cloud follow the wind.
+    float fine=smoothstep(.014,.005,px);
+    float lines=.50*n3(vec3(seed,lat*23.,2.))+.50*n3(vec3(seed,lat*57.+.5*drift,5.))+.34*n3(vec3(seed,lat*127.,9.))*fine;
+    float streak=fb(w*vec3(5.,66.,5.)+seed,5),curd=fb(w*vec3(19.,41.,19.)+seed*1.7+slow,5);
+    float tone=J.x+.23*lines+(.24+.28*rough_)*streak+(.06+.30*rough_)*curd+.10*drift;
+    // Dry holes along the edge of the equatorial zone, each trailing a blue-grey plume into it.
+    float cell=around*hot.y+(hot.x-lat)*hot.y*.42*sign(hot.x),spot=floor(cell),f=cell-spot-.5,gap=(hot.x-lat)*sign(hot.x);
+    float some=hash(vec3(mod(spot,max(1.,hot.y)),seed,3.)),dry=exp(-sq(f/.21)-sq((gap-.010)/.019));
+    dry=max(dry,.62*exp(-sq(f/(.05+.9*max(0.,gap))))*smoothstep(-.005,.03,gap)*smoothstep(.19,.03,gap));
+    dry*=hot.z*smoothstep(.22,.42,some)*(.80+.7*streak);
+    tone-=.52*dry;
+    vec3 col=cloud(tone);
+    col=mix(col,warm*(.80+.5*tone),clamp(J.z*(.50+1.1*streak)+.16*lines,0.,1.)*.58);
+    col=mix(col,pole*vec3(.50,.60,.78),clamp(dry*1.25,0.,1.)*.70);
+    // Columns of fresh white cloud boil up where the belts are roughest.
+    float boil=smoothstep(.14,.50,fb(w*vec3(12.,23.,12.)+seed*2.3,4)+.30*curd-.31+.36*wake+plumes*rough_*.20);
+    col=mix(col,zone*1.06+.02,boil*clamp(rough_,0.,1.)*.74);
+    // Towards the poles the bands give way to cooler, darker haze full of small cyclones.
+    float high=smoothstep(.86,1.36,abs(lat)+.06*curd+.08*streak+.05*lines);
+    col=mix(col,pole*(.94+.46*curd+.36*streak+.34*lines),high*.80);
+    for(int i=0;i<12;i++){
+      vec4 s=storms[i];
+      float R=abs(s.w);
+      vec3 d=q-s.xyz;
+      if(R<.001||dot(d,d)>R*R*14.)continue;
+      vec3 east=normalize(vec3(s.z,0.,-s.x)),north=cross(s.xyz,east);
+      vec2 o=vec2(dot(d,east)/1.65,dot(d,north))/R;
+      float l=length(o)*(1.+.16*curd+.10*drift);
+      if(l>2.2)continue;
+      // Cloud winds up towards the eye, faster the nearer it gets.
+      vec2 u=rot((s.y<0.?-1.:1.)*(3.4*(1.-min(l,1.))+time*.05))*o/max(l,.05);
+      float arms=fb(vec3(u*(.7+1.3*l),l*5.6+seed+float(i)*3.1),5)+.35*curd,inner=smoothstep(1.03,.86,l);
+      if(s.w<0.)col=mix(col,deep*(.95+.5*arms),smoothstep(1.10,.35,l+.18*arms)*.62);
+      else{
+        vec3 tint=i==0?mix(zone*.94,warm,blush):mix(col,zone*1.05,.80);
+        float depth=i==0?.20+.42*blush:.26;
+        vec3 eye=tint*(1.+depth*arms)*mix(1.-.55*depth,1.05,smoothstep(.0,.95,l+.45*arms));
+        float collar=exp(-sq((l-1.20)/.16))*(.75+.9*streak);
+        col=mix(col,zone,clamp(collar,0.,1.)*(i==0?.60:.26));
+        col=mix(col,mix(deep,belt,.4),exp(-sq((l-1.00)/.06))*(i==0?.30+.16*blush:.26));
+        col=mix(col,eye,inner*.93);
+      }
+    }
+    // Light falls off towards the edge, where the view passes through more haze.
+    float day=.5*(mu+sqrt(mu*mu+.0030))-.0008,edge=max(0.,n.z);
+    day=pow(max(0.,day),1.12);
+    vec3 veiled=mix(col,mix(zone,pole,.45)*.85,.30*pow(1.-edge,2.4));
+    c=veiled*day*(.46+.54*pow(edge,.50))*1.58*shaded(own)*mix(vec3(1.,.80,.63),vec3(1.),smoothstep(-.02,.30,mu))+col*.0036;
+    // Lightning under the night clouds, and curtains of aurora round the magnetic pole.
+    float night=smoothstep(.02,-.14,mu);
+    if(night>0.){
+      for(int i=0;i<3;i++){
+        float g=float(i),beat=time*.55+g*.37+seed,turn_=floor(beat),h=hash(vec3(turn_,g,seed));
+        float up=(hash(vec3(turn_,seed,g))-.5)*1.7,along=h*6.2832,age=fract(beat);
+        vec3 at=vec3(cos(up)*sin(along),sin(up),cos(up)*cos(along));
+        c+=vec3(.62,.74,1.)*night*exp(-dot(q-at,q-at)/.0016)*exp(-age*9.)*(.6+.4*sin(age*90.))*step(.35,h)*(.5+curd)*.9;
+      }
+      if(charge>0.){
+        vec3 mag=normalize(vec3(.17*sin(seed),q.y<0.?-1.:1.,.17*cos(seed)));
+        float off=acos(clamp(dot(q,mag),-1.,1.)),ray=n3(vec3(q.xz*19.,time*.18))*.5+.5;
+        float oval=exp(-sq((off-.33-.030*curd)/.024))*(.35+1.1*ray*ray)+.16*exp(-sq((off-.27)/.05));
+        c+=mix(vec3(.62,.24,.78),vec3(.30,.42,1.),ray)*oval*night*charge*.34;
+      }
+    }
+  }
+  // Only a hairline of haze shows past the edge.
+  vec3 at=normalize(vec3(p,.0001));
+  float lit=smoothstep(-.10,.55,dot(at,sun));
+  // Seen from behind, the haze carries the sunlight further round.
+  float behind=max(0.,-sun.z);
+  vec4 glow=vec4(mix(zone,vec3(.62,.74,.95),.5),1.)*lit*(1.+2.6*behind)*(r<1.?.05*pow(1.-n.z,3.)+.10*behind*pow(1.-n.z,7.):.055*exp(-(r-1.)/.0032));
+  frag=finish(c,glow,r);
+}`,
     // Eyeball world: the climate follows the height of a sun that never moves.
     eyeball:globe+`
 float height(vec3 q){vec3 s=q+seed;return .045*fb(s*2.7,5)+.012*fb(s*13.,3)+.35*bowls(q,7.);}
@@ -603,7 +768,7 @@ void main(){
   const looks={
     'Asteroid moon':['rubble',1.34],'Volcanic moon':['volcanic',1.40],'Ocean moon':['ocean',1.52],'Haze moon':['haze',1.14],
     'Two-faced moon':['twoface',1.03],'Living moon':['living',1.10],'Sub-Neptune':['mist',1.14],
-    'Eyeball world':['eyeball',1.09],'Carbon world':['carbon',1.09],
+    'Gas giant':['giant',1.05],'Eyeball world':['eyeball',1.09],'Carbon world':['carbon',1.09],
   };
   const onSphere=(roll,tag,low=-1,high=1)=>{
     const y=low+(high-low)*roll(tag+'/y'),lon=roll(tag+'/lon')*TAU,c=Math.sqrt(1-y*y);
@@ -614,6 +779,76 @@ void main(){
     [[.030,.150,.150],[.40,.72,.66]],[[.115,.085,.150],[.66,.57,.74]],[[.085,.110,.135],[.60,.67,.72]],
   ];
   const rocks=[[.150,.119,.095],[.104,.099,.097],[.182,.128,.086],[.128,.123,.110]];
+  // Cloud colours of a gas giant for each palette in art.js: zones, belts, the depths, warm storms and poles.
+  const cloudTones={
+    '#fff1c8':['#f1e6d3','#b98459','#74452f','#c9633c','#8f8c8b'],'#ffc9a9':['#f1d6bb','#b0603e','#642a22','#de8650','#876760'],
+    '#e0e9fb':['#eff3f6','#93a8bf','#465d7d','#d9c9ae','#62758f'],'#f4e3b2':['#f4e8cb','#d2b17e','#94744f','#dfa765','#92a3a1'],
+    '#ffdaed':['#f8e3e4','#cc8b99','#79445a','#ee9f94','#91707f'],'#eddaff':['#eee6f4','#a88bc0','#574072','#d7a4c4','#74678d'],
+    '#e1f4bd':['#ebf1d3','#9bb283','#4a644b','#d6cb88','#6e8878'],'#f5c2df':['#f5dbe4','#8fafd2','#4f5488','#e49cbb','#69779f'],
+    '#def6ae':['#e6f0c9','#9f8ab5','#4a4a6b','#b4c68b','#766f97'],'#ebfbff':['#f0fafc','#8bc3da','#3a719b','#d2ecf0','#5b91b0'],
+    '#ecae94':['#eec7b0','#8da379','#68363f','#cb7a61','#79886f'],'#2588e7':['#7fb6ea','#2b63b2','#0d1a52','#aadcf6','#1f4388'],
+    '#64ee22':['#b2e58b','#4f9746','#283826','#d6ee9f','#41694b'],'#7439cc':['#a786da','#5e369c','#25144a','#db99d6','#472d7a'],
+  };
+  const linear=hex=>[1,3,5].map(i=>(parseInt(hex.slice(i,i+2),16)/255)**2.2);
+  // Belts and zones take turns from a broad bright equator towards the poles, each side in its own way.
+  function giantPlan(key,roll,values){
+    const old=random('Gas giant/'+key+'/texture')*26,part=v=>v-Math.floor(v);
+    const mood=roll('mood'),calm=mood<.30,wild=mood>.80,vigour=calm?.40:wild?1.25:1;
+    const clearness=calm?.62:1,bands=[];
+    const add=(from,tone,rough,warmth)=>bands.push([from,.56+(tone-.56)*clearness,Math.min(1.1,rough*vigour),warmth]);
+    const middle=.10+.075*roll('middle'),lift=(roll('lift')-.5)*.05;
+    const side=(name,start)=>{
+      const rows=[];
+      let at=start,dark=true,i=0;
+      while(at<1.12){
+        const tag=name+i,main=!i,share=Math.max(.45,1-at*.55);
+        // The two belts beside the equator are the broadest and darkest.
+        const width=(main?.120+.085*roll(tag+'/w'):dark?.070+.095*roll(tag+'/w'):.070+.090*roll(tag+'/w'))*share;
+        const tone=main?.04+.20*roll(tag+'/t'):dark?.12+.38*roll(tag+'/t'):.60+.34*roll(tag+'/t'),rough=dark?.40+.60*roll(tag+'/r'):.10+.30*roll(tag+'/r');
+        const warmth=dark?roll(tag+'/h')**2*.95:roll(tag+'/h')**3*.55;
+        if(dark&&width>.13&&roll(tag+'/split')<.6){
+          // A thin bright lane divides the broadest belts.
+          const cut=at+width*(.42+.2*roll(tag+'/cut'));
+          rows.push([at,cut,tone,rough,warmth],[cut,cut+.018,.60,rough,.1],[cut+.018,at+width,tone+.12,rough,warmth*.6]);
+        }else rows.push([at,at+width,tone,rough,warmth]);
+        at+=width;dark=!dark;i++;
+      }
+      return rows;
+    };
+    const north=side('n',middle+lift),south=side('s',middle-lift);
+    for(const [from,to,...rest] of [...south].reverse())add(-to,...rest);
+    const equator=[.84+.14*roll('equator'),.16+.16*roll('calm-equator'),.35*roll('equator-warmth')**2];
+    add(-(middle-lift),...equator);
+    // A thin tan line often runs along the equator itself.
+    if(roll('line-equator')<.55){
+      const from=-.035+.05*roll('line-from'),wide=.014+.022*roll('line-wide');
+      add(from,.50+.12*roll('line-tone'),.35,.25);add(from+wide,...equator);
+    }
+    for(const [from,,...rest] of north)add(from,...rest);
+    while(bands.length>24)bands.splice(roll('drop'+bands.length)<.5?0:bands.length-1,1);
+    while(bands.length<24)bands.push([9,0,0,0]);
+    values.belts=bands.flat();
+    // The great storm keeps the place, size and colour it had in the older picture of this world.
+    const storms=[],on=(x,y)=>[x,y,Math.sqrt(Math.max(0,1-x*x-y*y))],at=(lat,lon)=>[Math.cos(lat)*Math.sin(lon),Math.sin(lat),Math.cos(lat)*Math.cos(lon)];
+    const great=part(old*.27)>.24||random(key+'/cloud/eye')<.38;
+    storms.push(great?[...on(.84*(part(old*.77)-.5),.36*Math.sin(old*2.3)),(.095+.14*part(old*.43)**2)*.62]:[0,0,1,0]);
+    values.blush=part(old*.23)<.31?1:.10+.30*roll('blush');
+    const small=calm?1:wild?5:3,line=(roll('line')<.5?-1:1)*(.55+.18*roll('line-lat')),first=roll('line-lon')*TAU;
+    for(let i=0;i<small;i++)storms.push([...at((roll('oval'+i)-.5)*1.7,roll('oval-lon'+i)*TAU),(.022+.034*roll('oval-size'+i)**2)*(roll('oval-dark'+i)<.35?-.8:1)]);
+    // Often a string of small white ovals follows one latitude.
+    if(!calm&&roll('string')<.7)for(let i=0;i<6;i++)storms.push([...at(line+(roll('pearl'+i)-.5)*.025,first+i*(.30+.12*roll('gap'+i))),.018+.012*roll('pearl-size'+i)]);
+    while(storms.length<12)storms.push([0,0,1,0]);
+    values.storms=storms.flat();
+    const palette=atmospherePalette('Gas giant',key);
+    [values.zone,values.belt,values.deep,values.warm,values.pole]=(cloudTones[palette[0]]??[palette[0],palette[1],palette[2],palette[3],palette[2]]).map(linear);
+    // Hot spots line one edge of the equatorial zone.
+    const edge=roll('hot-side')<.6?middle+lift:-(middle-lift);
+    values.hot=[edge,Math.round(9+7*roll('hot-count')),calm?.25:.55+.45*roll('hot')];
+    values.rim=[0,0];values.veil=new Float32Array(96);
+    values.squash=.032+.050*roll('spin');
+    values.charge=part(old*.23)<.31?1:0;
+    values.plumes=wild?1:calm?0:.5*roll('plumes');
+  }
   const plans=new Map();
   function plan(look,key){
     const id=look+'/'+key,known=plans.get(id);
@@ -626,6 +861,7 @@ void main(){
     }
     if(look==='ocean')values.cracks=Array.from({length:30},(_,i)=>[...onSphere(roll,'crack'+i),(roll('offset'+i)-.5)*1.1]).flat();
     if(look==='mist')[values.deep,values.pale]=skies[Math.floor(roll('sky')*skies.length)];
+    if(look==='giant')giantPlan(key,roll,values);
     if(look==='rubble'){
       values.axes=[1.02+.13*roll('long'),.70+.15*roll('mid'),.74+.16*roll('short')];
       values.tone=rocks[Math.floor(roll('tone')*rocks.length)];
@@ -636,7 +872,7 @@ void main(){
   }
   const store=new Map();
   // True once drawn, null while the shader compiles, false without WebGL 2.
-  function globePicture(ctx,x,y,r,type,key,time,pose){
+  function globePicture(ctx,x,y,r,type,key,time,pose,rings){
     const look=looks[type];
     if(!look||!SpaceModels.ready)return false;
     const scale=SpaceModels.pixelScale(ctx);
@@ -646,8 +882,8 @@ void main(){
     const small=shown<=72,reach=small&&name!=='rubble'?1.05:wide;
     const width=small?64:Math.max(64,Math.min(832,Math.ceil(shown/64)*64));
     const sun=pose.sun?[pose.sun.x,-pose.sun.y,pose.sun.z]:[-.66,.52,.54];
-    const entry=SpaceModels.sprite('world-'+name,key,width,width,time??0,width<=64?.24:width<=192?.10:.045,
-      {...plan(name,key),pose:[pose.angle,pose.tilt,pose.pitch],sun:unit(sun),reach},.35,undefined,store,48);
+    const entry=SpaceModels.sprite('world-'+name,rings?key+'/ringed':key,width,width,time??0,width<=64?.24:width<=192?.10:.045,
+      {...plan(name,key),...rings,pose:[pose.angle,pose.tilt,pose.pitch],sun:unit(sun),reach},.35,undefined,store,48);
     if(!entry)return entry;
     ctx.drawImage(entry.image,x-reach*r,y-reach*r,2*reach*r,2*reach*r);
     return true;
@@ -808,6 +1044,47 @@ void main(){
       c=mix(c,[112,88,68],ramp(.1,.5,f(q,2.7,3,8))*.6);
       return mix(c,[208,220,234],ramp(.45,.9,1-Math.abs(f(q,2.3,4,4)+.05)*6.5+.22*fine)*.8);
     },
+    giant(q,f,values){
+      const {belts,storms,zone,belt,deep,warm,pole,blush}=values,{asin,abs,hypot,min,max}=Math;
+      // From the dark depths through brown and tan to high white cloud.
+      const cloud=values.cloud??=Array.from({length:100},(_,i)=>{
+        const t=-.4+i*.02;
+        const c=mix(mix(mix(deep,belt,ramp(-.12,.34,t)),mix(belt,zone,.58),ramp(.32,.62,t)),zone.map(v=>v*.93),ramp(.54,.84,t));
+        return mix(c,zone.map(v=>min(.94,v*1.12+.02)),ramp(.80,1.15,t));
+      });
+      let y=q[1],eye=null;
+      for(let i=0;i<storms.length;i+=4){
+        const [a,b,c,size]=storms.slice(i,i+4),R=abs(size),dx=q[0]-a,dy=q[1]-b,dz=q[2]-c;
+        if(R<.001||dx*dx+dy*dy+dz*dz>R*R*60)continue;
+        const flat=hypot(a,c),along=(dx*c-dz*a)/flat/1.65/R,up=(dy*flat-b*(dx*a+dz*c)/flat)/R,l=hypot(along,up);
+        // The bands part round a storm and close again behind it.
+        y-=up*R*(l>1?1/(l*l):1)*ramp(7.7,3.5,l);
+        if(l<1.6)eye={i,size,l,turn:Math.atan2(up,along)};
+      }
+      const p=[q[0],y*5,q[2]],drift=f(p,1.7,3),streak=f([q[0],y*13,q[2]],4.5,4,3),curd=f([q[0],y*2.2,q[2]],15,3,6);
+      const lat=asin(max(-1,min(1,y)))+.014*drift+.007*curd,soft=.006+.034*ramp(-.1,.45,drift);
+      let [,tone,rough,heat]=belts;
+      for(let i=4;i<belts.length&&belts[i]<lat+soft;i+=4){
+        const k=ramp(belts[i]-soft,belts[i]+soft,lat);
+        tone+=(belts[i+1]-tone)*k;rough+=(belts[i+2]-rough)*k;heat+=(belts[i+3]-heat)*k;
+      }
+      const lines=.6*f([3.1,lat*23,7.7],1,2)+.4*f([5.3,lat*61,1.9],1,1);
+      tone+=.23*lines+(.24+.28*rough)*streak+(.06+.30*rough)*curd+.10*drift;
+      const shade=t=>cloud[max(0,min(99,Math.round((t+.4)*50)))];
+      let c=mix(shade(tone),warm.map(v=>v*(.8+.5*tone)),max(0,min(1,heat*(.5+1.1*streak)+.16*lines))*.58);
+      c=mix(c,pole.map(v=>v*(.94+.46*curd+.36*streak)),ramp(.86,1.36,abs(lat)+.08*streak+.05*lines)*.8);
+      if(eye){
+        const {i,size,l,turn}=eye,arms=f([Math.cos(turn+3.4*(1-l))*(.7+l),Math.sin(turn+3.4*(1-l))*(.7+l),l*4+i],1.3,3,9);
+        if(size<0)c=mix(c,deep,ramp(1.1,.35,l)*.62);
+        else{
+          const tint=i?mix(c,zone,.8):mix(zone.map(v=>v*.94),warm,blush),depth=i?.26:.2+.42*blush;
+          c=mix(c,zone,Math.exp(-(((l-1.2)/.16)**2))*(i?.26:.6));
+          c=mix(c,mix(deep,belt,.4),Math.exp(-(((l-1)/.08)**2))*.32);
+          c=mix(c,tint.map(v=>v*(1+depth*arms)*(1-.55*depth*(1-l))),ramp(1.05,.84,l)*.93);
+        }
+      }
+      return c.map(v=>255*min(1,max(0,v))**.4545);
+    },
     rubble(q,f,{tone}){
       const c=.75+.7*f(q,2.9,4)+.35*f(q,14,3);
       return tone.map(v=>255*Math.sqrt(v)*c);
@@ -831,8 +1108,21 @@ void main(){
   }
   // Sky colours of a sub-Neptune for the skimming flight: light, middle, dark and highlight.
   function sky(key){
-    const {deep,pale}=plan('mist',key),hex=c=>'#'+c.map(v=>Math.round(255*Math.min(1,v)**.4545).toString(16).padStart(2,'0')).join('');
+    const {deep,pale}=plan('mist',key);
     return [hex(pale),hex(mix(deep,pale,.38)),hex(deep.map(v=>v*.6)),hex(mix(pale,[1,1,1],.35))];
   }
-  return {picture:globePicture,shells,nova,map,sky,has:type=>Object.hasOwn(looks,type)};
+  // Fast spin flattens a gas giant by a few percent. The classic globe stays round.
+  const squash=(type,key)=>type==='Gas giant'&&SpaceModels.ready?plan('giant',key).squash:0;
+  const hex=c=>'#'+c.map(v=>Math.round(255*Math.min(1,Math.max(0,v))**.4545).toString(16).padStart(2,'0')).join('');
+  // The clouds of a gas giant for other scenes: light, middle, dark and highlight.
+  function clouds(key){
+    const {zone,belt,deep,warm}=plan('giant',key);
+    return [hex(zone),hex(belt),hex(deep),hex(mix(zone,warm,.35))];
+  }
+  // Most systems have a gas giant, so its shader is made ready before the first one comes into view.
+  addEventListener('load',()=>setTimeout(()=>{
+    if(SpaceModels.ready)SpaceModels.render('world-giant',Object.assign(document.createElement('canvas'),{width:1,height:1}),
+      {...plan('giant','first'),time:0,pose:[0,0,0],sun:[0,0,1],reach:1});
+  },1500),{once:true});
+  return {picture:globePicture,squash,clouds,shells,nova,map,sky,has:type=>Object.hasOwn(looks,type)};
 })();

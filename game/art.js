@@ -730,7 +730,7 @@ function planetRingCamera(width,height,planet) {
 function paintPlanetRingBackdrop(ctx,camera,time,pose) {
   const {x,y,radius,angle,flatten,bands,planet}=camera;
   paintBody(ctx,x,y,radius,planet.type,planet.name,planet.rings,true,time,pose);
-  paintRingForeground(ctx,x,y,radius,angle,flatten,bands,planet.name);
+  paintRingForeground(ctx,x,y,radius,angle,flatten,bands,planet.name,SpaceWorlds.squash(planet.type,planet.name));
 }
 
 function paintRingBands(ctx,x,y,radius,angle,flatten,bands,front,key) {
@@ -783,7 +783,7 @@ function ringScanFragments(id,material,dense=false,rocky=false) {
 }
 
 function prepareGasSkim(job,spin=null,plane=0) {
-  const palette=atmospherePalette(job.type,job.name);
+  const palette=job.type==='Gas giant'?SpaceWorlds.clouds(job.name):atmospherePalette(job.type,job.name);
   const darken=(hex,amount)=>'#'+[1,3,5].map(i=>
     Math.round(parseInt(hex.slice(i,i+2),16)*amount).toString(16).padStart(2,'0')).join('');
   const planet=document.createElement('canvas');
@@ -1115,10 +1115,10 @@ function paintRingSpectrum(canvas,bands,frequency) {
   ctx.stroke();
 }
 
-function paintRingForeground(ctx,x,y,r,angle,flatten,bands,key) {
+function paintRingForeground(ctx,x,y,r,angle,flatten,bands,key,squash=0) {
   ctx.save();
   ctx.beginPath();
-  ctx.arc(x,y,r,0,Math.PI*2);
+  ctx.ellipse(x,y,r,r*Math.hypot((1-squash)*Math.sqrt(1-flatten*flatten),flatten),angle,0,Math.PI*2);
   ctx.clip();
   paintRingBands(ctx,x,y,r,angle,flatten,bands,true,key);
   ctx.restore();
@@ -1131,6 +1131,151 @@ function paintRings(ctx,x,y,r,kind,front,key,type,tilt) {
   const angle=tilt??plane.angle,flatten=plane.flatten;
   if(front)paintRingForeground(ctx,x,y,r,angle,flatten,bands,name);
   else paintRingBands(ctx,x,y,r,angle,flatten,bands,null,name);
+}
+// How much light a planet's rings stop, sampled from their inner edge to their outer edge: broad sheets, a few clean gaps
+// and hundreds of ringlets. The same samples draw the rings and the shadow they cast on the clouds.
+const ringSheets=new Map();
+function ringSheet(kind,key,type) {
+  const name=key.split('/').at(-1),id=kind+'|'+type+'|'+name,known=ringSheets.get(id);
+  if(known)return known;
+  const bands=ringBandLayout(kind,key,type),roll=tag=>F.random(type+'/'+name+'/ringlets/'+tag);
+  const inner=bands[0].radius-bands[0].width/2,outer=bands.at(-1).radius+bands.at(-1).width/2,span=outer-inner,count=384;
+  const layer=(tag,cells)=>{
+    const values=Array.from({length:cells+2},(_,i)=>roll(tag+i));
+    return u=>{const at=u*cells,i=Math.floor(at),t=at-i;return values[i]+(values[i+1]-values[i])*t*t*(3-2*t);};
+  };
+  const broad=layer('broad',Math.ceil(span*7)),fine=layer('fine',Math.ceil(span*30)),thread=layer('thread',Math.ceil(span*95));
+  const rgb=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
+  const gaps=bands.flatMap((band,i)=>Array.from({length:1+Math.floor(roll('gaps'+i)*2.4)},(_,j)=>
+    [band.radius+(roll('gap'+i+'/'+j)-.5)*band.width*.80,band.width*(.008+.030*roll('gap-width'+i+'/'+j)**2)]));
+  // Red, green, blue and cover, with the colour already multiplied by the cover so that samples can be averaged.
+  const samples=Array.from({length:count},(_,i)=>{
+    const u=(i+.5)/count,at=inner+u*span;
+    let index=bands.findIndex(band=>Math.abs(at-band.radius)<=band.width/2);
+    const between=index<0;
+    if(between)index=bands.reduce((best,band,j)=>Math.abs(at-band.radius)<Math.abs(at-bands[best].radius)?j:best,0);
+    const band=bands[index],[light,dark]=ringMaterials[band.material].map(rgb),grain=.5*fine(u)+.5*thread(u);
+    // Faint dust fills the space between two sheets.
+    let cover=.05;
+    if(!between){
+      const edge=Math.min(1,(band.width/2-Math.abs(at-band.radius))/(band.width*.05+.004));
+      cover=Math.min(1,band.opacity*.94)*edge*(band.material==='Dusty'?.18+.62*broad(u):.30+.78*broad(u))*(.70+.52*grain);
+      for(const [middle,half] of gaps)cover*=Math.min(1,.05+Math.max(0,Math.abs(at-middle)/half-.7)*1.6);
+      cover=Math.min(.95,cover);
+    }
+    const shade=.70+.42*grain,tint=.12+.50*broad(1-u);
+    // Real rings are paler than what they are made of: ice under a thin coat of dust.
+    return [...light.map((v,k)=>{const c=v+(dark[k]-v)*tint;return Math.min(255,(c+([226,212,192][k]-c)*.42)*shade)*cover;}),cover];
+  });
+  // Averaged down to about one sample per pixel, or the ringlets would shimmer.
+  const fills=new Map();
+  const fill=(ctx,pixels,bright)=>{
+    let step=1;
+    while(step<16&&count/step>pixels*1.25)step*=2;
+    const id=step+'/'+bright,ready=fills.get(id);
+    if(ready)return ready;
+    const gradient=ctx.createRadialGradient(0,0,0,0,0,outer);
+    for(let i=0;i<count;i+=step){
+      const sum=[0,0,0,0];
+      for(let j=i;j<i+step;j++)for(let k=0;k<4;k++)sum[k]+=samples[j][k]/step;
+      const cover=sum[3],light=(bright?1:.94-.38*cover)/Math.max(.001,cover);
+      gradient.addColorStop((inner+(i+step/2)/count*span)/outer,'rgba('+sum.slice(0,3).map(v=>Math.round(v*light)).join()+','+cover.toFixed(3)+')');
+    }
+    fills.set(id,gradient);
+    return gradient;
+  };
+  // Ninety-six samples are enough for the shadow.
+  const veil=new Float32Array(96);
+  samples.forEach((sample,i)=>{veil[i>>2]+=Math.min(1,sample[3]*1.12)/4;});
+  const sheet={inner,outer,fill,shade:{veil,rim:[inner,outer]}};
+  ringSheets.set(id,sheet);
+  if(ringSheets.size>60)ringSheets.delete(ringSheets.keys().next().value);
+  return sheet;
+}
+const stillSun={x:-.66,y:-.52,z:.54};
+// The star as the rings see it: its direction x,y within their plane and its height above the side that faces us.
+// The globe's shadow on them is as wide as the globe and reaches this many radii.
+function ringLight(key,type,pose) {
+  const {angle:own,flatten}=planetRingPlane(key,type),angle=pose?.tilt??own,sun=pose?.sun??stillSun;
+  const c=Math.cos(angle),s=Math.sin(angle),deep=Math.sqrt(1-flatten*flatten),polar=1-SpaceWorlds.squash(type,key);
+  const height=sun.x*s*deep-sun.y*c*deep+sun.z*flatten,low=Math.max(.02,Math.abs(height));
+  return {angle,flatten,height,low,x:sun.x*c+sun.y*s,y:(sun.y*c-sun.x*s)*flatten+sun.z*deep,
+    outline:Math.hypot(polar*deep,flatten),reach:Math.sqrt(1+polar*polar*(1-low*low)/(low*low))};
+}
+// False where the globe's shadow covers the ring. The turn counts clockwise from the right end of the ellipse.
+function ringInLight(key,type,pose,radius,turn) {
+  const {x,y,reach}=ringLight(key,type,pose),long=Math.hypot(x,y)||1,px=radius*Math.cos(turn),py=radius*Math.sin(turn);
+  const behind=-(px*x+py*y)/long,aside=(px*y-py*x)/long;
+  return behind<=0||(behind/reach)**2+(aside/1.2)**2>1;
+}
+// Rings in the light of the star. The globe's shadow falls across them, and from their dark side only thin parts let light through.
+function paintPlanetRings(ctx,x,y,r,kind,front,key,type,pose) {
+  const {angle,flatten,height,low,x:sx,y:sy,outline,reach}=ringLight(key,type,pose),sheet=ringSheet(kind,key,type),{inner,outer}=sheet;
+  const transform=ctx.getTransform(),pixels=(outer-inner)*r*Math.hypot(transform.a,transform.b)*(front?.06+.94*flatten:.35+.65*flatten);
+  const annulus=new Path2D(),shadow=new Path2D();
+  annulus.arc(0,0,outer,0,Math.PI*2);
+  annulus.moveTo(inner,0);
+  annulus.arc(0,0,inner,0,Math.PI*2);
+  shadow.ellipse(0,0,reach,1,Math.atan2(-sy,-sx),-Math.PI/2,Math.PI/2);
+  shadow.closePath();
+  const sunny=new Path2D(shadow);
+  sunny.rect(-9,-9,18,18);
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.rotate(angle);
+  if(front){
+    // The near half passes in front of the flattened globe.
+    ctx.beginPath();
+    ctx.ellipse(0,0,r,r*outline,0,0,Math.PI*2);
+    ctx.clip();
+    ctx.beginPath();
+    ctx.rect(-r*1.1,0,r*2.2,r*1.1);
+    ctx.clip();
+  }
+  ctx.scale(r,r*flatten);
+  ctx.fillStyle=sheet.fill(ctx,pixels,height>0);
+  const strength=ctx.globalAlpha;
+  for(const [area,light] of [[sunny,.80+.20*Math.min(1,low*2.5)],[shadow,.07]]){
+    ctx.save();
+    ctx.clip(area,'evenodd');
+    ctx.globalAlpha=strength*light;
+    ctx.fill(annulus,'evenodd');
+    ctx.restore();
+  }
+  ctx.restore();
+}
+// The shadow of the rings on the globe, for worlds whose own shader does not draw it.
+const ringShadows=new Map();
+function paintRingShadow(ctx,x,y,r,kind,key,type,pose) {
+  const transform=ctx.getTransform(),shown=2*r*Math.hypot(transform.a,transform.b);
+  if(shown<14)return;
+  const size=Math.min(320,Math.ceil(shown/32)*32),id=[kind,type,key,size].join('|'),plane=planetRingPlane(key,type);
+  const sun=pose?.sun??stillSun,tilt=pose?.tilt??plane.angle,pitch=pose?.pitch??Math.asin(plane.flatten),light=[sun.x,sun.y,sun.z,tilt,pitch];
+  let entry=ringShadows.get(id);
+  if(!entry||light.some((value,i)=>Math.abs(value-entry.light[i])>.012)){
+    const image=entry?.image??Object.assign(document.createElement('canvas'),{width:size,height:size});
+    const g=image.getContext('2d'),data=g.createImageData(size,size),{veil,rim:[inner,outer]}=ringSheet(kind,key,type).shade;
+    const ct=Math.cos(tilt),st=Math.sin(tilt),cp=Math.cos(pitch),sp=Math.sin(pitch);
+    // Turned so that the rings lie in the plane y=0.
+    const own=(a,b,z)=>{const v=b*ct-a*st;return [a*ct+b*st,v*cp-z*sp,z*cp+v*sp];};
+    const [lx,ly,lz]=own(sun.x,sun.y,sun.z);
+    for(let i=0;i<size*size;i++){
+      const a=(i%size+.5)*2/size-1,b=(Math.floor(i/size)+.5)*2/size-1,depth=1-a*a-b*b;
+      if(depth<0)continue;
+      const z=Math.sqrt(depth),day=a*sun.x+b*sun.y+z*sun.z,[qx,qy,qz]=own(a,b,z);
+      if(day<-.05||qy*ly>=0)continue;
+      const k=qy/ly,u=(Math.hypot(qx-lx*k,qz-lz*k)-inner)/(outer-inner)*96-.5;
+      if(u<=-1||u>=96)continue;
+      const j=Math.max(0,Math.floor(u)),next=veil[Math.min(95,j+1)],stop=(veil[j]+(next-veil[j])*Math.max(0,u-j))*Math.min(1,u+1,96-u);
+      data.data[i*4+3]=255*(1-(1-.86*stop)**.4545)*Math.min(1,(day+.05)*6);
+    }
+    g.putImageData(data,0,0);
+    entry={image,light};
+    ringShadows.delete(id);
+    ringShadows.set(id,entry);
+    if(ringShadows.size>24)ringShadows.delete(ringShadows.keys().next().value);
+  }
+  ctx.drawImage(entry.image,x-r,y-r,2*r,2*r);
 }
 function brownDwarfBandAngle(key) {
   const orbit=orbitalPlaneAngle(key.split('/')[0]);
@@ -2655,10 +2800,6 @@ function globeTexture(type,key,planet,size){
     g.translate(mid,height/2);g.scale(base.width/height,1);
     paintAtmosphere(g,0,0,height/2,type,key,0);
     g.restore();
-    if(type==='Gas giant'){
-      g.filter='blur('+height*.009+'px)';
-      g.drawImage(base,0,0);
-    }
   }else paintPlanetGeology(g,mid,height/2,height/2,type,key,{atlas:true});
   const tile=document.createElement('canvas');
   tile.width=width;tile.height=height;
@@ -2748,11 +2889,11 @@ function paintPendingWorld(ctx,x,y,r,[light,dark],sun){
 }
 const moonRock={hi:'#a99a88',mid:'#6f6357',dark:'#241f1c',facetHi:'rgba(226,212,194,.22)',rim:'rgba(240,228,210,.34)'};
 // Returns the pose it used, or null when the type has no shader or WebGL 2 is missing.
-function paintNewWorld(ctx,x,y,r,type,key,time,pose,rings){
+function paintNewWorld(ctx,x,y,r,type,key,time,pose,rings,casting){
   if(!SpaceWorlds.has(type))return null;
   const at=pose??WorldMotion.frame(WorldMotion.model(null,{type,name:key},null,null,rings?planetRingPlane(key,type):null),time??0);
-  const drawn=SpaceWorlds.picture(ctx,x,y,r,type,key,time,at);
-  if(drawn===null)paintPendingWorld(ctx,x,y,r,planetTones[type],at.sun);
+  const drawn=SpaceWorlds.picture(ctx,x,y,r,type,key,time,at,casting&&type==='Gas giant'?ringSheet(casting,key,type).shade:null);
+  if(drawn===null)paintPendingWorld(ctx,x,y,r,type==='Gas giant'?SpaceWorlds.clouds(key):planetTones[type],at.sun);
   else if(!drawn&&type==='Asteroid moon'){
     // Too small to be round, so the classic art draws a turning rock.
     ctx.save();ctx.translate(x,y);ctx.rotate(at.angle);
@@ -2776,6 +2917,8 @@ function worldSurface(ctx,r,type,key,planet,rings){
 }
 function paintBody(ctx, x, y, r, type, key, rings, hideRings=false,time=0,pose=null) {
   const surfaceRings=visiblePlanetRings(rings,key,type);
+  // A caller that draws the rings itself still names them, so that their shadow falls on the globe.
+  const casting=hideRings&&!rings?null:surfaceRings;
   rings=hideRings?null:surfaceRings;
   const atmosphere=F.giantBody(type)?atmospherePalette(type,key):null;
   const planet=atmosphere?[atmosphere[0],atmosphere[2]]:planetTones[type];
@@ -2789,8 +2932,11 @@ function paintBody(ctx, x, y, r, type, key, rings, hideRings=false,time=0,pose=n
   const compact = /hole|Quasar/.test(type);
   const beam = /Neutron|Magnetar|Pulsar|Quasar/.test(type);
   if (!planet) glow(ctx, x, y, r * 2, color + '86');
-  if (rings) paintRings(ctx,x,y,r,rings,false,key,type,pose?.tilt);
-  const fresh=planet&&paintNewWorld(ctx,x,y,r,type,key,time,pose,surfaceRings);
+  // Rings need the light before the world is drawn.
+  const ringPose=rings&&planet?pose??WorldMotion.frame(WorldMotion.model(null,{type,name:key},null,null,planetRingPlane(key,type)),time??0):null;
+  const paintRing=planet?front=>paintPlanetRings(ctx,x,y,r,rings,front,key,type,ringPose):front=>paintRings(ctx,x,y,r,rings,front,key,type,pose?.tilt);
+  if(rings)paintRing(false);
+  const fresh=planet&&paintNewWorld(ctx,x,y,r,type,key,time,pose,surfaceRings,casting);
   const world=fresh||planet&&worldSurface(ctx,r,type,key,planet,surfaceRings);
   if(fresh)pose=fresh;
   else if(world)pose=world(ctx,x,y,time,r,pose);
@@ -2873,7 +3019,8 @@ function paintBody(ctx, x, y, r, type, key, rings, hideRings=false,time=0,pose=n
     ctx.restore();
     if(r>=5)paintAnomalyCut(ctx,x,y,r,key);
   }
-  if (rings) paintRings(ctx,x,y,r,rings,true,key,type,pose?.tilt);
+  if(casting&&planet&&!(fresh&&type==='Gas giant'))paintRingShadow(ctx,x,y,r,casting,key,type,pose);
+  if(rings)paintRing(true);
   return pose;
 }
 function paintSurface(ctx, w, h, body, key) {

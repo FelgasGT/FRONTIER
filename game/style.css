@@ -958,6 +958,9 @@ html[data-cockpit=claude]:not([data-cockpit-layout^="panoramic"]) .event-complet
 .ring-band-controls { position:absolute; inset:0; pointer-events:none; }
 .ring-callout { position:absolute; transform:translate(12px,-135%); padding:.22rem .35rem; font-size:.72rem; white-space:nowrap; pointer-events:auto; background:#0b1121e8; }
 .ring-callout::before { content:""; position:absolute; right:100%; top:75%; width:22px; border-top:1px solid #aebfe4; transform:rotate(-35deg); transform-origin:right; pointer-events:none; }
+/* On the near side of the planet the button hangs below the ring it points at. */
+.ring-callout.near { transform:translate(12px,45%); }
+.ring-callout.near::before { top:25%; transform:rotate(35deg); }
 .orbital-object-detail.ring-scanner { box-sizing:border-box; width:min(30rem, calc(100% - 1.1rem)); max-height:none; overflow:hidden; overflow-wrap:anywhere; }
 .ring-scanner input { display:block; width:100%; margin-inline:0; min-height:2rem; accent-color:#ffdc63; }
 
