@@ -1506,6 +1506,36 @@
   const signalMode = signal => ['bio','rescue'].includes(signal.kind) ? 'echo' :
     ['wreck', 'cache','relay','wr_collector'].includes(signal.kind) ? 'triangulate' : 'reconstruct';
   const faintSignal = signal => ['beacon','echo','fossil','plerion_relay'].includes(signal.kind);
+  const approachLimits = {
+    rescue: {range:100, speed:32, hold:1},
+    wreck: {range:92, speed:24, hold:1.35},
+    derelict: {range:88, speed:18, hold:1.6}
+  };
+  // Resolve the target from this pilot's system. The flight reports only
+  // its final telemetry, never the contact class, site or rewards.
+  function investigationCheck(state,command,here) {
+    if(state.interstice)return {error:'Leave In-Between before taking another flight action.'};
+    if(state.battle)return {error:'Finish the engagement or disengage first.'};
+    if(!surveys(state).includes(state.location))return {error:'Complete the system scan first.'};
+    here ??= generateSystem(state.seed,originFor(state));
+    if(here.id!==state.location)return {error:'Return to the contact system first.'};
+    const signal=systemSignals(state.seed,here).find(item=>item.id===command.target);
+    if(!signal||state.investigated?.includes(signal.id))return {error:'No new signal to investigate.'};
+    if(faintSignal(signal)&&!state.faintScans?.includes(here.id))return {error:'Isolate the faint signal first.'};
+    if(!Object.hasOwn(command,'approach')){
+      if(String(command.proof)!==String(signalPuzzle(state.seed,signal).answer))return {error:'The signal is still unresolved. Try again.'};
+      return {signal,here,mode:signalMode(signal)};
+    }
+    if(state.scoop||state.sortie||state.portDock||state.home?.docked||state.clanDocked)return {error:'Return to flight before approaching a contact.'};
+    if(state.rescueOffers?.[signal.id])return {error:'Survivors are already waiting for your decision.'};
+    const field=here.planets.some(body=>body.name===signal.site&&fieldBody(body.type));
+    if(!['rescue','wreck'].includes(signal.kind)||(!field&&signal.site!=='Outer orbit'))return {error:'This contact cannot be approached in space.'};
+    const a=command.approach,limits=approachLimits[signal.kind];
+    if(!a||typeof a!=='object'||Array.isArray(a)||![a.distance,a.speed,a.hold].every(v=>Number.isFinite(v)&&v>=0))
+      return {error:'Invalid approach telemetry.'};
+    if(a.distance>limits.range||a.speed>limits.speed||a.hold<limits.hold)return {error:'Move closer and hold your position at low relative speed.'};
+    return {signal,here,mode:'approach'};
+  }
   function spectrum(state, id, mode) {
     const roll = tag => random([state.seed, id, mode, tag].join('/'));
     const center = 12 + Math.floor(roll('center') * 77);
@@ -1928,11 +1958,8 @@
         break;
       }
       case 'investigate': {
-        if (!surveys(next).includes(here.id)) return fail('Complete the system scan first.');
-        const signal = systemSignals(next.seed,here).find(item => item.id === command.target);
-        if (!signal || next.investigated.includes(signal.id)) return fail('No new signal to investigate.');
-        if (faintSignal(signal) && !next.faintScans.includes(here.id)) return fail('Isolate the faint signal first.');
-        if (String(command.proof) !== String(signalPuzzle(next.seed, signal).answer)) return fail('The signal is still unresolved. Try again.');
+        const {signal,mode,error}=investigationCheck(state,command,here);
+        if(error)return fail(error);
         if (signal.life === 'Territorial') {
           if (!next.cargo.goods[1]) return fail('A remote probe requires 1 optical glass aboard.');
           logistics.adjustGood(next.cargo,1,-1);
@@ -1940,6 +1967,7 @@
         const group=signal.kind==='rescue'?rescueGroup(next,here,signal):null;
         if (group) {
           next.rescueOffers ??= {};
+          if(mode==='approach')group.approached=true;
           next.rescueOffers[signal.id] = group;
           message = 'Survivors found. Choose whether to take them aboard or leave them.';
           kind = 'discovery';
@@ -2135,7 +2163,7 @@
     return state.missionClaims?.includes(id)||mission.progress(state)>=mission.goal;
   });
   const api = { drives, tanks, weapons, opponents, planetTypes, bodyTypes, moonTypes, carbonStar, bodyFamilies, bodyRegionWeights, bodyWeights, giantBody, landableBody, preserveBodyCatalog, preserveAmmoniaCatalog, preserveEarthlikeCatalog, preserveRogueCatalog, preserveVarietyCatalog, preserveNebulaCatalog, preserveNebulaFinds, lifeChance, lifeTypes, signalTypes, nebulaTypes, nebulaEffects, nebulaEdge, regionalStarTypes, regionalStarOdds, surveys,missions,tutorial,campaignComplete,
-    jumpFuel, spectrum, signalMode, signalPuzzle, faintSignal, fieldBody, systemSignals, patrolSignal, deepQuote, deepPuzzle, deepScanner, deepScanRange, catalog,stateCatalog,
+    jumpFuel, spectrum, signalMode, signalPuzzle, faintSignal, fieldBody, systemSignals, approachLimits, investigationCheck, patrolSignal, deepQuote, deepPuzzle, deepScanner, deepScanRange, catalog,stateCatalog,
     generateSystem,address,frontierSide,frontierHeight,originFor,recordAt,worldPoint,
     compass,jumpHeading,navigationDistance,exploredOrigins,visibleCatalog,revealRange,primaryGalaxy,isMorrow,mainBubble,regionName,galacticStructure,
     activityZone,activityEncounter,withStellarDiameters,withPlanetaryBodies,dwarfPlanets,

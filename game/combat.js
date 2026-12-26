@@ -1662,7 +1662,8 @@ const ShipCombat = (() => {
     if (g || !globalThis.Frontier) return;
     const fresh = { ...options, mining: options.mining && { ...options.mining } };
     const mining = options.mining || null, arena = options.practice === 'arena';
-    const kind = mining || arena || options.operation ? null : options.practice === 'dummy' ? 'Dummy' : options.enemy === 'Alien' ? 'Alien' : options.enemy === 'Fauna' ? 'Fauna' : 'Pirate';
+    const approach = options.approach;
+    const kind = approach || mining || arena || options.operation ? null : options.practice === 'dummy' ? 'Dummy' : options.enemy === 'Alien' ? 'Alien' : options.enemy === 'Fauna' ? 'Fauna' : 'Pirate';
     let hostiles = [];
     if (kind === 'Fauna') {
       const [id, , count] = FAUNA_SPARS.find(([spar]) => spar === options.enemyClass) || FAUNA_SPARS[0];
@@ -1695,9 +1696,13 @@ const ShipCombat = (() => {
     // A capital hull starts further back with the camera pulled out, so its nose doesn't sit on the opponent.
     if (g.player.L > 400) { g.player.y += g.player.L / 2 - 52; g.zoom = .55; }
     else if (Math.max(g.player.L, ...hostiles.filter(h => !h.fauna).map(h => h.L)) > 250) g.zoom = .7;
+    if (approach) {
+      g.approach = EncounterFlight.create(approach.row, g.player, g.binds);
+      g.zoom = 1;
+    }
     if (options.operation) startOperation(options.operation);
     if (mining) setupMining(mining);
-    if (DRIFTER[options.scene?.nebula] && !mining?.showcase) setupDrifters(options.scene.nebula);
+    if (!approach && DRIFTER[options.scene?.nebula] && !mining?.showcase) setupDrifters(options.scene.nebula);
     if (g.ambush) setupAmbush();
     const F0 = globalThis.Frontier, st = options.state || {}, C = globalThis.FrontierCrew, frame = F0.logistics.hulls[st.hull ?? 0];
     // The cloud outside works on everyone in it alike. Online rooms and the arena bring pilots together from
@@ -1735,14 +1740,14 @@ const ShipCombat = (() => {
       }
     }
     // The mercenary on contract flies in on the pilot's wing, in fights and on mining runs alike.
-    const hired = real && !g.operation ? C?.merc(st) : null;
+    const hired = real && !approach && !g.operation ? C?.merc(st) : null;
     if (hired) {
       const ally = mercCraft(hired);
       if (mining) { ally.x = g.player.x - 260; ally.y = g.player.y + 120; }
       g.allies.push(ally);
     }
     // Carriers bring their own fighters, in real fights and in the simulator's sparring matches.
-    if (frame?.hangar && !options.net && !party && !arena && (!g.operation || g.operation.fleets) && !mining?.showcase && options.practice !== 'dummy') {
+    if (!approach && frame?.hangar && !options.net && !party && !arena && (!g.operation || g.operation.fleets) && !mining?.showcase && options.practice !== 'dummy') {
       const flight = openHangar(st);
       if (flight.bays.length) g.hangar = flight;
     }
@@ -1757,7 +1762,7 @@ const ShipCombat = (() => {
     Sound.init();
     if (g.hail) { openHail(); g.frame = requestAnimationFrame(loop); return; }
     if (mining && !mining.showcase) g.comms?.say('mining');
-    say((g.operation ? g.operation.title : party ? partyIntro(kind) : mining ? (g.net ? (g.net.host ? 'Mining room ' + g.net.code + ' is open: give the code to the pilots you want to mine with. ' : 'Joined mining room ' + g.net.code + '. ') : '') + mining.intro : g.net ? (g.net.host ? 'Room ' + g.net.code + ' is open. Give the code to the pilots you want to fly with.' : 'Joined room ' + g.net.code + '.')
+    say((g.approach ? g.approach.title : g.operation ? g.operation.title : party ? partyIntro(kind) : mining ? (g.net ? (g.net.host ? 'Mining room ' + g.net.code + ' is open: give the code to the pilots you want to mine with. ' : 'Joined mining room ' + g.net.code + '. ') : '') + mining.intro : g.net ? (g.net.host ? 'Room ' + g.net.code + ' is open. Give the code to the pilots you want to fly with.' : 'Joined room ' + g.net.code + '.')
       : arena ? 'Arena open. Call in enemies from the bar, or start endless waves.' : g.ambush ? g.ambush.intro : kind === 'Dummy' ? 'Target dummy deployed. Each side carries different plating.' : g.enemy.intro) + cloudNote());
     g.frame = requestAnimationFrame(loop);
   }
@@ -1767,14 +1772,15 @@ const ShipCombat = (() => {
     root.className = 'ship-combat';
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-modal', 'true');
-    root.setAttribute('aria-label', g.mining ? 'Mining run in a ' + g.mining.material.toLowerCase() + ' ring' : g.arena ? 'Combat arena' : g.operation ? g.operation.title : 'Engagement with ' + g.enemy.name);
+    root.setAttribute('aria-label', g.approach ? g.approach.title : g.mining ? 'Mining run in a ' + g.mining.material.toLowerCase() + ' ring' : g.arena ? 'Combat arena' : g.operation ? g.operation.title : 'Engagement with ' + g.enemy.name);
     root.innerHTML = '<canvas class="sc-view" tabindex="0" aria-label="Top-down combat view. Default keys: W and S thrust, A and D turn, Q and E strafe. Aim with the pointer and hold to fire."></canvas>' +
       '<div class="sc-controls"><button type="button" data-sc="boost" aria-pressed="false" title="Hold to boost. Drains the capacitor fast.">Boost <kbd>' + keyLabel(g.binds.boost) + '</kbd></button>' +
+      (g.approach ? '' :
       (g.player.weapons.some(crewedGun) && !guest() ? '<button type="button" data-sc="orders">Orders</button>' : '') +
       '<button type="button" data-sc="autofire" aria-pressed="false">Autofire <kbd>V</kbd></button>' +
       (g.mining && !g.mining.showcase ? '<button type="button" data-sc="automine" aria-pressed="false" title="The ship picks rocks and mines them slowly on its own. Any flight key takes back control.">Auto mine <kbd>' + keyLabel(g.binds.automine) + '</kbd></button>' : '') +
       (g.player.shield ? '<button type="button" data-sc="charge" title="Pour the capacitor into the shield. Shields are down while it charges.">Charge shields <kbd>' + keyLabel(g.binds.charge) + '</kbd></button>' : '') +
-      '<button type="button" data-sc="disengage" aria-pressed="false">Jump out <kbd>' + keyLabel(g.binds.jump) + '</kbd></button>' +
+      '<button type="button" data-sc="disengage" aria-pressed="false">Jump out <kbd>' + keyLabel(g.binds.jump) + '</kbd></button>') +
       '<button type="button" data-sc="decks" aria-controls="chart-decks" title="Show live ship decks">Decks</button>' +
       '<button type="button" data-sc="pause">' + (g.practice ? 'Menu' : 'Pause') + ' <kbd>Esc</kbd></button></div>' +
       '<p class="sc-status" role="status" aria-live="polite"></p><div class="sc-panel" hidden></div>' + (g.arena ? arenaBar() : '');
@@ -1782,6 +1788,7 @@ const ShipCombat = (() => {
     g.overflow = document.documentElement.style.overflow; document.documentElement.style.overflow = 'hidden';
     const canvas = root.querySelector('canvas');
     g.dom = { root, canvas, ctx: canvas.getContext('2d', { alpha: false }), status: root.querySelector('.sc-status'), panel: root.querySelector('.sc-panel'), tally: root.querySelector('.sc-tally') };
+    if (g.approach) EncounterFlight.mount(g, keyLabel);
     arenaTally();
     g.onResize = () => { resize(); setBackground(); };
     // Standalone event practice has no ship-deck panel.
@@ -1826,6 +1833,7 @@ const ShipCombat = (() => {
       if (action === 'decks') g.decks?.toggle();
       if (action === 'pause') togglePause();
       if (action === 'resume') togglePause(false);
+      if (action === 'abort-approach' && g.approach) { close(); return; }
       // Ending a practice run returns to the simulator at once; a real fight still jumps out with its debrief.
       if (action === 'retreat-now') { if (g.practice) { g.ended = 'retreat'; finish(); return; } endGame('retreat'); }
       // A real jump out from the menu still has to charge the drive.
@@ -1853,12 +1861,13 @@ const ShipCombat = (() => {
       if (event.type === 'keyup') { g.keys.delete(key); return; }
       if (g.paused && event.target?.matches?.('select[data-gun-order]') && key !== 'escape') return;
       const action = Object.keys(g.binds).find(id => g.binds[id] === key);
+      if (g.approach && (key === g.approach.grab || key === g.approach.match)) event.preventDefault();
       if (action || key === 'tab' || /^[1-9]$/.test(key)) event.preventDefault();
       if (g.ended && g.ending >= 1.6 && (key === 'enter' || key === 'escape')) { event.preventDefault(); finish(); return; }
       if (key === 'escape') { event.preventDefault(); togglePause(); return; }
       if (g.paused || g.ended) return;
       g.keys.add(key);
-      if (event.repeat) return;
+      if (g.approach || event.repeat) return;
       if (g.player.hull <= 0 && action !== 'jump') return;
       if (action === 'shield') { if (guest()) guestSend({ t: 'act', a: 'shield' }); else toggleShield(); }
       else if (action === 'charge') { if (guest()) guestSend({ t: 'act', a: 'charge' }); else chargeShield(); }
@@ -2715,7 +2724,15 @@ const ShipCombat = (() => {
     g.keys.clear(); g.pointer.down = g.pointer.down2 = false;
     const panel = g.dom.panel;
     // Online the menu does not stop the fight; it only takes the pilot's hands off the controls.
-    if (g.paused && g.net) {
+    if (g.paused && g.approach) {
+      const a = g.approach;
+      panel.innerHTML = '<h2>' + a.title + '</h2><p>Bring your bow within ' + a.range + ' m and match speed with ' +
+        a.matchLabel + '. Hold ' + a.grabLabel + ' below ' + a.speedLimit + ' m/s to ' + a.action.toLowerCase() +
+        '.</p><div class="actions"><button type="button" data-sc="resume" class="primary">Resume</button>' +
+        '<button type="button" data-sc="abort-approach">Abort approach</button></div>';
+      panel.hidden = false;
+      panel.querySelector('button').focus();
+    } else if (g.paused && g.net) {
       const out = !g.party ? '<button type="button" data-sc="leave">' + (g.net.host ? 'Close the room' : 'Leave arena') + '</button>'
         : g.gunner != null ? '<button type="button" data-sc="leave">Leave the turret</button>' : '<button type="button" data-sc="spool-now">Jump out</button>';
       panel.innerHTML = '<h2>' + (g.party ? (g.party.kind === 'crew' ? 'Crew fight' : 'Squadron fight') : 'Online arena · room ' + g.net.code) + '</h2><p>The fight goes on while this menu is open.</p>' + controlsHelp() + '<div class="actions">' +
@@ -2811,6 +2828,31 @@ const ShipCombat = (() => {
       p.input = pilotInput(g.keys,g.binds);
     } else p.input = { thrust: 0, strafe: 0, turn: 0 };
     g.aim = screenToWorld(g.pointer.sx, g.pointer.sy);
+    if (g.approach) {
+      const a = g.approach, wasReady = a.ready, latched = a.proof;
+      if (!latched) {
+        // Use the same thrusters, brake and boost as combat. Match in the contact's reference frame.
+        const match = g.keys.has(a.match);
+        if (match) { p.vx -= a.vx; p.vy -= a.vy; }
+        fly(p, dt, false, match);
+        if (match) { p.vx += a.vx; p.vy += a.vy; p.x += a.vx * dt; p.y += a.vy * dt; }
+        if (!p.boosting) p.cap.hp = Math.min(p.cap.max, p.cap.hp + p.cap.regen * dt * (g.nebulaFx?.capRegenMult || 1));
+      } else p.input = { thrust: 0, strafe: 0, turn: 0 };
+      const done = EncounterFlight.step(a, p, dt, g.keys.has(a.grab));
+      if (a.ready && !wasReady) Sound.play('radio', { own: true });
+      if (a.proof && !latched) Sound.play('orePickup', { own: true, k: 1 });
+      fxStep(dt);
+      if (done) {
+        const session = g;
+        // Let this frame finish before handing control to boarding or a possible ambush.
+        queueMicrotask(() => {
+          if (g !== session) return;
+          close();
+          session.options.approach.onArrive(a.proof);
+        });
+      }
+      return;
+    }
     if (g.autoMine) autoMineStep(dt);
     if (g.crew) for (const c of g.crew) c.input = c.hull > 0 && c.net ? c.net.input : { thrust: 0, strafe: 0, turn: 0 };
     if (g.operation) operationStep(dt);
@@ -6625,6 +6667,7 @@ const ShipCombat = (() => {
 
   // ---------- Drawing ----------
   function camera() {
+    if (g.approach) return g.cam = EncounterFlight.camera(g);
     if (g.jumpExit && g.cam) return g.cam;
     // Bigger hulls pull the camera back so a capital ship still leaves room to fight.
     const p = g.player;
@@ -6674,6 +6717,7 @@ const ShipCombat = (() => {
     ctx.scale(cam.scale, cam.scale);
     ctx.translate(-cam.x, -cam.y);
     boundary(ctx);
+    if (g.approach) EncounterFlight.draw(ctx, g.approach, cam.scale);
     for (const q of g.particles) if (q.smoke) { ctx.globalAlpha = (q.thick ? .55 : .35) * q.life / q.max; disc(ctx, q.x, q.y, q.r * (2 - q.life / q.max), q.color); }
     ctx.globalAlpha = 1;
     const p = g.player;
@@ -6816,10 +6860,15 @@ const ShipCombat = (() => {
     if (g.flash > 0) { ctx.fillStyle = 'rgba(255,220,170,' + g.flash * .25 + ')'; ctx.fillRect(0, 0, w, h); g.flash = Math.max(0, g.flash - .03); }
     // Hide the native pointer only when this frame draws its replacement.
     // The full-screen canvas still receives hover outside the result panel.
-    const showReticle = !g.jumpExit && !g.ended && !g.paused && g.dom.panel.hidden;
+    const showReticle = !g.approach && !g.jumpExit && !g.ended && !g.paused && g.dom.panel.hidden;
     const cursor = showReticle ? 'none' : 'default';
     if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
     if (g.jumpExit) return;
+    if (g.approach) {
+      EncounterFlight.hud(ctx, g);
+      EncounterFlight.update(g);
+      return;
+    }
     hud(ctx, w, h, showReticle);
     if (g.operation && !g.ended) operationHud(ctx,w,h);
     warnings(ctx, w, h);

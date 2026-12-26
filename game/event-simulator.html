@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FRONTIER | Event Simulator</title>
-<link rel="stylesheet" href="/style.css?v=220">
+<link rel="stylesheet" href="/style.css?v=221">
 <link rel="stylesheet" href="/cockpit-layouts.css?v=33">
 <link rel="stylesheet" href="/power-routing.css?v=1">
-<script src="/engine.js?v=98" defer></script>
+<script src="/engine.js?v=99" defer></script>
 <script src="/mixer.js?v=3" defer></script>
 <script src="/audio.js?v=34" defer></script>
 <script src="/industry.js?v=1" defer></script>
@@ -16,7 +16,8 @@
 <script src="/hull-geometry.js?v=1" defer></script>
 <script src="/shipview.js?v=30" defer></script>
 <script src="/extraction.js?v=2" defer></script>
-<script src="/combat.js?v=90" defer></script>
+<script src="/approach.js?v=1" defer></script>
+<script src="/combat.js?v=91" defer></script>
 <script src="/rings.js?v=6" defer></script>
 <script src="/art.js?v=190" defer></script>
 <script src="/stellar-plasma.js?v=17" defer></script>
@@ -30,13 +31,13 @@
 <script src="/derelicts.js?v=1" defer></script>
 <script src="/derelict-ui.js?v=1" defer></script>
 <link rel="stylesheet" href="/derelicts.css?v=1">
-<script src="/contact-art.js?v=2" defer></script>
-<script src="/contact-simulator.js?v=1" defer></script>
+<script src="/contact-art.js?v=3" defer></script>
+<script src="/contact-simulator.js?v=2" defer></script>
 <script src="/oddities.js?v=12" defer></script>
 <script src="/port-comms.js?v=5" defer></script>
 <script src="/landing.js?v=25" defer></script>
 <script src="/patrols.js?v=5" defer></script>
-<script src="practice.js?v=7" defer></script>
+<script src="practice.js?v=8" defer></script>
 <script src="/cockpit-layouts.js?v=2" defer></script>
 <style>
   .sim-topbar,.sim-landing {flex-wrap:wrap}
@@ -466,6 +467,7 @@ window.addEventListener('DOMContentLoaded', () => {
   const AudioFX = FlightAudio;
   const compass = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
   const puzzleLabels = {
+    approach: 'Flight approach',
     triangulate: 'Probe triangulation',
     echo: 'Echo tracking',
     reconstruct: 'Signal reconstruction',
@@ -511,7 +513,9 @@ window.addEventListener('DOMContentLoaded', () => {
     { group: '3. Signal Reconstruction', id: 'plerion_relay', kind: 'plerion_relay', name: 'Pulsar Ghost Relay', site: 'Vigil Coil', mode: 'reconstruct', photo: signalPhotos.plerion_relay },
   ]);
   const filter = document.getElementById('sim-filter');
+  filter.append(new Option('Flight approaches','approach'));
   for(const name of new Set(EVENTS.map(e=>e.group)))filter.append(new Option(name,name));
+  const matchesFilter = ev => filter.value === 'approach' ? ev.mode === 'approach' : !filter.value || ev.group === filter.value;
 
   let activeEvent = EVENTS[0];
   let simSeed = 'sim-' + Math.random().toString(36).slice(2, 8);
@@ -549,7 +553,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const host = document.getElementById('sim-event-list');
     const groups = new Map();
     for (const ev of EVENTS) {
-      if (filter.value && ev.group !== filter.value) continue;
+      if (!matchesFilter(ev)) continue;
       if (!groups.has(ev.group)) groups.set(ev.group, []);
       groups.get(ev.group).push(ev);
     }
@@ -613,12 +617,16 @@ window.addEventListener('DOMContentLoaded', () => {
       simView = 'complete';
       renderStage();
     } catch (error) {
-      if (token === outcomeRequest) status.textContent = 'No response. Retry with Outcome.';
+      if (token !== outcomeRequest) return;
+      status.textContent = 'No response. Retry with Outcome.';
+      document.getElementById('sim-btn-complete').hidden = false;
     }
   }
 
   function renderCompletedHTML(outcome) {
-    const modeLabel = puzzleLabels[outcome.mode] || 'Field investigation';
+    const modeLabel = puzzleLabels[activeEvent.mode] || 'Field investigation';
+    const replay = '<button type="button" data-sim-act="sim-replay">' +
+      (activeEvent.mode === 'approach' ? 'Repeat approach' : 'Replay minigame') + '</button>';
     const manifest = [];
     (outcome.materials || [0, 0, 0]).forEach((amount, idx) => {
       if (amount > 0) manifest.push({ label: F.resources[idx], value: '+' + amount, note: 'Cargo hold' });
@@ -636,19 +644,17 @@ window.addEventListener('DOMContentLoaded', () => {
     let actionsHtml = '';
     if (outcome.rescueOffer) {
       actionsHtml =
-        '<button type="button" class="primary" data-sim-act="sim-reroll">Take aboard (' + outcome.rescueOffer.people + ')</button>' +
-        '<button type="button" data-sim-act="sim-reroll">Leave &amp; strip pod</button>' +
-        '<button type="button" data-sim-act="sim-replay">Replay Minigame</button>';
+        '<button type="button" class="primary" data-sim-act="sim-rescue">Take aboard (' + outcome.rescueOffer.people + ')</button>' +
+        '<button type="button" data-sim-act="sim-back">Leave pod</button>' + replay;
     } else if (outcome.patrolReady) {
       actionsHtml =
-        '<button type="button" class="primary" data-sim-act="sim-combat">Engage patrol</button>' +
-        '<button type="button" data-sim-act="sim-replay">Replay Minigame</button>';
+        '<button type="button" class="primary" data-sim-act="sim-combat">Engage patrol</button>' + replay;
     } else {
       actionsHtml =
         '<button type="button" class="primary" data-sim-act="sim-reroll">Roll Another Outcome</button>' +
         // Salvage sites can hide a pirate ambush; this flies one with a fresh pilot and a random crew.
         (['wreck', 'cache', 'relay'].includes(activeEvent.kind) ? '<button type="button" data-sim-act="sim-ambush">Fly the pirate ambush</button>' : '') +
-        '<button type="button" data-sim-act="sim-replay">Replay Minigame</button>';
+        replay;
     }
 
     return '<div class="contact-minigame-takeover event-complete-takeover" role="dialog" aria-modal="true">' +
@@ -658,7 +664,7 @@ window.addEventListener('DOMContentLoaded', () => {
             '<p class="event-complete-kicker">Event Completed · ' + esc(modeLabel) + '</p>' +
             '<h3>' + esc(outcome.title) + '</h3>' +
           '</div>' +
-          '<button type="button" class="contact-takeover-close" data-sim-act="sim-replay" aria-label="Close summary">×</button>' +
+          '<button type="button" class="contact-takeover-close" data-sim-act="sim-back" aria-label="Close summary">×</button>' +
         '</header>' +
         '<div class="event-complete-body">' +
           '<figure class="event-complete-media">' +
@@ -698,8 +704,9 @@ window.addEventListener('DOMContentLoaded', () => {
     const contact = simView === 'contact';
     document.getElementById('sim-active-sub').textContent = activeEvent.site;
     document.getElementById('sim-btn-contact').hidden = contact;
-    document.getElementById('sim-btn-complete').hidden = !activeEvent.mode || simView === 'complete';
-    document.getElementById('sim-btn-seed').hidden = !activeEvent.mode;
+    const puzzle = activeEvent.mode && activeEvent.mode !== 'approach';
+    document.getElementById('sim-btn-complete').hidden = !puzzle || simView === 'complete';
+    document.getElementById('sim-btn-seed').hidden = !puzzle;
     document.getElementById('sim-btn-play').textContent = contact ? activeEvent.action || 'Investigate' : 'Restart';
     document.getElementById('sim-status-note').textContent = simView === 'complete' ? 'Contact resolved' : puzzleLabels[activeEvent.mode] || activeEvent.group;
     if (contact) {
@@ -1280,7 +1287,14 @@ window.addEventListener('DOMContentLoaded', () => {
       const act = simAct.dataset.simAct;
       if (act === 'sim-complete' || act === 'sim-reroll') showCompletedPopup();
       else if (act === 'sim-combat') FlightPractice.fight(activeEvent.id);
-      else if (act === 'sim-replay') { simPuzzle = {}; simView = 'minigame'; renderStage(); }
+      else if (act === 'sim-back') selectEvent(activeEvent);
+      else if (act === 'sim-replay') startEvent();
+      else if (act === 'sim-rescue') {
+        simAct.textContent = 'Survivors aboard';
+        simAct.disabled = true;
+        simAct.parentElement.querySelector('[data-sim-act="sim-back"]').hidden = true;
+        document.getElementById('sim-status-note').textContent = 'Pickup simulated';
+      }
       else if (act === 'tri-reset') { simPuzzle.buoys = []; renderStage(); }
       else if (act === 'sim-ambush') FlightPractice.fight('ambush',activeEvent);
     }
@@ -1294,17 +1308,27 @@ window.addEventListener('DOMContentLoaded', () => {
   }
 
   filter.onchange = () => {
-    if (filter.value && filter.value !== activeEvent.group) selectEvent(EVENTS.find(e=>e.group===filter.value));
+    if (!matchesFilter(activeEvent)) selectEvent(EVENTS.find(matchesFilter));
     renderSidebar();
     document.querySelector('.sim-event-btn.is-active')?.scrollIntoView({block:'nearest'});
   };
   document.getElementById('sim-btn-contact').onclick = () => selectEvent(activeEvent);
-  document.getElementById('sim-btn-play').addEventListener('click', () => {
+  function startEvent() {
     if (!activeEvent.mode) return ContactSimulator.launch(activeEvent);
+    if (activeEvent.mode === 'approach') {
+      if (simView !== 'contact') selectEvent(activeEvent);
+      const token = ++outcomeRequest;
+      return FlightPractice.approach(activeEvent, () => {
+        if (token !== outcomeRequest) return;
+        if (activeEvent.kind === 'derelict') return ContactSimulator.launch(activeEvent);
+        showCompletedPopup();
+      });
+    }
     simPuzzle = {};
     simView = 'minigame';
     renderStage();
-  });
+  }
+  document.getElementById('sim-btn-play').addEventListener('click', startEvent);
   document.getElementById('sim-btn-complete').addEventListener('click', showCompletedPopup);
   document.getElementById('sim-btn-seed').addEventListener('click', () => {
     simSeed = 'sim-' + Math.random().toString(36).slice(2, 8);

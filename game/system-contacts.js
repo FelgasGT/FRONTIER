@@ -46,7 +46,7 @@
     if(extras.wreck){
       const wreck=extras.wreck;
       add({id:'derelict',kind:'derelict',hull:wreck.hull,name:wreck.name,site:'Derelict · '+(3-wreck.log.length)+' searches left',
-        detail:wreck.signal,action:'Board derelict'});
+        detail:wreck.signal,resume:wreck.log.length>0,action:wreck.log.length?'Resume boarding':'Approach derelict'});
     }
     if(extras.observer)add({id:'observer',kind:'cartographer',name:'Silent observer',site:'Home orbit',action:'Open signal log'});
     if(star.type==='Rogue system'&&!s.mawSlain?.includes(star.id))

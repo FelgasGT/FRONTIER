@@ -7,9 +7,16 @@ function contactLocation(row){
   return row.site;
 }
 
+function contactAction(row){
+  if(EncounterFlight.supports(row))return {rescue:'Approach capsule',wreck:'Approach wreck',derelict:'Approach derelict'}[row.kind];
+  return row.action;
+}
 function contactDescription(row){
   if(row.pending)return 'The capsule is open. Decide where to bring the survivors.';
   if(row.detail)return row.detail;
+  if(EncounterFlight.supports(row))return row.kind==='rescue'?
+    'An emergency beacon is still transmitting. Fly up to the capsule and secure it to check for survivors.':
+    'The hull is drifting. Bring your bow alongside and match speed to attach the salvage winch.';
   if(row.life==='Territorial')return 'Defensive behavior detected. Send a remote probe with 1 optical glass.';
   if(row.life==='Microbial')return Frontier.giantBody(row.bodyType)?
     'Trace organics in the cloud deck. Track the echo to isolate a sample.':
@@ -17,9 +24,7 @@ function contactDescription(row){
   if(row.life)return 'Several distinct life signs move together. Follow the returning pulse.';
   if(row.area==='field'){
     const description={
-      wreck:'A section of broken hull tumbles among the fragments. Triangulate its position to recover salvage.',
       cache:'A metal case is lodged in a tumbling rock. Triangulate its position before extracting the cargo.',
-      rescue:'An escape capsule is drifting between the rocks. Follow its echo and check for survivors.',
       relay:'A relay has lost its antenna array. Triangulate the central chassis to recover working parts.',
       beacon:'A beacon transmits only when its host rock turns toward you. Reconstruct the missing sequence.',
       fossil:'The scanner detects stellar material trapped inside an ancient fragment. Reconstruct its spectrum.',
@@ -66,11 +71,11 @@ const LocalScan=(()=>{
     const image=row.bodyKey&&row.area!=='field'&&row.source==='local';
     const action=row.id==='faint'||row.id.startsWith('clue-')&&row.area!=='space'
       ?row.action:row.pending?'Answer rescue call':row.area==='field'?'Inspect in field':row.area==='moon'?'Inspect on moon':row.bodyKey?'Inspect on planet':'Inspect contact';
-    const analyze=row.source==='local'&&!row.pending;
+    const analyze=(row.source==='local'&&!row.pending)||EncounterFlight.supports(row);
     const block=analyze&&signalActionError(row);
     const buttons='<button data-rx="inspect" data-key="'+esc(row.id)+'"'+(analyze?'':' class="rx-main"')+'>'+esc(action)+
       ' <span aria-hidden="true">→</span></button>'+(analyze?'<button class="rx-main" data-rx="analyze" data-key="'+esc(row.id)+'"'+
-        (block?' disabled title="'+esc(block)+'"':'')+'>'+esc(row.action)+'</button>':'');
+        (block?' disabled title="'+esc(block)+'"':'')+'>'+esc(contactAction(row))+'</button>':'');
     const frame=image?'<img src="'+catalogueSignalPhoto(row)+'" alt="">':
       '<canvas width="640" height="340" data-contact-art="'+esc(row.id)+'" aria-hidden="true"></canvas>';
     return '<div class="scan-plate'+(image?' surface':'')+'">'+frame+'<span aria-hidden="true"></span></div>'+

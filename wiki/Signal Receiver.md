@@ -19,9 +19,18 @@ Select an object in open space to zoom in and see its available actions. Use **O
 
 Empty debris fields have a 70% chance of an additional signal. Asteroid and proto-belts use 24%. The roll is fixed by location, so reloading cannot reroll a site. New finds outside human traffic are stellar fossils or anomalous dust. This does not change the stored planets or reset completed investigations.
 
+## Flying to a contact
+
+Choose **Approach capsule**, **Approach wreck** or **Approach derelict** on the contact or in the local scanner. Take off first if docked. Surface wrecks still use probes.
+
+- Fly the bow into the ring with the same controls as combat. Use **W/S** for thrust and reverse, **A/D** to turn and **Q/E** to strafe. Larger ships need more room to stop.
+- Hold **Space** to match the target's drift. When the ring turns green, hold **F** until the coupling finishes. Both actions are also available on the flight bar. Letting go early or drifting outside the limits resets the coupling.
+- A capsule may be occupied or empty. Wrecks can yield salvage or conceal an ambush. Docking with a derelict opens the boarding team and room search. After a search, use **Resume boarding** to continue that site's log.
+- **Esc → Abort approach** leaves the contact unresolved.
+
 ## Practicing encounters
 
-Open **Simulator → Events**, choose a ship and filter by encounter type. Select a contact to preview it, then use its action to try the encounter. Simulated rewards and damage do not carry over to the live pilot.
+Use the **Flight approaches** filter for recovery and boarding practice. Open **Simulator → Events**, choose a ship and filter by encounter type. Select a contact to preview it, then use its action to try the encounter. Simulated rewards and damage do not carry over to the live pilot.
 
 ## Finding a source
 

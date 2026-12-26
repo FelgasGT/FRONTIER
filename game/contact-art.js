@@ -140,20 +140,37 @@ const ContactArt=(()=>{
       for(const a of [x+1,x+w-1])for(const b of [y+1,y+h-1])fastener(a,b,.32);
     }
     function damage(){
-      // Cracked plating and torn strips of metal follow a common fracture.
+      // Keep damage on occupied plating, clear of the intact docking collar.
+      const id=Number(k.split('/')[1]);
+      const [x,y,angle,length]=({
+        2:[8,10,.37,.74], 3:[-12,7,-.48,.78], 4:[0,-33,.23,.94],
+        5:[-11,13,1.19,1.14], 10:[9,17,.59,.78], 13:[-5,20,-.61,.64],
+        19:[14,-11,-1.34,.83], 21:[-10,-14,.45,.58]
+      })[id]||[0,16,0,.8];
+      m.breach=[x,y,angle];
       c.save();c.globalCompositeOperation='source-atop';
+      // Power is down, including the baked exhaust lights at the stern.
+      box(-60,-60,120,120,gradient(c.createLinearGradient(0,-50,0,50),
+        ['#0f1c270b','#0e193432','#080f2039','#08102040','#030915ab']),null);
+      c.translate(x,y);c.rotate(angle);c.scale(length,length);
+      const scorch=gradient(c.createRadialGradient(0,0,0,0,0,18),['#080908fb','#201911d8','#341a1100']);
+      box(-18,-18,36,36,scorch,null);
       const cuts=[-15,2,-7,-3,-1,1,7,-4,15,-2];
-      c.strokeStyle='#19120f';c.shadowColor='#080a0b';c.shadowBlur=64;
-      path(cuts,null,'#100d0af2',4);
-      c.shadowBlur=0;
-      for(let i=0;i<130;i++){
+      path(cuts,null,'#100d0af2',3.3);
+      for(let i=0;i<148;i++){
         const f=rand()*3.999,j=Math.floor(f)*2,t=f%1;
-        const x=cuts[j]*(1-t)+cuts[j+2]*t,y=cuts[j+1]*(1-t)+cuts[j+3]*t;
-        const d=(rand()-.5)*8;
-        path([x,y,x+.35,y+.28,x+d*.27,y+d],i%4?'#241813':'#b89a79',i%7?'#05070a':'#d28846',.15);
-        if(i%9===1)oval(x,y,.27,.15,'#ffb648');
+        const u=cuts[j]*(1-t)+cuts[j+2]*t,v=cuts[j+1]*(1-t)+cuts[j+3]*t;
+        const d=(rand()-.5)*12;
+        path([u,v,u+1,v+.28,u+d*.27,v+d],i%4?'#241813':'#b89a79',i%7?'#05070a':'#d28846',.15);
+        if(i%9===1)oval(u,v,.27,.15,'#ffb648');
       }
-      c.restore();light(3,-1,'#ff7b32',5);
+      // Individual impact pits around the opened seam.
+      for(let i=0;i<52;i++){
+        const u=rand()*28-14,v=rand()*22-11,r=.18+rand()**3*1.1;
+        oval(u,v,r,r*.79,'#110e0eab','#080709ca',r*.25);
+        oval(u+r*.3,v+r*.42,r*.52,r*.2,'#d7c6ae9b');
+      }
+      c.restore();light(x,y,'#ff9945',5);
     }
     function vessel(i,x,y,length,angle){
       const img=images[i],wreck=img.src.includes('/wreck-');
@@ -552,10 +569,7 @@ const ContactArt=(()=>{
     if(k==='scar')return -.8;
     return k==='pirate'||k==='front' ? .45 : -.42;
   }
-  function drawClose(ctx,row,x,y,size,seconds=0){
-    if(!(size>0))return false;
-    const k=key(row),base=model(k),t=seconds;
-    if(!base.art)return false;
+  function portrait(k,base){
     const plume=cloudKinds.includes(k),field=plume||glintKinds.includes(k);
     let m=closeups.get(k);
     if(!m){
@@ -565,6 +579,106 @@ const ContactArt=(()=>{
       if(closeups.size>=2)closeups.delete(closeups.keys().next().value);
       closeups.set(k,m);
     }
+    return m;
+  }
+  // A physical split-leaf docking hatch. It stays fixed to the hull centre
+  // so the flight simulation and its approach guide share a single origin.
+  let hatchArt;
+  function collar(){
+    if(hatchArt)return hatchArt;
+    const plate=document.createElement('canvas');
+    plate.width=plate.height=160;
+    const c=plate.getContext('2d');
+    c.translate(80,80);
+    const rim=gradient(c.createLinearGradient(-40,-55,32,63),hull);
+    function octagon(radius,paint){
+      c.fillStyle=paint;c.beginPath();
+      for(let i=0;i<8;i++){
+        const a=(i+.5)*TAU/8;
+        c.lineTo(Math.cos(a)*radius,Math.sin(a)*radius);
+      }
+      c.closePath();c.fill();
+    }
+    octagon(78,'#090d13');octagon(72,rim);octagon(64,'#3c4651');octagon(59,'#111419');
+    octagon(53,'#bf823b');octagon(47,'#10151f');octagon(40,rim);
+    c.fillStyle='#070e14';c.fillRect(-2,-39,4,78);
+    for(const side of [-1,1]){
+      c.save();c.scale(side,1);
+      c.fillStyle='#303940';c.fillRect(6,-19,21,38);
+      c.fillStyle='#999687';c.fillRect(7,-18,18,35);
+      c.fillStyle='#474c50';
+      for(let y=-13;y<=13;y+=5)c.fillRect(11,y,11,2);
+      c.restore();
+    }
+    for(let i=0;i<8;i++){
+      c.rotate(TAU/8);
+      c.fillStyle='#131c25';c.fillRect(-3,-63,6,5);
+      c.fillStyle=i%2?'#3c4755':'#bbfffd';c.fillRect(-10,-47,20,5);
+    }
+    hatchArt=plate;
+    return plate;
+  }
+  function vent(c,breach,t){
+    const [x,y,angle]=breach;
+    c.save();c.translate(x,y);c.rotate(angle);
+    const alpha=c.globalAlpha;
+    // Tiny, non-solid ejecta. Keep the shower on a single side of the hull.
+    for(let i=0;i<18;i++){
+      const p=(t*.36+i*.618)%1,spread=Math.sin(i*37);
+      c.globalAlpha=alpha*(1-p)*(.39+.61*Math.sin(Math.PI*p));
+      const u=spread*(2+5*p),v=-p*(14+9*Math.cos(i));
+      c.fillStyle=i%3?'#ffc089':'#bbd9e8';
+      c.fillRect(u,v,.18+.23*(1-p),.37+.52*(1-p));
+    }
+    c.restore();
+  }
+  // Coordinates use combat world units. The caller owns orientation and drift.
+  // Size is the length of the visible hull, excluding detached dust and glow.
+  function drawFlight(ctx,row,x,y,size,seconds=0){
+    if(!(size>0))return false;
+    const k=key(row),base=model(k);
+    if(!base.art)return false;
+    const m=portrait(k,base),shipwreck=k.startsWith('derelict/');
+    const salvage=['wreck','salvage','derelict'].includes(k);
+    const pod=['rescue','passenger','distress'].includes(k);
+    // Atlas wrecks occupy a little under three quarters of their frame.
+    const span=salvage?138:pod?113:100;
+    ctx.save();ctx.translate(x,y);ctx.scale(size/100,size/100);
+    // Mip filtering keeps the plate seams stable as the camera zooms.
+    ctx.imageSmoothingQuality='medium';
+    ctx.drawImage(m.art,-span*.6,-span*.6,span*1.2,span*1.2);
+    if(shipwreck||salvage)ctx.drawImage(collar(),-5,shipwreck?44:-5,10,10);
+    ctx.globalCompositeOperation='lighter';
+    const alpha=ctx.globalAlpha;
+    if(m.breach||salvage)vent(ctx,m.breach||[15,-1,1.12],seconds);
+    // Blue Choir still cycles its four launch beacons on backup power.
+    if(k==='derelict/5'){
+      for(const u of [-5,5])for(const v of [-10,10]){
+        ctx.globalAlpha=alpha*(.62+.37*Math.sin(seconds*2.8+v*.13));
+        glow(ctx,u,v,3,blue);
+      }
+    }
+    for(const [u,v,color,r] of m.lights){
+      const f=.5+.5*Math.cos(seconds*(pod?4.7:2.4)+u+v);
+      const strobe=pod&&color===red;
+      ctx.globalAlpha=alpha*(strobe?.18+.82*f**5:.4+.46*f);
+      const a=u*span/100,b=v*span/100;
+      glow(ctx,a,b,r*(strobe?1.52:1),color);
+      glow(ctx,a,b,r*.26,'#fff6e3');
+    }
+    if(shipwreck||salvage){
+      ctx.globalAlpha=alpha*(.49+.26*Math.cos(seconds*2.35));
+      for(const side of [-1,1])glow(ctx,side*2.8,0,2.4,mint);
+    }
+    ctx.restore();
+    return true;
+  }
+  function drawClose(ctx,row,x,y,size,seconds=0){
+    if(!(size>0))return false;
+    const k=key(row),base=model(k),t=seconds;
+    if(!base.art)return false;
+    const plume=cloudKinds.includes(k),field=plume||glintKinds.includes(k);
+    const m=portrait(k,base);
     const wreck=['convoy','wreck','salvage','returning','derelict'].includes(k)||k.startsWith('derelict/');
     const abandoned=wreck||['relay','wr_collector','plerion_relay'].includes(k);
     const organic=['maw','alien','organism'].includes(k);
@@ -626,5 +740,5 @@ const ContactArt=(()=>{
     ctx.restore();
     return true;
   }
-  return {draw,drawClose,ready:s=>model(key(s)).ready||Promise.resolve()};
+  return {draw,drawClose,drawFlight,ready:s=>model(key(s)).ready||Promise.resolve()};
 })();

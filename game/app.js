@@ -909,7 +909,7 @@ async function change(command,retryConflict=true,stopJob=null) {
     if(command.type==='port-dock'&&state.portDock===command.site||command.type==='port-undock'&&!state.portDock)return true;
     if((command.type==='base-dock'||command.type==='base-found')&&logistics.docked(state)&&state.home.planet===(command.target||state.home.planet))return true;
     if(command.type==='base-launch'&&state.home&&!state.home.docked)return true;
-    if(e.status===409&&retryConflict&&(['base-dock','base-found','base-launch','port-dock','port-undock','bookmark-name','economy-base-price'].includes(command.type)||startJob||stopJob!==null)&&serverRevision!==failedRevision)
+    if(e.status===409&&retryConflict&&(['base-dock','base-found','base-launch','port-dock','port-undock','bookmark-name','economy-base-price'].includes(command.type)||command.approach||startJob||stopJob!==null)&&serverRevision!==failedRevision)
       return change(command,false,stopJob);
     return false;
   }
@@ -4519,7 +4519,7 @@ function repaintSystem(){
 stellarMotionPreference.addEventListener('change',repaintSystem);
 
 const spectrumLabels = { scan: 'Spectrum tuning', faint: 'Faint-signal tuning' };
-const puzzleLabels = { triangulate: 'Probe triangulation', echo: 'Echo tracking', reconstruct: 'Signal reconstruction' };
+const puzzleLabels = { approach: 'Flight recovery', triangulate: 'Probe triangulation', echo: 'Echo tracking', reconstruct: 'Signal reconstruction' };
 const compass = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const spectrumMode = mode => mode === 'scan' ? 'survey' : 'faint';
 
@@ -7285,6 +7285,10 @@ function openHomeSystemName(id) {
 }
 
 function signalActionError(signal) {
+  if(EncounterFlight.supports(signal)){
+    if(state.battle)return 'Finish the engagement first.';
+    if(state.home?.docked||state.portDock||state.clanDocked)return 'Take off before approaching the contact.';
+  }
   const remote=signal.life==='Territorial';
   if(remote&&!logistics.components(state.cargo)[1])return 'A remote probe requires 1 optical glass aboard.';
   return '';
@@ -7572,10 +7576,32 @@ function refreshContactTextures(element,star,rows){
   });
 }
 
+function flyToContact(row){
+  if(ShipCombat.active||commandBusy||!EncounterFlight.supports(row)||signalActionError(row))return;
+  const {location,activeShip}=state;
+  completedEvent=puzzle=null;
+  ShipCombat.open({state,scene:combatScene(),approach:{row,async onArrive(approach){
+    // A refresh may have started while flying. Let it settle before validating the live contact.
+    const deadline=performance.now()+8000;
+    while((refreshing||commandBusy)&&performance.now()<deadline)await new Promise(resolve=>setTimeout(resolve,50));
+    if(refreshing||commandBusy){
+      $('feedback').textContent='Connection busy. Approach the contact again when connected.';
+      return;
+    }
+    if(location!==state.location||activeShip!==state.activeShip||ShipCombat.active)return;
+    const live=systemScan().find(c=>c.id===row.id);
+    if(!live||!EncounterFlight.supports(live)||signalActionError(live))return;
+    if(live.kind==='derelict')return DerelictUI.open();
+    await change({type:'investigate',target:live.id,approach});
+  }}});
+}
 function followContact(row){
   // Recheck local availability before handing off to another activity.
-  if(!row||!systemScan().some(r=>r.id===row.id))return;
-  if(row.id==='derelict')return DerelictUI.open();
+  const current=row&&systemScan().find(r=>r.id===row.id);
+  if(!current)return;
+  if(row.id==='derelict'){
+    return current.resume?DerelictUI.open():flyToContact(current);
+  }
   if(row.id==='front')return FleetOps.briefing();
   if(row.id==='observer')return ReceiverUI.open('log');
   if(row.id.startsWith('clue-'))return DiscoveryUI.open(row.id.slice(5));
@@ -7598,6 +7624,10 @@ function openSystemContact(id,analyze=false){
   orbitalFocus=inSpace?{id:selected,key:'contact',contact:row,arrival:analyze?null:arrival}:
     row.bodyKey?{id:selected,key:row.bodyKey}:null;
   if(inSpace||row.source==='local')orbitalSignal={system:selected,id};
+  if(analyze&&EncounterFlight.supports(row)){
+    renderChart();
+    return flyToContact(row);
+  }
   if(id==='faint')puzzle={mode:'faint'};
   else if(analyze&&row.source==='local'&&!row.pending&&!signalActionError(row))puzzle={mode:'contact',id};
   renderChart();
@@ -7740,9 +7770,9 @@ function renderChart() {
         '<img class="contact-photo" src="' + photo + '" alt="' + portEscape(signal.name + ' · ' + setting) + '" referrerpolicy="no-referrer" onerror="this.hidden=true;this.nextElementSibling.hidden=false">' +
         '<canvas id="signal-art-' + index + '" hidden role="img" aria-label="' + portEscape(signal.name + ' · ' + setting) + '"></canvas>' +
         '<figcaption>' + portEscape(setting) + '</figcaption></figure><div class="signal-row"><div><strong>' +
-        portEscape(signal.name) + '</strong><p>' + puzzleLabels[F.signalMode(signal)] +
+        portEscape(signal.name) + '</strong><p>' + (offer?'Survivors aboard capsule':EncounterFlight.supports(signal)?puzzleLabels.approach:puzzleLabels[F.signalMode(signal)]) +
         (remote ? ' · Aggressive' : '') + '</p><p>'+portEscape(contactDescription(signal))+'</p></div>' +
-        (!state.battle && !offer ? button(signal.action, 'signal-open', signal.id,
+        (!state.battle && !offer ? button(contactAction(signal), 'signal-open', signal.id,
           signalActionError(signal), 'class="primary"') : '') + '</div>' +
         (offer ? rescueDecision(offer) : '') + '</article>';
   })();
@@ -7776,10 +7806,10 @@ function renderChart() {
   }
   const focusedContact=orbitalFocus?.contact;
   if(focusedContact&&!signalCard&&!contactTakeover&&focusedContact.id!=='faint'&&focusedContact.source!=='local'){
-    const row=focusedContact;
+    const row=focusedContact,block=signalActionError(row);
     signalCard='<article class="contact-card"><div class="signal-row"><div><strong>'+portEscape(row.name)+
       '</strong><p>'+portEscape(row.site)+'</p><p>'+portEscape(contactDescription(row))+
-      '</p></div><button type="button" class="primary" data-follow-contact>'+portEscape(row.action||'Investigate')+'</button></div></article>';
+      '</p></div><button type="button" class="primary" data-follow-contact'+(block?' disabled title="'+portEscape(block)+'"':'')+'>'+portEscape(contactAction(row)||'Investigate')+'</button></div></article>';
   }
   const completeOverlay = !contactTakeover && atTarget && !state.battle && completedEvent && completedEvent.systemId === star.id
     ? eventCompletePanel(completedEvent)
@@ -9091,6 +9121,11 @@ async function puzzleAction(action, value) {
     return true;
   }
   if (action === 'puzzle-open' || action === 'signal-open') {
+    if(action==='signal-open'){
+      const row=systemScan().find(c=>c.id===value);
+      if(!row||row.pending)return true;
+      if(EncounterFlight.supports(row)){flyToContact(row);return true;}
+    }
     completedEvent = null;
     puzzle = action === 'puzzle-open' ? { mode: value } : { mode: 'contact', id: value };
     // Patrol tracker (Combat 15): the first bearing starts locked.

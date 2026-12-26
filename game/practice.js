@@ -37,6 +37,15 @@ const FlightPractice = (() => {
     ShipCombat.open(options);
   }
 
+  function approach(row, onArrive) {
+    if (typeof onArrive !== 'function' || !EncounterFlight.supports(row)) return;
+    if (window.frameElement?.id === 'event-practice') {
+      window.frameElement.dispatchEvent(new CustomEvent('practice-contact', {detail:{lab:'approach',row,onArrive}}));
+      return;
+    }
+    if (!ShipCombat.active) ShipCombat.open({state:pilot(), scene:{}, practice:'spar', approach:{row,onArrive}});
+  }
+
   function install() {
     const F = Frontier, course = byId('sim-course'), fleet = byId('practice-fleet');
     for (const [category,title] of Object.entries({space_station:'Orbital stations',populated_world:'Colonies',planetary_outpost:'Planetary outposts',lunar_site:'Lunar sites'})) {
@@ -78,6 +87,12 @@ const FlightPractice = (() => {
       if (events.hidden || e.target !== events) return;
       const {lab,kind} = e.detail || {};
       if (lab === 'combat') fight(kind,e.detail.ambush);
+      if (lab === 'approach') {
+        const source = events.contentDocument;
+        approach(e.detail.row, () => {
+          if (!events.hidden && events.contentDocument === source) e.detail.onArrive();
+        });
+      }
       if (lab === 'radio' && Object.hasOwn(Radio.kinds,kind)) ReceiverUI.sample(kind);
       if (lab === 'discovery' && Object.hasOwn(Discoveries.names,kind)) DiscoveryUI.sample(kind);
     });
@@ -108,5 +123,5 @@ const FlightPractice = (() => {
       if (tab.dataset.practice === 'sound-practice') ShipCombat.renderSoundLab(byId('sound-practice'));
     };
   }
-  return {install,pilot,fight};
+  return {install,pilot,fight,approach};
 })();

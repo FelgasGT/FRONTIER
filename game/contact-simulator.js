@@ -39,8 +39,8 @@ const ContactSimulator=(()=>{
       s.derelicts={drill:{round,location:s.location,log:[]}};
       const {hull,name,signal}=FrontierDerelicts.inspect(s,true);
       if(!byHull.has(hull))byHull.set(hull,{
-        group:'Boarding',kind:'derelict',id:'board-'+hull,hull,round,name,
-        site:F.logistics.hulls[hull].name+' class',detail:signal,label:'Board',action:'Board derelict'
+        group:'Boarding',kind:'derelict',area:'space',id:'board-'+hull,hull,round,name,
+        site:F.logistics.hulls[hull].name+' class',detail:signal
       });
     }
     return [...byHull.values()].sort((a,b)=>a.hull-b.hull);
@@ -80,6 +80,13 @@ const ContactSimulator=(()=>{
       const whisper=Discoveries.whispers.includes(kind);
       rows.push({id:'clue-'+kind,kind,name,site:whisper?'Unexplained contact':'Discovery chain',group:'Discoveries',
         lab:'discovery',label:whisper?'Trace':'Story',action:'Investigate'});
+    }
+    for(const row of rows){
+      if(!EncounterFlight.supports(row))continue;
+      row.mode='approach';
+      row.label='Flight';
+      row.action='Approach '+({derelict:'derelict',wreck:'wreck',rescue:'capsule'})[row.kind];
+      row.detail??='Match speed with Space, then hold F in range to '+(row.kind==='rescue'?'retrieve the capsule.':'recover salvage.');
     }
     return rows;
   }

@@ -102,7 +102,7 @@ function ambushSpoils(next,ambush){
  const variant=pickOne(EVENT_OUTCOME_TABLES[signal.kind]||EVENT_OUTCOME_TABLES.dust);
  const rewards=applyRandomOutcomeRewards(next,here.id,variant);
  return {summary:signal.name+' at '+signal.site+' · '+variant.title+(rewards.summary?' ('+rewards.summary+')':'')+(rewards.overflow?' · Excess salvage cached in orbit.':'.'),
-  eventOutcome:{kind:signal.kind,mode:F.signalMode(signal),signalId:signal.id,signalName:signal.name,site:signal.site,photo:SIGNAL_EVENT_PHOTOS[signal.kind]||'events/cosmic-anomaly.jpg',
+  eventOutcome:{kind:signal.kind,mode:ambush.approached?'approach':F.signalMode(signal),signalId:signal.id,signalName:signal.name,site:signal.site,photo:SIGNAL_EVENT_PHOTOS[signal.kind]||'events/cosmic-anomaly.jpg',
    title:variant.title,description:'With the ambush broken, your crew went over the site. '+variant.describe(signal.site),...rewards}};
 }
 // Cockpit combat runs in the client; the server applies its single outcome.
@@ -377,18 +377,11 @@ function applyRandomOutcomeRewards(next,hereId,variant,opts={}){
  return {materials,credits,fuel:fuelGained,hull:hullGained,good:goodAwarded,overflow,probeCost:opts.probeCost||0,summary:rewardParts.join(', ')};
 }
 function investigateWithRandomRewards(state,command,now){
- // The engine's own flight guards still apply to investigations.
- if(state.interstice)return {error:'Leave In-Between before taking another flight action.'};
- if(state.battle)return {error:'Finish the engagement or disengage first.'};
- const origin=F.originFor(state);
- if(!F.surveys(state).includes(origin.id))return {error:'Complete the system scan first.'};
- const here=F.generateSystem(state.seed,origin);
- const signal=F.systemSignals(state.seed,here).find(item=>item.id===command.target);
- if(!signal||(state.investigated||[]).includes(signal.id))return {error:'No new signal to investigate.'};
- if(F.faintSignal(signal)&&!(state.faintScans||[]).includes(here.id))return {error:'Isolate the faint signal first.'};
- if(String(command.proof)!==String(F.signalPuzzle(state.seed,signal).answer))return {error:'The signal is still unresolved. Try again.'};
+ const {signal,here,mode,error}=F.investigationCheck(state,command);
+ if(error)return {error};
  const ambush=ambushFor(state,here,signal);
  if(ambush){
+  if(mode==='approach')ambush.approached=true;
   const next=structuredClone(state);
   F.logistics.init(next);F.logistics.advance(next,now);F.modules.sync(next);
   const harvest=F.advanceHarvest(next,now);if(harvest.ejected)return {state:next,message:harvest.ejected};
@@ -398,7 +391,6 @@ function investigateWithRandomRewards(state,command,now){
   next.log=[{text:message,kind:'combat'},...(next.log||[])].slice(0,60);
   return {state:next,message};
  }
- const mode=F.signalMode(signal);
  const photo=SIGNAL_EVENT_PHOTOS[signal.kind]||'events/cosmic-anomaly.jpg';
  if(signal.kind==='rescue'){
   const baseRes=F.act(state,command,now);
@@ -406,7 +398,7 @@ function investigateWithRandomRewards(state,command,now){
   if(!baseRes.error&&baseRes.state.rescueOffers?.[signal.id]){
    const offer=baseRes.state.rescueOffers[signal.id];
    const peopleText=offer.people===1?'1 survivor':offer.people+' survivors';
-   return {...baseRes,eventOutcome:{kind:'rescue',mode,signalId:signal.id,signalName:signal.name,site:signal.site,photo,title:'Survivors Located Aboard Capsule',description:'Your sonar lock guided the docking clamp onto the drifting pod at '+signal.site+'. '+peopleText+' answered on emergency voice channels and requested safe transit to '+offer.name+'.',materials:[0,0,0],credits:0,fuel:0,hull:0,good:null,overflow:false,rescueOffer:offer}};
+   return {...baseRes,eventOutcome:{kind:'rescue',mode,signalId:signal.id,signalName:signal.name,site:signal.site,photo,title:'Survivors Located Aboard Capsule',description:'Your docking clamps caught the drifting pod at '+signal.site+'. '+peopleText+' answered on emergency voice channels and requested safe transit to '+offer.name+'.',materials:[0,0,0],credits:0,fuel:0,hull:0,good:null,overflow:false,rescueOffer:offer}};
   }
   const next=structuredClone(state);
   F.logistics.init(next);F.logistics.advance(next,now);F.modules.sync(next);
@@ -453,19 +445,19 @@ function trackWithRandomRewards(state,command,now){
 }
 function rescueChoiceWithOutcome(state,command,now){
  const [decision,signalId]=String(command.target||'').split('|');
- const priorOffer=state.rescueOffers?.[signalId];
+ const priorOffer=state.rescueOffers?.[signalId],mode=priorOffer?.approached?'approach':'echo';
  const baseRes=F.act(state,command,now);
  if(baseRes.error)return baseRes;
  const next=baseRes.state,photo=SIGNAL_EVENT_PHOTOS.rescue,site=priorOffer?.site||'Outer orbit';
  if(decision==='take'&&priorOffer){
   const peopleText=priorOffer.people===1?'1 survivor':priorOffer.people+' survivors';
-  return {...baseRes,eventOutcome:{kind:'rescue',mode:'echo',signalId,signalName:'Distress capsule',site,photo,title:'Survivors Safely Aboard',description:'You cycled the airlock and brought '+peopleText+' aboard into passenger quarters. Deliver them to '+priorOffer.name+' to claim the full rescue bounty and frontier standing.',materials:[0,0,0],credits:0,fuel:0,hull:0,good:null,overflow:false,passengersAdded:priorOffer.people,dropOffName:priorOffer.name}};
+  return {...baseRes,eventOutcome:{kind:'rescue',mode,signalId,signalName:'Distress capsule',site,photo,title:'Survivors Safely Aboard',description:'You cycled the airlock and brought '+peopleText+' aboard into passenger quarters. Deliver them to '+priorOffer.name+' to claim the full rescue bounty and frontier standing.',materials:[0,0,0],credits:0,fuel:0,hull:0,good:null,overflow:false,passengersAdded:priorOffer.people,dropOffName:priorOffer.name}};
  }
  if(decision==='leave'&&priorOffer){
   const extraCredits=randRange(20,60);
   next.credits=Ports.wallet(next)+extraCredits;
   const fuelGain=Math.max(0,next.fuel-state.fuel);
-  return {...baseRes,state:next,eventOutcome:{kind:'rescue',mode:'echo',signalId,signalName:'Distress capsule',site,photo,title:'Emergency Supplies Stripped',description:'You left the distress capsule adrift and stripped its auxiliary battery, hull frame, and beacon transponder. Frontier Standing fell by 6.',materials:[2,0,0],credits:extraCredits,fuel:fuelGain,hull:0,good:null,overflow:false}};
+  return {...baseRes,state:next,eventOutcome:{kind:'rescue',mode,signalId,signalName:'Distress capsule',site,photo,title:'Emergency Supplies Stripped',description:'You left the distress capsule adrift and stripped its auxiliary battery, hull frame, and beacon transponder. Frontier Standing fell by 6.',materials:[2,0,0],credits:extraCredits,fuel:fuelGain,hull:0,good:null,overflow:false}};
  }
  return baseRes;
 }
@@ -933,7 +925,7 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
   }
   if(kind==='rescue'&&survivors){
    const people=randRange(1,3);
-   return send(res,200,{kind:'rescue',mode:'echo',signalName:'Distress capsule',site,photo:SIGNAL_EVENT_PHOTOS.rescue,title:'Survivors Located Aboard Capsule',description:'Your sonar lock guided the docking clamp onto the drifting pod at '+site+'. '+(people===1?'1 survivor':people+' survivors')+' answered on emergency voice channels and requested safe transit to Haven Exchange.',materials:[0,0,0],credits:0,fuel:0,hull:0,good:null,overflow:false,rescueOffer:{id:'sim-rescue',people,name:'Haven Exchange'}});
+   return send(res,200,{kind:'rescue',mode:'echo',signalName:'Distress capsule',site,photo:SIGNAL_EVENT_PHOTOS.rescue,title:'Survivors Located Aboard Capsule',description:'Your docking clamps caught the drifting pod at '+site+'. '+(people===1?'1 survivor':people+' survivors')+' answered on emergency voice channels and requested safe transit to Haven Exchange.',materials:[0,0,0],credits:0,fuel:0,hull:0,good:null,overflow:false,rescueOffer:{id:'sim-rescue',people,name:'Haven Exchange'}});
   }
   const tableKey=kind==='bio'?'bio:'+(life||'Microbial'):kind==='rescue'?'rescueEmpty':kind;
   const variant=pickOne(EVENT_OUTCOME_TABLES[tableKey]||EVENT_OUTCOME_TABLES.wreck);

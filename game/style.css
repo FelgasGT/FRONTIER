@@ -4130,3 +4130,33 @@ dialog.fleet-console.engaged{width:min(97vw,calc((100dvh - 145px)*1.8));max-widt
  .expansion-title{gap:6px}
  .expansion-title b{font-size:.78rem}
 }
+
+/* Local recovery and boarding flights */
+.sc-approach .ap-contact,.sc-approach .ap-guide{
+  position:absolute;pointer-events:none;color:#ffd691;font:700 11px/1.4 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.13em;
+}
+.sc-approach .ap-contact{top:18px;left:20px;border-left:2px solid;padding-left:12px;text-shadow:0 2px 6px black}
+.sc-approach .ap-contact strong{display:block;color:#f1f6fc;font:650 20px/1.45 system-ui;text-transform:none;letter-spacing:normal}
+.sc-approach .ap-guide{
+  bottom:22px;left:50%;transform:translateX(-50%);overflow:hidden;
+  display:grid;grid-template-columns:1fr 2.4fr 1fr;align-items:center;text-align:center;
+  width:min(660px,96vw);padding:13px 10px 15px;border:1px solid #67829d68;border-radius:6px;
+  background:linear-gradient(90deg,#0e1c2af2,#0b141fee,#0e1c2af2);box-shadow:0 8px 35px #0007;
+}
+.sc-approach .ap-guide div:nth-child(2){border-inline:1px solid #6f8da444}
+.sc-approach .ap-guide :is(small,span){display:block;font-size:10px;color:#a8bed2}
+.sc-approach .ap-guide strong{display:block;font:650 17px/1.5 system-ui;letter-spacing:0;text-transform:none}
+.sc-approach .ap-guide span{font-size:11px;letter-spacing:0;text-transform:none}
+.sc-approach .ap-guide b{display:block;color:#f7d697;font-size:14px;letter-spacing:0;line-height:1.75;text-transform:none}
+.sc-approach .ap-guide.ap-fast{color:#ffa077}
+.sc-approach .ap-guide .ap-ok,.sc-approach .ap-guide.ap-ready{color:#7efad3}
+.sc-approach .ap-guide i{position:absolute;inset:auto 0 0;height:3px;background:currentColor;transform-origin:left}
+.sc-approach .sc-controls button.ap-held{border-color:#68edc4;background:#12332c;color:#b1ffe5}
+@media(max-width:900px){
+  .sc-approach .ap-contact{top:64px;left:12px;font-size:9px}
+  .sc-approach .ap-contact strong{font-size:15px}
+  .sc-approach .sc-controls{bottom:auto;top:6px}
+  .sc-approach .ap-guide :is(small,span){font-size:9px;letter-spacing:0}
+  .sc-approach .ap-guide :is(b,strong){font-size:12px}
+  .sc-approach .ap-guide{bottom:8px;grid-template-columns:1fr 1.8fr 1fr}
+}
