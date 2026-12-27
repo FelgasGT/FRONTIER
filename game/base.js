@@ -4375,7 +4375,7 @@ function baseProgression() {
   const completedCount = colonies.filter(c => FrontierColony.isColonyComplete(c.v2)).length;
   const nextCheck = FrontierColony.nextPlanetStatus(state);
 
-  const cards = (sys.planets || []).map(pl => {
+  const cards = (sys.planets || []).filter(pl => !F.fieldBody(pl.type)).map(pl => {
     const settled = byPlanet.get(pl.name);
     const isElig = FrontierColony.isEligibleWorld(pl.type);
     const profile = isElig ? FrontierColony.worldProfile(pl.type) : null;
@@ -5251,7 +5251,7 @@ function clanSystemDysonView() {
   const nextCheck = FrontierColony.nextPlanetStatus(stand);
   const canColonizePerm = clanCan('build');
 
-  const planetCards = (sys.planets || []).map(pl => {
+  const planetCards = (sys.planets || []).filter(pl => !F.fieldBody(pl.type)).map(pl => {
     const settled = byPlanet.get(pl.name);
     const isElig = FrontierColony.isEligibleWorld(pl.type);
     const profile = isElig ? FrontierColony.worldProfile(pl.type) : null;

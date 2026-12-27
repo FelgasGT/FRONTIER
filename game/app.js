@@ -2868,12 +2868,23 @@ function orbitalMenuButton(system,kind){
     '"><i aria-hidden="true"></i>'+label+'</button>';
 }
 
-function orbitalMenusMarkup(star,sites,signals){
+// The generated orbit list includes fields. Keep its original indices for
+// thumbnails, click targets and contacts even when the menu groups them by type.
+function orbitalBodyGroups(star){
+  const groups={Planets:[],'Debris fields':[],'Asteroid belts':[]};
+  star.planets.forEach(({type},index)=>{
+    const group=!F.fieldBody(type)?'Planets':type==='Debris field'?'Debris fields':'Asteroid belts';
+    groups[group].push(index);
+  });
+  return Object.entries(groups);
+}
+
+function orbitalMenusMarkup(star,sites,signals,groups){
   const panel=(kind,title,contents)=>'<aside class="orbit-planet-list" id="orbital-menu-'+kind+'" aria-label="'+title+
     '"'+(orbitalMenu?.system===star.id&&orbitalMenu.kind===kind?'':' hidden')+'><header><h3>'+title+
     '</h3><button type="button" data-orbital-menu-close="'+kind+'" aria-label="Close '+title+'">×</button></header>'+
     (kind==='orbit'?'<label style="display:flex;align-items:center;gap:.45rem;padding:.35rem .65rem;font-size:.8rem;cursor:pointer"><input type="checkbox" style="width:auto;margin:0;accent-color:var(--pan-ink)" data-orbit-lines'+(showOrbitLines?' checked':'')+'>Show orbit lines</label>':'')+
-    (contents?'<ol>'+contents+'</ol>':'<p class="orbit-menu-empty">'+(kind==='ports'?'No known stations or settlements.':'No known planets, events or settlements.')+'</p>')+'</aside>';
+    (contents?'<ol>'+contents+'</ol>':'<p class="orbit-menu-empty">'+(kind==='ports'?'No known stations or settlements.':'No known bodies, events or settlements.')+'</p>')+'</aside>';
   const siteRows=sites.map((site,index)=>{
     const label=site.orbit?(site.orbit==='primary'?'Primary star orbit':site.orbit+' orbit'):(site.body??F.siteDefinitions[site.subtype][0]);
     const icon=site.category==='space_station'
@@ -2892,7 +2903,7 @@ function orbitalMenusMarkup(star,sites,signals){
   const focused=orbitalFocus?.id===star.id&&/^body-(\d+)$/.exec(orbitalFocus.key);
   const satellites=focused&&star.planets[focused[1]]?.moons;
   const lunar=Boolean(satellites?.length);
-  const planets=(lunar?satellites:star.planets).map((planet,index)=>{
+  const bodyRow=(planet,index)=>{
     const key=lunar?'moon-'+focused[1]+'-'+index:'body-'+index;
     const name=planet.name.startsWith(star.name+' ')?systemName(star)+planet.name.slice(star.name.length):planet.name;
     const moons=planet.moons?.length??0;
@@ -2900,10 +2911,11 @@ function orbitalMenusMarkup(star,sites,signals){
       '<span><strong title="'+portEscape(name)+'">'+portEscape(name)+'</strong><small>'+portEscape(oceanDisplayType(planet.type,planet.name))+'</small></span>'+
       (moons?'<span class="orbit-menu-moons" aria-label="'+moons+(moons===1?' moon':' moons')+'"><span aria-hidden="true">☾</span> '+moons+'</span>':'')+'</button></li>'+
       eventRows(SystemContacts.forBody(signals,key));
-  }).join('');
+  };
   const heading=(name,contents)=>contents?'<li class="orbit-menu-heading">'+name+'</li>'+contents:'';
-  if(lunar)return panel('orbit','Moons',heading('On this planet',eventRows(signals.filter(r=>r.bodyKey===orbitalFocus.key)))+planets)+panel('ports','Ports',siteRows);
-  return panel('orbit','Orbit',heading('Planets',planets)+heading('In space',eventRows(signals.filter(r=>r.area==='space'||r.area==='comet')))+
+  if(lunar)return panel('orbit','Moons',heading('On this planet',eventRows(signals.filter(r=>r.bodyKey===orbitalFocus.key)))+satellites.map(bodyRow).join(''))+panel('ports','Ports',siteRows);
+  const bodies=groups.map(([label,indices])=>heading(label,indices.map(i=>bodyRow(star.planets[i],i)).join(''))).join('');
+  return panel('orbit','Orbit',bodies+heading('In space',eventRows(signals.filter(r=>r.area==='space'||r.area==='comet')))+
     heading('On board',eventRows(signals.filter(r=>r.area==='ship')))+heading('Stations and settlements',siteRows))+
     panel('ports','Ports',siteRows);
 }
@@ -2983,12 +2995,13 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
     button('PLAN','plan-mode','target','','class="cockpit-jump" aria-label="Plan route to selected system"'):quote&&known?button('JUMP','jump',star.id,state.battle?'Finish the engagement first.':quote.error,
     'class="cockpit-jump" aria-label="Jump to selected system"'):''};
   const starCloud=F.localNebula(state.seed,F.address(star.id).galaxy,F.address(star.id).sector,star);
+  const groups=surveyed?orbitalBodyGroups(star):[];
   const systemReadout=(nav=false)=>cockpitConsole(systemName(star),orbitalStats([
     '<div class="system-owner-row" hidden><dt><span aria-hidden="true">⌂</span> Owned by</dt><dd id="system-owners" data-system="'+star.id+'"></dd></div>',
     orbitalStat('◈','System mass',mass(star)+' M☉'),
     surveyed&&star.planets&&FleetOps.intel(star),
     surveyed&&orbitalStat('✦','Primary',stellarDisplayType(star.type)),
-    surveyed&&orbitalStat('●','Planets',star.planets.length),
+    ...groups.map(([label,indices])=>(label==='Planets'||indices.length>0)&&orbitalStat(label==='Planets'?'●':'⁙',label,indices.length)),
     surveyed&&star.disk&&orbitalStat('⊚','Disk',star.diskRadiusAu&&star.type==='Protostar'?'Protoplanetary':star.disk==='asteroid-belt'?'Asteroid belt':'Debris'),
     starCloud&&orbitalStat('☁','Nebula',starCloud.type),
   ]) + (starCloud?'<small class="readout-cloud">'+starCloud.effectsSummary+'</small>':'') + (!orbitalFocus&&surveyed?'<small id="system-discovery" data-system="'+star.id+'" hidden></small>':''),{...cockpitControls,nav});
@@ -2998,7 +3011,7 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
   const canvas='<div class="system-art"><canvas id="system-art" role="img" aria-label="Orbital view"></canvas>'+
     // The camera keeps its slot before a survey (disabled) so the notification bar beside it does not shift.
     '<button type="button" class="orbital-photo-open" data-photo-open'+(surveyed?' title="Orbital photo"':' disabled title="Survey the system to take an orbital photo"')+' aria-label="Orbital photo"></button>'+
-    (orbitalMenus?orbitalMenusMarkup(star,sites,signals):'')+'</div>';
+    (orbitalMenus?orbitalMenusMarkup(star,sites,signals,groups):'')+'</div>';
   if(!surveyed){
     if(collection)return collectionView(systemReadout());
     const scan=surveyConsole?'<div class="orbital-tuning">'+surveyConsole+'</div>':
@@ -8736,7 +8749,7 @@ function renderLibrary() {
       ['Compact binaries','Rare neutron star pairs with a black hole, another neutron star, or a white dwarf'],
       ['Rogue system','Starless system with one gas giant for skimming and two frozen worlds'],
     ]);
-  const planets = entries('Planets and deposits', 'Survey a system to see what is actually available.', Object.entries(F.planetTypes).map(([name, weights]) =>
+  const planets = entries('Orbital bodies and deposits', 'Survey a system to see what is actually available.', Object.entries(F.planetTypes).map(([name, weights]) =>
       [name, planetNotes[name], weights.map((weight, i) => weight ? F.resources[i] : '').filter(Boolean).join(' · ') +
         ' · ' + Math.round(F.lifeChance[name] * 100) + '% life chance']));
   const bodyOdds = '<article class="panel fits stellar-odds"><h2>Orbital body generation</h2>' +
