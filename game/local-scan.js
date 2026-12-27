@@ -1,10 +1,11 @@
 'use strict';
 
 function contactLocation(row){
-  if(row.area==='field')return row.site+' · '+(row.bodyType==='Debris field'?'Debris field':'Asteroid belt');
-  if(row.area==='moon')return row.site+' · '+row.bodyType;
-  if(row.area==='planet')return row.site+' · '+(Frontier.giantBody(row.bodyType)?'Upper atmosphere':row.bodyType);
-  return row.site;
+  const site=row.displaySite??row.site;
+  if(row.area==='field')return site+' · '+(row.bodyType==='Debris field'?'Debris field':'Asteroid belt');
+  if(row.area==='moon')return site+' · '+row.bodyType;
+  if(row.area==='planet')return site+' · '+(Frontier.giantBody(row.bodyType)?'Upper atmosphere':row.bodyType);
+  return site;
 }
 
 function contactAction(row){
@@ -111,7 +112,7 @@ const LocalScan=(()=>{
       '<h4>'+group+'<span>'+items.length+'</span></h4>'+items.map(row=>{
         const art=row.bodyKey&&row.area!=='field'&&row.source==='local'?'<img alt="" src="'+catalogueSignalPhoto(row)+'">':contactThumb(row);
         return '<button data-rx="contact" data-key="'+esc(row.id)+'" aria-pressed="'+(selectedRow===row)+'">'+art+
-          '<span><strong>'+esc(row.name)+'</strong><span>'+esc(row.site)+'</span></span><i aria-hidden="true">›</i></button>';
+          '<span><strong>'+esc(row.name)+'</strong><span>'+esc(row.displaySite??row.site)+'</span></span><i aria-hidden="true">›</i></button>';
       }).join(''):'').join('');
     return start+'<div class="scan-split"><div class="scan-sources">'+list+'</div><div class="scan-target" aria-live="polite">'+
       preview(selectedRow)+'</div></div></section>';

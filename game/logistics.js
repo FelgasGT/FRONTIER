@@ -597,7 +597,7 @@
         delete state.debugHangar;
         saveLayout(state);
         state.resources = state.resources.map((amount,i) => amount + colonyKit[i]);
-        return done('Founded homebase on ' + planet.name + '. The colony kit adds ' + colonyKit[0] + ' hull plates and ' + colonyKit[1] + ' optical glass.');
+        return done('Founded homebase on ' + F.orbitalNameAt(state,state.location,planet.name) + '. The colony kit adds ' + colonyKit[0] + ' hull plates and ' + colonyKit[1] + ' optical glass.');
       }
       if (type === 'base-drop') {
         const drop = state.cargoDrops[state.location];
@@ -639,13 +639,13 @@
         if(docked(state))return fail('Already landed at homebase.');
         home.docked = true;
         saveHomeBerth(home,command.berth);
-        return done('Landed at ' + home.planet + '.');
+        return done('Landed at ' + F.orbitalNameAt(state,home.system,home.planet) + '.');
       }
       if (type === 'base-launch') {
         if(!docked(state))return fail('You are not landed at homebase.');
         home.docked=false;
         delete home.berth;
-        return done('Departed homebase on '+home.planet+'.');
+        return done('Departed homebase on '+F.orbitalNameAt(state,home.system,home.planet)+'.');
       }
       if (type === 'base-deploy') {
         const planet = planetAt(state,target);
@@ -658,7 +658,7 @@
         home.docked = false;
         home.routes.push({ id: 'T-' + (home.routes.length+1), system: state.location, planet: target, world: planet.type,
           ...routePath(state.seed,home.system,state.location), ships: [], buffer: [0,0], updatedAt: now, paused: false, mix: 'balanced' });
-        return done('Deployed a trade depot on ' + target + '.');
+        return done('Deployed a trade depot on ' + F.orbitalNameAt(state,state.location,target) + '.');
       }
       if (['base-route-pause','base-route-mix','base-route-ship'].includes(type)) {
         const [routeId, value] = target.split('/');
@@ -684,7 +684,7 @@
           }
         }
         if(!route.paused&&route.ships.length)home.openedTrade=true;
-        return done('Updated trade route to ' + route.planet + '.');
+        return done('Updated trade route to ' + F.orbitalNameAt(state,route.system,route.planet) + '.');
       }
       const error = remote.has(type) ? '' : dockError(state);
       if (error) return fail(error);

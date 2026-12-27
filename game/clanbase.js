@@ -713,7 +713,7 @@
       delete created.docked;
       if (!F.debugMode(next)) next.resources = next.resources.map((n, i) => n - charter.cost[i]);
       ledger.push({ action: 'charter', delta: { resources: [...charter.treasury], items: {} } });
-      const result = done('Founded the ' + clan.name + ' clan colony on ' + planet.name + ' (' + planet.type + '). All 12 Level-1 prefabs deployed under colony control.', 'charter');
+      const result = done('Founded the ' + clan.name + ' clan colony on ' + F.orbitalNameAt(next,next.location,planet.name) + ' (' + planet.type + '). All 12 Level-1 prefabs deployed under colony control.', 'charter');
       return { ...result, base: created };
     }
     if (!clan) return fail('Join a clan first.');
@@ -730,12 +730,12 @@
         if (reason) return fail(reason);
         next.clanDocked = yardBase.id;
         if (next.home) next.home.docked = false;
-        return done('Landed at the ' + clan.name + ' clan base on ' + yardBase.planet + '.');
+        return done('Landed at the ' + clan.name + ' clan base on ' + F.orbitalNameAt(next,yardBase.system,yardBase.planet) + '.');
       }
       case 'clan-base-launch':
         if (!here) return fail('You are not landed at the clan base.');
         delete next.clanDocked;
-        return done('Lifted off from ' + yardBase.planet + '.');
+        return done('Lifted off from ' + F.orbitalNameAt(next,yardBase.system,yardBase.planet) + '.');
       case 'clan-base-refuel': {
         const reason = need('land') || needLanded() || (next.fuel >= F.capacity(next) ? 'Fuel tank is full.' : '');
         if (reason) return fail(reason);
@@ -1257,7 +1257,7 @@
         yardBase.jobs = res.state.home.jobs;
         syncClanBuildingsFromV2(yardBase);
         ledger.push({ action: 'colonize', delta: { resources: [0, 0, 0], items: {}, ship: yardBase.planet } });
-        return done('Clan colonized ' + yardBase.planet + ' (' + yardBase.world + ') with 12 Level-1 prefabs.', 'colonize');
+        return done('Clan colonized ' + F.orbitalNameAt(next,yardBase.system,yardBase.planet) + ' (' + yardBase.world + ') with 12 Level-1 prefabs.', 'colonize');
       }
       case 'clan-base-switch': {
         const Col = getColony();
@@ -1275,7 +1275,7 @@
         yardBase.layout = res.state.home.layout;
         yardBase.plot = res.state.home.plot;
         syncClanBuildingsFromV2(yardBase);
-        return done('Switched clan colony command to ' + yardBase.planet + '.');
+        return done('Switched clan colony command to ' + F.orbitalNameAt(next,yardBase.system,yardBase.planet) + '.');
       }
       case 'clan-base-dyson-fund': {
         const dyson = ensureDyson(yardBase);

@@ -13,6 +13,29 @@ function fixture(id){
 }
 
 {
+  // Original names still key existing saves and contacts, even where a field
+  // used to occupy a planet's new number.
+  const {s,star}=fixture('0:0:423:2');
+  const snapshot=structuredClone(star);
+  const names=star.planets.map(p=>F.orbitalName(star,p.name));
+  assert.deepEqual(names,['N423-3 I','N423-3 DF-1','N423-3 II','N423-3 III','N423-3 AB-1']);
+  const moon=star.planets[3].moons[0];
+  assert.equal(F.orbitalName(star,moon.name,'Renamed'),'Renamed III-a');
+  assert.equal(F.orbitalNameAt(s,star.id,moon.name),'N423-3 III-a');
+  assert.equal(F.orbitalName(star,'Outer orbit'),'Outer orbit');
+  s.faintScans=[star.id];
+  const contacts=collect(s,star);
+  for(const index of [1,4]){
+    const row=contacts.find(r=>r.bodyKey==='body-'+index);
+    assert.equal(row.site,star.planets[index].name);
+    assert.equal(F.orbitalName(star,row.site),names[index]);
+  }
+  assert.deepEqual(star,snapshot);
+  const drift=fixture('0:0:285:10').star;
+  assert.deepEqual(drift.planets.map(p=>F.orbitalName(drift,p.name)),[1,2,3,4].map(n=>'Wreck Drift DF-'+n));
+}
+
+{
   const {s,star}=fixture('0:0:4:9');
   const extras={
     discoveries:[{id:'clue-garden',site:star.planets[0].name},{id:'clue-knock',site:'Aboard ship',area:'ship'}],

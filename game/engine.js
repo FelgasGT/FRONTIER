@@ -430,6 +430,25 @@
   const cinderAndPearlId = '0:0:29988002:7';
   const ordinalNames = ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII',
     'XIII','XIV','XV','XVI','XVII','XVIII','XIX','XX'];
+  // Saved sites, missions and procedural textures use the original slot name.
+  // Assign chart designations separately, in orbit order, without re-keying them.
+  function orbitalName(system, name, prefix=system.name) {
+    if(!name||!system.planets)return name;
+    let planets=0, fields=0, belts=0;
+    for(const body of system.planets){
+      let code;
+      if(body.type==='Debris field')code='DF-'+(++fields);
+      else if(body.type==='Asteroid / Proto-belt')code='AB-'+(++belts);
+      else {planets++;code=ordinalNames[planets-1]??planets;}
+      if(name===body.name)return prefix+' '+code;
+      if(body.moons?.some(moon=>moon.name===name))return prefix+' '+code+name.slice(body.name.length);
+    }
+    return name;
+  }
+  function orbitalNameAt(state,id,name){
+    const record=recordAt(state.seed,id);
+    return record?orbitalName(generateSystem(state.seed,record),name):name;
+  }
   function supermassiveCompanions(seed, id) {
     const roll = salt => random(seed+'/'+id+'/supermassive-companion/'+salt);
     const starMass = Number((.65+roll('stellar-mass')*8).toFixed(2));
@@ -1111,7 +1130,7 @@
     ownerFaction = portController(star, ownerFaction, lawLevel);
     const [label,category,services,exports,imports] = siteDefinitions[subtype];
     return { id:star.id+'/'+subtype+(body?'/'+body.name:''),
-      name:(body?.name || star.name)+' '+label.split(' / ')[0], category, subtype, ownerFaction, lawLevel,
+      name:(body?orbitalName(star,body.name):star.name)+' '+label.split(' / ')[0], category, subtype, ownerFaction, lawLevel,
       services:splitList(services), exports:splitList(exports), imports:splitList(imports), ...(body ? {body:body.name} : {}) };
   }
   function settlementDensity(star) {
@@ -1172,7 +1191,7 @@
     if (zone==='Outer Void') {
       const body = revealHidden && humanActivity(seed,star) && random(seed+'/'+star.id+'/abandoned-relay') < .12
         ? star.planets.find(planet=>landableBody(planet.type)) : null;
-      return body ? [{...siteRecord(star,'listening_post','independent','hidden',body),name:body.name+' Abandoned Relay'}] : [];
+      return body ? [{...siteRecord(star,'listening_post','independent','hidden',body),name:orbitalName(star,body.name)+' Abandoned Relay'}] : [];
     }
     if (revealHidden && star.type==='Rogue system') {
       const refuge = star.planets.find(planet=>planet.type==='Ice world');
@@ -1983,7 +2002,7 @@
         }
         else next.cargoDrops[here.id]=(next.cargoDrops[here.id]||[0,0,0]).map((amount,i)=>amount+reward[i]);
         message = (group?'Rescued '+group.people+(group.people===1?' survivor':' survivors')+' · requested drop-off at '+group.name+'. ':
-          signal.kind==='rescue'?'The capsule was empty. ':'')+ (cargoIssue?'Salvage remains at the site.':signal.name + ' at ' + signal.site + ' · recovered ' +
+          signal.kind==='rescue'?'The capsule was empty. ':'')+ (cargoIssue?'Salvage remains at the site.':signal.name + ' at ' + orbitalName(here,signal.site) + ' · recovered ' +
           reward.map((amount, i) => amount ? amount + ' ' + resources[i].toLowerCase() : '').filter(Boolean).join(', ') + '.');
         kind = signal.kind === 'wreck' || signal.kind === 'cache' ? 'salvage' : 'discovery';
         break;
@@ -2027,7 +2046,7 @@
           const calm=(perk(next,'heat-discipline')?.8:1)*nebulaEffects(localNebula(next.seed,next.galaxy,next.sector,here)).heatMult;
           if(calm!==1)next.scoop.thermal.calm=Number(calm.toFixed(3));
         }
-        message = fuelCollectionMethod(source.type) + ' started at ' + source.name + '.';
+        message = fuelCollectionMethod(source.type) + ' started at ' + orbitalName(here,source.name) + '.';
         break;
       }
       case 'scoop-tune': {
@@ -2163,7 +2182,7 @@
     return state.missionClaims?.includes(id)||mission.progress(state)>=mission.goal;
   });
   const api = { drives, tanks, weapons, opponents, planetTypes, bodyTypes, moonTypes, carbonStar, bodyFamilies, bodyRegionWeights, bodyWeights, giantBody, landableBody, preserveBodyCatalog, preserveAmmoniaCatalog, preserveEarthlikeCatalog, preserveRogueCatalog, preserveVarietyCatalog, preserveNebulaCatalog, preserveNebulaFinds, lifeChance, lifeTypes, signalTypes, nebulaTypes, nebulaEffects, nebulaEdge, regionalStarTypes, regionalStarOdds, surveys,missions,tutorial,campaignComplete,
-    jumpFuel, spectrum, signalMode, signalPuzzle, faintSignal, fieldBody, systemSignals, approachLimits, investigationCheck, patrolSignal, deepQuote, deepPuzzle, deepScanner, deepScanRange, catalog,stateCatalog,
+    jumpFuel, spectrum, signalMode, signalPuzzle, faintSignal, fieldBody, orbitalName, orbitalNameAt, systemSignals, approachLimits, investigationCheck, patrolSignal, deepQuote, deepPuzzle, deepScanner, deepScanRange, catalog,stateCatalog,
     generateSystem,address,frontierSide,frontierHeight,originFor,recordAt,worldPoint,
     compass,jumpHeading,navigationDistance,exploredOrigins,visibleCatalog,revealRange,primaryGalaxy,isMorrow,mainBubble,regionName,galacticStructure,
     activityZone,activityEncounter,withStellarDiameters,withPlanetaryBodies,dwarfPlanets,

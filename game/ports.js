@@ -27,7 +27,7 @@
     const result=existing.map(site=>site===primary?{...site,orbit:'primary'}:site);
     if(primary&&anchor&&region(star)==='Main Bubble'&&roll(star,'secondary')<.23){
       const subtype=F.giantBody(anchor.type)?'fuel_depot':'orbital_foundry';
-      result.push({...primary,id:star.id+'/orbital-annex',name:anchor.name+(subtype==='fuel_depot'?' Waystation':' Orbital Foundry'),
+      result.push({...primary,id:star.id+'/orbital-annex',name:F.orbitalName(star,anchor.name)+(subtype==='fuel_depot'?' Waystation':' Orbital Foundry'),
         subtype,orbit:anchor.name,services:['market','refuel','repair','passenger_dropoff','missions']});
     }
     const metropolis=result.some(site=>site.subtype==='core_world'&&site.category==='populated_world')&&roll(star,'metropolis')<.30;

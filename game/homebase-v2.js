@@ -1720,13 +1720,13 @@
         home.layout[id] = [...home.v2.positions[id]];
       }
       home.jobs = {};
-      return done('Colonized ' + planet.name + ' (' + planet.type + '). Colony prefabs deployed with 40 colonists.');
+      return done('Colonized ' + F.orbitalName(sys,planet.name) + ' (' + planet.type + '). Colony prefabs deployed with 40 colonists.');
     }
 
     if (type === 'base-v2-switch') {
       const home = next.home;
       if (!home) return fail('No colonies founded.');
-      if (home.planet === command.target) return done('Already managing ' + home.planet + '.');
+      if (home.planet === command.target) return done('Already managing ' + F.orbitalNameAt(next,home.system,home.planet) + '.');
       const idx = (home.colonies || []).findIndex(c => c.planet === command.target);
       if (idx < 0) return fail('Colony not found in your home system.');
       const targetCol = home.colonies[idx];
@@ -1740,7 +1740,7 @@
       home.layout = targetCol.layout;
       home.plot = targetCol.plot;
       advance(next, now);
-      return done('Switched colony command to ' + home.planet + '.');
+      return done('Switched colony command to ' + F.orbitalNameAt(next,home.system,home.planet) + '.');
     }
 
     return fail('Unknown Homebase v2 command.');

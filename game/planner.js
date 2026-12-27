@@ -26,8 +26,9 @@
           const source=F.primaryFuelSource(star,profile.scoop);
           return [star.id,source?{...source,scan:true}:null];
         }
-        const ranked=F.fuelSources(F.generateSystem(state.seed,star),state).sort((a,b)=>b.fuelPerMinute-a.fuelPerMinute);
-        return [star.id,ranked[0]||null];
+        const system=F.generateSystem(state.seed,star);
+        const ranked=F.fuelSources(system,state).sort((a,b)=>b.fuelPerMinute-a.fuelPerMinute);
+        return [star.id,ranked[0]?{...ranked[0],name:F.orbitalName(system,ranked[0].name)}:null];
       }));
       function push(node,id,fuel,cost,step){
         const key=id+'/'+fuel;
@@ -63,9 +64,10 @@
       const origin=F.originFor(state);
       const distance=F.navigationDistance(origin,goal);
       const regional=target.galaxy*4+target.sector-here.galaxy*4-here.sector;
-      const destination=sameRegion?state.home.planet:goal.name;
+      const homeName=F.orbitalNameAt(state,state.home.system,state.home.planet);
+      const destination=sameRegion?homeName:goal.name;
       const instructions=sameRegion?'': 'From '+goal.name+', take '+Math.abs(regional)+' '+
-        (regional>0?'outbound':'inbound')+' regional link'+(Math.abs(regional)===1?'':'s')+', then plan the final approach to '+state.home.planet+'.';
+        (regional>0?'outbound':'inbound')+' regional link'+(Math.abs(regional)===1?'':'s')+', then plan the final approach to '+homeName+'.';
       const direct=distance<=145?plan(state,goal.id):null;
       if(direct)return {steps:direct,arrival:destination,instructions};
       const waypoints=F.visibleCatalog(state,F.worldPoint(origin),88).filter(star=>F.navigationDistance(star,goal)<distance-4)

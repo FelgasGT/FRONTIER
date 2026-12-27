@@ -273,7 +273,7 @@ function renderCatalogue(){
         '<p class="catalogue-description"></p><p class="catalogue-ingame"></p><dl></dl></div>';
       card.querySelector('h4').textContent=stellarDisplayType(entry.type);
       const {example}=entry;
-      card.querySelector('.catalogue-example').textContent=(example.object.name??entry.type)+' · '+systemName(example.star)+(example.object.remote?' · Deep Scan':'');
+      card.querySelector('.catalogue-example').textContent=(orbitalName(example.star,example.object.name)??entry.type)+' · '+systemName(example.star)+(example.object.remote?' · Deep Scan':'');
       const credit=card.querySelector('.catalogue-credit');
       if(entry.first.size){
         const names=[...entry.first.values()].map(systemName);

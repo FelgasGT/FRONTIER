@@ -47,6 +47,13 @@ const anchorageCoreId='0:0:520:0';
 const isAnchorageCorePair=star=>star.id===anchorageCoreId&&star.companions?.[0]?.type==='Neutron star';
 let systemNames = new Map();
 const systemName = star => systemNames.get(star?.id)?.name ?? star?.name ?? 'Unknown system';
+function orbitalName(starOrId,name){
+  if(!name||!starOrId)return name;
+  const star=typeof starOrId==='string'?F.recordAt(state.seed,starOrId):starOrId;
+  if(!star)return name;
+  const system=star.planets?star:worldStore.surveyed(state.seed,star);
+  return F.orbitalName(system,name,systemName(system));
+}
 const discoveryCredits = new Map();
 const discoveryRequests = new Map();
 const fuelSymbol = '<span class="fuel-symbol" role="img" aria-label="Fuel collection available" title="Fuel collection available"></span>';
@@ -2704,7 +2711,7 @@ function displayFlightMessage(message){
 const {withRareStellarDisk}=FrontierRings;
 
 function dockLocation(){
-  if(logistics.docked(state))return {home:true,site:{name:'Homebase · '+state.home.planet}};
+  if(logistics.docked(state))return {home:true,site:{name:'Homebase · '+orbitalName(state.home.system,state.home.planet)}};
   if(!state.portDock)return null;
   const star=portContactSystem(),sites=FrontierPorts.sites(state.seed,star,state.warFront);
   const index=sites.findIndex(site=>site.id===state.portDock);
@@ -2886,7 +2893,7 @@ function orbitalMenusMarkup(star,sites,signals,groups){
     (kind==='orbit'?'<label style="display:flex;align-items:center;gap:.45rem;padding:.35rem .65rem;font-size:.8rem;cursor:pointer"><input type="checkbox" style="width:auto;margin:0;accent-color:var(--pan-ink)" data-orbit-lines'+(showOrbitLines?' checked':'')+'>Show orbit lines</label>':'')+
     (contents?'<ol>'+contents+'</ol>':'<p class="orbit-menu-empty">'+(kind==='ports'?'No known stations or settlements.':'No known bodies, events or settlements.')+'</p>')+'</aside>';
   const siteRows=sites.map((site,index)=>{
-    const label=site.orbit?(site.orbit==='primary'?'Primary star orbit':site.orbit+' orbit'):(site.body??F.siteDefinitions[site.subtype][0]);
+    const label=site.orbit?(site.orbit==='primary'?'Primary star orbit':orbitalName(star,site.orbit)+' orbit'):(orbitalName(star,site.body)??F.siteDefinitions[site.subtype][0]);
     const icon=site.category==='space_station'
       ?'<canvas width="72" height="56" class="orbit-planet-thumb" data-station-thumb="'+site.subtype+'" aria-hidden="true"></canvas>'
       :'<span class="orbit-menu-icon" aria-hidden="true">⌂</span>';
@@ -2899,13 +2906,13 @@ function orbitalMenusMarkup(star,sites,signals,groups){
   const eventRows=rows=>rows.map(row=>'<li class="orbit-scan-row'+(row.bodyKey?' attached':'')+'">'+
     '<button type="button" data-orbital-contact="'+portEscape(row.id)+'">'+
     (row.bodyKey&&row.area!=='field'&&row.source==='local'?'<img class="orbit-planet-thumb" src="'+catalogueSignalPhoto(row)+'" alt="">':contactThumb(row))+
-    '<span><strong>'+portEscape(row.name)+'</strong><small>'+portEscape(row.site)+'</small></span></button></li>').join('');
+    '<span><strong>'+portEscape(row.name)+'</strong><small>'+portEscape(row.displaySite)+'</small></span></button></li>').join('');
   const focused=orbitalFocus?.id===star.id&&/^body-(\d+)$/.exec(orbitalFocus.key);
   const satellites=focused&&star.planets[focused[1]]?.moons;
   const lunar=Boolean(satellites?.length);
   const bodyRow=(planet,index)=>{
     const key=lunar?'moon-'+focused[1]+'-'+index:'body-'+index;
-    const name=planet.name.startsWith(star.name+' ')?systemName(star)+planet.name.slice(star.name.length):planet.name;
+    const name=orbitalName(star,planet.name);
     const moons=planet.moons?.length??0;
     return '<li><button type="button" data-orbital="'+key+'"><canvas class="orbit-planet-thumb" width="72" height="56" aria-hidden="true" data-planet-thumb="'+index+'"'+(lunar?' data-parent-index="'+focused[1]+'"':'')+'></canvas>'+
       '<span><strong title="'+portEscape(name)+'">'+portEscape(name)+'</strong><small>'+portEscape(oceanDisplayType(planet.type,planet.name))+'</small></span>'+
@@ -3041,7 +3048,7 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
     const extract=(object.planet||object.parentKey==='disk')&&local;
     const scan='<div class="orbital-picture-controls"><button type="button" data-orbital="'+(orbitalFocus.returnKey??object.parentKey)+'">Back</button></div>'+
       '<div class="orbital-object-detail ring-scanner spectrum-drag">'+
-      '<div class="ring-scanner-heading"><h3 tabindex="-1">'+object.name+'</h3>'+
+      '<div class="ring-scanner-heading"><h3 tabindex="-1">'+portEscape(object.planet?orbitalName(star,object.planet.name)+' rings':object.name)+'</h3>'+
       '<small id="ring-scan-result" aria-live="polite" hidden></small></div>'+
       '<label class="ring-frequency-label" for="ring-frequency">Receiver band <output id="ring-tuning-readout" for="ring-frequency">0.0</output></label>'+
       '<canvas class="ring-spectrum" id="ring-spectrum" width="640" height="58" role="img" aria-label="Spectrum peaks represent material concentrations"></canvas>'+
@@ -3088,8 +3095,9 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
       visibleRings.map(ring=>'<button type="button" class="ring-callout" data-orbital="'+ring.key+'">'+(ring.planet?'Scan rings':ring.name)+'</button>').join('')+'</div>':'';
     const fuelActions=sourcesFor(binaryHole?stars[0]:isStar?readoutStar:object).map(objectFuelAction).join('');
     const fuelCallouts=fuelActions?'<div class="orbital-fuel-callouts">'+fuelActions+'</div>':'';
+    const objectName=portEscape(orbitalName(star,object.name));
     const detail='<div class="orbital-object-detail orbital-body-details'+(cometDetails?' comet-readout':'')+'">'+
-      '<h3 tabindex="-1">'+(corePair?'Heart of Morrow':shared?(binaryHole?'Binary black hole':'Close binary'):object.name)+'</h3>'+
+      '<h3 tabindex="-1">'+(corePair?'Heart of Morrow':shared?(binaryHole?'Binary black hole':'Close binary'):objectName)+'</h3>'+
       (corePair?'<p>At the center of the Morrow galaxy, the supermassive black hole is feeding on its neutron star companion. Stripped matter spirals into the accretion disk.</p>':'')+
       (!shared&&object.name!==object.type?'<p>'+stellarDisplayType(oceanDisplayType(cometDetails?'Comet':object.type,object.name))+'</p>':'')+
       (planetaryDetails?orbitalBodyMeasurements(object,ringDetails,star):measurements?'<div>'+measurements+'</div>':'')+
@@ -3114,7 +3122,7 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
     const homeMarker=ownHomePlanet(star,object)?'<button type="button" class="orbital-home-marker" '+(star.id===state.location&&!homeFlightBlock()&&!logistics.docked(state)?'data-action="base-dock" title="Land at homebase"':'data-view="homebase" title="Open homebase"')+'><span aria-hidden="true">⌂</span> Homebase</button>':'';
     const moons=(object.moons??[]).map((moon,index)=>
       '<button type="button" class="orbital-designation moon-designation" data-orbital="'+
-      object.key.replace('body-','moon-')+'-'+index+'" title="'+portEscape(moon.name)+'" aria-label="'+portEscape(moon.name)+
+      object.key.replace('body-','moon-')+'-'+index+'" title="'+portEscape(orbitalName(star,moon.name))+'" aria-label="'+portEscape(orbitalName(star,moon.name))+
       (settled.has(moon.name)?' · Settlement':'')+'" hidden>'+
       String.fromCharCode(97+index)+(settled.has(moon.name)?' '+house:'')+
       (signals.some(row=>row.bodyKey===object.key.replace('body-','moon-')+'-'+index)?'<span class="moon-return" title="Signal detected"> ∿</span>':'')+'</button>').join('');
@@ -3124,7 +3132,7 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
     const typeLabel=stellarDisplayType(oceanDisplayType(cometDetails?'Comet':readoutStar.type,readoutStar.name));
     const display=planetaryDetails&&/^(body|moon)-/.test(object.key)
       ? planetSheet(object,ringDetails,star,typeLabel,bodyEvents)
-      : (starSelector||'<h3 tabindex="-1">'+object.name+'</h3>')+'<small>'+typeLabel+'</small>'+
+      : (starSelector||'<h3 tabindex="-1">'+objectName+'</h3>')+'<small>'+typeLabel+'</small>'+
         (planetaryDetails?orbitalBodyMeasurements(object,ringDetails,star):measurements);
     const readout=flight?'':cockpitConsole(systemName(star),display+
       (diskDetails?'<small>'+diskDetails+'</small>':'')+screenControls,cockpitControls);
@@ -3134,11 +3142,12 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
   const designated=[...stars,...bodies.filter(body=>body.key.startsWith('body-')||body.key==='comet'||body.note)];
   const prefixes=[systemName(star)+' ',star.name+' '];
   const labels=designated.map(body=>{
-    const prefix=prefixes.find(name=>body.name.startsWith(name));
-    const designation=prefix?body.name.slice(prefix.length):body.name;
+    const name=orbitalName(star,body.name);
+    const prefix=prefixes.find(prefix=>name.startsWith(prefix));
+    const designation=prefix?name.slice(prefix.length):name;
     const home=ownHomePlanet(star,body);
     const settlement=body.key.startsWith('body-')&&settled.has(body.name);
-    const title=portEscape(body.name)+(home?' · Homebase':'')+(settlement?' · Settlement':'');
+    const title=portEscape(name)+(home?' · Homebase':'')+(settlement?' · Settlement':'');
     const attached=SystemContacts.forBody(signals,body.key);
     const contacts=attached.length?contactBadge(attached[0],attached.length,body.key):'';
     return '<div class="orbital-designation orbital-designation-group" data-orbital-label="'+body.key+'" hidden>'+
@@ -5574,7 +5583,7 @@ function scoopPanel() {
   const time = harvestNow();
   const method = F.fuelCollectionMethod(job.type);
   return '<div class="scoop-panel"><div class="scan-head"><h3>' + fuelSymbol + ' ' + method + ' active</h3>' +
-    '<strong data-scoop-clock>' + scoopClock() + '</strong></div><p class="detail-note">' + job.name +
+    '<strong data-scoop-clock>' + scoopClock() + '</strong></div><p class="detail-note">' + portEscape(orbitalName(job.location,job.name)) +
     ' · Filling tank</p><progress data-scoop-progress aria-label="Fuel collection progress" max="' +
     (job.endsAt - job.startedAt) + '" value="' + Math.max(0, time - job.startedAt) + '"></progress><div class="actions">' +
     (scoopCamera?'':scoopControls())+'</div></div>';
@@ -5627,6 +5636,7 @@ function reconTargetFor(seed, signalId) {
 function eventCompletePanel(outcome) {
   if (!outcome) return '';
   const photo = outcome.photo || signalPhotoSrc({ kind: outcome.kind });
+  const site=orbitalName(outcome.systemId,outcome.site);
   const modeLabel = puzzleLabels[outcome.mode] || 'Field investigation';
   const manifest = [];
   const mats = outcome.materials || [0, 0, 0];
@@ -5697,10 +5707,10 @@ function eventCompletePanel(outcome) {
       '</header>' +
       '<div class="event-complete-body">' +
         '<figure class="event-complete-media">' +
-          '<img class="event-complete-photo" src="' + photo + '" alt="' + portEscape(outcome.signalName + ' · ' + outcome.site) + '" referrerpolicy="no-referrer" onerror="this.hidden=true">' +
+          '<img class="event-complete-photo" src="' + photo + '" alt="' + portEscape(outcome.signalName + ' · ' + site) + '" referrerpolicy="no-referrer" onerror="this.hidden=true">' +
           '<figcaption class="event-complete-caption">' +
             '<strong>' + portEscape(outcome.signalName) + '</strong>' +
-            '<span>' + portEscape(outcome.site) + '</span>' +
+            '<span>' + portEscape(site) + '</span>' +
           '</figcaption>' +
         '</figure>' +
         '<div class="event-complete-info">' +
@@ -5729,7 +5739,7 @@ function contactPanel(signal, patrol = false, info = null) {
   const task = F.signalPuzzle(state.seed, signal);
   const { mode } = task;
   const photo = info?.photo || (patrol ? '' : signalPhotoSrc(signal));
-  const subtitle = info?.setting || (patrol ? 'Active patrol contact' : signal.site);
+  const subtitle = info?.setting || (patrol ? 'Active patrol contact' : signal.displaySite??signal.site);
   const debugSkip = F.debugMode(state)
     ? '<button type="button" data-action="contact-debug-skip" data-value="' + portEscape(signal.id) + '" class="spectrum-debug-skip" title="Skip minigame (Debug mode)">Skip</button>'
     : '';
@@ -7130,16 +7140,16 @@ function planetSheet(body,bands,star,typeLabel,events=[]){
     (local?'':' disabled title="Visit this system to make contact"')+'>'+icon('house')+
     '<span>'+portEscape(site.name)+'</span>'+arrow+'</button>').join('');
   const moonLinks=moons.map((moon,i)=>'<button type="button" data-orbital="'+body.key.replace('body-','moon-')+
-    '-'+i+'" title="'+portEscape(moon.name)+'" aria-label="View '+portEscape(moon.name)+'">'+String.fromCharCode(97+i)+'</button>').join('');
+    '-'+i+'" title="'+portEscape(orbitalName(star,moon.name))+'" aria-label="View '+portEscape(orbitalName(star,moon.name))+'">'+String.fromCharCode(97+i)+'</button>').join('');
   const satellites=moons.length?'<div class="planet-moons">'+icon('moon')+moons.length+
     (moons.length===1?' moon':' moons')+'<div>'+moonLinks+'</div></div>':'';
   const parent=body.parent?'<button type="button" class="planet-site" data-orbital="body-'+body.key.split('-')[1]+
-    '">'+icon('orbit')+'<span>'+portEscape(body.parent)+'</span>'+arrow+'</button>':'';
+    '">'+icon('orbit')+'<span>'+portEscape(orbitalName(star,body.parent))+'</span>'+arrow+'</button>':'';
   const scans=events.map(row=>'<button type="button" class="planet-site scan-link" data-orbital-contact="'+portEscape(row.id)+'">'+
     icon('telescope')+'<span>'+portEscape(row.name)+'</span>'+arrow+'</button>').join('');
   const links=scans+ringLink+satellites+contacts+parent;
   return '<div class="planet-sheet"><div class="planet-physical"><div class="planet-title"><h3 tabindex="-1">'+
-    portEscape(body.name)+'</h3><span>'+typeLabel+'</span></div>'+orbitalBodyMeasurements(body,[],star)+'</div>'+
+    portEscape(orbitalName(star,body.name))+'</h3><span>'+typeLabel+'</span></div>'+orbitalBodyMeasurements(body,[],star)+'</div>'+
     (links?'<div class="planet-links">'+links+'</div>':'')+'</div>';
 }
 
@@ -7576,7 +7586,7 @@ function systemScan(star){
     discoveries:DiscoveryUI.contacts(),front:FleetOps.contact(star),
     wreck:FrontierDerelicts.contact(state),
     observer:state.radio?.stories?.cartographer?.stage==='watching'&&star.id===Radio.home(state)
-  });
+  }).map(row=>({...row,displaySite:orbitalName(star,row.site)}));
 }
 
 // Static/reduced-motion scenes also need a paint after image decode.
@@ -7669,7 +7679,7 @@ function paintContactArt(scope,rows){
 
 function contactBadge(row,count,key){
   return '<button type="button" class="orbital-label-contact signal-tag" '+(count>1?'data-orbital="'+key:'data-orbital-contact="'+portEscape(row.id))+'"'+
-    ' title="'+portEscape(row.site+' · '+row.name)+'" aria-label="'+portEscape(row.name+' · '+row.site)+'">'+
+    ' title="'+portEscape(row.displaySite+' · '+row.name)+'" aria-label="'+portEscape(row.name+' · '+row.displaySite)+'">'+
     '<svg viewBox="0 0 20 18" width="17" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 9h4l2-5 3 11 3-13 2 7h4"/></svg>'+(count>1?count:'')+'</button>';
 }
 
@@ -7763,7 +7773,7 @@ function renderChart() {
   const markers=events.filter(row=>row.area==='space').map(row=>{
     const name=portEscape(row.name);
     return '<button type="button" class="orbital-contact space-contact" data-orbital-contact="'+portEscape(row.id)+
-      '" aria-label="'+name+' · '+portEscape(row.site)+'" aria-pressed="'+(orbitalSignal?.id===row.id)+'">'+
+      '" aria-label="'+name+' · '+portEscape(row.displaySite)+'" aria-pressed="'+(orbitalSignal?.id===row.id)+'">'+
       '<span>'+name+'</span></button>';
   }).join('');
   let contactTakeover = '';
@@ -7821,7 +7831,7 @@ function renderChart() {
   if(focusedContact&&!signalCard&&!contactTakeover&&focusedContact.id!=='faint'&&focusedContact.source!=='local'){
     const row=focusedContact,block=signalActionError(row);
     signalCard='<article class="contact-card"><div class="signal-row"><div><strong>'+portEscape(row.name)+
-      '</strong><p>'+portEscape(row.site)+'</p><p>'+portEscape(contactDescription(row))+
+      '</strong><p>'+portEscape(row.displaySite)+'</p><p>'+portEscape(contactDescription(row))+
       '</p></div><button type="button" class="primary" data-follow-contact'+(block?' disabled title="'+portEscape(block)+'"':'')+'>'+portEscape(contactAction(row)||'Investigate')+'</button></div></article>';
   }
   const completeOverlay = !contactTakeover && atTarget && !state.battle && completedEvent && completedEvent.systemId === star.id
@@ -7852,7 +7862,7 @@ function renderChart() {
       (action ? '<div class="actions">' + action + '</div>' : '')+(note?'<p class="detail-note">'+note+'</p>':'')) +
     (atTarget && state.scoop && !scoopCamera ? '<div class="actions">'+scoopControls()+'</div>' : '') +
     (planetActions.length ? '<section class="planet-actions"><h3>Planet operations</h3>' + planetActions.map(({ planet, action }) =>
-      '<div><strong>' + planet.name + '</strong>' + action + '</div>').join('') + '</section>' : '') + '</section></div>';
+      '<div><strong>' + portEscape(orbitalName(star,planet.name)) + '</strong>' + action + '</div>').join('') + '</section>' : '') + '</section></div>';
   const inspection=$('inspect').querySelector('.system-inspection');
   placeDebugControls();
   orbitalDebugControls.hidden=Boolean(orbitalPhoto||flight);
@@ -8855,7 +8865,7 @@ function renderMissions() {
     }
   }
   const ruinsGoal=knownRuin?'<article class="panel mission-card"><h3>Patterns in the Stone</h3>'+
-    '<p>Your first anomalous world was '+portEscape(knownRuin.planet)+'.</p><p>'+
+    '<p>Your first anomalous world was '+portEscape(orbitalName(knownRuin.system,knownRuin.planet))+'.</p><p>'+
     (knownRuin.logged?'Surface reading archived. The maker and purpose of the pattern remain unknown.':'Return to the surveyed system to archive the planet’s surface reading.')+
     '</p><div class="actions">'+button('Locate anomalous world','locate-exploration-goal',knownRuin.system)+
     (knownRuin.logged?'':button('Archive reading','ruin-investigate','',state.location!==knownRuin.system?'Return to the survey system first.':''))+

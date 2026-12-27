@@ -3135,15 +3135,15 @@ function openLandingSitePicker({ mode = 'base-found', planetName, worldType, cur
   const subtitle = $('landing-site-subtitle');
   const confirmBtn = $('landing-site-confirm');
   if (title) {
-    title.textContent = mode === 'base-site'
-      ? 'Select Landing Site · ' + planetName
-      : mode === 'clan-base-found'
-        ? 'Charter Clan Base · ' + planetName
-        : mode === 'clan-base-colonize'
-          ? 'Colonize Clan World · ' + planetName
-          : mode === 'base-v2-colonize'
-            ? 'Colonize World · ' + planetName
-            : 'Found Homebase · ' + planetName;
+    const system = mode === 'clan-base-colonize' ? state.clan?.base?.system
+      : mode === 'base-site' || mode === 'base-v2-colonize' ? state.home?.system : state.location;
+    const heading = {
+      'base-site': 'Select Landing Site',
+      'clan-base-found': 'Charter Clan Base',
+      'clan-base-colonize': 'Colonize Clan World',
+      'base-v2-colonize': 'Colonize World',
+    }[mode] || 'Found Homebase';
+    title.textContent = heading + ' · ' + orbitalName(system ?? state.location, planetName);
   }
   if (subtitle) {
     subtitle.textContent = mode === 'base-site'
@@ -3890,7 +3890,7 @@ function yardHead() {
     const colonies = FrontierColony.allColonies(state);
     const colSwitch = colonies.length > 1
       ? '<span class="colony-mini-switch">' + colonies.map(c => button(
-        c.planet,
+        escClan(orbitalName(home.system, c.planet)),
         'base-v2-switch',
         c.planet,
         '',
@@ -3911,7 +3911,7 @@ function yardHead() {
 
   const statusWord = docked ? 'Landed' : local ? 'In orbit' : 'Remote';
   return '<div class="colony-slim-top">' +
-    '<div class="colony-slim-id"><h2>' + home.planet + '</h2><span class="subtle">' + home.world + ' · ' + systemName(F.recordAt(state.seed, home.system)) + ' · ' + statusWord + '</span></div>' +
+    '<div class="colony-slim-id"><h2>' + escClan(orbitalName(home.system, home.planet)) + '</h2><span class="subtle">' + escClan(home.world) + ' · ' + escClan(systemName(F.recordAt(state.seed, home.system))) + ' · ' + statusWord + '</span></div>' +
     resInline +
     (shipBtns.length ? '<div class="colony-slim-actions">' + shipBtns.join('') + '</div>' : '') +
     '</div>' + vitalsRow;
@@ -4072,7 +4072,7 @@ function baseFleet() {
     const config = active ? state : ship;
     return '<div class="fleet-row"><div class="base-row"><img class="fleet-thumb fleet-thumb-overhead" alt="" src="' +
       shipOverheadArt(config) + '"><div><strong>' + (active ? shipDisplayName() : ship.name) + '</strong><p>' +
-      (active ? 'Piloted' : route ? 'On route to ' + route.planet + (route.paused ? ' (paused)' : '') : 'Docked') + ' · ' + info.stats.range + ' ly · ' + info.stats.draw + '/' + info.stats.supply + ' power · ' + logistics.spaces(state, config) + ' slots · ' +
+      (active ? 'Piloted' : route ? 'On route to ' + escClan(orbitalName(route.system, route.planet)) + (route.paused ? ' (paused)' : '') : 'Docked') + ' · ' + info.stats.range + ' ly · ' + info.stats.draw + '/' + info.stats.supply + ' power · ' + logistics.spaces(state, config) + ' slots · ' +
       F.drives[F.modules.stats(config).drive].name + (!active && ship.cargo && logistics.hasCargo(state, ship.cargo) ? ' · Cargo aboard' : '') + '</p></div>' +
       (!active && !route ? button('Board ship', 'base-select', ship.id, clanShipBlock || logistics.dockError(state)) : '') + '</div></div>';
   }).join('');
@@ -4096,7 +4096,7 @@ function baseRoutes() {
     (logistics.links(state, 'trade').includes('dock') ? ' Dock link active: +10% throughput.' : ''),
   home.routes.length ? '<div class="route-grid">' + home.routes.map(route => {
     const [alloy, crystal] = logistics.rates(state, route);
-    return '<article class="trade-card"><h3>' + route.planet + '</h3><p class="subtle">' + route.world + ' · ' + route.ly.toFixed(1) +
+    return '<article class="trade-card"><h3>' + escClan(orbitalName(route.system, route.planet)) + '</h3><p class="subtle">' + route.world + ' · ' + route.ly.toFixed(1) +
       ' ly · ' + route.ships.length + ' assigned ' + (route.ships.length === 1 ? 'ship' : 'ships') + '</p>' +
       '<p class="trade-rate">' + alloy.toFixed(2) + ' ' + FrontierPorts.goods[logistics.routeGoods(route)[0]].name + '/min · ' + crystal.toFixed(2) + ' ' + FrontierPorts.goods[logistics.routeGoods(route)[1]].name + '/min</p><div class="actions">' +
       button(route.paused ? 'Resume' : 'Pause', 'base-route-pause', route.id) +
@@ -4343,7 +4343,7 @@ function baseTerraforming() {
   return '<div class="colony-tf-layout">' +
     '<section class="panel colony-tf-globe-card">' +
     '<div class="eyebrow">' + escClan(v2.originalWorld || state.home.world) + '</div>' +
-    '<h3>' + escClan(state.home.planet) + '</h3>' +
+    '<h3>' + escClan(orbitalName(state.home.system, state.home.planet)) + '</h3>' +
     '<p class="subtle">' + escClan(profile.short) + '</p>' +
     biomeBonusLine() +
     '<div class="colony-tf-canvas-wrap"><canvas id="personal-tf-canvas" width="216" height="216" aria-label="Orbital terraforming preview stage ' + shown + ' of 4"></canvas>' +
@@ -4386,7 +4386,7 @@ function baseProgression() {
       const pct = FrontierColony.colonyCompletionPct(cv);
       const done = FrontierColony.isColonyComplete(cv);
       return '<article class="colony-world-card is-settled' + (settled.active ? ' is-active' : '') + '">' +
-        '<div class="colony-world-head"><div><strong>' + escClan(pl.name) + '</strong><small>' + escClan(cv?.originalWorld || pl.type) + '</small></div>' +
+        '<div class="colony-world-head"><div><strong>' + escClan(orbitalName(sys, pl.name)) + '</strong><small>' + escClan(cv?.originalWorld || pl.type) + '</small></div>' +
         '<span class="colony-world-pct">' + (done ? '100% Complete' : pct + '%') + '</span></div>' +
         '<p class="subtle">Tier ' + tier.tier + ' ' + tier.name + ' · ' + pop.toLocaleString() + ' pop · Stage ' + (cv?.tfStage || 0) + '/4</p>' +
         '<progress class="colony-tier-bar" max="100" value="' + pct + '"></progress>' +
@@ -4397,14 +4397,14 @@ function baseProgression() {
     if (isElig) {
       const canNow = nextCheck.ok;
       return '<article class="colony-world-card is-eligible">' +
-        '<div class="colony-world-head"><div><strong>' + escClan(pl.name) + '</strong><small>' + escClan(pl.type) + '</small></div>' +
+        '<div class="colony-world-head"><div><strong>' + escClan(orbitalName(sys, pl.name)) + '</strong><small>' + escClan(pl.type) + '</small></div>' +
         '<span class="colony-world-pct">' + (canNow ? 'Ready' : 'Locked') + '</span></div>' +
         '<p class="subtle">' + escClan(profile.short) + '</p>' +
         '<div class="actions">' + button('Colonize world', 'base-v2-colonize', pl.name, canNow ? '' : nextCheck.reason, canNow ? 'class="primary"' : '') + '</div>' +
         (!canNow ? reasonText(nextCheck.reason) : '') + '</article>';
     }
     return '<article class="colony-world-card is-ineligible">' +
-      '<div class="colony-world-head"><div><strong>' + escClan(pl.name) + '</strong><small>' + escClan(pl.type) + '</small></div>' +
+      '<div class="colony-world-head"><div><strong>' + escClan(orbitalName(sys, pl.name)) + '</strong><small>' + escClan(pl.type) + '</small></div>' +
       '<span class="colony-world-pct">Ineligible</span></div>' +
       '<p class="subtle">Cannot support a Personal Homebase colony.</p></article>';
   }).join('');
@@ -4436,8 +4436,8 @@ function baseSwitcher() {
   const real = yardOwner || state;
   if (!real?.clan) return '';
   const isClan = baseView === 'clan';
-  const personalSub = real.home ? escClan(real.home.planet) : 'Not founded';
-  const clanSub = real.clan.base ? escClan(real.clan.base.planet) : escClan(real.clan.name);
+  const personalSub = real.home ? escClan(orbitalName(real.home.system, real.home.planet)) : 'Not founded';
+  const clanSub = real.clan.base ? escClan(orbitalName(real.clan.base.system, real.clan.base.planet)) : escClan(real.clan.name);
   return '<nav class="base-switcher" aria-label="Switch between personal homebase and clan base">' +
     '<button type="button" class="base-switch-btn" data-action="base-tab" data-value="factory" aria-pressed="' + (!isClan) + '">' +
     '<strong>Personal</strong><span>' + personalSub + '</span></button>' +
@@ -4573,19 +4573,21 @@ const ledgerVerbs = {
   'dyson-fund': 'funded the Stellar Dyson Sphere with',
 };
 
-function ledgerDelta(delta) {
+function ledgerDelta(delta, action, system) {
   const parts = (delta?.resources || []).map((n, i) => n ? (n > 0 ? '+' : '') + n + ' ' + F.resources[i].toLowerCase() : '').filter(Boolean)
     .concat(Object.entries(delta?.items || {}).map(([id, n]) => (n > 0 ? '+' : '') + n + ' ' + (logistics.items[id] || id).toLowerCase()));
-  if (delta?.ship) parts.push(escClan(delta.ship));
-  if (delta?.planet) parts.push(escClan(delta.planet));
+  // Existing colonization entries store the planet's canonical name in the ship field.
+  if (delta?.ship) parts.push(escClan(action === 'colonize' && system ? orbitalName(system, delta.ship) : delta.ship));
+  if (delta?.planet) parts.push(escClan(system ? orbitalName(system, delta.planet) : delta.planet));
   return parts.join(' · ');
 }
 
 function clanLedger() {
-  const rows = (yardOwner || state).clan?.ledger || [];
+  const clan = (yardOwner || state).clan;
+  const rows = clan?.ledger || [];
   if (!rows.length) return '<p class="subtle">No activity logged yet.</p>';
   return '<ol class="clan-ledger">' + rows.map(row => '<li><span><b>' + escClan(row.pilot || (row.action.startsWith('raid') ? 'Clan defense' : row.action === 'drydock-complete' ? 'Capital Drydock' : 'Former member')) + '</b> ' + (ledgerVerbs[row.action] || escClan(row.action)) + '</span><span class="clan-delta">' +
-    ledgerDelta(row.delta) + '</span><small>' + new Date(row.at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) + '</small></li>').join('') + '</ol>';
+    ledgerDelta(row.delta, row.action, clan.base?.system) + '</span><small>' + new Date(row.at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) + '</small></li>').join('') + '</ol>';
 }
 
 function clanSubNav(base) {
@@ -4686,7 +4688,7 @@ function clanHead() {
     const colonies = FrontierColony.allColonies(stand);
     const colSwitch = colonies.length > 1
       ? '<span class="colony-mini-switch">' + colonies.map(c => button(
-        c.planet,
+        escClan(orbitalName(base.system, c.planet)),
         'clan-base-switch',
         c.planet,
         '',
@@ -4713,7 +4715,7 @@ function clanHead() {
       button('Open defense', 'clan-tab', 'defense') + '</div>'
     : '';
 
-  const subtitle = escClan(base.planet) + ' · ' + escClan(base.world) + ' · ' + escClan(systemName(F.recordAt(real.seed, base.system))) +
+  const subtitle = escClan(orbitalName(base.system, base.planet)) + ' · ' + escClan(base.world) + ' · ' + escClan(systemName(F.recordAt(real.seed, base.system))) +
     ' · ' + statusWord + ' · ' + roleText + (flagship ? ' · ' + escClan(flagship.name) : '');
 
   return '<div class="colony-slim-top">' +
@@ -5012,7 +5014,7 @@ function clanTerraformingView() {
   return '<div class="colony-tf-layout">' +
     '<section class="panel colony-tf-globe-card">' +
     '<div class="eyebrow">' + escClan(v2.originalWorld || base.world) + '</div>' +
-    '<h3>' + escClan(base.planet) + '</h3>' +
+    '<h3>' + escClan(orbitalName(base.system, base.planet)) + '</h3>' +
     '<p class="subtle">' + escClan(profile.short) + '</p>' +
     biomeBonusLine() +
     '<div class="colony-tf-canvas-wrap"><canvas id="personal-tf-canvas" width="216" height="216" aria-label="Orbital terraforming preview stage ' + shown + ' of 4"></canvas>' +
@@ -5262,7 +5264,7 @@ function clanSystemDysonView() {
       const pct = FrontierColony.colonyCompletionPct(cv);
       const done = FrontierColony.isColonyComplete(cv);
       return '<article class="colony-world-card is-settled' + (settled.active ? ' is-active' : '') + '">' +
-        '<div class="colony-world-head"><div><strong>' + escClan(pl.name) + '</strong><small>' + escClan(cv?.originalWorld || pl.type) + '</small></div>' +
+        '<div class="colony-world-head"><div><strong>' + escClan(orbitalName(sys, pl.name)) + '</strong><small>' + escClan(cv?.originalWorld || pl.type) + '</small></div>' +
         '<span class="colony-world-pct">' + (done ? '100% Complete' : pct + '%') + '</span></div>' +
         '<p class="subtle">Tier ' + tier.tier + ' ' + tier.name + ' · ' + pop.toLocaleString() + ' pop · Stage ' + (cv?.tfStage || 0) + '/4</p>' +
         '<progress class="colony-tier-bar" max="100" value="' + pct + '"></progress>' +
@@ -5273,14 +5275,14 @@ function clanSystemDysonView() {
     if (isElig) {
       const blockReason = !canColonizePerm ? 'Officers expand clan colonies.' : (nextCheck.ok ? '' : nextCheck.reason);
       return '<article class="colony-world-card is-eligible">' +
-        '<div class="colony-world-head"><div><strong>' + escClan(pl.name) + '</strong><small>' + escClan(pl.type) + '</small></div>' +
+        '<div class="colony-world-head"><div><strong>' + escClan(orbitalName(sys, pl.name)) + '</strong><small>' + escClan(pl.type) + '</small></div>' +
         '<span class="colony-world-pct">' + (!blockReason ? 'Ready' : 'Locked') + '</span></div>' +
         '<p class="subtle">' + escClan(profile.short) + '</p>' +
         '<div class="actions">' + button('Colonize for clan', 'clan-base-colonize', pl.name, blockReason, !blockReason ? 'class="primary"' : '') + '</div>' +
         (blockReason ? reasonText(blockReason) : '') + '</article>';
     }
     return '<article class="colony-world-card is-ineligible">' +
-      '<div class="colony-world-head"><div><strong>' + escClan(pl.name) + '</strong><small>' + escClan(pl.type) + '</small></div>' +
+      '<div class="colony-world-head"><div><strong>' + escClan(orbitalName(sys, pl.name)) + '</strong><small>' + escClan(pl.type) + '</small></div>' +
       '<span class="colony-world-pct">Ineligible</span></div>' +
       '<p class="subtle">Cannot support a terrestrial clan colony.</p></article>';
   }).join('');

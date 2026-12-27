@@ -98,12 +98,13 @@ function ambushSpoils(next,ambush){
  const here=F.generateSystem(next.seed,F.originFor(next));
  const signal=F.systemSignals(next.seed,here).find(item=>item.id===ambush.signal);
  if(!signal||(next.investigated||[]).includes(signal.id))return null;
+ const siteName=F.orbitalName(here,signal.site);
  next.investigated??=[];next.investigated.push(signal.id);
  const variant=pickOne(EVENT_OUTCOME_TABLES[signal.kind]||EVENT_OUTCOME_TABLES.dust);
  const rewards=applyRandomOutcomeRewards(next,here.id,variant);
- return {summary:signal.name+' at '+signal.site+' · '+variant.title+(rewards.summary?' ('+rewards.summary+')':'')+(rewards.overflow?' · Excess salvage cached in orbit.':'.'),
+ return {summary:signal.name+' at '+siteName+' · '+variant.title+(rewards.summary?' ('+rewards.summary+')':'')+(rewards.overflow?' · Excess salvage cached in orbit.':'.'),
   eventOutcome:{kind:signal.kind,mode:ambush.approached?'approach':F.signalMode(signal),signalId:signal.id,signalName:signal.name,site:signal.site,photo:SIGNAL_EVENT_PHOTOS[signal.kind]||'events/cosmic-anomaly.jpg',
-   title:variant.title,description:'With the ambush broken, your crew went over the site. '+variant.describe(signal.site),...rewards}};
+   title:variant.title,description:'With the ambush broken, your crew went over the site. '+variant.describe(siteName),...rewards}};
 }
 // Cockpit combat runs in the client; the server applies its single outcome.
 // The World-Maw lairs in rogue systems. A surveyed rogue system shows an odd biological reading; investigating it
@@ -207,7 +208,11 @@ function combatResolve(state,command){
    if(site){next.log=[{text:message,kind:'combat'},...(next.log||[])].slice(0,60);next.log=[{text:site.summary,kind:ambush.kind==='relay'?'discovery':'salvage'},...next.log].slice(0,60);return {state:next,message:message+extra+' '+site.summary,eventOutcome:site.eventOutcome};}
   }
  }else if(outcome==='defeat')message=(maw?'The World-Maw spat out what was left of you. ':'')+'Emergency disengagement with 1 hull. Land at homebase for repairs.'+(state.battle.ambush?' The pirates still hold the '+state.battle.ambush.name.toLowerCase()+'.':'');
- else message=maw?'You burned clear of the World-Maw. It still hunts this system.':state.battle.ambush?'Disengaged. The pirates still hold the '+state.battle.ambush.name.toLowerCase()+' at '+state.battle.ambush.site+'.':'Disengaged. The patrol remains in the system.';
+ else if(maw)message='You burned clear of the World-Maw. It still hunts this system.';
+ else if(state.battle.ambush){
+  const here=F.generateSystem(state.seed,F.originFor(state)),ambush=state.battle.ambush;
+  message='Disengaged. The pirates still hold the '+ambush.name.toLowerCase()+' at '+F.orbitalName(here,ambush.site)+'.';
+ }else message='Disengaged. The patrol remains in the system.';
  message+=extra;
  next.log=[{text:message,kind:'combat'},...(next.log||[])].slice(0,60);
  return {state:next,message};
@@ -379,6 +384,7 @@ function applyRandomOutcomeRewards(next,hereId,variant,opts={}){
 function investigateWithRandomRewards(state,command,now){
  const {signal,here,mode,error}=F.investigationCheck(state,command);
  if(error)return {error};
+ const siteName=F.orbitalName(here,signal.site);
  const ambush=ambushFor(state,here,signal);
  if(ambush){
   if(mode==='approach')ambush.approached=true;
@@ -387,7 +393,7 @@ function investigateWithRandomRewards(state,command,now){
   const harvest=F.advanceHarvest(next,now);if(harvest.ejected)return {state:next,message:harvest.ejected};
   if(next.home)next.home.docked=false;
   next.battle={enemy:'Pirate',hp:F.opponents.Pirate.hp,hull:next.hullHP,shield:F.modules.stats(next).shield,turn:1,focused:false,ambush};
-  const message='Pirate ambush at '+signal.site+'! The '+signal.name.toLowerCase()+' was bait.';
+  const message='Pirate ambush at '+siteName+'! The '+signal.name.toLowerCase()+' was bait.';
   next.log=[{text:message,kind:'combat'},...(next.log||[])].slice(0,60);
   return {state:next,message};
  }
@@ -398,7 +404,7 @@ function investigateWithRandomRewards(state,command,now){
   if(!baseRes.error&&baseRes.state.rescueOffers?.[signal.id]){
    const offer=baseRes.state.rescueOffers[signal.id];
    const peopleText=offer.people===1?'1 survivor':offer.people+' survivors';
-   return {...baseRes,eventOutcome:{kind:'rescue',mode,signalId:signal.id,signalName:signal.name,site:signal.site,photo,title:'Survivors Located Aboard Capsule',description:'Your docking clamps caught the drifting pod at '+signal.site+'. '+peopleText+' answered on emergency voice channels and requested safe transit to '+offer.name+'.',materials:[0,0,0],credits:0,fuel:0,hull:0,good:null,overflow:false,rescueOffer:offer}};
+   return {...baseRes,eventOutcome:{kind:'rescue',mode,signalId:signal.id,signalName:signal.name,site:signal.site,photo,title:'Survivors Located Aboard Capsule',description:'Your docking clamps caught the drifting pod at '+siteName+'. '+peopleText+' answered on emergency voice channels and requested safe transit to '+offer.name+'.',materials:[0,0,0],credits:0,fuel:0,hull:0,good:null,overflow:false,rescueOffer:offer}};
   }
   const next=structuredClone(state);
   F.logistics.init(next);F.logistics.advance(next,now);F.modules.sync(next);
@@ -407,9 +413,9 @@ function investigateWithRandomRewards(state,command,now){
   next.investigated??=[];next.investigated.push(signal.id);
   const variant=pickOne(EVENT_OUTCOME_TABLES.rescueEmpty);
   const rewards=applyRandomOutcomeRewards(next,here.id,variant);
-  const message='Distress capsule at '+signal.site+' · '+variant.title+(rewards.summary?' ('+rewards.summary+').':'.');
+  const message='Distress capsule at '+siteName+' · '+variant.title+(rewards.summary?' ('+rewards.summary+').':'.');
   next.log=[{text:message,kind:'discovery'},...(next.log||[])].slice(0,60);
-  return {state:next,message,eventOutcome:{kind:signal.kind,mode,signalId:signal.id,signalName:signal.name,site:signal.site,photo,title:variant.title,description:variant.describe(signal.site),...rewards}};
+  return {state:next,message,eventOutcome:{kind:signal.kind,mode,signalId:signal.id,signalName:signal.name,site:signal.site,photo,title:variant.title,description:variant.describe(siteName),...rewards}};
  }
  const next=structuredClone(state);
  F.logistics.init(next);F.logistics.advance(next,now);F.modules.sync(next);
@@ -425,9 +431,9 @@ function investigateWithRandomRewards(state,command,now){
  const variant=pickOne(EVENT_OUTCOME_TABLES[tableKey]||EVENT_OUTCOME_TABLES.dust);
  const rewards=applyRandomOutcomeRewards(next,here.id,variant,{probeCost});
  const logKind=signal.kind==='wreck'||signal.kind==='cache'?'salvage':'discovery';
- const message=signal.name+' at '+signal.site+' · '+variant.title+(rewards.summary?' ('+rewards.summary+')':'')+(rewards.overflow?' · Excess salvage cached in orbit.':'.');
+ const message=signal.name+' at '+siteName+' · '+variant.title+(rewards.summary?' ('+rewards.summary+')':'')+(rewards.overflow?' · Excess salvage cached in orbit.':'.');
  next.log=[{text:message,kind:logKind},...(next.log||[])].slice(0,60);
- return {state:next,message,eventOutcome:{kind:signal.kind,life:signal.life||null,mode,signalId:signal.id,signalName:signal.name,site:signal.site,photo,title:variant.title,description:variant.describe(signal.site),...rewards}};
+ return {state:next,message,eventOutcome:{kind:signal.kind,life:signal.life||null,mode,signalId:signal.id,signalName:signal.name,site:signal.site,photo,title:variant.title,description:variant.describe(siteName),...rewards}};
 }
 function trackWithRandomRewards(state,command,now){
  const baseRes=F.act(state,command,now);
