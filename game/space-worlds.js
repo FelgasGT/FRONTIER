@@ -1127,7 +1127,12 @@ void main(){
     'Post-AGB star':     {shader:'reflectedWind',reach:16,frame:.16,aspect:.5},
   };
   // The Be disk is wide but shallow and can use the extra room on a landscape display.
-  const starFraming=(type,aspect=1)=>type==='Be star'?Math.min(.81,.47*Math.max(1,aspect)):winds[type]?.frame??1;
+  const starFraming=(type,aspect=1,echo=false)=>{
+    if(type==='Be star')return Math.min(.81,.47*Math.max(1,aspect));
+    if(type==='R Coronae Borealis')return .77;
+    const frame=type==='Luminous blue variable'?Math.min(.55,.32*Math.max(1,aspect)):winds[type]?.frame??1;
+    return echo?Math.min(frame,.40):frame;
+  };
   function ejecta(ctx,x,y,r,angle,flatten,bands,id,time){
     if(!SpaceModels.ready)return false;
     const reach=3.35,span=2*reach*r;
@@ -1165,7 +1170,11 @@ void main(){
     'Red dwarf':   {radius:.198,cells:3.3, colors:['#76141d','#f5532c','#ff9761']},
     'Orange dwarf':{radius:.238,cells:2.5, colors:['#a93d22','#ff984d','#ffc680']},
     Subgiant:      {radius:.266,cells:2.0, colors:['#b47134','#ffe59a','#fffce4']},
-    'Red giant':   {radius:.303,cells:1.35,colors:['#791423','#ff6132','#ffce71']},
+    'Red giant':   {radius:.303,windRadius:.355,cells:1.35,colors:['#791423','#ff6132','#ffce71']},
+    'Orange giant':{windRadius:.292,cells:1.95,colors:['#913017','#ff993d','#fff0a1']},
+    'Red clump':   {windRadius:.252,cells:2.35,colors:['#99381c','#ffc056','#fff4bd']},
+    'Asymptotic giant':{windRadius:.412,cells:.92,colors:['#521123','#ee4719','#ffb04e']},
+    'Mira variable':{windRadius:.396,cells:1.1,colors:['#5c0d29','#ef2840','#ff9c5e']},
   };
   for(const look of Object.values(donors)){
     const [ember,flame,flare]=look.colors.map(color=>[1,3,5].map(i=>(parseInt(color.slice(i,i+2),16)/255)**2));
@@ -1181,13 +1190,15 @@ void main(){
   function nova(ctx,span,id,time=0,star={id,type:'Nova star'}){
     const source=Frontier.novaDonor(star),look=donors[source.type],wind=star.type==='Symbiotic binary';
     const clock=novaClock(id,time,wind);
-    const starR=wind?.355:look.radius,stream=.48+starR*2.2;
+    const pulse=source.type==='Mira variable'?Frontier.miraCycle(time):0;
+    const starR=wind?look.windRadius*(1+.09*pulse):look.radius,stream=.48+starR*2.2;
     const wide=wind?.175:.318-.35*starR,offset=wind?.40:.21,orbit=wind?.47:.52;
+    const light=pulse?{...look.light,flame:look.light.flame.map(c=>c*(1+.30*pulse))}:look.light;
     if(SpaceModels.ready){
       const shown=2.7*span*SpaceModels.pixelScale(ctx),width=Math.max(64,Math.min(1000,Math.ceil(shown/64)*64));
       const key=id+'/'+star.type+'/'+source.type;
       const entry=SpaceModels.sprite('world-nova',key,width,width,time,width<=192?.10:.033,
-        {seed:random(id+'/gas')*24,...clock,...look.light,cells:look.cells,starR,stream,wide,offset,orbit,wind:Number(wind)},.30);
+        {seed:random(id+'/gas')*24,...clock,...light,cells:look.cells,starR,stream,wide,offset,orbit,wind:Number(wind)},.30);
       if(entry){
         ctx.drawImage(entry.image,-1.35*span,-1.35*span,2.7*span,2.7*span);
         return;

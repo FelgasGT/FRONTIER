@@ -52,6 +52,7 @@ ALTER TABLE worlds ADD COLUMN IF NOT EXISTS nebula_catalog_preserved text[];
 ALTER TABLE worlds ADD COLUMN IF NOT EXISTS nebula_finds_preserved text[];
 ALTER TABLE worlds ADD COLUMN IF NOT EXISTS stellar_stages_preserved text[];
 ALTER TABLE worlds ADD COLUMN IF NOT EXISTS stellar_families_preserved text[];
+ALTER TABLE worlds ADD COLUMN IF NOT EXISTS stellar_variables_preserved text[];
 
 CREATE TABLE IF NOT EXISTS port_markets (
   world_id text NOT NULL REFERENCES worlds(id),

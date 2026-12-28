@@ -20,7 +20,8 @@ Rates are **fuel units per minute** for the baseline target. Gas skimming works 
 | Mira variable, cycle average | 40 | 80 |
 | Born-again giant | 42 | 84 |
 | Cepheid variable | 40 | 80 |
-| Hypergiant | 55 | 110 |
+| Hypergiant or luminous blue variable | 55 | 110 |
+| R Coronae Borealis | 40 | 80 |
 | Helium star or post-AGB star | | 120 |
 | Red supergiant | 40 | 80 |
 | Blue or white supergiant | 50 | 100 |

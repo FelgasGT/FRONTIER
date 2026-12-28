@@ -253,6 +253,10 @@
     'Be star':                 {base:'Blue giant',      mass:[3,16],    radius:[2.5,8],     temperature:[11000,29000], color:'#8ac4ff', fraction:.06},
     'Symbiotic binary':        {base:'Nova star',       mass:[.92,1.34],radius:[.0055,.009],temperature:[50000,150000],color:'#ffc596', fraction:.15},
   };
+  const stellarVariables = {
+    'Luminous blue variable': {base:'Blue supergiant',mass:[35,90], radius:[25,280],temperature:[12000,28000],color:'#85dcff',fraction:.04},
+    'R Coronae Borealis':     {base:'Red giant',      mass:[.7,.95],radius:[40,110],temperature:[5300,7300], color:'#ffe09a',fraction:.02},
+  };
   const stellarStages = Object.freeze({
     'Subgiant':         {base:'Yellow dwarf',     mass:[.8,1.3],    radius:[1.7,4.2], temperature:[4900,6300],  color:'#ffe0ad', fraction:.09},
     'Red clump':        {base:'Orange giant',     mass:[1.6,2.6],   radius:[8,14],    temperature:[4500,5100],  color:'#ffbf65', fraction:.30},
@@ -267,6 +271,7 @@
     'Hypergiant':       {base:'Blue supergiant',  mass:[40,82],     radius:[360,960], temperature:[6000,8000],  color:'#fff0af', fraction:.035},
     // Append to the existing intervals. Earlier stages keep their exact rolls.
     ...stellarFamilies,
+    ...stellarVariables,
   });
   const stagesByBase = new Map();
   for(const [type,stage] of Object.entries(stellarStages)){
@@ -283,6 +288,11 @@
   function preserveStellarFamilies(ids){
     preservedStellarFamilies.clear();
     for(const id of ids)preservedStellarFamilies.add(id);
+  }
+  const preservedStellarVariables=new Set();
+  function preserveStellarVariables(ids){
+    preservedStellarVariables.clear();
+    for(const id of ids)preservedStellarVariables.add(id);
   }
   function stageProfile(type,nebulaHost){
     const stage=stellarStages[type];
@@ -570,6 +580,12 @@
     'Red dwarf':[.10,.57],'Orange dwarf':stellarFamilies['Orange dwarf'].mass,
     Subgiant:stellarStages.Subgiant.mass,'Red giant':[1.5,2.6],'Brown dwarf':[.03,.074],
   };
+  const symbioticMasses={
+    'Red giant':donorMasses['Red giant'],'Asymptotic giant':stellarStages['Asymptotic giant'].mass,
+    'Mira variable':stellarStages['Mira variable'].mass,'Red clump':stellarStages['Red clump'].mass,
+    'Orange giant':[1.6,2.6],
+  };
+  const symbioticDonorTypes=Object.freeze(Object.keys(symbioticMasses));
   // The donor is part of the central pair. It never takes up a separate orbit
   // or fuel target. Older novae have only a mass, and Stolen Fire has neither.
   function novaDonor(star){
@@ -577,13 +593,14 @@
     const key=star.id??star.name??star.type,id=key+'/donor';
     const roll=random(key+'/nova-donor-v1/type');
     let type=star.donorType;
-    if(star.type==='Symbiotic binary')type='Red giant';
+    const symbiotic=star.type==='Symbiotic binary';
+    if(symbiotic)type=symbioticDonorTypes.includes(type)?type:'Red giant';
     else if(!Object.hasOwn(donorMasses,type)){
       if(star.donorMass!=null)type=star.donorMass<.08?'Brown dwarf':star.donorMass<.58?'Red dwarf':
         star.donorMass<.9?'Orange dwarf':star.donorMass<1.5?'Subgiant':'Red giant';
       else type=roll<.55?'Red dwarf':roll<.75?'Orange dwarf':roll<.87?'Subgiant':roll<.97?'Red giant':'Brown dwarf';
     }
-    const [min,max]=donorMasses[type];
+    const [min,max]=(symbiotic?symbioticMasses:donorMasses)[type];
     const mass=star.donorMass??Number((min+(max-min)*random(key+'/nova-donor-v1/mass')).toFixed(type==='Brown dwarf'?3:2));
     return {id,type,mass,diameterKm:stellarDiameterKm(type,mass,id)};
   }
@@ -592,14 +609,47 @@
     return {...record,type,donorType:donor.type,donorMass:donor.mass,
       mass:Number((record.primaryMass+donor.mass).toFixed(3))};
   }
+  const detailRoll=(seed,id,tag)=>random([seed,'frontier-detail-v1',id,tag].join('/'));
+  const eclipsePeriod=star=>16+Math.round(random((star.id??star.name)+'/eclipse-period-v1')*16);
+  const eclipsePrimaries=new Set(['Red dwarf','Orange dwarf','Yellow dwarf','Yellow-white dwarf','White star']);
+  function classifyVariableSystem(seed,record){
+    const {id,type,companions}=record;
+    const roll=tag=>random(seed+'/'+id+'/'+tag);
+    if(type==='Luminous blue variable'||type==='Hypergiant'){
+      const chance=type==='Hypergiant'?.15:.33;
+      return roll('light-echo-v1')<chance?{...record,lightEcho:true}:record;
+    }
+    // A nursery belongs to the cloud's own host. Keep existing jet disks intact.
+    if(type==='Protostar'&&record.nebulaHost==='Molecular cloud'&&
+       detailRoll(seed,id,'jet-protostar')>=.21&&roll('nursery-v1')<.4){
+      const companions=Array.from({length:roll('nursery-size')<.5?2:3},(_,i)=>({
+        type:'Protostar',mass:Number((.1+(record.primaryMass-.1)*roll('nursery-mass/'+i)).toFixed(2)),
+      }));
+      const mass=Number(companions.reduce((sum,c)=>sum+c.mass,record.primaryMass).toFixed(2));
+      return {...record,systemKind:'stellar_nursery',companions,mass};
+    }
+    if(companions.length===1&&eclipsePrimaries.has(type)&&roll('eclipsing-binary-v1')<.04&&!stellarDisk(seed,record)){
+      // Eight display seconds per orbital day. Kepler's law in years, AU and solar masses.
+      const years=eclipsePeriod(record)/(8*365.25);
+      const binarySeparationAu=Number(Math.cbrt(record.mass*years**2).toPrecision(4));
+      return {...record,systemKind:'eclipsing_binary',binarySeparationAu};
+    }
+    return record;
+  }
   // An independent roll keeps previously charted systems, close binaries and
   // neighbouring stars intact. Only certain stages can light their own nebula.
   function classifyStage(seed,record){
-    const {id,nebulaHost,type}=record;
-    const candidates=stagesByBase.get(type);
+    const {id}=record;
     if(record.depot||record.systemKind||record.coolRemnant||preservedStellarSystems.has(id)||
        preservedSystems.has(id)||preservedVarietyCatalog.has(id)||preservedNebulaCatalog.has(id))return record;
     const preserved=preservedStellarFamilies.has(id);
+    const variables=!preserved&&!preservedStellarVariables.has(id);
+    const star=applyStellarStage(seed,record,preserved,variables);
+    return variables?classifyVariableSystem(seed,star):star;
+  }
+  function applyStellarStage(seed,record,preserved,variables){
+    const {id,nebulaHost,type}=record;
+    const candidates=stagesByBase.get(type);
     // Low-mass K companions used to be grouped with the yellow dwarfs.
     if(!preserved&&record.companions.some(body=>body.type==='Yellow dwarf')){
       record={...record,companions:record.companions.map(body=>
@@ -622,7 +672,7 @@
         if(roll<0){selected=stage;break;}
       }
     }
-    if(preserved&&stellarFamilies[selected])return record;
+    if(preserved&&stellarFamilies[selected]||!variables&&stellarVariables[selected])return record;
     if(type==='Nova star'&&!preserved)return withNovaDonor(record,selected??type);
     if(!selected)return record;
     const [min,max]=stellarStages[selected].mass;
@@ -915,7 +965,7 @@
     const type=id===accretingAnchorageId?'Yellow dwarf':(stellarStages[record.type]?.base??record.type);
     if(id===galacticCoreId||id===cinderAndPearlId)return {...withStellarDiameters(record),disk:null,planets:[],debris:[0,0,0],yield:[0,0,0],encounter:null,signals:[]};
     const {galaxy,sector,cell,index:i}=address(id);
-    const roll = cell?tag=>random([seed,'frontier-detail-v1',id,tag].join('/')):systemRoll(seed, galaxy, sector, i);
+    const roll = cell?tag=>detailRoll(seed,id,tag):systemRoll(seed, galaxy, sector, i);
     const revised = isMorrow(galaxy,sector) && !legacyBodyTiles.has(cell);
     const showcase = id === supergiantShowcaseId;
     const bodyPrimary = id===smallBlackHoleId ? 'Blue supergiant' :
@@ -1056,10 +1106,9 @@
     if(stage){
       const [min,max]=stage.radius;
       let radius=min+(max-min)*random(key+'/diameter');
-      if(type==='Post-AGB star'){
-        // As the stripped core gets hotter it contracts at roughly constant
-        // luminosity. Avoid rolling a giant radius for a very hot nucleus.
-        const luminosity=2500+15000*((mass??.6)-.5);
+      if(type==='Post-AGB star'||type==='Luminous blue variable'){
+        // Keep hotter photospheres smaller at a given luminosity.
+        const luminosity=type==='Post-AGB star'?2500+15000*((mass??.6)-.5):16000*(mass??60);
         const temp=stellarTemperatureValue({id:key,type,nebulaHost});
         radius=Math.max(min,Math.min(max,Math.sqrt(luminosity)*(5772/temp)**2));
       }
@@ -1075,7 +1124,7 @@
   }
   function withStellarDiameters(record) {
     record = classifyCoolRemnant(record);
-    if(record.binarySeparationAu)record={...record,systemKind:'close_binary'};
+    if(record.binarySeparationAu&&!record.systemKind)record={...record,systemKind:'close_binary'};
     if(record.type==='Binary black hole')record={...record,systemKind:'binary_black_hole'};
     return {...record,diameterKm:record.diameterKm??
       (record.primaryRadiusSolar ? Math.round(record.primaryRadiusSolar*1391410) :
@@ -1468,7 +1517,7 @@
   });
   const hotStarClasses = ['O','B','A'];
   // Old giants that dredged up more carbon than oxygen: redder, and wrapped in soot.
-  const carbonStar = star => star.type==='Red giant'&&random(star.id+'/spectral-class')<.36;
+  const carbonStar = star => star.type==='R Coronae Borealis'||star.type==='Red giant'&&random(star.id+'/spectral-class')<.36;
   const temperatureBand=t=>t>=30000?'O':t>=10000?'B':t>=7500?'A':t>=6000?'F':t>=5200?'G':t>=3800?'K':'M';
   const stellarClass = star => {
     if(stellarStages[star.type])return temperatureBand(stellarTemperatureValue(star))+' class · '+star.type;
@@ -1573,6 +1622,8 @@
       case 'White supergiant':case 'Blue supergiant':case 'Red supergiant':return code+' Ia';
       case 'Thorne–Żytkow object':return code+' Ia · TŻO';
       case 'Hypergiant':return code+' Ia+';
+      case 'Luminous blue variable':return code+' Ia+ · LBV';
+      case 'R Coronae Borealis':return code+' I · R CrB';
       case 'Helium star':return 'He '+code;
       case 'Post-AGB star':return star.nebulaHost==='Planetary'?'O(H) · CSPN':code+' I';
       case 'Be star':return code+' Ve';
@@ -1609,7 +1660,7 @@
     const sourceRate={
       Protostar:25,'Red giant':35,'Red supergiant':40,'Nova star':140,'Blue supergiant':50,'Thorne–Żytkow object':45,
       'Asymptotic giant':38,'Mira variable':40,'Born-again giant':42,'Cepheid variable':40,Hypergiant:55,
-      'White supergiant':50,'Symbiotic binary':140,
+      'White supergiant':50,'Symbiotic binary':140,'Luminous blue variable':55,'R Coronae Borealis':40,
       'Binary black hole':105,'Supermassive black hole':120,'Accreting black hole':135,Quasar:150,
     }[source.type]??profile.fuelPerMinute;
     return {...source,method:profile.name,fuelPerMinute:sourceRate*rate,stress:harvestStress(source.type,tier)};
@@ -2424,7 +2475,7 @@
     return state.missionClaims?.includes(id)||mission.progress(state)>=mission.goal;
   });
   const api = { drives, tanks, weapons, opponents, planetTypes, bodyTypes, moonTypes, carbonStar, bodyFamilies, bodyRegionWeights, bodyWeights, giantBody, landableBody, preserveBodyCatalog, preserveAmmoniaCatalog, preserveEarthlikeCatalog, preserveRogueCatalog, preserveVarietyCatalog, preserveNebulaCatalog, preserveNebulaFinds, lifeChance, lifeTypes, signalTypes, nebulaTypes, nebulaEffects, nebulaEdge, regionalStarTypes, regionalStarOdds, surveys,missions,tutorial,campaignComplete,
-    stellarStages,preserveStellarStages,preserveStellarFamilies,novaDonor,miraCycle,
+    stellarStages,preserveStellarStages,preserveStellarFamilies,preserveStellarVariables,novaDonor,symbioticDonorTypes,miraCycle,eclipsePeriod,
     jumpFuel, spectrum, signalMode, signalPuzzle, faintSignal, fieldBody, orbitalName, orbitalNameAt, systemSignals, approachLimits, investigationCheck, patrolSignal, deepQuote, deepPuzzle, deepScanner, deepScanRange, catalog,stateCatalog,
     generateSystem,address,frontierSide,frontierHeight,originFor,recordAt,worldPoint,
     compass,jumpHeading,navigationDistance,exploredOrigins,visibleCatalog,revealRange,primaryGalaxy,isMorrow,mainBubble,regionName,galacticStructure,

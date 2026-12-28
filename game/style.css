@@ -4149,3 +4149,14 @@ dialog.fleet-console.engaged{width:min(97vw,calc((100dvh - 145px)*1.8));max-widt
   .sc-approach .ap-guide :is(b,strong){font-size:12px}
   .sc-approach .ap-guide{bottom:8px;grid-template-columns:1fr 1.8fr 1fr}
 }
+
+/* A fleeting reflector on the light front, in the same coordinates as the star. */
+.orbital-focus .echo-target {
+  position:absolute; z-index:4; pointer-events:auto; transform:translate(-50%,22px);
+  font-size:.75rem; white-space:nowrap; padding:.32rem .55rem;
+  color:#ffe7b0; background:#14110ef5; border:1px solid #d6aa66; box-shadow:0 2px 12px #000b;
+}
+.orbital-focus .echo-target::before {
+  content:""; position:absolute; left:50%; bottom:100%; height:12px; border-left:1px solid #ffd36b;
+}
+.orbital-focus .echo-target:hover { color:white; background:#433422; }

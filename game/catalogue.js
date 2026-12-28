@@ -27,6 +27,8 @@ const catalogueStarReference={
 };
 // The library, survey cards and debug generator share these names and readings.
 const catalogueStageNotes={
+  'Luminous blue variable':'An unstable blue star throws out two lobes of gas. A flash can illuminate old dust far beyond the lobes.',
+  'R Coronae Borealis':'Carbon dust collects in front of this luminous star, hiding it at irregular intervals. Watch for the glow through the edges of the cloud.',
   'Orange dwarf':'K V. A cool amber star with long-lived dark spots and fine golden granulation.',
   'Yellow-white dwarf':'F V. A hotter, brighter relative of the Sun with a pale, finely mottled surface.',
   'Blue-white dwarf':'B V. A hot hydrogen-burning star with an intense blue-white glow. Look for its reflection in nearby dust.',
@@ -219,7 +221,7 @@ function cataloguePreview(element,entry){
   const art=canvas(element);
   if(!art)return;
   const {ctx,width,height}=art,{star,object}=entry.example;
-  const framing=entry.kind==='star'&&(object.type==='Be star'||StellarPlasma.supports(object.type))?SpaceWorlds.starFraming(object.type):1;
+  const framing=entry.kind==='star'?SpaceWorlds.starFraming(object.type,1,object.lightEcho):1;
   const x=width/2,y=height/2,r=Math.min(width,height)*(object.type==='Wolf–Rayet'?.20:['Debris field','Asteroid / Proto-belt'].includes(object.type)&&object.key!=='disk'?.44:.29*framing);
   backdrop(ctx,width,height,40,star.id+'/'+entry.type);
   if(object.key==='comet'){
@@ -236,10 +238,12 @@ function cataloguePreview(element,entry){
       ctx.font='20px system-ui';ctx.textAlign='center';ctx.fillStyle='#b9c9de';ctx.fillText('◇',x,y);
     }else{
       if(entry.kind==='star'){
+        StellarWeather.behind(ctx,x,y,r,object,0);
         const plasma=StellarPlasma.prepare(r,type,key,sheddingGiant(type,key));
         if(plasma){
           SpaceWorlds.shells(ctx,x,y,r,key,0,type);
           plasma(ctx,x,y,0);
+          StellarWeather.front(ctx,x,y,r,object,0);
           if(ejecta)paintRings(ctx,x,y,r,'debris',true,key,type);
           return;
         }
@@ -250,6 +254,7 @@ function cataloguePreview(element,entry){
       paintBody(ctx,x,y,r,type,key,ejecta?'debris':object.rings);
       if(surface)paintStellarSurface(ctx,x,y,r,surface);
       if(F.stellarStages[type])paintStellarDetail(ctx,x,y,r,type,key);
+      if(entry.kind==='star')StellarWeather.front(ctx,x,y,r,object,0);
       if(surface&&surface.wolfRayet)paintWolfRayetFlames(ctx,x,y,r,F.classes[type],surface,0);
     }
   }
@@ -372,7 +377,8 @@ function debugCatalogue(catalogue,records){
   const form=panel.querySelector('form'), field=name=>form.elements.namedItem(name);
   const surface=panel.querySelector('canvas'),status=panel.querySelector('[role=status]');
   const choices=panel.querySelector('.debug-catalogue-properties');
-  const starTypes=[...Object.keys(catalogueStarReference).filter(type=>type!=='Rogue system'),'Close binary','Jetting protostar','Binary neutron stars','Light-Eater','Mirror-Flare Pulsar'];
+  const eclipseTypes=['Yellow dwarf','Orange dwarf','Red dwarf','Yellow-white dwarf','White star'];
+  const starTypes=[...Object.keys(catalogueStarReference).filter(type=>type!=='Rogue system'),'Close binary','Eclipsing binary','Stellar nursery','Light echo','Jetting protostar','Binary neutron stars','Light-Eater','Mirror-Flare Pulsar'];
   const stageHosts={'Blue-white dwarf':'Reflection','Blue main-sequence star':'Emission','Be star':'Reflection','Post-AGB star':'Planetary','Born-again giant':'Planetary','Helium star':'Emission'};
   const bodyTypes=Object.keys(catalogueBodyReference);
   const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -405,17 +411,29 @@ function debugCatalogue(catalogue,records){
     if(type.startsWith('Ammonia'))property('ammonia','Surface tone',['Standard','Brown']);
     if(type==='Anomalous / Ruin')property('ruin','Landform',['hexagon','circle','missing chunk']);
     if(compactMotionType(type)==='disk'&&type!=='Black hole')property('diskColor','Accretion disk color',Object.keys(accretionDiskPalettes));
-    if(type==='Close binary'){
-      const componentTypes=starTypes.filter(type=>Object.hasOwn(flareActivity,type));
+    if(type==='Close binary'||type==='Eclipsing binary'){
+      const componentTypes=type==='Eclipsing binary'?eclipseTypes:starTypes.filter(type=>Object.hasOwn(flareActivity,type));
       property('primaryType','Primary star',componentTypes);
       property('secondaryType','Companion star',componentTypes);
-      field('primaryType').value='Blue supergiant';
-      field('secondaryType').value='Blue supergiant';
+      field('primaryType').value=type==='Eclipsing binary'?'Yellow dwarf':'Blue supergiant';
+      field('secondaryType').value=type==='Eclipsing binary'?'Orange dwarf':'Blue supergiant';
       field('primaryType').onchange=generate;
       field('secondaryType').onchange=generate;
     }
-    if(type==='Nova star'){
-      property('donorType','Gas donor',['Red dwarf','Orange dwarf','Subgiant','Red giant','Brown dwarf']);
+    if(type==='Stellar nursery'){
+      property('clusterSize','Protostars',['3','4']);
+      field('clusterSize').onchange=generate;
+    }
+    if(type==='Light echo'){
+      property('echoHost','Illuminating star',['Luminous blue variable','Hypergiant'],false);
+      field('echoHost').onchange=generate;
+    }
+    if(type==='Hypergiant'||type==='Luminous blue variable'){
+      property('echo','Light echo',['Present','Absent']);
+      field('echo').onchange=generate;
+    }
+    if(type==='Nova star'||type==='Symbiotic binary'){
+      property('donorType','Gas donor',type==='Symbiotic binary'?F.symbioticDonorTypes:['Red dwarf','Orange dwarf','Subgiant','Red giant','Brown dwarf']);
       field('donorType').onchange=generate;
     }
     if(compactMotionType(type)==='polar')property('polarVariant','Jet color',polarPaletteNames);
@@ -439,7 +457,7 @@ function debugCatalogue(catalogue,records){
       field('disk').onchange=generate;
     }
     if(field('group').value==='star'&&!F.stellarStages[type]&&!compactMotionType(type)&&
-        !['Close binary','Thorne–Żytkow object','Brown dwarf','Jetting protostar','Binary neutron stars','Light-Eater','Mirror-Flare Pulsar'].includes(type)){
+        !['Close binary','Eclipsing binary','Stellar nursery','Light echo','Thorne–Żytkow object','Brown dwarf','Jetting protostar','Binary neutron stars','Light-Eater','Mirror-Flare Pulsar'].includes(type)){
       property('disk','Stellar disk',['No disk','Dusty debris disk','Asteroid belt']);
     }
     if(sheddingOdds[type]&&!F.stellarStages[type])property('shedding','Outer layers',['Shedding','Stable']);
@@ -474,12 +492,25 @@ function debugCatalogue(catalogue,records){
       const disk=ringed?'debris':null;
       const star={id,type:type==='Close binary'?'Blue supergiant':type,planets:[],companions:[],disk};
       if(type==='Nova star'&&selected('donorType'))star.donorType=selected('donorType');
+      if(type==='Symbiotic binary'){
+        const donors=F.symbioticDonorTypes;
+        star.donorType=selected('donorType')??donors[Math.floor(F.random(id+'/wind-donor')*donors.length)];
+      }
+      if(type==='Stellar nursery'){
+        const count=Number(selected('clusterSize'))||(F.random(id+'/count')<.5?3:4);
+        Object.assign(star,{type:'Protostar',nebulaHost:'Molecular cloud',systemKind:'stellar_nursery',
+          companions:Array.from({length:count-1},()=>({type:'Protostar'}))});
+      }
+      if(type==='Light echo')Object.assign(star,{type:selected('echoHost'),lightEcho:true});
+      if(type==='Luminous blue variable'||type==='Hypergiant'){
+        star.lightEcho=selected('echo')?selected('echo')==='Present':F.random(id+'/echo')<.3;
+      }
       if(stageHosts[type]&&selected('environment')!=='Clear space')star.nebulaHost=stageHosts[type];
       if(choice.disk==='Asteroid belt')Object.assign(star,{disk:'asteroid-belt',diskRadiusAu:30});
       const envelope=selected('shedding');
       if(envelope)star.shedding=envelope==='Shedding';
-      if(type==='Close binary'){
-        const componentTypes=starTypes.filter(type=>Object.hasOwn(flareActivity,type));
+      if(type==='Close binary'||type==='Eclipsing binary'){
+        const componentTypes=type==='Eclipsing binary'?eclipseTypes:starTypes.filter(type=>Object.hasOwn(flareActivity,type));
         const componentType=slot=>selected(slot)??componentTypes[
           Math.floor(F.random(id+'/binary-type/'+slot)*componentTypes.length)];
         const primaryType=componentType('primaryType');
@@ -490,8 +521,9 @@ function debugCatalogue(catalogue,records){
         };
         const diameterKm=diameterFor(primaryType,'primary');
         const companionDiameter=diameterFor(secondaryType,'companion');
-        Object.assign(star,{type:primaryType,systemKind:'close_binary',diameterKm,
-          binarySeparationAu:(diameterKm+companionDiameter)*.5/149597870.7,
+        const eclipse=type==='Eclipsing binary';
+        Object.assign(star,{type:primaryType,systemKind:eclipse?'eclipsing_binary':'close_binary',diameterKm,
+          binarySeparationAu:(diameterKm+companionDiameter)*(eclipse?1.55:.5)/149597870.7,
           companions:[{type:secondaryType,diameterKm:companionDiameter}]});
       }
       if(type==='Supermassive black hole')star.companions.push({type:'Blue giant'});
@@ -510,12 +542,15 @@ function debugCatalogue(catalogue,records){
         const donor=F.novaDonor(star),temperature=F.stellarTemperatureValue(star);
         readings.push(F.systemClassification(star));
         if(type==='Hypergiant'&&star.disk)readings.push('Dusty ejecta rings');
+        if(star.lightEcho)readings.push(type==='Light echo'?star.type:'Light echo');
+        if(type==='Eclipsing binary')readings.push(F.eclipsePeriod(star)+' s orbit');
+        if(type==='Stellar nursery')readings.push((1+star.companions.length)+' protostars');
         if(type==='Cepheid variable')readings.push(StellarPlasma.cepheidPeriod+' s cycle');
         if(donor)readings.push('Donor '+donor.type+' ('+donor.mass+' M☉)');
         if(temperature)readings.push(temperature.toLocaleString('en-US')+' K');
       }
       if(star.nebulaHost)readings.push(star.nebulaHost+' nebula');
-      status.textContent=[stellarDisplayType(type),...(['Close binary','Binary neutron stars'].includes(type)?[star.type+' + '+star.companions[0].type]:[]),...readings,'Seed '+seed,...materials].join(' · ');
+      status.textContent=[stellarDisplayType(type),...(['Close binary','Eclipsing binary','Binary neutron stars'].includes(type)?[star.type+' + '+star.companions[0].type]:[]),...readings,'Seed '+seed,...materials].join(' · ');
       render();
       return;
     }
@@ -533,13 +568,12 @@ function debugCatalogue(catalogue,records){
       background.width=surface.width;
       background.height=surface.height;
       background.getContext('2d').drawImage(surface,0,0);
-      let last=-Infinity;
+      const due=stellarCadence();
       const tick=time=>{
         if(!panel.open||catalogue.hidden||!panel.isConnected)return;
-        if(time-last>=32){
+        if(due(time)){
           ctx.drawImage(background,0,0,width,height);
           draw(time/1000);
-          last=time;
         }
         if(!motion.matches)frame=requestAnimationFrame(tick);
       };

@@ -21,7 +21,7 @@ These types appear only in systems nobody had charted before December 2026. Ever
 | Orange dwarf and yellow-white dwarf | K V and F V stars with amber or ivory photospheres | Corona tapping |
 | Blue-white dwarf and blue main-sequence star | B V and O V stars, including hosts of reflection and emission nebulae respectively | Corona tapping |
 | White giant and white supergiant | A III and A Ia stars with larger envelopes than a white main-sequence star | Corona tapping |
-| Be star | A fast-spinning B star surrounded by a disk of glowing gas. Can light up a reflection nebula. | Corona tapping |
+| Be star | A fast-spinning B star. Its gas disk turns in the same direction, faster inside and slower outside. Can light up a reflection nebula. | Corona tapping |
 | Nova star | A white dwarf fed by a close companion, with a bright impact spot on the disk and an expanding shell after each eruption | Core siphoning, with some hull stress |
 | Symbiotic binary | A white dwarf catching the wind of a red giant in a wider orbit | Core siphoning, with some hull stress |
 | Sub-Neptune | 18,000–36,000 km across, often with rings | Gas skimming |
@@ -36,7 +36,7 @@ The cockpit shows the primary first, then its companions in order. Open a star t
 
 These are game estimates based on temperature and evolutionary stage. The temperature scale uses the [Mamajek dwarf sequence](https://www.pas.rochester.edu/~emamajek/EEM_dwarf_UBVIJHK_colors_Teff.txt) as a guide. White dwarfs use a simulated atmospheric class and the [white dwarf temperature index](https://vizier.cfa.harvard.edu/ftp/cats/III/235B/preface.pdf#page=4). Compact pairs use codes such as `PSR + NS` for a pulsar with a neutron star.
 
-Stolen Fire reads `DA2.5 + K4 V`. Focus the nova to see its orange dwarf donor and mass. For newly generated novae the donor mix is 55% red dwarfs, 20% orange dwarfs, 12% subgiants, 10% red giants and 3% brown dwarfs. Symbiotic binaries always have a red giant. In **Debug Catalogue**, select **Nova star** and change **Gas donor** to preview any of the five combinations.
+Stolen Fire reads `DA2.5 + K4 V`. Focus the nova to see its orange dwarf donor and mass. For newly generated novae the donor mix is 55% red dwarfs, 20% orange dwarfs, 12% subgiants, 10% red giants and 3% brown dwarfs. Generated symbiotic binaries draw wind from a red giant. In **Debug Catalogue**, select **Nova star** or **Symbiotic binary** and change **Gas donor** to preview alternatives. For symbiotics you can pick a red giant, asymptotic giant, Mira variable, red clump or orange giant.
 
 ## Galactic structure
 

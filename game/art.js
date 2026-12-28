@@ -8,6 +8,7 @@ const flareActivity = {
   'Blue straggler':.13, 'Helium star':.24, 'Cepheid variable':.07, Hypergiant:.19, 'Born-again giant':.04,
   'Orange dwarf':.49, 'Yellow-white dwarf':.16, 'Blue-white dwarf':.055, 'Blue main-sequence star':.14,
   'White giant':.08, 'White supergiant':.18, 'Be star':0,
+  'Luminous blue variable':.16, 'R Coronae Borealis':.025,
 };
 const hasStellarSurface=type=>Object.hasOwn(flareActivity,type)||type==='Thorne–Żytkow object';
 
@@ -411,6 +412,8 @@ const stellarArtProfiles={
   'Blue straggler':{cells:8,contrast:.08,warm:'#c6f4ff',wash:'#dbfbff88',rim:'#7cc1ff'},
   'Helium star':{cells:6,contrast:.1,warm:'#f3f5ff',wash:'#e1daffc0',rim:'#ae99ff'},
   'Cepheid variable':{cells:9,contrast:.21,warm:'#fffbe0',rim:'#ffe999'},
+  'Luminous blue variable':{cells:8,contrast:.2,warm:'#edfaff',rim:'#9ccfff'},
+  'R Coronae Borealis':{cells:7,contrast:.31,warm:'#ffdfa7',rim:'#ff8a40'},
   Hypergiant:{cells:6,contrast:.29,warm:'#fff9bd',rim:'#ffc16f',spread:.36},
   'Born-again giant':{cells:5,contrast:.33,warm:'#ffcf9f',rim:'#fe6534',shade:'#4f143342',spread:.39},
   'White star':{cells:0,warm:'#ffffff',wash:'#ffffffa0',rim:'#c3d6ff'},
@@ -5164,4 +5167,16 @@ function paintCoronaProminences(ctx,width,height,cx,cy,radius,color,time,approac
     }
   }
   ctx.restore();
+}
+
+// Preserve fractional refresh time across frames so a slightly early vsync
+// doesn't turn 30 fps into a repeating 20/30 fps stutter.
+function stellarCadence(){
+  const step=1000/30;
+  let next;
+  return now=>{
+    if(next!=null&&now+1<next)return false;
+    next=next==null||now-next>step?now+step:next+step;
+    return true;
+  };
 }

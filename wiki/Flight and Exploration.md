@@ -26,6 +26,11 @@ Open **Catalogue** to compare discoveries. Each star keeps its stage between vis
 - A **Cepheid variable** changes radius and brightness over 24 seconds. The survey signal follows its pulse, and you can lock on at any point in the cycle. Try Z9000035-10.
 - **Hypergiants** throw off uneven shells of yellow dust. About one in five also has two inclined rings of dusty ejecta. Open the star and select **Dusty ejecta rings** to prospect them together. Try M9001807-7 or use **Debug Catalogue → Hypergiant → Ejecta rings**.
 
+- **Eclipsing binaries** cross twice per orbit. Open either star to see how much of their combined light reaches you. The survey signal dips with the eclipse.
+- **R Coronae Borealis** stars fade behind irregular carbon dust clouds. The signal recovers as the cloud clears.
+- **Luminous blue variables** erupt between two lobes of illuminated gas. Some of these stars and some hypergiants produce **light echoes**. Focus the star and click **Trace echo** when the expanding light catches a drifting wreck. If you miss it, wait for the next flash.
+- **Stellar nurseries** have three or four protostars sharing a molecular cloud. Use the readout selector to inspect each one.
+
 To compare them on demand, use the star generator in **Debug Catalogue**. The setting selector lets you compare post-AGB and helium stars in clear space and inside their host nebulae.
 
 ## Nebulae

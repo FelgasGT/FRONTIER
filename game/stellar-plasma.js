@@ -31,7 +31,9 @@ const StellarPlasma=(()=>{
     'Blue straggler','Helium star','Cepheid variable','Hypergiant','Born-again giant',
     'Orange dwarf','Yellow-white dwarf','Blue-white dwarf','Blue main-sequence star',
     'White giant','White supergiant','Be star'];
-  const surfaces=new Set([...types.slice(0,11),...types.slice(28)]);
+  const surfaceAliases=new Map([['Luminous blue variable','Blue supergiant'],['R Coronae Borealis','Hypergiant']]);
+  const surfaces=new Set([...types.slice(0,11),...types.slice(28),...surfaceAliases.keys()]);
+  const activeStars=new Set(['Be star','Blue supergiant','Red supergiant','White supergiant','Hypergiant']);
   const preference='frontier.star-renderer';
   let enabled=true,device=null,failed=false;
   try {enabled=localStorage.getItem(preference)!=='classic';} catch {}
@@ -46,13 +48,16 @@ const StellarPlasma=(()=>{
     }
     try {localStorage.setItem(preference,enabled?'plasma':'classic');} catch {}
   }
-  const fragment=`#version 300 es
+  // A constant kind lets the driver discard all the other surfaces, jets,
+  // worlds and sky passes before compiling this particular shader.
+  const fragment=kind=>`#version 300 es
 precision highp float;
 precision highp sampler3D;
+const int kind=${kind};
 uniform sampler3D field;
 uniform float time, seed, side;
 uniform vec2 cameraOffset;
-uniform int kind, dwarfStyle;
+uniform int dwarfStyle;
 uniform bool shedding;
 uniform vec3 tintRGB;
 uniform float orientation;
@@ -66,7 +71,7 @@ float noise3(vec3 p){
 const mat3 turn=mat3(.00,.8,.60,-.80,.36,-.48,-.60,-.48,.64);
 float fb(vec3 p){
   float n=0., a=.68;
-  for(int j=0;j<6;j++){n+=a*noise3(p);p=turn*p*2.08+13.15;a*=.56;}
+  for(int j=0;j<${activeStars.has(types[kind])?4:6};j++){n+=a*noise3(p);p=turn*p*2.08+13.15;a*=.56;}
   return n;
 }
 vec3 drift(vec3 p){
@@ -492,6 +497,7 @@ float stream(vec2 p,float a,float tilt,float extent,float t,float z){
   float front=-h*sqrt(1.-tilt*tilt);
   float exposure=smoothstep(-.11,.1,front-z);
   if(length(p)>1.)exposure=1.;
+  if(exposure<=0.||abs(rad-extent)>.59)return 0.;
   float phase=atan(h,v.x);
   float rho=rad-extent+.10*sin(3.*phase-t*.16+seed)+.06*sin(phase*5.+.23*t);
   if(abs(rho)>.43)return 0.;
@@ -702,8 +708,9 @@ vec3 emissionDisk(vec3 color,vec2 p,float t,float cover){
   color+=vec3(.39,.55,1.)*(.92*beam+.27*halo)*smoothstep(-.39,.0,tip);
   if(radius<.90||radius>3.78||open<=0.)return color;
   vec2 dir=q/radius;
-  // Two overlapping flows shear past each other. The inner gas turns faster.
-  vec2 outer=rot(.21*t+seed)*dir,inner=rot(.64*t+seed)*dir;
+  // At the near edge q.y is negative, opposite the visible surface's positive
+  // z. Reverse the sampling angle so both move right across the foreground.
+  vec2 outer=rot(seed-.21*t)*dir,inner=rot(seed-.64*t)*dir;
   float bend=.07*noise3(vec3(outer*2.,radius*2.)+seed);
   float d=radius+bend;
   float curl=fb(vec3(outer*2.9,d*6.)+seed);
@@ -909,25 +916,35 @@ void main(){
       device=null;
     });
     layer.addEventListener('webglcontextrestored',()=>{failed=false;});
-    const program=gl.createProgram();
+    const programs=new Map();
     function compile(kind,text){
       const shader=gl.createShader(kind);
       gl.shaderSource(shader,text);
       gl.compileShader(shader);
       if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader));
-      gl.attachShader(program,shader);
-      gl.deleteShader(shader);
+      return shader;
     }
-    compile(gl.VERTEX_SHADER,`#version 300 es
+    const vertex=compile(gl.VERTEX_SHADER,`#version 300 es
 void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);}`);
-    compile(gl.FRAGMENT_SHADER,fragment);
-    gl.linkProgram(program);
-    if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
-    gl.useProgram(program);
-    const uniform=name=>gl.getUniformLocation(program,name);
-    const dwarfStyle=uniform('dwarfStyle'), kind=uniform('kind'), side=uniform('side'), clock=uniform('time');
-    const seed=uniform('seed'), shedding=uniform('shedding'),axis=uniform('binaryAxis');
-    const tint=uniform('tintRGB'),orientation=uniform('orientation');
+    function shaderFor(kind){
+      if(programs.has(kind))return programs.get(kind);
+      const program=gl.createProgram();
+      const shader=compile(gl.FRAGMENT_SHADER,fragment(kind));
+      gl.attachShader(program,vertex);
+      gl.attachShader(program,shader);
+      gl.linkProgram(program);
+      gl.deleteShader(shader);
+      if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+      gl.useProgram(program);
+      const uniform=name=>gl.getUniformLocation(program,name);
+      gl.uniform1i(uniform('geography'),1);
+      const pass={program,dwarfStyle:uniform('dwarfStyle'),side:uniform('side'),clock:uniform('time'),
+        seed:uniform('seed'),shedding:uniform('shedding'),axis:uniform('binaryAxis'),offset:uniform('cameraOffset'),
+        tint:uniform('tintRGB'),orientation:uniform('orientation'),clouds:uniform('coverage'),
+        angles:uniform('globeAngles'),worldLight:uniform('sunlight')};
+      programs.set(kind,pass);
+      return pass;
+    }
     // Shared tileable 3D noise. Surface coordinates rotate with the star.
     const texture=gl.createTexture();
     gl.bindTexture(gl.TEXTURE_3D,texture);
@@ -939,15 +956,13 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
     gl.texImage3D(gl.TEXTURE_3D,0,gl.R8,128,128,128,0,gl.RED,gl.UNSIGNED_BYTE,samples);
     for(const p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_3D,p,gl.LINEAR);
     if(gl.getError()!==gl.NO_ERROR)throw Error('Stellar texture unavailable');
-    const albedo=gl.createTexture(),clouds=uniform('coverage'),angles=uniform('globeAngles'),worldLight=uniform('sunlight');
+    const albedo=gl.createTexture();
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D,albedo);
-    gl.uniform1i(uniform('geography'),1);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
-    const offset=uniform('cameraOffset');
     // Each rotating world keeps its atlas resident for the lifetime of its
     // cached sprite. A restored WebGL context needs fresh texture handles.
     function bindGlobe(sprite){
@@ -966,13 +981,13 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       }else gl.bindTexture(gl.TEXTURE_2D,sprite.map);
     }
     // A small viewport avoids reallocation when rendering multiple stars at different scales.
-    // Keep fine detail even on slower devices by throttling the star independently of orbital motion.
-    return (sprite,t)=>{
+    function render(sprite,t){
+      const {program,dwarfStyle,side,clock,seed,shedding,axis,offset,tint,orientation,clouds,angles,worldLight}=shaderFor(sprite.kind);
       const start=performance.now();
       const size=sprite.image.width,height=sprite.image.height;
+      gl.useProgram(program);
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.viewport(0,0,size,height);
-      gl.uniform1i(kind,sprite.kind);
       if(sprite.kind===9||sprite.kind===28)gl.uniform1i(dwarfStyle,sprite.style);
       const view=sprite.view;
       gl.uniform1f(side,view?.side??size);
@@ -1003,9 +1018,33 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       if(sprite.base)gl.bindTexture(gl.TEXTURE_2D,albedo);
       if(gl.isContextLost())return;
       sprite.ctx.drawImage(layer,0,limit-height,size,height,0,0,size,height);
-      const cost=(performance.now()-start)/1000;
-      sprite.interval=sprite.kind===16?0:Math.min(.48,Math.max(sprite.minimum,cost*3,sprite.interval*.80));
-    };
+      // Some drivers finish compiling at the first draw. Never turn that
+      // one-off cost into a long pause followed by gradually shorter pauses.
+      if(sprite.last===-Infinity)return;
+      const cost=performance.now()-start;
+      if(sprite.fullSize){
+        // Leave room for compositing within the orbital layer's 32 ms frame.
+        sprite.slow=cost>22?sprite.slow+1:0;
+        sprite.fast=cost<9?sprite.fast+1:0;
+        const floor=height===size?320:480;
+        if((sprite.slow>=2||cost>60)&&size>floor){
+          sprite.nextSize=Math.max(floor,Math.floor(size*Math.max(.5,Math.sqrt(18/cost))/32)*32);
+          sprite.slow=0;
+        }
+        if(sprite.fast>=45&&size<sprite.fullSize){
+          sprite.nextSize=Math.min(sprite.fullSize,size+64);
+          sprite.fast=0;
+        }
+      }else if(sprite.kind!==16)sprite.interval=Math.min(.48,Math.max(sprite.minimum,cost*.003,sprite.interval*.80));
+    }
+    return {shaderFor,render};
+  }
+  function ready(kind){
+    try {
+      if(!device)device=createDevice();
+      device.shaderFor(kind);
+      return true;
+    }catch(error){failed=true;console.warn('Using classic stellar art',error);return false;}
   }
   function prepare(radius,type,id,shedding=false,hex='#ffffff',orientation=0,scale=1,world=null,flight=false){
     let style;
@@ -1015,12 +1054,9 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       hex=['#ff2832','#ff5332','#d9298d','#d9428d','#972aff','#978fff'][style];
     }
     if(type==='Red giant')style=Number(Frontier.carbonStar({id,type}));
-    const kind=world?26:types.indexOf(type);
-    if(kind<0||!enabled||failed||radius*scale<1)return null;
-    if(!device){
-      try {device=createDevice();}
-      catch(error){failed=true;console.warn('Using classic stellar art',error);return null;}
-    }
+    const surface=surfaceAliases.get(type)??type;
+    const kind=world?26:types.indexOf(surface);
+    if(kind<0||!enabled||failed||radius*scale<1||!ready(kind))return null;
     // The Be star and its disk share a wide sprite. A corona tap samples only the surface.
     const disk=type==='Be star'&&!flight?beStarPlane(id):null;
     if(disk)orientation=disk.flatten;
@@ -1038,6 +1074,13 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
         kind===17?.20:image.height!==size?1/32:size<=128?.12:.05;
       const rgb=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255);
       sprite={image,ctx,style,base:world?.paint(size),coverage:world?.coverage,tilt:world?.tilt,kind,shedding,rgb,orientation,seed:textureSeed(id),last:-Infinity,minimum,interval:kind===16?0:minimum};
+      if(!flight&&!world&&size>128&&activeStars.has(surface)){
+        // The 30 Hz scene alternates 26.7 and 40 ms on 75 Hz displays.
+        // Leave headroom for refresh jitter or we'd discard every short frame.
+        sprite.interval=1/48;
+        sprite.fullSize=size;
+        sprite.slow=sprite.fast=0;
+      }
     }
     if(sprite.orientation!==orientation){
       sprite.orientation=orientation;
@@ -1066,7 +1109,7 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
         const top=Math.max(0,Math.min(span-extent,(height-extent)/2-y+span/2));
         sprite.view={side:span*scale,left:left*scale,bottom:(span-top-extent)*scale,
           x:left/span-.5,y:top/span-.5,size:extent/span};
-        device(sprite,time);
+        device.render(sprite,time);
         sprite.last=time;
       }
       const view=sprite.view;
@@ -1078,7 +1121,24 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       const interval=world&&displayRadius<8?sprite.interval*2:sprite.interval;
       if(device&&(reoriented||Math.abs(t-sprite.last)>=interval)){
         if(world)sprite.pose=pose??WorldMotion.frame(world.motion,t);
-        device(sprite,t);
+        let frame=t;
+        if(sprite.fullSize){
+          if(sprite.nextSize){
+            sprite.image.width=sprite.nextSize;
+            sprite.image.height=disk?sprite.nextSize/2:sprite.nextSize;
+            sprite.ctx.globalCompositeOperation='copy';
+            sprite.nextSize=0;
+          }
+          // A slow first frame can put the orbital clock well ahead of the
+          // visible star. Ease back into sync without jumping several degrees.
+          const elapsed=t-sprite.last;
+          if(elapsed>0&&elapsed<.5){
+            const step=Math.min(.06,elapsed*1.1);
+            frame=Math.max(t-.4,Math.min(t,sprite.frame+step));
+          }
+          sprite.frame=frame;
+        }
+        device.render(sprite,frame);
         sprite.last=t;
       }
       const span=(world?2.18:disk?7.6:3.54)*displayRadius;
@@ -1106,7 +1166,7 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
   }
   // Reuse the stellar context and noise volume. Only the clouds are rate limited.
   function cloudDeck(name,tint){
-    if(!enabled||failed||!device)return null;
+    if(!enabled||failed||!device||!ready(27))return null;
     const image=document.createElement('canvas');
     const sprite={image,kind:27,ctx:image.getContext('2d'),seed:Frontier.random(name+'/sky')*26,
       orientation:Frontier.random(name+'/strength'),rgb:[1,3,5].map(i=>parseInt(tint.slice(i,i+2),16)/255),
@@ -1120,7 +1180,7 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       if(image.width!==size){image.width=size;image.height=size*9/16;}
       sprite.flash=flash;sprite.x=x;sprite.y=y;
       const start=performance.now();
-      device(sprite,t);
+      device.render(sprite,t);
       const cost=performance.now()-start;
       // Use sustained render cost, ignoring one-off spikes from compilation.
       slow=cost>16?slow+1:0;
