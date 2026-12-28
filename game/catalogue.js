@@ -252,6 +252,7 @@ function cataloguePreview(element,entry){
         StellarWeather.behind(ctx,x,y,r,object,0);
         const plasma=StellarPlasma.prepare(r,type,key,sheddingGiant(type,key));
         if(plasma){
+          if(type==='Wolf–Rayet')paintWolfRayetLayers(ctx,x,y,r,stellarSurface(key,type),0);
           SpaceWorlds.shells(ctx,x,y,r,key,0,type);
           plasma(ctx,x,y,0);
           StellarWeather.front(ctx,x,y,r,object,0);
@@ -393,7 +394,19 @@ function debugCatalogue(catalogue,records){
   const meter=panel.querySelector('.preview-fps');
   const eclipseTypes=['Yellow dwarf','Orange dwarf','Red dwarf','Yellow-white dwarf','White star'];
   const starTypes=[...Object.keys(catalogueStarReference).filter(type=>type!=='Rogue system'),'Close binary','Eclipsing binary','Stellar nursery','Light echo','Jetting protostar','Binary neutron stars','Light-Eater','Mirror-Flare Pulsar'];
-  const stageHosts={'Blue-white dwarf':'Reflection','Blue main-sequence star':'Emission','Be star':'Reflection','Post-AGB star':'Planetary','Born-again giant':'Planetary','Helium star':'Emission'};
+  // Show only clouds the selected object can host. A nursery and a
+  // born-again giant are already embedded in their respective clouds.
+  const stageHosts={
+    'Blue main-sequence star':['Emission'],'Helium star':['Emission'],'Luminous blue variable':['Emission'],
+    'Blue giant':['Emission','Reflection'],'Wolf–Rayet':['Wolf–Rayet wind bubble','Emission'],
+    'Blue-white dwarf':['Reflection'],'Be star':['Reflection'],
+    'Red dwarf':['Dark'],Protostar:['Molecular cloud','Dark','Reflection'],
+    'Jetting protostar':['Herbig–Haro jet nursery','Molecular cloud'],
+    'White dwarf':['Planetary'],'Post-AGB star':['Planetary'],
+    'Neutron star':['Supernova remnant'],'Black hole':['Supernova remnant'],
+    Pulsar:['Pulsar wind plerion','Supernova remnant'],Magnetar:['Supernova remnant','Pulsar wind plerion'],
+  };
+  const hostLabel=cloud=>['Emission','Reflection','Dark','Planetary'].includes(cloud)?cloud+' nebula':cloud;
   const bodyTypes=Object.keys(catalogueBodyReference);
   const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
   let sample,frame;
@@ -441,6 +454,8 @@ function debugCatalogue(catalogue,records){
     if(type==='Light echo'){
       property('echoHost','Illuminating star',['Luminous blue variable','Hypergiant'],false);
       field('echoHost').onchange=generate;
+      property('reflector','Hidden wreck',['Present','Absent']);
+      field('reflector').onchange=generate;
     }
     if(type==='Hypergiant'||type==='Luminous blue variable'){
       property('echo','Light echo',['Present','Absent']);
@@ -461,9 +476,8 @@ function debugCatalogue(catalogue,records){
         field(key).onchange=generate;
       }
     }
-    const host=stageHosts[type];
-    if(host&&type!=='Born-again giant'){
-      property('environment','Setting',['Clear space',host+' nebula'],false);
+    if(stageHosts[type]){
+      property('environment','Setting',['Clear space',...stageHosts[type].map(hostLabel)],false);
       field('environment').onchange=generate;
     }
     if(type==='Hypergiant'){
@@ -515,11 +529,13 @@ function debugCatalogue(catalogue,records){
         Object.assign(star,{type:'Protostar',nebulaHost:'Molecular cloud',systemKind:'stellar_nursery',
           companions:Array.from({length:count-1},()=>({type:'Protostar'}))});
       }
-      if(type==='Light echo')Object.assign(star,{type:selected('echoHost'),lightEcho:true});
+      if(type==='Light echo')Object.assign(star,{type:selected('echoHost'),lightEcho:true,
+        previewWreck:selected('reflector')?selected('reflector')==='Present':F.random(id+'/echo-wreck-v1')<.25});
       if(type==='Luminous blue variable'||type==='Hypergiant'){
         star.lightEcho=selected('echo')?selected('echo')==='Present':F.random(id+'/echo')<.3;
       }
-      if(stageHosts[type]&&selected('environment')!=='Clear space')star.nebulaHost=stageHosts[type];
+      const host=type==='Born-again giant'?'Planetary':stageHosts[type]?.find(cloud=>hostLabel(cloud)===selected('environment'));
+      if(host)star.nebulaHost=host;
       if(choice.disk==='Asteroid belt')Object.assign(star,{disk:'asteroid-belt',diskRadiusAu:30});
       const envelope=selected('shedding');
       if(envelope)star.shedding=envelope==='Shedding';
@@ -557,6 +573,7 @@ function debugCatalogue(catalogue,records){
         readings.push(F.systemClassification(star));
         if(type==='Hypergiant'&&star.disk)readings.push('Dusty ejecta rings');
         if(star.lightEcho)readings.push(type==='Light echo'?star.type:'Light echo');
+        if(star.previewWreck)readings.push('Hidden wreck');
         if(type==='Eclipsing binary')readings.push(F.eclipsePeriod(star)+' s orbit');
         if(type==='Stellar nursery')readings.push((1+star.companions.length)+' protostars');
         if(type==='Cepheid variable')readings.push(StellarPlasma.cepheidPeriod+' s cycle');

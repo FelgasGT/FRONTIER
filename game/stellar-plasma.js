@@ -286,6 +286,18 @@ vec4 jet(vec2 uv,float t){
   light+=knots*halo*(pulse?1.:.44);
   float fade=hole?1.-.4*u:1.-smoothstep(.16,1.,u);
   float strength=fade*(.91+.51*exp(-u*9.))*(mirror?.5:1.);
+  if(kind==21||kind==22){
+    // A narrow polar spine inside a slower turbulent sheath. Break up the
+    // regular train of pulses so the shocks dissolve into the outflow.
+    float beam=exp(-abs(y+.036*grain)*17.);
+    float shock=exp(-sq((abs(y)-.38+.10*grain)*9.));
+    float clots=max(0.,.29+.68*fog+.42*grain);
+    float pulseFront=exp(-sq((.5-fract(phase*.21+.21*y*y+.11*fog))*8.));
+    light=.72*spine+.29*sheath+.57*beam+.27*strand*mist
+      +.41*shock*clots+.21*corkscrew*mist;
+    if(pulse)light+=pulseFront*halo*(.48+.85*clots);
+    else light+=.28*knots*clots*halo;
+  }
   if(hole)strength*=smoothstep(0.,.05,u);
   vec3 c=tintRGB*light+vec3(.69,.78,1.)*pow(max(0.,light-.85),1.6)*.57;
   if(proto||giant)c+=vec3(.54,.18,.035)*sheath;
@@ -364,7 +376,10 @@ vec3 plasma(vec3 n,float t){
     float crack=exp(-abs(seam)*13.);
     float limb=pow(z,.58);
     if(kind==19)return vec3(.064,.046,.09)+tintRGB*(.105*limb+.34*crack);
-    return tintRGB*(.22+.61*limb+.32*seam)+vec3(.72,.86,1.)*(.25*limb+.65*crack);
+    // A largely incandescent surface with two hot polar caps and faint
+    // crustal structure. Save the dark fractures for the mirror apparition.
+    float pole=abs(dot(n,normalize(vec3(.33,.86,.35))));
+    return tintRGB*(.44+.48*limb+.12*seam)+vec3(.86,.95,1.)*(.39*limb+.13*crack+.82*smoothstep(.86,1.,pole));
   }
   vec3 p=n+seed;
   float cells=kind==28?1.75:kind==29?12.:kind==2?4.1:kind==1?6.7:kind==4||kind==10?2.8:kind==3?8.:kind==8?5.1:10.5;
@@ -844,16 +859,22 @@ void main(){
     if(kind==29)aura=tint*(.8*haze+.33*corona)*(.76+.57*dir.y*dir.y);
     if(kind==BE)aura=tint*(haze+.48*corona)*(.75+.41*dir.y*dir.y);
     if(kind==F_V||kind==A_III)aura=tint*(.76*haze+.68*corona);
-    if(kind==O_V||kind==A_I){
-      // Swept-back rays in the thin, fast wind from the most luminous stars.
-      vec2 u=rot(d*.72-t*.047)*dir;
-      float plume=fb(vec3(u*6.,d*3.-.31*t)+seed);
-      float filament=fb(vec3(u*31.,d*6.-t*.63)+.69*plume+seed);
-      float wind=max(0.,.36+.94*plume+.56*filament+.33*wisps);
-      vec3 hot=kind==O_V?vec3(.17,.57,1.):vec3(.95,.88,.79);
-      aura+=mix(tint,hot,.68)*wind*exp(-d*4.8)*.72;
+    if(kind==O_V||kind==A_I||kind==7){
+      // Separate angular sectors launch different amounts of material.
+      // Dense plumes stay long and ragged, with dark lanes between them.
+      bool wr=kind==7;
+      vec2 u=rot(d*(wr?.53:.29)-t*(wr?.086:.046))*dir;
+      float plume=fb(vec3(u*3.1,d*1.6-.13*t)+seed);
+      float filament=fb(vec3(u*29.,d*6.-t*.63)+.69*plume+seed);
+      float flow=smoothstep(-.40,.64,plume+.4*billow);
+      float gaps=max(.0,.37+.94*plume+.64*filament+.32*wisps);
+      float wind=gaps*exp(-d*mix(10.,wr?2.45:3.3,flow));
+      float streak=max(0.,.34+.95*strokes+.45*wisps)*exp(-d*(wr?4.7:6.5));
+      vec3 hot=wr?vec3(.57,.74,1.):kind==O_V?vec3(.31,.67,1.):vec3(.98,.85,.67);
+      aura*=.32+.54*flow;
+      aura+=mix(tint,hot,.68)*(wind*(wr?1.27:.88)+.42*streak);
+      aura+=hot*.12*exp(-abs(edge)*8.);
     }
-    if(kind==7)aura*=1.33;
     if(kind==9)aura=tintRGB*(dwarfStyle<2?.34:.145)*exp(-d*15.);
     aura+=(kind==28?vec3(.9,.30,.12)*.4:kind==29?vec3(.8,.9,1.):vec3(1.,.82,.57))*.22*exp(-abs(edge)*104.);
   }
@@ -863,6 +884,7 @@ void main(){
     clump=fb(vec3(dir*3.,t*.05)+seed);
   // The thin outer layers of a red giant have no sharp edge.
   if(kind==28||lateGiant)profile=1.-smoothstep(-.050-3.54/side,.022+3.54/side,edge+.030*clump);
+  if(kind==7)profile=1.-smoothstep(-.044-pixel,.018+pixel,edge);
   vec3 light=vec3(0.);
   if(profile>0.){
     light=plasma(vec3(p,z),t);
@@ -875,9 +897,11 @@ void main(){
   }
   vec3 col=mix(aura,light,profile);
   if(kind==9)col=mix(aura*.44,light,profile);
-  if(kind==7){
-    float spiral=.5+.5*cos(r*26.-t*1.1+atan(p.y,p.x)*3.+fb(vec3(dir*4.,r*3.+seed))*4.);
-    col+=vec3(.32,.53,1.)*spiral*exp(-abs(edge)*3.)*.45;
+  if(kind==7&&r>.42){
+    // Scatter light through the last opaque layers of the escaping wind.
+    float shroud=fb(vec3(dir*6.,r*3.-.43*t)+seed);
+    float hot=exp(-sq((edge+.13+.085*shroud)*5.));
+    col+=vec3(.47,.52,1.)*hot*max(.0,.56+shroud)*.65;
   }
   if(kind==1){
     float a=stream(p,-.77,.47,1.43,t,z)+stream(p,-.38,.66,1.32,t+1.,z)

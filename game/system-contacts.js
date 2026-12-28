@@ -26,13 +26,13 @@
     const done=new Set(s.investigated),resolved=s.faintScans?.includes(star.id);
     let interference=false;
     for(const signal of F.systemSignals(s.seed,star)){
-      if(done.has(signal.id))continue;
+      if(done.has(signal.id)||(signal.viaEcho&&!s.echoTraces?.includes(signal.id)))continue;
       if(!resolved&&F.faintSignal(signal)){interference=true;continue;}
       const pending=!!s.rescueOffers?.[signal.id];
       const host=bodies.get(signal.site);
       let name=signal.name;
       if(pending)name='Survivors awaiting rescue';
-      else if(!host&&signal.kind==='wreck')name='Drifting wreck';
+      else if(!host&&signal.kind==='wreck'&&!signal.viaEcho)name='Drifting wreck';
       else if(host?.area==='planet'&&F.giantBody(host.bodyType)){
         if(signal.kind==='wreck')name='Wreck in the clouds';
         if(signal.kind==='cache')name='Drifting cache';

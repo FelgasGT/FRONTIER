@@ -810,6 +810,53 @@ void main(){
   c=pow(c*((1.-exp(-l*1.15))/max(l,1e-4)),vec3(.86));
   frag=vec4(c,clamp(max(hide,max(c.r,max(c.g,c.b))),0.,1.));
 }`,
+    // Wind-blown WR envelope. The emission ridge folds back on itself in
+    // projection, with colder fragments sheared into streaks behind the shock.
+    wrWind:`
+void main(){
+  vec2 p=(gl_FragCoord.xy/size-.5)*2.;
+  float r=length(p);
+  if(r>1.||r<.18){frag=vec4(0.);return;}
+  vec2 dir=p/r;
+  vec3 q=vec3(p*3.1,seed);
+  float large=fb(q,4);
+  float warp=fb(q*2.7+.76*large,4);
+  float tatters=fb(q*8.6+1.24*warp+.61*large,5);
+  float fine=fb(q*26.+1.4*tatters+.6*warp,3);
+  float w=r+.16*large+.07*warp+.031*tatters+.009*fine;
+  float front=w-.64+.062*dir.x;
+  float ridge=exp(-abs(front)*68.)+.45*exp(-abs(front+.043)*84.);
+  float wall=exp(-sq(front*9.));
+  float rays=fb(vec3(dir*16.,r*3.+seed)+.62*tatters,4);
+  float gas=max(0.,.42+.75*warp+.71*tatters+.45*fine);
+  float breaks=smoothstep(-.45,.50,large+.47*warp+.2*tatters+.21*dir.y);
+  vec3 red=vec3(1.,.28,.27),blue=vec3(.17,.57,1.);
+  vec3 shell=mix(red,blue,smoothstep(-.40,.45,large-.4*warp+.33*dir.x));
+  vec3 c=shell*gas*(.31*wall+.15*exp(-abs(front-.075)*10.));
+  c+=mix(shell,vec3(1.),.38)*ridge*(.18+.47*gas);
+  c+=vec3(.39,.33,.79)*max(.0,.28+.64*rays+.45*tatters)*exp(-sq((w-.40)*8.))*.44;
+  c*=(.24+1.24*breaks)*(1.-smoothstep(.77,1.,r))*smoothstep(.18,.31,r);
+  frag=vec4(c,max(c.r,max(c.g,c.b)));
+}`,
+    // A compact, optically thin equatorial shock. One seeded image is
+    // projected and advected in the neutron star's spin plane.
+    polarWind:`
+uniform vec3 tint;
+void main(){
+  vec2 p=(gl_FragCoord.xy/size-.5)*2.;
+  float r=length(p);
+  if(r>1.||r<.1){frag=vec4(0.);return;}
+  vec3 q=vec3(p*4.,seed);
+  float wash=fb(q,4),fine=fb(q*5.+wash*.65,3);
+  float d=r+.052*wash+.016*fine;
+  float band=exp(-sq((d-.48)*13.))+.72*exp(-sq((d-.63)*26.))+.28*exp(-sq((d-.74)*18.));
+  float streak=.65*exp(-abs(d-.43)*114.)+.35*exp(-abs(d-.61)*99.);
+  float amount=max(.0,.52+.78*wash+.52*fine);
+  vec3 c=tint*(.48*band+.31*exp(-sq((d-.57)*4.2)))*amount;
+  c+=mix(tint,vec3(1.),.45)*streak*amount;
+  c*=smoothstep(.1,.34,r)*(1.-smoothstep(.70,1.,r));
+  frag=vec4(c,max(c.r,max(c.g,c.b)));
+}`,
   };
   let device=null,broken=false;
   const programs=new Map();

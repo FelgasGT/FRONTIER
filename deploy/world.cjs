@@ -18,6 +18,7 @@ function configure(F,world){
     preserveVarietyCatalog:'variety_catalog_preserved',preserveNebulaCatalog:'nebula_catalog_preserved',
     preserveNebulaFinds:'nebula_finds_preserved',preserveStellarStages:'stellar_stages_preserved',
     preserveStellarFamilies:'stellar_families_preserved',preserveStellarVariables:'stellar_variables_preserved',
+    preserveStellarEnvironments:'stellar_environments_preserved',
   };
   for(const [method,column] of Object.entries(preserved))F[method]?.(world[column]??[]);
 }
@@ -77,6 +78,19 @@ async function run(){
       await c.query('ALTER TABLE worlds ADD COLUMN IF NOT EXISTS stellar_variables_preserved text[]');
       const filled=await c.query("UPDATE worlds w SET stellar_variables_preserved=ARRAY(SELECT x FROM (SELECT system_id AS x FROM systems WHERE world_id=w.id UNION SELECT unnest(w.catalog_preserved) UNION SELECT jsonb_object_keys(p.state->'deepScans') FROM players p WHERE p.world_id=w.id AND jsonb_typeof(p.state->'deepScans')='object') q ORDER BY x) WHERE w.id='frontier-main' AND w.stellar_variables_preserved IS NULL RETURNING cardinality(stellar_variables_preserved) AS n");
       if(filled.rowCount)console.log('Kept '+filled.rows[0].n+' known systems with their original stars and companions');
+      ({rows:[world]}=await c.query("SELECT * FROM worlds WHERE id='frontier-main' FOR UPDATE"));
+    }
+    // The existing variable-star snapshot already covers the older discoveries.
+    // Only send newly charted IDs to the client with this generation change.
+    if(mode==='migrate'&&typeof require(game+'/engine.js').preserveStellarEnvironments==='function'){
+      await c.query('ALTER TABLE worlds ADD COLUMN IF NOT EXISTS stellar_environments_preserved text[]');
+      const filled=await c.query(`UPDATE worlds w SET stellar_environments_preserved=ARRAY(
+        SELECT system_id AS x FROM systems WHERE world_id=w.id
+        UNION SELECT unnest(w.catalog_preserved)
+        UNION SELECT jsonb_object_keys(p.state->'deepScans') FROM players p WHERE p.world_id=w.id AND jsonb_typeof(p.state->'deepScans')='object'
+        EXCEPT SELECT unnest(w.stellar_variables_preserved) ORDER BY x
+      ) WHERE w.id='frontier-main' AND w.stellar_environments_preserved IS NULL RETURNING cardinality(stellar_environments_preserved) AS n`);
+      if(filled.rowCount)console.log('Kept '+filled.rows[0].n+' additional systems with their original stellar environments');
       ({rows:[world]}=await c.query("SELECT * FROM worlds WHERE id='frontier-main' FOR UPDATE"));
     }
     const from=mode==='rollback'?nextHash:oldHash,to=mode==='rollback'?oldHash:nextHash;

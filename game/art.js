@@ -167,10 +167,38 @@ function wolfRayetShellColor(cycle) {
   return [r, g, b];
 }
 
+// The outer shock expands over many seconds. Cache its filaments separately
+// from the rapidly changing stellar surface, including in multi-star systems.
+const windTextures=new Map();
+function windTexture(ctx,kind,id,diameter,tint){
+  const side=Math.max(80,Math.min(kind==='wrWind'?576:224,Math.ceil(diameter*SpaceModels.pixelScale(ctx)/48)*48));
+  const values={seed:F.random(id+'/'+kind)*27};
+  if(tint)values.tint=[1,3,5].map(i=>parseInt(tint.slice(i,i+2),16)/255);
+  return SpaceModels.sprite(kind,id+(tint||''),side,side,0,1,values,undefined,windTextures,12)?.image;
+}
 function paintWolfRayetLayers(ctx,x,y,radius,surface,time=0) {
   if(!surface?.wolfRayet||!surface.shells)return;
-  const diffuse=StellarPlasma.enabled&&!StellarPlasma.failed;
   const t=time||0;
+  if(SpaceModels.ready){
+    const cloud=windTexture(ctx,'wrWind',surface.id,5*radius);
+    if(!cloud)return; // Don't flash the old vector arcs during compilation.
+    ctx.save();ctx.translate(x,y);
+    ctx.globalCompositeOperation='lighter';
+    const first=surface.shells[0];
+    for(let i=0;i<2;i++){
+      const shell=surface.shells[i];
+      const age=(first.offset+t/first.period+i*.5)%1;
+      const extent=radius*(1.65+age*1.72);
+      ctx.save();
+      ctx.rotate(shell.tilt+i*2.7+t*shell.drift*.35);
+      ctx.globalAlpha*=Math.sin(age*Math.PI)**1.4;
+      ctx.scale(1,.86+.13*shell.squash);
+      ctx.drawImage(cloud,-extent,-extent,2*extent,2*extent);
+      ctx.restore();
+    }
+    ctx.restore();
+    return;
+  }
   ctx.save();
   ctx.translate(x,y);
   ctx.globalCompositeOperation='lighter';
@@ -196,7 +224,7 @@ function paintWolfRayetLayers(ctx,x,y,radius,surface,time=0) {
       // Each layer fractures wider and billows more as wind shreds it outward
       const span=arc.span*(1-cycle*0.18);
       const start=arc.start+cycle*0.22;
-      const steps=diffuse?Math.max(28,Math.min(82,Math.ceil(reach*span/12))):28;
+      const steps=28;
       const pts=[];
       for(let i=0;i<=steps;i++){
         const u=i/steps;
@@ -235,7 +263,7 @@ function paintWolfRayetLayers(ctx,x,y,radius,surface,time=0) {
 
       // Pass B: Luminous ionized shell body
       ctx.lineWidth=baseWidth*0.78;
-      ctx.globalAlpha=diffuse?.18:.44;
+      ctx.globalAlpha=.44;
       ctx.stroke();
 
       // Pass C: Crisp glowing shock-front ridge (gives unmistakable "peeling shell" edge!)
@@ -247,7 +275,7 @@ function paintWolfRayetLayers(ctx,x,y,radius,surface,time=0) {
       hotGrad.addColorStop(1,`rgba(255,255,255,0)`);
       ctx.strokeStyle=hotGrad;
       ctx.lineWidth=Math.max(1.1,radius*(0.022+cycle*0.025));
-      ctx.globalAlpha=diffuse?.24:.72;
+      ctx.globalAlpha=.72;
       ctx.stroke();
     }
     ctx.restore();
@@ -506,7 +534,7 @@ function solarFlares(seed, star) {
   const roll = salt => F.random(seed+'/'+star.id+'/solar-flare/'+salt);
   if (star.type==='Wolf–Rayet') return Array.from({length:5+Math.floor(roll('count')*3)},(_,i) => ({
     angle:roll(i+'/angle')*Math.PI*2,
-    span:.10+roll(i+'/span')*.14,
+    wind:true,span:.10+roll(i+'/span')*.14,
     height:.45+roll(i+'/height')*.55,
     period:16+roll(i+'/period')*18,
     phase:roll(i+'/phase'),
@@ -514,6 +542,7 @@ function solarFlares(seed, star) {
   if (!star.primaryRadiusSolar && roll('activity') >= (flareActivity[star.type] ?? 0)) return [];
   return Array.from({length:2+Math.floor(roll('count')*3)},(_,i) => ({
     angle:roll(i+'/angle')*Math.PI*2,
+    wind:star.type==='Blue main-sequence star'||star.type==='White supergiant',
     span:.07+roll(i+'/span')*.10,
     height:.10+roll(i+'/height')*.23,
     period:38+roll(i+'/period')*38,
@@ -539,16 +568,27 @@ function paintPlasmaFlares(ctx,x,y,r,flares,time,color,close=false){
     const root=Math.sqrt(r*r-w*w)*.994;
     const clock=(time??0)*.79+angle;
     ctx.save();ctx.rotate(angle);
+    for(const sign of [-1,1]){
+      ctx.globalAlpha=(close?.13:.54)*power;
+      glow(ctx,root,sign*w,Math.max(1,w*1.67),color+'d9');
+    }
+    // On hot, wind-dominated stars brighten the outflow locally instead
+    // of tracing discrete solar loops. Keep the same eruption clock.
+    if(flare.wind){
+      ctx.globalAlpha=.37*power;
+      ctx.translate(root+rise*.18,drift*.25);
+      ctx.rotate(drift/rise);
+      ctx.scale(rise*1.18,w*1.27);
+      glow(ctx,0,0,1,color+'d9');
+      ctx.restore();
+      continue;
+    }
     const paint=ctx.createLinearGradient(root,0,root+rise*1.2,0);
     paint.addColorStop(0,'#ffefe2');
     paint.addColorStop(.24,color);
     paint.addColorStop(.87,color+'cb');
     paint.addColorStop(1,color+'00');
     ctx.strokeStyle=paint;
-    for(const sign of [-1,1]){
-      ctx.globalAlpha=(close?.13:.54)*power;
-      glow(ctx,root,sign*w,Math.max(1,w*1.67),color+'d9');
-    }
     const strands=r>48?17:8;
     for(let i=0;i<strands;i++){
       const u=i/strands;
@@ -3641,6 +3681,22 @@ function paintPolarBeams(ctx, type, id, time, phase, span, radius, palette=polar
   const spin = phase + time * rotationRate;
   const plume=StellarPlasma.plume(pulsar?'pulsar':'neutron',phase,palette.jet);
   if(plume){
+    // The projected wind stays normal to the spin axis while the narrower
+    // magnetic beam sweeps across it. Each pole shares the same texture.
+    const reach=radius*(pulsar?7.2:5.7);
+    if(SpaceModels.ready&&reach*SpaceModels.pixelScale(ctx)>12){
+      const texture=windTexture(ctx,'polarWind',id,reach*2,palette.jet);
+      if(texture){
+        ctx.save();
+        ctx.globalCompositeOperation='lighter';
+        ctx.globalAlpha*=(pulsar?.75:.38)*(.84+.16*Math.cos(spin));
+        ctx.rotate(orientation);
+        ctx.scale(1,Math.cos(inclination));
+        ctx.rotate(.22*time+phase);
+        ctx.drawImage(texture,-reach,-reach,2*reach,2*reach);
+        ctx.restore();
+      }
+    }
     const sample=(at,alpha)=>{
       const {angle,depth}=polarBeamProjection(inclination,tilt,orientation,at);
       ctx.globalAlpha=alpha;
@@ -4528,17 +4584,27 @@ function paintNeutronPair(ctx,star,x,y,r,time,beamSpan=r*.87,mark){
   if(StellarPlasma.enabled&&!StellarPlasma.failed){
     ctx.save();ctx.translate(x,y);
     ctx.globalCompositeOperation='lighter';
-    for(let i=0;i<32;i++){
-      const side=i%2?1:-1;
-      ctx.strokeStyle=polarPalette(side<0?star.id:star.id+'/companion/0',side<0?star.polarVariant:star.companions[0].polarVariant).jet;
-      ctx.lineWidth=r*.004;ctx.globalAlpha=.076;
-      ctx.beginPath();
-      for(let j=0;j<=40;j++){
-        const u=j/40,a=phase-u*3.1,orbit=1+u*(.21+.22*Math.sin(i*3.51));
-        const dx=side*r*.61*orbit*Math.cos(a),dy=side*r*.25*orbit*Math.sin(a);
-        if(!j)ctx.moveTo(dx,dy);else ctx.lineTo(dx,dy);
+    // A pair of tapering magnetospheric wakes in the actual orbital plane.
+    // Avoid a detached, permanently closed wire ring behind the two bodies.
+    for(const side of [-1,1]){
+      const color=polarPalette(side<0?star.id:star.id+'/companion/0',side<0?star.polarVariant:star.companions[0].polarVariant).jet;
+      const trail=ctx.createRadialGradient(side*r*.61*Math.cos(phase),side*r*.25*Math.sin(phase),0,
+        side*r*.61*Math.cos(phase),side*r*.25*Math.sin(phase),r*.78);
+      trail.addColorStop(0,color+'c4');trail.addColorStop(.51,color+'44');trail.addColorStop(1,color+'00');
+      ctx.strokeStyle=trail;
+      for(let i=0;i<11;i++){
+        ctx.lineWidth=r*(i<2?.039:.006);
+        ctx.globalAlpha=i<2?.058:.12;
+        ctx.beginPath();
+        for(let j=0;j<=23;j++){
+          const u=j/23,a=phase-u*(1.38+.28*Math.sin(i*3.71));
+          const spread=(.12*Math.sin(i*4.6)+.06*Math.sin(i*7.8+u*7.5+time*2.4))*u;
+          const orbit=1+.22*u+spread;
+          const dx=side*r*.61*orbit*Math.cos(a),dy=side*r*.25*(orbit*Math.sin(a)+spread);
+          if(!j)ctx.moveTo(dx,dy);else ctx.lineTo(dx,dy);
+        }
+        ctx.stroke();
       }
-      ctx.stroke();
     }
     ctx.restore();
   }

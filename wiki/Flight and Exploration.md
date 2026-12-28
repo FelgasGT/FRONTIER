@@ -28,26 +28,26 @@ Open **Catalogue** to compare discoveries. Each star keeps its stage between vis
 
 - **Eclipsing binaries** cross twice per orbit. Open either star to see how much of their combined light reaches you. The survey signal dips with the eclipse.
 - **R Coronae Borealis** stars fade behind irregular carbon dust clouds. The signal recovers as the cloud clears.
-- **Luminous blue variables** erupt between two lobes of illuminated gas. Some of these stars and some hypergiants produce **light echoes**. Focus the star and click **Trace echo** when the expanding light catches a drifting wreck. If you miss it, wait for the next flash.
+- **Luminous blue variables** erupt between two lobes of illuminated gas. Some of these stars and some hypergiants produce **light echoes**. Focus the star and click **Trace echo** when the expanding light catches a drifting wreck. If you miss it, wait for the next flash. A quarter of echo systems in areas with human activity have a wreck. Once traced, the wreck stays in **Orbit** and the scanner until you complete its salvage flight.
 - **Stellar nurseries** have three or four protostars sharing a molecular cloud. Use the readout selector to inspect each one.
 
-To compare them on demand, use the star generator in **Debug Catalogue**. The setting selector lets you compare post-AGB and helium stars in clear space and inside their host nebulae.
+To compare them on demand, use the star generator in **Debug Catalogue**. Use **Setting** to compare a star in clear space and inside a compatible nebula. **Light echo → Hidden wreck** lets you preview a flash with or without a reflector.
 
 ## Nebulae
 
-About one chart tile in forty holds a nebula. Its kind decides which star sits in it and what happens inside. The Library and the Catalogue show the same numbers.
+About one chart tile in forty holds a nebula. Each new cloud has a host system. Other stars can share the same patch of sky. Newly generated protostars in Morrow occur in dark, molecular, reflection, emission and Herbig–Haro clouds. Existing discoveries keep their original stars. The Library and the Catalogue show the same numbers.
 
-| Nebula | Star inside | Fuel collection | Stellar scoop heat | Ring ore | Capacitor in fights | Scan noise | Anomaly |
+| Nebula | Host star | Fuel collection | Stellar scoop heat | Ring ore | Capacitor in fights | Scan noise | Anomaly |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Emission | Blue giant, Wolf–Rayet or helium star | +25% | +8% | – | – | −10% | 58% |
-| Reflection | Blue giant | – | −5% | – | – | −38% | 54% |
+| Emission | Blue giant, blue main-sequence star, Wolf–Rayet, helium star or rare luminous blue variable | +25% | +8% | – | – | −10% | 58% |
+| Reflection | Blue giant, blue-white dwarf, Be star or protostar | – | −5% | – | – | −38% | 54% |
 | Dark | Protostar or red dwarf | – | −15% | +15% | – | +22% | 62% |
 | Planetary | White dwarf, hot post-AGB star or born-again giant | +15% | – | +10% | +8% | −28% | 60% |
-| Supernova remnant | Neutron star, pulsar, rarely magnetar | – | +12% | +20% | +10% | +5% | 68% |
-| Molecular cloud | Protostar | – | −18% | +25% | – | – | 58% |
+| Supernova remnant | Neutron star, pulsar, magnetar or stellar black hole | – | +12% | +20% | +10% | +5% | 68% |
+| Molecular cloud | Protostar, jetting protostar or stellar nursery | – | −18% | +25% | – | – | 58% |
 | Wolf–Rayet wind bubble | Wolf–Rayet | ×2 | +32% | +15% | +12% | −5% | 72% |
 | Herbig–Haro jet nursery | Protostar with jets and a young disk | −10% | −8% | +45% | – | +25% | 62% |
-| Pulsar wind plerion | Pulsar or magnetar | +10% | +15% | – | +30% | +40% | 80% |
+| Pulsar wind plerion | Pulsar or rare magnetar | +10% | +15% | – | +30% | +40% | 80% |
 
 - The capacitor bonus helps everyone in the fight, enemies included. In a pulsar wind plerion all missiles turn slower and waver.
 - Online rooms and the arena are clear space. Mining rooms use the host's nebula.

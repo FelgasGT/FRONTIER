@@ -709,20 +709,24 @@ void main(){
   float angle=.21+.085*sin(seed);
   float ca=cos(angle),sa=sin(angle);
   vec2 p=mat2(ca,-sa,sa,ca)*xy;
+  // The reflecting wind tapers around its own axis. Leave clear margins
+  // even when the poles tilt towards a corner of the rectangular texture.
+  float envelope=length(p/vec2(.93,.405));
+  if(envelope>=1.){frag=vec4(0.);return;}
   float r=max(length(p),.0001);
   vec2 dir=p/r;
-  float a=abs(p.x), b=abs(p.y),t=.012*time;
+  float a=abs(p.x),b=abs(p.y);
   vec3 q=vec3(p*5.,seed);
   vec3 jitter=vec3(fb(q,5),fb(q+11.7,4),fb(q+21.4,4));
-  float cloud=fb(q*2.7+jitter*1.1-t,6);
-  float tex=fb(q*10.+2.35*jitter+.87*cloud-t,5);
+  float cloud=fb(q*2.7+jitter*1.1,6);
+  float tex=fb(q*10.+2.35*jitter+.87*cloud,5);
   float grain=fb(q*26.+jitter+tex,4);
   float billows=.46*cloud+.29*tex+.14*grain+.36*jitter.x;
   vec3 c=vec3(0.);
   // Older expanding wind, more visible when crossed by the light cones.
   float radius=length(p*vec2(.81,1.))+.019*jitter.y+.006*cloud+.002*tex;
   float shells=0.;
-  float phi=radius*49.+.5*tex+.15*grain-time*.22+1.6*fb(vec3(radius*6.,seed,1.),3);
+  float phi=radius*49.+.5*tex+.15*grain+1.6*fb(vec3(radius*6.,seed,1.),3);
   shells=exp(-abs(sin(phi)) * 6.)+.56*exp(-abs(sin(phi*1.17+.77)) * 9.);
   float cloth=.34+.32*cloud+.18*tex+.20*grain+.42*jitter.y;
   float cone=p.y/(a+.017)+.029*cloud;
@@ -752,10 +756,9 @@ void main(){
   c*=1.-.94*obsc;
   c+=vec3(.68,.27,.078)*exp(-sq(lane/.114)-sq(b/.24))*max(.0,.39+billows+.1*grain)*(1.-.93*obsc);
   c+=vec3(1.,.48,.21)*exp(-r*22.)*.73;
-  c*=1.-smoothstep(.64,.99,abs(xy.x));
-  c*=1.-smoothstep(.27,.49,abs(uv.y));
+  float fade=1.-smoothstep(.64,1.,envelope+max(0.,.079*billows+.06*jitter.z));
   c=pow(max(c,0.)/(1.+.41*max(c,0.)),vec3(.68));
-  frag=vec4(c,clamp(max(c.r,max(c.g,c.b))+.52*obsc,0.,1.));
+  frag=vec4(c,clamp(max(c.r,max(c.g,c.b))+.52*obsc,0.,1.))*fade;
 }`,
     secondWind:`
 // A second, carbon-rich wind expanding inside the much older ionized shell.
@@ -832,15 +835,19 @@ vec3 windLight(vec2 v){
   float height=abs(v.y);
   vec3 q=vec3(v.x*4.,height*3.-time*.065,seed+sign(v.y)*.65);
   float knots=fb(q,4),lace=fb(q*3.1+knots,4);
-  float body=v.x-.043*sin(v.y*7.+seed)+.06*knots+.023*lace;
-  float edge=length(vec2(body/(.07+.45*height),(height-.38)*2.1))+.15*knots;
+  // Anchor the throat to the dwarf's spin axis. Turbulence develops
+  // farther out, after the flow has cleared both faces of the disk.
+  float open=smoothstep(.06,.42,height);
+  float body=v.x+open*(-.043*sin(v.y*7.+seed)+.06*knots+.023*lace);
+  float edge=length(vec2(body/(.014+.52*height),(height-.38)*2.1))+.15*knots*open;
   float shell=exp(-abs(edge-1.)*7.)+.39*exp(-abs(edge-.79-.13*lace)*19.);
-  float veil=(shell*.46+smoothstep(1.13,.18,edge)*.18)*smoothstep(.0,.13,height);
+  float veil=(shell*.46+(1.-smoothstep(.18,1.13,edge))*.18)*smoothstep(.0,.088,height);
   vec3 tint=mix(vec3(.085,.61,.89),vec3(.95,.18,.18),smoothstep(.58,1.10,edge+.17*lace));
   return tint*veil*max(.0,.51+.74*knots+.53*lace)*smoothstep(1.1,.69,height);
 }
 void main(){
   vec2 p=(gl_FragCoord.xy/size-.5)*2.7;
+  if(dot(p,p)>=1.35*1.35){frag=vec4(0.);return;}
   float px=2.7/size.x;
   vec2 axis=vec2(cos(spin),sin(spin)),side=vec2(-axis.y,axis.x);
   vec3 dwarf=lift(-axis*offset),donor=lift(axis*orbit);
@@ -855,7 +862,8 @@ void main(){
   vec2 out_=off/max(frontR,1e-4);
   float old=length(p*vec2(1.09,.92));
   if(wind>.5){
-    if(abs(p.x-dwarf.x)<.69)c+=windLight(p-dwarf.xy);
+    vec2 polar=p-dwarf.xy;
+    if(abs(polar.y)<1.1&&abs(polar.x)<min(.70,.20+.70*abs(polar.y)))c+=windLight(polar);
   }else if(old>.56&&old<1.28){
     float web=fb(vec3(p*5.,seed),4);
     float wall=old+.16*web+.041*fb(vec3(p*28.,seed+7.),3);
@@ -950,7 +958,11 @@ void main(){
   vec2 a1=.5*(a0+a2)+side*mix(.048,.14,wind);
   float gap=9.,along=0.,across=0.;
   vec2 last=lift(a0).xy;
-  for(int i=1;i<=14;i++){
+  // Only test the stream inside its projected control hull and plume radius.
+  vec2 bend=lift(a1).xy,tip=lift(a2).xy;
+  float margin=wind>.5?.36:.07;
+  vec2 low=min(last,min(bend,tip))-margin,high=max(last,max(bend,tip))+margin;
+  if(all(greaterThan(p,low))&&all(lessThan(p,high)))for(int i=1;i<=14;i++){
     float t=float(i)/14.;
     vec2 next=lift(mix(mix(a0,a1,t),mix(a1,a2,t),t)).xy,v=next-last;
     float h=clamp(dot(p-last,v)/max(dot(v,v),1e-8),0.,1.),m=length(p-last-v*h);
@@ -981,6 +993,12 @@ void main(){
   if(front<dwarf.z){
     float core=max(.016,px*.88);
     c*=1.-.84*exp(-sq(d/(core*1.95)));
+    if(wind>.5&&d<.30){
+      vec2 pole=p-dwarf.xy;
+      float h=abs(pole.y);
+      float shaft=exp(-sq(pole.x/(core*.56+.11*h)))*(1.-smoothstep(.03,.24,h));
+      c+=vec3(.31,.67,1.)*.37*shaft;
+    }
     c+=vec3(.55,.79,1.)*(3.25*exp(-sq(d/core))+.39*exp(-d/.040));
     c+=vec3(.43,.64,1.)*flash*(1.60*exp(-d/.040)+.25*exp(-d/.26));
     c+=vec3(.84,.92,1.)*flash*.64*exp(-d/.20)*exp(-abs(p.y-dwarf.y)*182.);
@@ -1130,7 +1148,7 @@ void main(){
   const starFraming=(type,aspect=1,echo=false)=>{
     if(type==='Be star')return Math.min(.81,.47*Math.max(1,aspect));
     if(type==='R Coronae Borealis')return .77;
-    const frame=type==='Luminous blue variable'?Math.min(.55,.32*Math.max(1,aspect)):winds[type]?.frame??1;
+    const frame=type==='Luminous blue variable'?Math.min(.40,.30*Math.max(1,aspect)):winds[type]?.frame??1;
     return echo?Math.min(frame,.40):frame;
   };
   function ejecta(ctx,x,y,r,angle,flatten,bands,id,time){
@@ -1153,12 +1171,19 @@ void main(){
     const {shader,reach,aspect=1,windType=0}=wind;
     const span=2*reach*r,shown=span*SpaceModels.pixelScale(ctx);
     if(shown<24)return null;
-    const width=Math.max(64,Math.min(aspect===.5?1408:type==='Red giant'?512:896,Math.ceil(shown/(type==='Red giant'?112:80))*64));
+    const reflected=shader==='reflectedWind';
+    const width=Math.max(64,Math.min(reflected?1024:type==='Red giant'?512:896,Math.ceil(shown/(type==='Red giant'?112:80))*64));
     const key=shader==='shells'?id:type+'/'+id;
-    const entry=SpaceModels.sprite('world-'+shader,key,width,width*aspect,time??0,width<=192?.17:windType===2?.14:.09,
-      {seed:random(id+'/shells')*24,reach,windType},undefined,store,48);
+    // Post-AGB lobes persist for the whole observation. Bake their fine
+    // structure only once and let the reflected light vary with the source.
+    const seed=random(id+'/shells')*24;
+    const entry=SpaceModels.sprite('world-'+shader,key,width,width*aspect,reflected?0:time??0,width<=192?.17:windType===2?.14:.09,
+      {seed,reach,windType},undefined,store,48);
     if(!entry)return entry;
+    const alpha=ctx.globalAlpha;
+    if(reflected)ctx.globalAlpha*=.94+.06*Math.sin((time??0)*.39+seed);
     ctx.drawImage(entry.image,x-span/2,y-span*aspect/2,span,span*aspect);
+    if(reflected)ctx.globalAlpha=alpha;
     return true;
   }
 

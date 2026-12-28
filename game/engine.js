@@ -135,13 +135,22 @@
     if (humanActivity(seed,record)) return signals;
     return signals.filter(signal=>!humanSignalKinds.has(signal.kind)||preservedHumanSignals.has(signal.id));
   }
+  // A location is fixed for the life of a system. The flash only determines
+  // when the pilot can first see it, never whether a reload creates salvage.
+  function echoWreck(seed,system){
+    if(!system.lightEcho||random(seed+'/'+system.id+'/echo-wreck-v1')>=.25||!humanActivity(seed,system))return null;
+    return {...signalTypes.wreck,id:system.id+'/echo-wreck',kind:'wreck',viaEcho:true,
+      name:'Echo wreck',site:'Light echo',
+      detail:'The flash picked out a fractured hull. Match its drift and hold alongside to attach the salvage winch.'};
+  }
   // Overlay additional salvage on the actual orbiting clusters. Every system
   // has an aggregate debris yield, even if it has no field to investigate.
   // Leave stored surveys untouched so existing sites keep their IDs and rolls.
   const fieldNames={wreck:'Drifting wreck',cache:'Salvage cache'};
   function systemSignals(seed,system) {
     const original=system.signals||[];
-    let rows=original;
+    const wreck=echoWreck(seed,system);
+    let rows=wreck&&!original.some(s=>s.id===wreck.id)?[...original,wreck]:original;
     system.planets?.forEach((body,p)=>{
       if(!fieldBody(body.type))return;
       const existing=original.findIndex(signal=>signal.site===body.name);
@@ -173,27 +182,27 @@
   }
   const nebulaTypes = Object.freeze([
     { name: 'Emission', color: '#843253', haze: '#f786ab',
-      detail: 'Ionized gas glows under nearby ultraviolet light.',
+      detail: 'Ultraviolet light from blue giants, hot main-sequence stars, helium stars or Wolf–Rayet stars lights the gas. Rarely, a luminous blue variable illuminates its own ejecta.',
       effectsSummary: '+25% fuel scooping from ionized hydrogen · moderate scanner dust.',
       effects: Object.freeze({ fuelMult: 1.25, heatMult: 1.08, miningMult: 1.0, capRegenMult: 1.0, scanNoise: .90, anomalyOdds: .58, salvageBonus: Object.freeze([0, 0, 0]) }) },
     { name: 'Reflection', color: '#354f89', haze: '#8eb8ff',
-      detail: 'Fine dust scatters the light of nearby stars.',
+      detail: 'Dust scatters light from a blue giant, a blue-white dwarf, a Be star or an embedded protostar.',
       effectsSummary: '38% less scanner interference · mild thermal cooling.',
       effects: Object.freeze({ fuelMult: 1.0, heatMult: .95, miningMult: 1.0, capRegenMult: 1.0, scanNoise: .62, anomalyOdds: .54, salvageBonus: Object.freeze([0, 0, 0]) }) },
     { name: 'Dark', color: '#242540', haze: '#696586',
-      detail: 'Dense dust blocks the light of stars behind it.',
+      detail: 'Dense dust hides the background stars. Look inside for a protostar or a red dwarf.',
       effectsSummary: 'Heavy scan interference (+22%) · −15% scoop heat · +15% ring mining yield.',
       effects: Object.freeze({ fuelMult: 1.0, heatMult: .85, miningMult: 1.15, capRegenMult: 1.0, scanNoise: 1.22, anomalyOdds: .62, salvageBonus: Object.freeze([4, 2, 0]) }) },
     { name: 'Planetary', color: '#2e7169', haze: '#94ffe3',
-      detail: 'An aging star has shed its outer layers.',
+      detail: 'A white dwarf or hot post-AGB core lights its expelled gas. A rare helium flash can inflate the core into a born-again giant.',
       effectsSummary: '+15% fuel scooping · +8% combat capacitor regen · low scan noise · trace exotics.',
       effects: Object.freeze({ fuelMult: 1.15, heatMult: 1.0, miningMult: 1.10, capRegenMult: 1.08, scanNoise: .72, anomalyOdds: .60, salvageBonus: Object.freeze([0, 2, 2]) }) },
     { name: 'Supernova remnant', color: '#814b33', haze: '#ffb379',
-      detail: 'Shock-heated filaments expand from a stellar explosion.',
+      detail: 'Follow the filaments back to a neutron star, pulsar, magnetar or, occasionally, a stellar black hole.',
       effectsSummary: 'Rich heavy-element salvage · +20% ring mining · +10% capacitor regen · high anomaly odds.',
       effects: Object.freeze({ fuelMult: 1.0, heatMult: 1.12, miningMult: 1.20, capRegenMult: 1.10, scanNoise: 1.05, anomalyOdds: .68, salvageBonus: Object.freeze([6, 3, 2]) }) },
     { name: 'Molecular cloud', color: '#53556e', haze: '#bca8e9',
-      detail: 'A cold reservoir of gas and dust where stars can form.',
+      detail: 'Cold gas feeds a protostar, sometimes with jets or a small cluster of siblings.',
       effectsSummary: 'Coldest clouds (−18% scoop heat) · +25% ring mining yield · rich protostar crystals.',
       effects: Object.freeze({ fuelMult: 1.0, heatMult: .82, miningMult: 1.25, capRegenMult: 1.0, scanNoise: 1.0, anomalyOdds: .58, salvageBonus: Object.freeze([2, 6, 1]) }) },
     { name: 'Wolf–Rayet wind bubble', color: '#156f82', haze: '#4eeaff',
@@ -205,7 +214,7 @@
       effectsSummary: '+45% ring mining yield & crystal-rich salvage · guaranteed protostar jets · heavy dust (+25% scan noise).',
       effects: Object.freeze({ fuelMult: .90, heatMult: .92, miningMult: 1.45, capRegenMult: 1.0, scanNoise: 1.25, anomalyOdds: .62, salvageBonus: Object.freeze([4, 12, 3]), jetDrift: true }) },
     { name: 'Pulsar wind plerion', color: '#4d2f87', haze: '#c69cff',
-      detail: 'Relativistic electrons from a spinning pulsar or magnetar fill a synchrotron cage.',
+      detail: 'A pulsar wind lights the surrounding gas. In rare cases a magnetar powers the wind.',
       effectsSummary: '+30% combat capacitor regen · highest anomaly & exotic odds · severe EM static (+40% scan noise, light missile drift).',
       effects: Object.freeze({ fuelMult: 1.10, heatMult: 1.15, miningMult: 1.0, capRegenMult: 1.30, scanNoise: 1.40, anomalyOdds: .80, salvageBonus: Object.freeze([0, 3, 6]), ecmShimmer: true }) },
   ].map(Object.freeze));
@@ -294,6 +303,16 @@
     preservedStellarVariables.clear();
     for(const id of ids)preservedStellarVariables.add(id);
   }
+  const preservedStellarEnvironments=new Set();
+  function preserveStellarEnvironments(ids){
+    preservedStellarEnvironments.clear();
+    for(const id of ids)preservedStellarEnvironments.add(id);
+  }
+  // The new snapshot contains only IDs added since the variable-star migration.
+  const originalEnvironment=id=>preservedStellarVariables.has(id)||preservedStellarEnvironments.has(id);
+  // An unrelated field star can share a cloud's sky. Embedded protostars
+  // require star-forming gas, unlike a remnant or a stellar wind cavity.
+  const starFormingClouds=new Set(['Dark','Molecular cloud','Herbig–Haro jet nursery','Emission','Reflection']);
   function stageProfile(type,nebulaHost){
     const stage=stellarStages[type];
     return nebulaHost==='Planetary'&&stage?.planetary?stage.planetary:stage;
@@ -447,7 +466,11 @@
     let cursor = randomValue * weights.reduce((sum,weight) => sum + weight, 0);
     for (const [index, weight] of weights.entries()) {
       cursor -= weight;
-      if (cursor < 0) return rolledStarTypes[index];
+      if (cursor < 0) {
+        const type=rolledStarTypes[index];
+        if(type==='Protostar'&&!starFormingClouds.has(cloud?.type)&&!originalEnvironment(record.id))return 'Red dwarf';
+        return type;
+      }
     }
     return rolledStarTypes[0];
   }
@@ -664,7 +687,12 @@
       if(nebulaHost==='Planetary')selected=roll<.02?'Born-again giant':roll<.24?'Post-AGB star':null;
       // 37.5% of the 8% Wolf–Rayet roll, so 3% of all emission hosts.
       if(nebulaHost==='Emission'&&type==='Wolf–Rayet'&&roll<.375)selected='Helium star';
-      if(nebulaHost==='Emission'&&type==='Blue giant'&&roll<.4)selected='Blue main-sequence star';
+      if(nebulaHost==='Emission'&&type==='Blue giant'){
+        if(roll<.4)selected='Blue main-sequence star';
+        // A hot LBV can photoionize its own ejecta. Keep the existing O and
+        // helium star rolls unchanged and reserve a small tail of the giants.
+        else if(roll>=.98&&!originalEnvironment(id))selected='Luminous blue variable';
+      }
       if(nebulaHost==='Reflection'&&type==='Blue giant')selected=roll<.10?'Be star':roll<.55?'Blue-white dwarf':null;
     }else{
       for(const stage of candidates){
@@ -686,16 +714,21 @@
     const id=[galaxy,sector,cell,14].join(':');
     const roll=tag=>random(seed+'/nebula-host/'+id+'/'+tag);
     const choice=roll('type');
+    // These are gameplay weights, not measured population frequencies.
+    // A remnant can also hide a stellar black hole. Wind nebulae are
+    // overwhelmingly pulsar powered, with rare magnetar exceptions.
+    const fresh=!originalEnvironment(id);
     const [type,min,max]={
       Emission:choice<.08?['Wolf–Rayet',12,45]:['Blue giant',16,40],
-      Reflection:['Blue giant',3,8],
+      Reflection:fresh&&choice<.10?['Protostar',.3,2.4]:['Blue giant',3,8],
       Dark:choice<.65?['Protostar',.16,1.3]:['Red dwarf',.12,.55],
       Planetary:['White dwarf',.53,.92],
-      'Supernova remnant':choice<.04?['Magnetar',1.25,2]:choice<.38?['Pulsar',1.2,2]:['Neutron star',1.2,2.1],
+      'Supernova remnant':choice<.04?['Magnetar',1.25,2]:choice<.38?['Pulsar',1.2,2]:
+        fresh&&choice>=.95?['Black hole',5,16]:['Neutron star',1.2,2.1],
       'Molecular cloud':['Protostar',.18,2.4],
       'Wolf–Rayet wind bubble':['Wolf–Rayet',15,48],
       'Herbig–Haro jet nursery':['Protostar',.3,3.2],
-      'Pulsar wind plerion':choice<.35?['Magnetar',1.3,2.1]:['Pulsar',1.2,2],
+      'Pulsar wind plerion':choice<(fresh ? .02 : .35)?['Magnetar',1.3,2.1]:['Pulsar',1.2,2],
     }[cloud.type];
     const mass=Number((min+(max-min)*roll('mass')).toFixed(2));
     // Sample the inner ellipse in cloud coordinates, leaving existing map markers clear.
@@ -1550,6 +1583,7 @@
 
   function stellarTemperatureValue({id,type,coolRemnant,nebulaHost}){
     let bounds=stageProfile(type,nebulaHost)?.temperature;
+    if(type==='Luminous blue variable'&&nebulaHost==='Emission')bounds=[22000,28000];
     if(!bounds){
       const spectral=stellarClass({id,type,nebulaHost}).match(/^([OBAFGKMLTY]) class/);
       bounds=nebulaHost==='Planetary'?[50000,150000]:coolRemnant?[3000,5000]:spectral?spectralTemperatures[spectral[1]]:stellarTemperatures[type];
@@ -1833,6 +1867,10 @@
     if(here.id!==state.location)return {error:'Return to the contact system first.'};
     const signal=systemSignals(state.seed,here).find(item=>item.id===command.target);
     if(!signal||state.investigated?.includes(signal.id))return {error:'No new signal to investigate.'};
+    if(signal.viaEcho){
+      if(!state.echoTraces?.includes(signal.id))return {error:'Trace the light echo at the star first.'};
+      if(!Object.hasOwn(command,'approach'))return {error:'Approach the wreck to recover its cargo.'};
+    }
     if(faintSignal(signal)&&!state.faintScans?.includes(here.id))return {error:'Isolate the faint signal first.'};
     if(!Object.hasOwn(command,'approach')){
       if(String(command.proof)!==String(signalPuzzle(state.seed,signal).answer))return {error:'The signal is still unresolved. Try again.'};
@@ -1841,7 +1879,7 @@
     if(state.scoop||state.sortie||state.portDock||state.home?.docked||state.clanDocked)return {error:'Return to flight before approaching a contact.'};
     if(state.rescueOffers?.[signal.id])return {error:'Survivors are already waiting for your decision.'};
     const field=here.planets.some(body=>body.name===signal.site&&fieldBody(body.type));
-    if(!['rescue','wreck'].includes(signal.kind)||(!field&&signal.site!=='Outer orbit'))return {error:'This contact cannot be approached in space.'};
+    if(!['rescue','wreck'].includes(signal.kind)||(!field&&signal.site!=='Outer orbit'&&!signal.viaEcho))return {error:'This contact cannot be approached in space.'};
     const a=command.approach,limits=approachLimits[signal.kind];
     if(!a||typeof a!=='object'||Array.isArray(a)||![a.distance,a.speed,a.hold].every(v=>Number.isFinite(v)&&v>=0))
       return {error:'Invalid approach telemetry.'};
@@ -2247,6 +2285,17 @@
         kind = rare.includes(here.type) || here.mass > 1e6 || systemSignals(next.seed,scanned).length ? 'discovery' : 'flight';
         break;
       }
+      case 'trace-echo': {
+        if(!surveys(next).includes(here.id))return fail('Complete the system scan first.');
+        const wreck=echoWreck(next.seed,here);
+        if(!wreck||wreck.id!==command.target||next.investigated.includes(wreck.id))return fail('No wreck to trace here.');
+        next.echoTraces??=[];
+        if(next.echoTraces.includes(wreck.id))return fail('Wreck already marked.');
+        next.echoTraces.push(wreck.id);
+        message='Light caught on a hull. Wreck marked in orbit at '+here.name+'.';
+        kind='discovery';
+        break;
+      }
       case 'faint': {
         if (!surveys(next).includes(here.id)) return fail('Complete the system survey first.');
         if (next.faintScans.includes(here.id) || !systemSignals(next.seed,here).some(faintSignal)) return fail('No faint contacts to isolate.');
@@ -2475,8 +2524,8 @@
     return state.missionClaims?.includes(id)||mission.progress(state)>=mission.goal;
   });
   const api = { drives, tanks, weapons, opponents, planetTypes, bodyTypes, moonTypes, carbonStar, bodyFamilies, bodyRegionWeights, bodyWeights, giantBody, landableBody, preserveBodyCatalog, preserveAmmoniaCatalog, preserveEarthlikeCatalog, preserveRogueCatalog, preserveVarietyCatalog, preserveNebulaCatalog, preserveNebulaFinds, lifeChance, lifeTypes, signalTypes, nebulaTypes, nebulaEffects, nebulaEdge, regionalStarTypes, regionalStarOdds, surveys,missions,tutorial,campaignComplete,
-    stellarStages,preserveStellarStages,preserveStellarFamilies,preserveStellarVariables,novaDonor,symbioticDonorTypes,miraCycle,eclipsePeriod,
-    jumpFuel, spectrum, signalMode, signalPuzzle, faintSignal, fieldBody, orbitalName, orbitalNameAt, systemSignals, approachLimits, investigationCheck, patrolSignal, deepQuote, deepPuzzle, deepScanner, deepScanRange, catalog,stateCatalog,
+    stellarStages,preserveStellarStages,preserveStellarFamilies,preserveStellarVariables,preserveStellarEnvironments,novaDonor,symbioticDonorTypes,miraCycle,eclipsePeriod,
+    jumpFuel, spectrum, signalMode, signalPuzzle, faintSignal, fieldBody, orbitalName, orbitalNameAt, systemSignals, echoWreck, approachLimits, investigationCheck, patrolSignal, deepQuote, deepPuzzle, deepScanner, deepScanRange, catalog,stateCatalog,
     generateSystem,address,frontierSide,frontierHeight,originFor,recordAt,worldPoint,
     compass,jumpHeading,navigationDistance,exploredOrigins,visibleCatalog,revealRange,primaryGalaxy,isMorrow,mainBubble,regionName,galacticStructure,
     activityZone,activityEncounter,withStellarDiameters,withPlanetaryBodies,dwarfPlanets,

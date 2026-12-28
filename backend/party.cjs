@@ -17,7 +17,7 @@ const CREW_MAX = 8, SQUAD_MAX = 4;
 const OWNER_ONLY = /^(ship-watch$|base-|clan-|economy-|name-home-system$)/;
 // Movement a squadron makes together. Anything else that moves the leader is refused while in a squadron.
 const SQUAD_MOVES = new Set(['jump', 'route', 'debug-teleport']);
-const EXPLORATION_LISTS = ['visited', 'surveyed', 'faintScans', 'investigated'];
+const EXPLORATION_LISTS = ['visited', 'surveyed', 'faintScans', 'echoTraces', 'investigated'];
 
 async function pilotId(db, world, name, fail) {
   const pilot = typeof name === 'string' ? name.trim().toLowerCase() : '';

@@ -49,22 +49,27 @@ float scattering(vec2 p,float r){
     float drift=fb(q,4);
     float dust=fb(q*3.8+1.3*drift,4);
     float lace=fb(q*14.+dust+.47*drift,4);
-    float knots=max(.05,.4+.61*drift+.70*dust+.5*lace);
-    haze=knots*(1.-smoothstep(3.83,4.96,r));
+    // Patchy foreground dust catches slices of the flash. Leave dark gaps
+    // between clouds instead of lighting an unbroken rim at every radius.
+    float knots=max(.0,.37+.70*drift+.74*dust+.49*lace);
+    float cover=smoothstep(-.55,.28,drift+.32*dust+.27*sin(p.y+seed+.6*p.x));
+    haze=knots*(.15+.85*cover)*(1.-smoothstep(3.54,4.93,r+.24*drift));
   }
   if(bipolar==1){
     vec2 dir=p/r;
     float lanes=fb(vec3(dir*13.,r*.73+seed),4);
     float threads=fb(vec3(dir*65.,r*1.42+seed)+.5*lanes,3);
     float rays=max(.0,.37+.90*lanes+.82*threads);
-    haze+=rays*(.20+exp(-sq(dir.y/.54)))*(1.-smoothstep(1.34,2.95,abs(p.y)))
-      *(1.-smoothstep(4.62,5.86,r));
+    float halo=length(p/vec2(5.87,2.91));
+    haze+=rays*(.20+exp(-sq(dir.y/.54)))*(1.-smoothstep(.59,1.,halo+.08*abs(lanes)));
   }
   return clamp(haze,0.,1.);
 }
 vec3 lobes(vec2 p,float r){
   float x=abs(p.x),y=p.y;
-  if(abs(y)>2.94||r<.84)return vec3(0.);
+  // Feather the ejecta along the tilted shell, not the rectangular atlas.
+  float envelope=length(p/vec2(5.93,2.94));
+  if(envelope>=1.||r<.84)return vec3(0.);
   vec2 dir=p/r;
   // The near cap is broader. Dust folds at the rim of the two hollow shells.
   vec3 q=vec3(p*vec2(1.09,1.42),seed);
@@ -88,7 +93,7 @@ vec3 lobes(vec2 p,float r){
   c+=vec3(.11,.46,1.)*rays*(.09+exp(-sq(dir.y/.49)))*exp(-max(.0,r-1.)*1.59);
   // Thin equatorial skirt seen along the waist of the nebula.
   c+=vec3(.16,.56,.90)*rays*exp(-sq((p.x+.12*fold)/.37)-sq(y/1.85))*.62;
-  return c*(1.-smoothstep(2.32,2.94,abs(y)))*(1.-smoothstep(5.,5.94,x));
+  return c*(1.-smoothstep(.79,1.,envelope+max(.0,.14*turbulence)));
 }
 void main(){
   float h=size.y-base;
@@ -204,19 +209,53 @@ void main(){
     ctx.drawImage(brush(color,spread),-radius,-radius,2*radius,2*radius);
     ctx.restore();
   }
+  // Three tilted dust sheets. Bake the torn edges once per colour so even
+  // the canvas fallback has broken arcs, then expand them over fixed dust.
+  const echoSheets=[[7,.28,'#96cfff',.66,-.13,.91,0],[5.35,.35,'#c7bfec',.44,.09,.83,2],[4.05,.29,'#ffc794',.34,-.06,.94,4]];
+  function echoBrush(color,width,phase){
+    const key='echo/'+color;
+    if(brushes.has(key))return brushes.get(key);
+    const tile=Object.assign(document.createElement('canvas'),{width:384,height:384});
+    const ctx=tile.getContext('2d');
+    ctx.translate(192,192);
+    const patch=brush(color);
+    for(let i=0;i<240;i++){
+      const a=i*Math.PI/120;
+      const cloud=Math.sin(3*a+phase)+.61*Math.cos(5*a-phase)+.33*Math.sin(13*a);
+      const d=140+7*cloud+2*Math.cos(a*17+phase);
+      ctx.save();
+      ctx.rotate(a);
+      ctx.translate(d,0);
+      ctx.globalAlpha=.07+.30*smooth(-.86,.75,cloud);
+      const w=width*(65+20*Math.sin(a*7));
+      ctx.drawImage(patch,-w,-21,2*w,42);
+      ctx.restore();
+    }
+    brushes.set(key,tile);
+    return tile;
+  }
   function illuminate(ctx,bipolar,echoes,p,burst,classic=false){
     const launch=smooth(0,.04,p);
     if(bipolar){
       ctx.save();
       if(classic)ctx.scale(1,.49);
       glow(ctx,0,0,2.6+burst*1.7,'#75cbff');
-      wave(ctx,.86+5.25*p,.36,'#7cdcff',.87*launch*(1-smooth(.58,.96,p)));
+      // Echo fronts already light both lobes through the same dust map.
+      // Adding the wind's circular pulse here would expose a second ring.
+      if(!echoes)wave(ctx,.86+5.25*p,.36,'#7cdcff',.87*launch*(1-smooth(.58,.96,p)));
       ctx.restore();
     }
     if(echoes){
-      for(const [speed,spread,color,alpha] of [[7,.27,'#6ac8ff',1],[5.35,.24,'#dca2fd',.74],[4.05,.22,'#ffb067',.52]]){
+      for(const [speed,spread,color,alpha,offset,tilt,phase] of echoSheets){
         const d=1+speed*p;
-        if(d<5)wave(ctx,d,spread,color,alpha*launch*(1-smooth(3.86,5,d)));
+        if(d>=5||!launch)continue;
+        ctx.save();
+        ctx.globalAlpha*=alpha*(bipolar?.70:1)*launch*(1-smooth(3.56,5,d));
+        ctx.translate(offset*(d-1),.6*offset*(d-1));
+        ctx.transform(1,-offset,0,tilt,0,0);
+        const size=d*192/140;
+        ctx.drawImage(echoBrush(color,spread,phase),-size,-size,size*2,size*2);
+        ctx.restore();
       }
     }
   }
@@ -228,7 +267,7 @@ void main(){
     const reach=bipolar?6:5,span=2*reach,shown=span*r*SpaceModels.pixelScale(ctx);
     const width=Math.max(64,Math.min(bipolar&&echoes?640:960,Math.ceil(shown/72)*64));
     const base=bipolar?width/2:0,height=echoes?width:width/2;
-    const entry=SpaceModels.ready&&SpaceModels.sprite('stellarEjecta',body.type+'/'+body.id,width,height+base,0,1,
+    const entry=SpaceModels.ready&&SpaceModels.sprite('stellarEjecta',body.type+'/'+body.id+'/'+Number(echoes),width,height+base,0,1,
       {seed:roll(body,'dust')*24,reach,base,bipolar:Number(bipolar),echoes:Number(echoes)},undefined,store,12);
     ctx.save();ctx.translate(x,y);ctx.rotate(angle(body));ctx.scale(r,r);
     ctx.globalCompositeOperation='lighter';
@@ -265,7 +304,7 @@ void main(){
     }
     ctx.restore();
   }
-  function front(ctx,x,y,r,body,t=0){
+  function front(ctx,x,y,r,body,t=0,showWreck=false){
     if(!(r>0))return;
     if(body.type===carbon){
       const decline=activity(body,t);
@@ -279,7 +318,7 @@ void main(){
         glow(ctx,x,y,r*1.88,'#9bdbffa3');
         ctx.restore();
       }
-      if(!body.lightEcho)return;
+      if(!showWreck||!body.lightEcho)return;
       const site=echo(body,t);
       if(!site.visible)return;
       const size=Math.max(.70*r,9/SpaceModels.pixelScale(ctx));

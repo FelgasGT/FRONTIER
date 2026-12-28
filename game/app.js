@@ -616,6 +616,7 @@ function acceptServer(data) {
   F.preserveStellarStages(data.world?.preservedStellarSystems ?? []);
   F.preserveStellarFamilies(data.world?.preservedStellarFamilies ?? []);
   F.preserveStellarVariables(data.world?.preservedStellarVariables ?? []);
+  F.preserveStellarEnvironments(data.world?.preservedStellarEnvironments ?? []);
   systemNames=new Map((data.systemNames||[]).map(entry=>[entry.id,entry]));
   if (serverReady) announceRescue(state, data.state);
   const wasActive=serverPollingActive(state);
@@ -3089,11 +3090,14 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
     const donor=isStar&&F.novaDonor(readoutStar);
     const starCodes=classification.split(' + ');
     const selectedCode=stars.indexOf(readoutStar);
+    const echoContact=isStar&&object.lightEcho&&F.echoWreck(state.seed,star);
+    const echoRecovered=echoContact&&state.investigated?.includes(echoContact.id);
+    const echoMarked=echoContact&&state.echoTraces?.includes(echoContact.id);
     const stellarMeasurements=body=>orbitalStats([
       classification&&orbitalStat('✧','Classification',starCodes.map((code,i)=>
         i===selectedCode&&starCodes.length>1?'<strong>'+portEscape(code)+'</strong>':portEscape(code)).join(' + ')),
       star.systemKind==='eclipsing_binary'&&orbitalStat('∿','Orbit',F.eclipsePeriod(star)+' s · <span data-stellar-light>100% light</span>'),
-      body.lightEcho&&orbitalStat('∿','Light echo','<span data-echo-state>Tracking scattered light</span>'),
+      body.lightEcho&&orbitalStat('∿','Light echo',echoRecovered?'Wreck salvaged':echoMarked?'Wreck marked in orbit':'Tracking scattered light'),
       donor&&orbitalStat('◌','Gas donor',donor.type+' · '+F.stellarClassification(donor)+' · '+donor.mass+' M☉'),
       body.diameterKm&&orbitalStat('↔','Diameter',body.diameterKm.toLocaleString('en-US')+' km'),
       body.mass!=null&&orbitalStat('◈','Mass',mass(body)+' M☉'),
@@ -3172,7 +3176,8 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
     const readout=flight?'':cockpitConsole(systemName(star),display+
       (diskDetails?'<small>'+diskDetails+'</small>':'')+screenControls,cockpitControls);
     if(collection)return collectionView(readout);
-    const echo=isStar&&object.lightEcho?'<button class="echo-target" type="button" aria-expanded="false" hidden>Trace echo</button>':'';
+    const echo=echoContact&&!echoMarked&&!echoRecovered&&star.id===state.location&&surveyed&&!flight&&!state.battle
+      ?'<button class="echo-target" type="button" hidden>Trace echo</button>':'';
     return '<section class="orbital-focus">'+canvas.replace('</canvas>','</canvas>'+overlay+echo+detail+moons+ringControls+fuelCallouts+surfaceLabels+pins+fieldTargets+homeMarker+readout+signalLayer)+'</section>';
   }
   const labels=[...stars,...bodies].map(body=>orbitalTarget(body)).join('');
@@ -3482,17 +3487,27 @@ function wireRingScanner(slider,populations,ringId,stellarDisk,logScan=null) {
 function stellarWeatherActive(star){
   return star.lightEcho||star.type==='Luminous blue variable'||star.type==='R Coronae Borealis';
 }
-function echoReceiver(panel,x,y,r,body){
+function unseenEcho(body){
+  if(!body.lightEcho)return null;
+  if(body.id.startsWith('debug-catalogue/'))return body.previewWreck;
+  const wreck=F.echoWreck(state.seed,body);
+  return wreck&&!state.echoTraces?.includes(wreck.id)&&!state.investigated?.includes(wreck.id)?wreck:null;
+}
+function echoReceiver(panel,x,y,r,body,wreck){
   const button=panel.querySelector('.echo-target');
   if(!button)return;
-  const output=panel.querySelector('.cockpit-readout [data-echo-state]');
   const site=StellarWeather.echo(body,0);
   button.style.left=(x+site.x*r)+'px';
   button.style.top=(y+site.y*r)+'px';
-  button.onclick=()=>{
-    button.setAttribute('aria-expanded','true');
-    button.textContent='Wreck · No power';
-    if(output)output.textContent='Drifting wreck · Transponder silent';
+  button.onclick=async()=>{
+    if(button.hidden||state.location!==body.id)return;
+    button.disabled=true;
+    try{
+      // Once traced, normal contacts retain the target after the flash fades.
+      if(await change({type:'trace-echo',target:wreck.id})&&view==='chart'&&selected===body.id){
+        openSystemContact(wreck.id);
+      }
+    }finally{button.disabled=false;}
   };
   return t=>{
     const visible=StellarWeather.echo(body,t).visible;
@@ -3504,7 +3519,8 @@ function focusedPlasma(art,x,y,r,body,key,animate,ring=null,extra=null,behind=nu
   const plasma=StellarPlasma.prepare(r,body.type,key,body.shedding??sheddingGiant(body.type,key));
   if(!plasma&&!stellarWeatherActive(body))return false;
   const {ctx}=art;
-  const receiver=body.lightEcho&&echoReceiver(ctx.canvas.parentElement,x,y,r,body);
+  const wreck=unseenEcho(body);
+  const receiver=wreck&&echoReceiver(ctx.canvas.parentElement,x,y,r,body,wreck);
   const surface=!plasma&&stellarSurface(key,body.type);
   const flares=solarFlares(state.seed,{...body,id:key});
   const still=!plasma&&orbitalLayer(ctx);
@@ -3524,7 +3540,7 @@ function focusedPlasma(art,x,y,r,body,key,animate,ring=null,extra=null,behind=nu
     if(flares.length)paintSolarFlares(ctx,x,y,r,flares,time,F.classes[body.type]);
     if(plasma)plasma(ctx,x,y,time);
     else ctx.drawImage(still,0,0,art.width,art.height);
-    StellarWeather.front(ctx,x,y,r,body,time??0);
+    StellarWeather.front(ctx,x,y,r,body,time??0,!!wreck);
     if(receiver)receiver(time??0);
     if(ring)paintRings(ctx,x,y,r,ring,true,key,body.type,undefined,time);
     extra?.(time??0);
@@ -3647,7 +3663,8 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
   const hasMoons=Boolean(object.moons?.length);
   const isPlanet=object.key?.startsWith('body-');
   const panel=ctx.canvas.parentElement;
-  const framed=(isPlanet||object.key?.startsWith('moon-'))&&ctx.canvas.id==='system-art'&&!orbitalPhoto;
+  const windPair=object.type==='Symbiotic binary';
+  const framed=(isPlanet||windPair||object.key?.startsWith('moon-'))&&ctx.canvas.id==='system-art'&&!orbitalPhoto;
   const top=framed?(panel.querySelector('.claude-rail')?.offsetHeight||height*.06):0;
   const bottom=framed?height-(panel.querySelector('.claude-dash')?.offsetHeight||height*.26):height;
   const x=width/2,y=framed?(top+bottom)/2:height*(panoramic?.40:.48);
@@ -3657,7 +3674,7 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
   const localRing=object.rings?planetRingPlane(object.name,object.type):null;
   const plane=localRing?{...localRing,angle:localRing.angle+tilt}:null;
   if(framed){
-    const extent=plane?outer*Math.hypot(Math.sin(plane.angle),plane.flatten*Math.cos(plane.angle)):1;
+    const extent=windPair?1.7:plane?outer*Math.hypot(Math.sin(plane.angle),plane.flatten*Math.cos(plane.angle)):1;
     r=Math.min(r,Math.max(1,(bottom-top)*.455)/Math.max(1,extent));
   }
   // Project the tilted ellipse onto the vertical screen axis, leaving room for the moon and its label.
@@ -4168,10 +4185,12 @@ function systemArt(star, surveyed) {
   const companionOffset = nursery?Math.max(3.9*starRadius,outerOrbit*1.1):Math.max(26,outerOrbit*.46,starRadius+12);
   const companionRise = Math.max(30,outerOrbit*projectedHeight+26);
   const aphelion=comet?Math.max(outerOrbit*.96,starRadius*1.12*track.distanceRatio):0;
-  const outerWind=star.type==='Luminous blue variable'?5.4:star.lightEcho?4.7:star.type==='Be star'?3.8:star.type==='Hypergiant'&&star.disk?3.15:1.9;
+  // Reserve the projected height of both lobes, including their tilt.
+  const reflecting=star.type==='Post-AGB star',bipolar=star.type==='Luminous blue variable';
+  const outerWind=reflecting?13.5:bipolar?5.4:star.lightEcho?4.7:star.type==='Be star'?3.8:star.type==='Hypergiant'&&star.disk?3.15:1.9;
   const halfWidth=Math.max(aphelion,outerOrbit,starRadius*outerWind,nursery?companionOffset+starRadius*1.9:star.companions.length&&!eclipsing?companionOffset+12:0);
   const halfHeight=Math.max(aphelion*(Math.abs(Math.sin(planeAngle))+.22),outerOrbit*projectedHeight,
-    starRadius*(star.lightEcho?3.8:outerWind>4?2.45:1.9),nursery?companionRise+starRadius*1.35:
+    starRadius*(reflecting?8.7:bipolar?4.25:star.lightEcho?3.8:1.9),nursery?companionRise+starRadius*1.35:
     star.companions.length&&star.systemKind!=='close_binary'&&!eclipsing?companionRise+18:0);
   const framing = Math.min(5,width*.44/halfWidth,height*.37/halfHeight);
   const visualSize=size*camera.scale;
@@ -4574,6 +4593,7 @@ function systemArt(star, surveyed) {
       paintStellarDetail(ctx,x,y,radius,star.type,star.id,Boolean(star.disk));
     };
     if(plasma||stellarWeatherActive(star)){
+      const wreck=surveyed&&unseenEcho(star);
       const still=!plasma&&orbitalLayer(ctx);
       if(still)paintPrimary(still.getContext('2d'));
       const ring=plasma&&star.disk&&!diskRadius;
@@ -4584,7 +4604,7 @@ function systemArt(star, surveyed) {
         if(star.type==='Wolf–Rayet')paintWolfRayetLayers(ctx,x,y,radius,stellarSurface(star.id,star.type),time);
         if(plasma)plasma(ctx,x,y,time);
         else ctx.drawImage(still,0,0,width,height);
-        StellarWeather.front(ctx,x,y,radius,star,time??0);
+        StellarWeather.front(ctx,x,y,radius,star,time??0,!!wreck);
         if(ring)paintRings(ctx,x,y,radius,star.disk,true,star.id,star.type,undefined,time);
       });
     }else paintPrimary(staticLayer());
@@ -4677,7 +4697,7 @@ function sweeperSignatures(star, mode, difficulty) {
       if (classifySweeperBody(planet) === 'giants') giantIndices.push(idx);
       else rockyIndices.push(idx);
     });
-    const hasSignals = F.systemSignals(state.seed,system).length>0;
+    const hasSignals = F.systemSignals(state.seed,system).some(s=>!s.viaEcho||state.echoTraces?.includes(s.id));
     const desired = Math.max(2, Math.min(4, difficulty + 1));
     const placeIn = (bandKey, tag) => {
       const [lo, hi] = sweeperBandMeta[bandKey].range;
@@ -8440,7 +8460,7 @@ function renderLibrary() {
   };
   const columns = F.regionalStarOdds.map(weights => weights.reduce((sum, weight) => sum + weight, 0));
   const stars = '<article class="panel fits stellar-odds"><h2>Star types and regional odds</h2>' +
-    '<p class="subtle">These are the initial odds inside nebulae, before stellar stages are assigned. In clear space the generator skips protostars and redistributes their weight. Nebula hosts, fixed depots, existing discoveries and special charts are separate.</p>' +
+    '<p class="subtle">These are the initial odds in star-forming clouds. In clear space, other stars share the protostar odds. In remnants and wind bubbles, those rolls become red dwarfs. Nebula hosts, fixed depots, existing discoveries and special charts are separate.</p>' +
     '<div class="stellar-odds-scroll"><table><thead><tr><th scope="col">Primary object</th>' +
     names.map(name => '<th scope="col">' + name + '</th>').join('') + '</tr></thead><tbody>' +
     F.regionalStarTypes.map((type,index) => '<tr><th scope="row">' + stellarDisplayType(type) + '</th>' +
@@ -8497,6 +8517,7 @@ function renderLibrary() {
       ['Local contacts', 'Inspect a signal on its planet or moon, approach a drifting object, or start the investigation directly. Isolate faint interference to reveal its source.'],
       ['Long range', 'Record bearings from different systems to triangulate a distant transmission. Return to the signal log to follow its clues.'],
       ['Probe triangulation', 'Tap the scope or press Space when each beam crosses the bright arc. Three locked bearings reveal the contact. A miss keeps your earlier bearings.'],
+      ['Light echoes', 'Open a luminous blue variable or hypergiant with a light echo. If a wreck catches the light, select Trace echo. Its position stays in ORBIT and the scanner after the flash fades. Approach the wreck to recover salvage.'],
       ['Echo tracking', 'Watch the automatic sonar pings reveal the echo bounce, slide the compass beam onto it, and hold steady to scan two bearings.'],
       ['Signal reconstruction', 'Tune Frequency, Amplitude, and Phase on the dual-trace oscilloscope until your live waveform locks onto the dashed reference trace.'],
       ['Spectral Survey', 'Drag across the precision tracking scope to ride a remote star’s drifting emission beam across 3 lock checkpoints out to ' + F.deepScanner.margin + ' ly past your jump range, more with survey arrays. Holding dead-center engages up to 2× lock boost.'],
