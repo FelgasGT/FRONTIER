@@ -20,6 +20,8 @@ A homebase needs one of eight kinds of world. Each gives its colony a lasting bo
 | Volcanic / Magma | +35% Core Drill power and extraction |
 | Earthlike world | +20% population growth |
 
+You land on the world you settled: between lava flows, among dunes, on ice, or on floating decks out at sea. The ground turns greener as you terraform. To see a world before you settle it, pick it under **Simulator → Landing / Takeoff**.
+
 Ship power and base power are separate. A second ship needs its own viable module fit. The Pathfinder is a general-purpose hull, the Bulk Hauler favors cargo, and the Vanguard and Bastion favor combat.
 
 ## Ship makers

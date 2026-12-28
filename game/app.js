@@ -283,7 +283,8 @@ function homeFlight(command){
     $('feedback').textContent=reason||'Return to the home system first.';
     return;
   }
-  const course=FrontierLanding.homeCourse(system,planet,body?.type??state.home.world);
+  const home=founding?{site:command.site}:{...state.home,site:activeLandingSite(state.home)};
+  const course=FrontierLanding.homeCourse(system,planet,body?.type??state.home.world,home);
   FrontierLanding.open(course,state,{departing,land:async berth=>{
     const deadline=performance.now()+6000;
     while((refreshing||commandBusy)&&performance.now()<deadline)
