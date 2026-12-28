@@ -1189,11 +1189,25 @@ function paintRingForeground(ctx,x,y,r,angle,flatten,bands,key,squash=0) {
   ctx.restore();
 }
 
-function paintRings(ctx,x,y,r,kind,front,key,type,tilt) {
+function paintRings(ctx,x,y,r,kind,front,key,type,tilt,time=0) {
   const bands=ringBandLayout(kind,key,type);
   const name=key.split('/').at(-1);
   const plane=kind==='debris'?{angle:-.32,flatten:.27}:planetRingPlane(key,type);
   const angle=tilt??plane.angle,flatten=plane.flatten;
+  if(type==='Hypergiant'&&kind==='debris'&&typeof SpaceWorlds!=='undefined'&&StellarPlasma.supports(type)){
+    if(!front||SpaceWorlds.ejecta(ctx,x,y,r,angle,flatten,bands,key,time))return;
+    // During shader startup use the same two rings with a cutout on the far side.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x-4*r,y-4*r,8*r,8*r);
+    ctx.moveTo(x+r*Math.cos(angle),y+r*Math.sin(angle));
+    ctx.arc(x,y,r,angle,angle+Math.PI,true);
+    ctx.closePath();
+    ctx.clip('evenodd');
+    paintRingBands(ctx,x,y,r,angle,flatten,bands,null,name);
+    ctx.restore();
+    return;
+  }
   if(front)paintRingForeground(ctx,x,y,r,angle,flatten,bands,name);
   else paintRingBands(ctx,x,y,r,angle,flatten,bands,null,name);
 }

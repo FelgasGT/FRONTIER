@@ -66,6 +66,10 @@ function planetRingPlane(key,type) {
 }
 
 function ringBandLayout(kind,key,type) {
+  if(kind==='debris'&&type==='Hypergiant')return [
+    {radius:2.08,width:.46,material:'Dusty',opacity:1},
+    {radius:2.74,width:.37,material:'Dusty',opacity:.68},
+  ];
   if(kind==='debris')return [
     {radius:1.75,width:.22,material:'Dusty',opacity:1},
     {radius:2.06,width:.13,material:'Dusty',opacity:.68},
@@ -85,7 +89,14 @@ function ringBandLayout(kind,key,type) {
   }));
 }
 
+// Dust shed in two outbursts. The server and chart derive the ring from the
+// same ID without changing the saved planets or overwriting another disk.
+function hypergiantRing(star){
+  return star.type==='Hypergiant'&&F.random(star.id+'/hypergiant-rings')<.20;
+}
+
 function withRareStellarDisk(star) {
+  if(!star.disk&&hypergiantRing(star))return {...star,disk:'debris'};
   const ageFactor={Protostar:.20,'Blue giant':.075,'Yellow dwarf':.035,'Orange giant':.025,'Red dwarf':.025,'White dwarf':.01,'White star':.075}[star.type]??0;
   if(star.diskRadiusAu)return star;
   const beltChance={'Yellow dwarf':.10,'Red dwarf':.07,'Orange giant':.055,'Blue giant':.045,'White dwarf':.045,'White star':.08}[star.type]??0;
@@ -97,5 +108,5 @@ function withRareStellarDisk(star) {
   return {...star,disk:'extended',diskRadiusAu};
 }
 
-return {ringScanMaterials,ringNebula,ringScanBands,ringComposition,visiblePlanetRings,planetRingPlane,ringBandLayout,withRareStellarDisk};
+return {ringScanMaterials,ringNebula,ringScanBands,ringComposition,visiblePlanetRings,planetRingPlane,ringBandLayout,hypergiantRing,withRareStellarDisk};
 });

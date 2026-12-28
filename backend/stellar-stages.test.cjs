@@ -65,6 +65,34 @@ for(const star of examples){
 F.preserveStellarStages([]);
 for(const star of examples)assert.deepEqual(F.generateSystem(seed,F.recordAt(seed,star.id)),star);
 
+// A Cepheid completes one full cycle in 24 s, including the asymmetric second harmonic.
+const cepheid=examples.find(star=>star.type==='Cepheid variable');
+const pulse=t=>plasma.cepheidPulse(cepheid.id,t);
+assert.equal(plasma.cepheidPeriod,24);
+const phases=Array.from({length:24},(_,i)=>pulse(i));
+assert.ok(Math.max(...phases)-Math.min(...phases)>1.5);
+for(const [i,v] of phases.entries()){
+  assert.ok(Math.abs(pulse(i+24)-v)<1e-8);
+  assert.ok(Math.abs(pulse(i+1)-v)<.34);
+}
+// Same layer for the server and the map. The original catalogue record remains unchanged.
+const rings=require('../game/rings.js')(F);
+const fixture=id=>F.generateSystem(seed,F.recordAt(seed,'0:0:'+id));
+const hyper=fixture('9001807:6'),plain=fixture('9000766:7');
+assert.equal(hyper.type,'Hypergiant');
+assert.equal(plain.type,'Hypergiant');
+const ringed=rings.withRareStellarDisk(hyper);
+assert.equal(ringed.disk,'debris');
+assert.equal(hyper.disk,null);
+assert.equal(rings.withRareStellarDisk(plain),plain);
+assert.equal(rings.withRareStellarDisk(ringed),ringed);
+assert.equal(rings.hypergiantRing(cepheid),false);
+assert.equal(rings.withRareStellarDisk({...hyper,disk:'asteroid-belt',diskRadiusAu:34}).disk,'asteroid-belt');
+const bands=rings.ringBandLayout(ringed.disk,hyper.id,hyper.type);
+assert.equal(bands.length,2);
+assert.ok(bands.every(b=>b.material==='Dusty'&&b.radius-b.width/2>1));
+assert.ok(rings.ringScanBands(hyper.id+'/ring-disk',bands[0].material,seed).some(b=>b.concentration>0));
+
 // Mira's hot phase delivers more fuel, but the cool phase can never take any back.
 const pilot=F.create(),mira=examples.find(star=>star.type==='Mira variable');
 F.logistics.init(pilot);

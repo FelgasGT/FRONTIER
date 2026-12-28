@@ -2014,7 +2014,7 @@ function renderMap(){
     visible.add(node.id);
     const distant=F.distance(origin,point)>32;
     const front=seen&&FleetOps.mapFlag(node);
-    const disk=seen&&F.stellarDisk(state.seed,node);
+    const disk=seen&&(FrontierRings.hypergiantRing(node)||F.stellarDisk(state.seed,node));
     const flags=(rescueStops.has(node.id)?'rescue-stop ':'')+(seen?'seen ':classified?'classified ':'')+(isHere?'here ':'')+(distant?'distant ':'')+(selectedNode?'selected ':'')+((node.coolRemnant||['Brown dwarf','Rogue system'].includes(node.type))?'dim-primary':(['Red supergiant','Blue supergiant','Pulsar','Quasar','Nova star'].includes(node.type)?'bright-primary':''));
     const markup=button('<i></i>'+(rescueStops.has(node.id)?'<span class="rescue-map-mark" aria-hidden="true">+</span>':'')+(isHome?'<span class="map-home" aria-hidden="true">⌂</span>':'')+
       (disk?'<span class="map-disk" aria-hidden="true"></span>':'')+
@@ -2683,13 +2683,13 @@ function orbitalObjects(star) {
     ? {key:'disk',name:'Circumstellar asteroid belt',type:'Asteroid / Proto-belt'}
     : star.diskRadiusAu
     ? {key:'disk',name:star.type==='Protostar'?'Protoplanetary disk':'Extended debris disk',type:'Debris field'}
-    : {key:'disk',name:'Circumstellar debris disk',type:'Debris field'});
+    : {key:'disk',name:star.type==='Hypergiant'?'Dusty ejecta rings':'Circumstellar debris disk',type:'Debris field'});
   const rings=bodies.filter(body=>body.rings).map(body=>({
     key:'ring-'+body.key,parentKey:body.key,name:body.name+' rings',
     material:ringComposition(body.rings,body.name,body.type)[0],planet:body,
   }));
   if(star.disk)rings.push({key:'ring-disk',parentKey:'disk',
-    name:star.disk==='asteroid-belt'?'Prospect asteroid belt':star.diskRadiusAu&&star.type==='Protostar'?'Protoplanetary disk':'Dusty debris disk',
+    name:star.type==='Hypergiant'?'Dusty ejecta rings':star.disk==='asteroid-belt'?'Prospect asteroid belt':star.diskRadiusAu&&star.type==='Protostar'?'Protoplanetary disk':'Dusty debris disk',
     material:star.disk==='asteroid-belt'?'Rocky':'Dusty'});
   return {rings,stars:stars.map((body,index)=>({...body,name:systemName(star)+' '+String.fromCharCode(65+index)+(star.id==='0:0:520:0'&&index===0?'*':'')})),bodies};
 }
@@ -3018,7 +3018,7 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
     surveyed&&orbitalStat('✦','Primary',stellarDisplayType(star.type)),
     classification&&orbitalStat('✧','Classification',portEscape(classification)),
     ...groups.map(([label,indices])=>(label==='Planets'||indices.length>0)&&orbitalStat(label==='Planets'?'●':'⁙',label,indices.length)),
-    surveyed&&star.disk&&orbitalStat('⊚','Disk',star.diskRadiusAu&&star.type==='Protostar'?'Protoplanetary':star.disk==='asteroid-belt'?'Asteroid belt':'Debris'),
+    surveyed&&star.disk&&orbitalStat('⊚','Disk',star.type==='Hypergiant'?'Dusty ejecta rings':star.diskRadiusAu&&star.type==='Protostar'?'Protoplanetary':star.disk==='asteroid-belt'?'Asteroid belt':'Debris'),
     starCloud&&orbitalStat('☁','Nebula',starCloud.type),
   ]) + (starCloud?'<small class="readout-cloud">'+starCloud.effectsSummary+'</small>':'') + (!orbitalFocus&&surveyed?'<small id="system-discovery" data-system="'+star.id+'" hidden></small>':''),{...cockpitControls,nav});
   const sites=surveyed?FrontierPorts.sites(state.seed,star,state.warFront):[];
@@ -3096,7 +3096,7 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
       stellarTemperature(star,body)&&orbitalStat('◒','Temperature',stellarTemperature(star,body).replace(/^Temp\. /,'')),
       body.nebulaHost&&F.stellarStages[body.type]&&orbitalStat('☁','Host nebula',body.nebulaHost),
       (body.type==='Mira variable'||body.type==='Cepheid variable')&&
-        orbitalStat('∿','Pulse cycle',body.type==='Mira variable'?'12 s':'4.9 s'),
+        orbitalStat('∿','Pulse cycle',body.type==='Mira variable'?'12 s':StellarPlasma.cepheidPeriod+' s'),
       (body.type==='Pulsar'||orbitalObjectId(star,body)==='0:0:520:0/companion/0')&&
         orbitalStat('⟳','Spin period',polarSpinPeriod(body.type,orbitalObjectId(star,body))+' ms'),
     ]);
@@ -3105,7 +3105,7 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
       '<option value="'+index+'"'+(body===readoutStar?' selected':'')+'>'+body.name+'</option>').join('')+'</select>':'';
     const diskDetails=star.diskRadiusAu&&(isStar||object.key==='disk')
       ? (star.disk==='asteroid-belt'?'Asteroid belt':star.type==='Protostar'?'Protoplanetary disk':'Extended debris disk')+' · Diameter '+(star.diskRadiusAu*2).toLocaleString('en-US')+' AU'
-      : isStar&&object.disk?'Circumstellar debris disk':'';
+      : isStar&&object.disk?(star.type==='Hypergiant'?'Dusty ejecta rings':'Circumstellar debris disk'):'';
     const ringDetails=object.rings?ringBandLayout(object.rings,object.name,object.type):[];
     const cometDetails=object.key==='comet'?'<p data-comet-status></p>'+
       '<label>Prospecting frequency <input id="comet-frequency" type="range" min="0" max="100" step=".1" value="'+(orbitalFocus?.frequency??0)+'"></label>'+
@@ -3486,7 +3486,7 @@ function focusedPlasma(art,x,y,r,body,key,animate,ring=null,extra=null,behind=nu
     if(body.type==='Wolf–Rayet')paintWolfRayetLayers(ctx,x,y,r,stellarSurface(key,body.type),time);
     if(flares.length)paintSolarFlares(ctx,x,y,r,flares,time,F.classes[body.type]);
     plasma(ctx,x,y,time);
-    if(ring)paintRings(ctx,x,y,r,ring,true,key,body.type);
+    if(ring)paintRings(ctx,x,y,r,ring,true,key,body.type,undefined,time);
     extra?.(time??0);
   };
   if(stellarMotionPreference.matches)draw(null);
@@ -3634,7 +3634,8 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
   const wideDisk=star.diskRadiusAu&&(object.key==='disk'||object.key==='primary');
   const diskAngle=wideDisk?systemOrbitalAngle(star):plane?.angle??-.32;
   const diskRadius=wideDisk?Math.min(width*.43,height*.77):0;
-  const bandRadii=wideDisk?[diskRadius*.87]:object.disk||object.key==='disk'?[r*1.95]:
+  const ringTarget=object.type==='Hypergiant'&&object.disk?ringBandLayout(object.disk,star.id,object.type).at(-1).radius:1.95;
+  const bandRadii=wideDisk?[diskRadius*.87]:object.disk||object.key==='disk'?[r*ringTarget]:
     ringBands.map(band=>r*band.radius);
   const lighting=localRing&&bodyLighting(star,object);
   const ringPose=lighting&&WorldMotion.frame(lighting,stellarMotionPreference.matches?0:(performance.now()-stellarMotionEpoch)/1000,tilt);
@@ -4109,7 +4110,7 @@ function systemArt(star, surveyed) {
   const companionOffset = Math.max(26,outerOrbit*.46,starRadius+12);
   const companionRise = Math.max(30,outerOrbit*projectedHeight+26);
   const aphelion=comet?Math.max(outerOrbit*.96,starRadius*1.12*track.distanceRatio):0;
-  const halfWidth = Math.max(aphelion,outerOrbit,starRadius*(star.type==='Be star'?3.8:1.9),star.companions.length ? companionOffset+12 : 0);
+  const halfWidth = Math.max(aphelion,outerOrbit,starRadius*(star.type==='Be star'?3.8:star.type==='Hypergiant'&&star.disk?3.15:1.9),star.companions.length ? companionOffset+12 : 0);
   const halfHeight = Math.max(aphelion*(Math.abs(Math.sin(planeAngle))+.22),outerOrbit*projectedHeight,starRadius*1.9,star.companions.length && star.systemKind!=='close_binary' ? companionRise+18 : 0);
   const framing = Math.min(5,width*.44/halfWidth,height*.37/halfHeight);
   const visualSize=size*camera.scale;
@@ -4503,7 +4504,7 @@ function systemArt(star, surveyed) {
         if(!diskRadius)SpaceWorlds.shells(ctx,x,y,radius,star.id,time??0,star.type);
         if(star.type==='Wolf–Rayet')paintWolfRayetLayers(ctx,x,y,radius,stellarSurface(star.id,star.type),time);
         plasma(ctx,x,y,time);
-        if(ring)paintRings(ctx,x,y,radius,star.disk,true,star.id,star.type);
+        if(ring)paintRings(ctx,x,y,radius,star.disk,true,star.id,star.type,undefined,time);
       });
     }else paintPrimary(stellarLayer?.getContext('2d')??ctx);
     const paintProtostarForeground=time=>{
@@ -5194,11 +5195,7 @@ function remoteTrackingPath(record, anchorPeak) {
   const center = Math.max(24, Math.min(76, anchorPeak * .65 + 50 * .35));
   // Use the Cepheid's regular light curve for the signal that the pilot tracks.
   if(record.type==='Cepheid variable'){
-    const phase=F.random(record.id+'/texture')*26;
-    return t=>{
-      const p=1.28*(t-stellarMotionEpoch/1000)+phase;
-      return center+17*(.82*Math.sin(p)-.22*Math.sin(2*p+.8));
-    };
+    return t=>center+17*StellarPlasma.cepheidPulse(record.id,t-stellarMotionEpoch/1000);
   }
   const a1 = 15 + roll('a1') * 7;
   const a2 = 5.5 + roll('a2') * 3.5;

@@ -12,6 +12,14 @@ function beStarPlane(id){
   return {angle:(roll<.5?-1:1)*(.13+.32*Math.abs(roll*2-1)),flatten:.18+.16*Frontier.random(id+'/be-inclination')};
 }
 const StellarPlasma=(()=>{
+  // One period for the surface, corona, survey instrument and cockpit readout.
+  const cepheidPeriod=24;
+  const cepheidOmega=2*Math.PI/cepheidPeriod;
+  const textureSeed=id=>Frontier.random(id+'/texture')*26;
+  function cepheidPulse(id,seconds){
+    const p=seconds*cepheidOmega+textureSeed(id);
+    return .82*Math.sin(p)-.22*Math.sin(2*p+.8);
+  }
   // GLSL kind values follow this order. The first eleven are ordinary stellar surfaces.
   const types=['Yellow dwarf','Blue supergiant','Red supergiant','Red dwarf','Orange giant',
     'Blue giant','White dwarf','Wolf–Rayet','Protostar','Brown dwarf','Thorne–Żytkow object',
@@ -254,7 +262,7 @@ const int K_V=40, F_V=41, B_V=42, O_V=43, A_III=44, A_I=45, BE=46;
 float breath(float t){
   if(kind==MIRA)return sin(t*.523598776);
   if(kind==CEPHEID){
-    float p=t*1.28+seed;
+    float p=t*${cepheidOmega.toFixed(10)}+seed;
     return .82*sin(p)-.22*sin(2.*p+.8);
   }
   float a=t*.66+seed;
@@ -1029,7 +1037,7 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       const minimum=world?(size<=64?.32+.14*Frontier.random(id+'/refresh'):size<=128?.14:.05):
         kind===17?.20:image.height!==size?1/32:size<=128?.12:.05;
       const rgb=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255);
-      sprite={image,ctx,style,base:world?.paint(size),coverage:world?.coverage,tilt:world?.tilt,kind,shedding,rgb,orientation,seed:Frontier.random(id+'/texture')*26,last:-Infinity,minimum,interval:kind===16?0:minimum};
+      sprite={image,ctx,style,base:world?.paint(size),coverage:world?.coverage,tilt:world?.tilt,kind,shedding,rgb,orientation,seed:textureSeed(id),last:-Infinity,minimum,interval:kind===16?0:minimum};
     }
     if(sprite.orientation!==orientation){
       sprite.orientation=orientation;
@@ -1123,5 +1131,5 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       return image;
     };
   }
-  return {cloudDeck,prepare,plume,select,supports:type=>enabled&&!failed&&surfaces.has(type),get enabled(){return enabled;},get failed(){return failed;}};
+  return {cepheidPeriod,cepheidPulse,cloudDeck,prepare,plume,select,supports:type=>enabled&&!failed&&surfaces.has(type),get enabled(){return enabled;},get failed(){return failed;}};
 })();

@@ -43,8 +43,8 @@ const catalogueStageNotes={
   'Born-again giant':'A late helium flash swelled a dying star back to giant size. Look for fresh dust inside an older planetary nebula.',
   'Blue straggler':'An unusually hot, blue star among older neighbours. It may have gained mass from a companion or merged with one.',
   'Helium star':'Stripped of its hydrogen envelope, this hot star can light up the gas of an emission nebula.',
-  'Cepheid variable':'The whole star pulses in a steady rhythm. Follow that beat to track its signal during a spectral survey.',
-  Hypergiant:'A huge, unstable yellow star. Bursts of mass loss leave shells of cooling gas around it.',
+  'Cepheid variable':`The star changes size and brightness on a ${StellarPlasma.cepheidPeriod}-second cycle. Its survey signal follows the same rhythm.`,
+  Hypergiant:'A huge, unstable yellow star. Bursts of mass loss leave shells of cooling gas. Some also have rings of dusty ejecta that you can prospect.',
 };
 for(const [type,stage] of Object.entries(Frontier.stellarStages)){
   const {radius,mass,temperature,planetary}=stage;
@@ -229,6 +229,7 @@ function cataloguePreview(element,entry){
   }else{
     const type=object.type==='Ice moon'?'Ice world':object.type==='Rocky moon'?'Rocky':object.type;
     const compact=compactMotionType(type);
+    const ejecta=entry.kind==='star'&&FrontierRings.hypergiantRing(object);
     const key=object.key?orbitalObjectId(star,object):entry.kind==='star'?star.id:object.name;
     if(compact)paintCompactMotion(ctx,x,y,type,compact==='nova'?star:key,0,r*1.7,blackHoleActive(star));
     else if(type==='Rogue system'){
@@ -239,13 +240,14 @@ function cataloguePreview(element,entry){
         if(plasma){
           SpaceWorlds.shells(ctx,x,y,r,key,0,type);
           plasma(ctx,x,y,0);
+          if(ejecta)paintRings(ctx,x,y,r,'debris',true,key,type);
           return;
         }
         paintStellarCorona(ctx,x,y,r,type);
       }
       const surface=entry.kind==='star'?stellarSurface(key,type):null;
       if(surface&&surface.wolfRayet)paintStellarStreamers(ctx,x,y,r,F.classes[type],surface);
-      paintBody(ctx,x,y,r,type,key,object.rings);
+      paintBody(ctx,x,y,r,type,key,ejecta?'debris':object.rings);
       if(surface)paintStellarSurface(ctx,x,y,r,surface);
       if(F.stellarStages[type])paintStellarDetail(ctx,x,y,r,type,key);
       if(surface&&surface.wolfRayet)paintWolfRayetFlames(ctx,x,y,r,F.classes[type],surface,0);
@@ -432,6 +434,10 @@ function debugCatalogue(catalogue,records){
       property('environment','Setting',['Clear space',host+' nebula'],false);
       field('environment').onchange=generate;
     }
+    if(type==='Hypergiant'){
+      property('disk','Ejecta rings',['Present','Absent']);
+      field('disk').onchange=generate;
+    }
     if(field('group').value==='star'&&!F.stellarStages[type]&&!compactMotionType(type)&&
         !['Close binary','Thorne–Żytkow object','Brown dwarf','Jetting protostar','Binary neutron stars','Light-Eater','Mirror-Flare Pulsar'].includes(type)){
       property('disk','Stellar disk',['No disk','Dusty debris disk','Asteroid belt']);
@@ -462,7 +468,10 @@ function debugCatalogue(catalogue,records){
       if(choice.clouds&&(coverage===0?'Clear':coverage>=.9?'Nearly overcast':'Scattered')!==choice.clouds)continue;
       if(choice.ammonia&&rollAmmoniaTone(name)!==(choice.ammonia==='Brown'))continue;
       if(choice.ruin&&anomalyLandform(name)!==choice.ruin)continue;
-      const disk=choice.disk==='Dusty debris disk'||(!choice.disk&&field('disk')&&F.random(id+'/disk')<.12)?'debris':null;
+      const ringed=type==='Hypergiant'
+        ?choice.disk?choice.disk==='Present':FrontierRings.hypergiantRing({id,type})
+        :choice.disk==='Dusty debris disk'||(!choice.disk&&field('disk')&&F.random(id+'/disk')<.12);
+      const disk=ringed?'debris':null;
       const star={id,type:type==='Close binary'?'Blue supergiant':type,planets:[],companions:[],disk};
       if(type==='Nova star'&&selected('donorType'))star.donorType=selected('donorType');
       if(stageHosts[type]&&selected('environment')!=='Clear space')star.nebulaHost=stageHosts[type];
@@ -500,6 +509,8 @@ function debugCatalogue(catalogue,records){
       if(group==='star'){
         const donor=F.novaDonor(star),temperature=F.stellarTemperatureValue(star);
         readings.push(F.systemClassification(star));
+        if(type==='Hypergiant'&&star.disk)readings.push('Dusty ejecta rings');
+        if(type==='Cepheid variable')readings.push(StellarPlasma.cepheidPeriod+' s cycle');
         if(donor)readings.push('Donor '+donor.type+' ('+donor.mass+' M☉)');
         if(temperature)readings.push(temperature.toLocaleString('en-US')+' K');
       }

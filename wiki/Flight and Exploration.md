@@ -23,7 +23,8 @@ Open **Catalogue** to compare discoveries. Each star keeps its stage between vis
 - **Asymptotic giants** shed dusty winds. **Mira variables** pulse every 12 seconds, changing the rate and heat of [[Fuel and Heat|corona tapping]].
 - **Post-AGB stars** can light up two lobes in the surrounding dust. Look in planetary nebulae for hotter cores and the rare **born-again giant** inside an old shell.
 - **Blue stragglers** spin rapidly and flatten at the poles. **Helium stars** have violet winds and can power emission nebulae.
-- A **Cepheid variable** repeats its survey signal about every five seconds. **Hypergiants** throw off uneven shells of yellow dust.
+- A **Cepheid variable** changes radius and brightness over 24 seconds. The survey signal follows its pulse, and you can lock on at any point in the cycle. Try Z9000035-10.
+- **Hypergiants** throw off uneven shells of yellow dust. About one in five also has two inclined rings of dusty ejecta. Open the star and select **Dusty ejecta rings** to prospect them together. Try M9001807-7 or use **Debug Catalogue → Hypergiant → Ejecta rings**.
 
 To compare them on demand, use the star generator in **Debug Catalogue**. The setting selector lets you compare post-AGB and helium stars in clear space and inside their host nebulae.
 

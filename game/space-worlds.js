@@ -622,6 +622,35 @@ void main(){
   c=c*(1.+c*.14)/(1.+c*.62);
   frag=vec4(pow(max(vec3(0.),c),vec3(1./2.2))*solid+solid*grain(),solid);
 }`,
+    // Two separate outbursts seen edge-on. Draw both sides in a single pass so
+    // the outer arcs never meet along a visible seam across the wind shell.
+    ejecta:`
+uniform vec4 bands;
+uniform float flatten, reach;
+void main(){
+  vec2 p=(gl_FragCoord.xy-.5*size)*(2.*reach/size.x);
+  vec2 plane=vec2(p.x,p.y/flatten);
+  float r=length(plane);
+  if(r<1.38||r>=reach){frag=vec4(0.);return;}
+  vec2 dir=plane/r;
+  float drift=.018*time;
+  float turnAngle=drift+.4*r;
+  dir=mat2(cos(turnAngle),sin(turnAngle),-sin(turnAngle),cos(turnAngle))*dir;
+  float knots=fb(vec3(dir*3.7,seed+1.7*r),5);
+  float dust=fb(vec3(dir*13.,seed+10.*r)+knots*.71,4);
+  float w=r+.053*knots+.018*dust;
+  vec2 offset=(w-bands.xz)/bands.yw;
+  vec2 ribbons=exp(-offset*offset*5.);
+  float thread=fb(vec3(dir*20.,seed+49.*w)+dust*.45,3);
+  float light=clamp(.65+.53*knots+.36*dust+.29*thread,.035,1.);
+  float density=dot(ribbons,vec2(.88,.52))+.16*exp(-sq((w-2.36)*2.1));
+  float cover=density*light*smoothstep(1.38,1.79,r)*(1.-smoothstep(3.,reach,r));
+  // The star hides the far side. Near-side dust dims the photosphere.
+  if(p.y>0.)cover*=smoothstep(.97,1.13,length(p));
+  vec3 c=mix(vec3(.33,.125,.076),vec3(1.,.67,.33),light*(1.-.41*ribbons.y));
+  if(p.y<0.)c*=.59+.41*smoothstep(.86,1.23,length(p));
+  frag=vec4(c*cover,cover);
+}`,
     agbWind:`
 uniform float reach;
 uniform int windType;
@@ -1099,6 +1128,20 @@ void main(){
   };
   // The Be disk is wide but shallow and can use the extra room on a landscape display.
   const starFraming=(type,aspect=1)=>type==='Be star'?Math.min(.81,.47*Math.max(1,aspect)):winds[type]?.frame??1;
+  function ejecta(ctx,x,y,r,angle,flatten,bands,id,time){
+    if(!SpaceModels.ready)return false;
+    const reach=3.35,span=2*reach*r;
+    const width=Math.max(96,Math.min(960,Math.ceil(span*SpaceModels.pixelScale(ctx)/80)*80));
+    const entry=SpaceModels.sprite('world-ejecta',id,width,width/2,time??0,.15,
+      {seed:random(id+'/ejecta')*24,flatten,reach,bands:bands.flatMap(b=>[b.radius,b.width])},.35,undefined,store,48);
+    if(!entry)return false;
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.rotate(angle);
+    ctx.drawImage(entry.image,-span/2,-span/4,span,span/2);
+    ctx.restore();
+    return true;
+  }
   function shells(ctx,x,y,r,id,time,type='Red giant'){
     const wind=winds[type];
     if(!wind||!SpaceModels.ready)return false;
@@ -1391,5 +1434,5 @@ void main(){
     if(SpaceModels.ready)SpaceModels.render('world-giant',Object.assign(document.createElement('canvas'),{width:1,height:1}),
       {...plan('giant','first'),time:0,pose:[0,0,0],sun:[0,0,1],reach:1});
   },1500),{once:true});
-  return {picture:globePicture,squash,clouds,shells,starFraming,nova,map,sky,has:type=>Object.hasOwn(looks,type)};
+  return {picture:globePicture,squash,clouds,shells,ejecta,starFraming,nova,map,sky,has:type=>Object.hasOwn(looks,type)};
 })();
