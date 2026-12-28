@@ -57,6 +57,12 @@ const FlightPractice = (() => {
       if (category === 'populated_world') group.append(new Option('Large settlement · Metropolis','metropolis'));
       course.append(group);
     }
+    // Any surface pad can be flown on any world. Stations have no ground, and the metropolis covers its own.
+    const world = byId('sim-world');
+    world.append(new Option('Default',''),...FrontierLanding.worlds.map(name => new Option(name)));
+    const onGround = () => { world.disabled = ['space_station',undefined].includes(F.siteDefinitions[course.value]?.[1]); };
+    course.addEventListener('change',onGround);
+    onGround();
     function launch(departing) {
       const largeSettlement = course.value === 'metropolis';
       const subtype = largeSettlement ? 'core_world' : course.value;
@@ -67,6 +73,7 @@ const FlightPractice = (() => {
       if (patrol) site.ownerFaction = patrol;
       const where = FrontierLanding.courseAt(site,{id:'practice',planets:[]});
       where.practice = true;
+      if (!world.disabled && world.value) where.world = world.value;
       FrontierLanding.open(where,pilot(),{departing});
     }
     byId('sim-land').onclick = () => launch(false);

@@ -158,25 +158,33 @@ const FrontierLanding = (() => {
       marks:[[INNER_CEIL,'DECK'],[ARRAY_HEIGHT,'ARRAY']],
     }
   };
-  function homeCourse(system,planet,world){
+  function homeCourse(system,planet,world,home){
     const subtype=/ice|cryo/i.test(world)?'cryo_refinery':/barren|iron|magma|volcanic/i.test(world)?'strip_mine':
       /ocean|ammonia|toxic/i.test(world)?'research_dome':'frontier_colony';
     const course=courseAt({id:'home/'+system.id+'/'+planet,name:'Homebase · '+planet,subtype,orbit:planet},system);
     course.homebase=true;
+    // The colony's own ground, greening with its terraforming as the base does. From stage two an ocean colony stands on
+    // reclaimed land.
+    const v2=home?.v2,stage=v2?.tfStage||0,native=v2?.originalWorld||world,reclaimed=native==='Ocean world'&&stage>1;
+    course.world=reclaimed?'Earthlike world':native;
+    course.water=!reclaimed&&Boolean(home?.site?.water);
+    course.green=[0,.22,.48,.76,.94][Math.min(4,stage)];
     course.structures.forEach((s,i)=>s.label=['HAB 01','HANGAR','POWER','STORAGE'][i]||s.label);
     return course;
   }
   function courseAt(site,system){
-    const base={name:site.name,site:site.id,system,host:system.planets.find(p=>p.name===site.orbit),owner:site.ownerFaction,
+    // The planet or moon it stands on.
+    const world=site.body&&system.planets.flatMap(p=>[p,...p.moons||[]]).find(p=>p.name===site.body)?.type;
+    const base={name:site.name,site:site.id,system,world,host:system.planets.find(p=>p.name===site.orbit),owner:site.ownerFaction,
       representative:FrontierPortComms.representative(site)};
     if(site.category==='space_station'){
       const st=buildStation(site.subtype,site.name);
       return {...courses.hangar,...base,station:st,start:st.start,w:st.W,h:st.H,painted:null};
     }
     const lunar=site.category==='lunar_site',field=courses.surface;
-    const [west,heading,soil,labels,feature,offset]=fields[site.subtype]??fields.frontier_colony;
+    const [west,heading,labels,feature,offset]=fields[site.subtype]??fields.frontier_colony;
     const flip=x=>west?width-x:x;
-    const approach={...field,...base,lunar,soil,feature,subtype:site.subtype,industry:feature==='ore',
+    const approach={...field,...base,lunar,feature,subtype:site.subtype,industry:feature==='ore',
       pad:{...field.pad,x:flip(field.pad.x),heading:heading*Math.PI/2},
       start:[flip(408+offset),1680]};
     // Metropolis already has a skyline baked into its surface. Keep collision geometry in sync.
@@ -206,20 +214,20 @@ const FrontierLanding = (() => {
     add(feature==='signal'?'tower':'silo',470+offset,456,54,feature==='signal'?76:34,'service equipment');
     return {...approach,structures,props};
   }
-  // Pad side, bow direction, terrain, installations, obstacle family and entry offset.
+  // Pad side, bow direction, installations, obstacle family and entry offset.
   const fields={
-    core_world:[false,0,'#526278',['TRANSIT','ARCOLOGY','MEDICAL','TERMINAL'],'city',76],
-    agri_world:[true,-1,'#577341',['NURSERY','BIOLAB','SEED BANK','IRRIGATION'],'green',65],
-    frontier_colony:[false,-1,'#965e3b',['HAB 01','HANGAR','POWER','FREIGHT'],'green',12],
-    shadow_enclave:[true,2,'#483750',['VAULT','BAZAAR','RELAY','CUSTOMS'],'scrap',110],
-    strip_mine:[false,-1,'#885238',['CRUSHER','ORE STORAGE','PROCESSING','HAUL ROAD'],'ore',122],
-    cryo_refinery:[true,0,'#3f7886',['COOLANT','INTAKE','PUMPS','FUEL LINE'],'ice',22],
-    smuggler_den:[false,1,'#6c5347',['SALVAGE','GARAGE','BROKER','SCRAP YARD'],'scrap',92],
-    listening_post:[false,2,'#455461',['RECEIVER','UPLINK','POWER','RELAY'],'signal',118],
-    research_dome:[true,1,'#4e726d',['LAB 01','XENOLAB','ISOLATION','CLEAN ROOM'],'lab',80],
-    lunar_settlement:[true,-1,'#656875',['AIRLOCK','HAB 01','LIFE SUPPORT','ROVER BAY'],'city',40],
-    lunar_refinery:[false,0,'#49566a',['FILTER','ICE STORAGE','REFINERY','PIPELINE'],'ice',100],
-    lunar_listening_post:[true,2,'#465472',['ANTENNA','RELAY','UPLINK','TELEMETRY'],'signal',10]
+    core_world:[false,0,['TRANSIT','ARCOLOGY','MEDICAL','TERMINAL'],'city',76],
+    agri_world:[true,-1,['NURSERY','BIOLAB','SEED BANK','IRRIGATION'],'green',65],
+    frontier_colony:[false,-1,['HAB 01','HANGAR','POWER','FREIGHT'],'green',12],
+    shadow_enclave:[true,2,['VAULT','BAZAAR','RELAY','CUSTOMS'],'scrap',110],
+    strip_mine:[false,-1,['CRUSHER','ORE STORAGE','PROCESSING','HAUL ROAD'],'ore',122],
+    cryo_refinery:[true,0,['COOLANT','INTAKE','PUMPS','FUEL LINE'],'ice',22],
+    smuggler_den:[false,1,['SALVAGE','GARAGE','BROKER','SCRAP YARD'],'scrap',92],
+    listening_post:[false,2,['RECEIVER','UPLINK','POWER','RELAY'],'signal',118],
+    research_dome:[true,1,['LAB 01','XENOLAB','ISOLATION','CLEAN ROOM'],'lab',80],
+    lunar_settlement:[true,-1,['AIRLOCK','HAB 01','LIFE SUPPORT','ROVER BAY'],'city',40],
+    lunar_refinery:[false,0,['FILTER','ICE STORAGE','REFINERY','PIPELINE'],'ice',100],
+    lunar_listening_post:[true,2,['ANTENNA','RELAY','UPLINK','TELEMETRY'],'signal',10]
   };
   const box=(ctx,x,y,w,h,fill,edge)=>{
     ctx.fillStyle=fill;
@@ -315,6 +323,139 @@ const FrontierLanding = (() => {
     ctx.textAlign='center';label(ctx,name,x,y+size*.32+(size>40?(heading>0?-22:22):0),'#f1eadaaf',size);ctx.textAlign='start';
   }
   const terrain=new Image(),armor=new Image(),city=new Image();
+
+  // ---------- The ground ----------
+  // The settlement sheet holds four close-up grounds, by cell: moon, red rock, meadow and ice. Four worlds have an aerial
+  // picture of their own, shared with the homebase, with one of those cells over it for grit at ship scale.
+  // `flip` mirrors a picture so its shadows fall the same way as the buildings'. `dust` is what the engines blow up,
+  // `rock` the light, middle and dark of a boulder.
+  const GROUNDS={
+    moon:{cell:0,shade:'#1421334f',soil:'#484a50',dust:'#bababe',rock:['#8f9098','#5a5b63','#2c2d33']},
+    rock:{cell:1,shade:'#241d1640',soil:'#885238',dust:'#cda073',rock:['#a07a5c','#6b4c39','#3e2c22']},
+    meadow:{cell:2,shade:'#241d1640',soil:'#4f5930',dust:'#b2a67e',rock:['#97978a','#66675c','#34362d']},
+    ice:{cell:3,shade:'#10263d66',soil:'#7d95a6',dust:'#deebf4',rock:['#c3d3de','#7f93a2','#40505e']},
+    desert:{art:'desert',cell:1,flip:true,shade:'#2a1a0e38',soil:'#b0733f',dust:'#e8be84',rock:['#c08a5a','#865633','#46291a']},
+    volcanic:{art:'volcanic',cell:0,shade:'#0d0a0c1c',soil:'#2b2320',dust:'#847a76',rock:['#5e5a5c','#353235','#161416']},
+    ocean:{art:'ocean',sea:true,flip:true,shade:'#04121c24',soil:'#0a3a44',dust:'#ceeaf0',rock:['#7d8280','#4b5150','#23292a']},
+    ammonia:{art:'ammonia',cell:3,shade:'#0e2a2c30',soil:'#7d9a98',dust:'#d6e8e4',rock:['#a9aea6','#6b6f6a','#33383a']}
+  };
+  // What each world has underfoot, tinted where its surface is another colour, with a shade of its own where it needs one.
+  const WORLD_GROUNDS={
+    Rocky:['rock','#9b7459b0'],'Barren / Airless':['moon'],'Iron world':['rock','#747c84e0'],'Ice world':['ice'],
+    Desert:['desert'],'Volcanic / Magma':['volcanic','#54372455'],'Earthlike world':['meadow'],'Eyeball world':['meadow'],
+    'Ocean world':['ocean','#14335a80'],'Ammonia ocean world':['ocean','#17492f99'],'Ammonia terrestrial world':['ammonia','#5f776366'],
+    'Toxic / Greenhouse':['rock','#98a268d8','#1c1c0c20'],'Anomalous / Ruin':['moon','#856eb28c'],'Carbon world':['moon','#3c3d4480','#07080a80'],
+    'Asteroid / Proto-belt':['moon'],'Debris field':['moon'],
+    'Rocky moon':['moon'],'Asteroid moon':['moon'],'Two-faced moon':['moon'],'Ice moon':['ice'],'Ocean moon':['ice'],
+    'Living moon':['meadow'],'Haze moon':['desert','#8a561f99','#2a160850'],'Volcanic moon':['volcanic','#b59a4a80']
+  };
+  const groundArt=new Map(),worn=new Map();
+  let scratch;
+  function groundOf(course){
+    // Extractors at gas giants have no ground, and practice pads no world: they take what suits the settlement.
+    const usual=course.lunar?'moon':course.feature==='ice'?'ice':['green','lab'].includes(course.feature)?'meadow':'rock';
+    const world=!course.water?course.world:/Ammonia/.test(course.world)?'Ammonia ocean world':'Ocean world';
+    const [id,tint,shade]=WORLD_GROUNDS[world]||[usual];
+    const own=GROUNDS[id],dye=color=>'rgb('+tinted(color,tint)+')';
+    return {...own,tint,shade:shade||own.shade,rock:own.rock.map(dye),dust:dye(own.dust)};
+  }
+  // Takes on the tint but stays as light or dark as it was, like the ground around it.
+  function tinted(color,tint=color){
+    const part=(hex,i)=>parseInt(hex.slice(i*2+1,i*2+3)||'ff',16),light=hex=>.3*part(hex,0)+.59*part(hex,1)+.11*part(hex,2);
+    const k=light(color)/light(tint),share=part(tint,3)/255;
+    return [0,1,2].map(i=>Math.round(clamp(part(color,i)*(1-share)+part(tint,i)*k*share,0,255)));
+  }
+  function groundPicture({art}){
+    if(!art)return null;
+    if(!groundArt.has(art))groundArt.set(art,Object.assign(new Image(),{src:'outpost/terrain-'+art+'.webp'}));
+    return groundArt.get(art);
+  }
+  // Smooth random hills, 0 to 1.
+  function hills(x,y,salt){
+    const i=Math.floor(x),j=Math.floor(y),u=(x-i)**2*(3-2*(x-i)),v=(y-j)**2*(3-2*(y-j));
+    const a=hash(i,j,salt),b=hash(i+1,j,salt),c=hash(i,j+1,salt),d=hash(i+1,j+1,salt);
+    return (a+(b-a)*u)*(1-v)+(c+(d-c)*u)*v;
+  }
+  // A copy of a ground picture with its left and top edges worn away, for laying over the copies before it.
+  function wornCopy(key,image,[sx,sy,sw,sh],scale,overlap,flip){
+    if(worn.has(key))return worn.get(key);
+    const w=Math.round(sw*scale),h=Math.round(sh*scale),c=canvasOf(w,h),ctx=c.getContext('2d');
+    if(flip){ctx.translate(w,0);ctx.scale(-1,1);}
+    ctx.drawImage(image,sx,sy,sw,sh,0,0,w,h);
+    const mask=canvasOf(Math.ceil(w/8),Math.ceil(h/8)),g=mask.getContext('2d'),pixels=g.createImageData(mask.width,mask.height);
+    for(let y=0;y<mask.height;y++)for(let x=0;x<mask.width;x++){
+      const wander=.62*hills(x/9,y/9,71)+.38*hills(x/3,y/3,72);
+      const a=clamp((Math.min(x,y)*8-overlap*.6*wander)/(overlap*.35),0,1);
+      pixels.data[(y*mask.width+x)*4+3]=255*a*a*(3-2*a);
+    }
+    g.putImageData(pixels,0,0);
+    ctx.setTransform(1,0,0,1,0,0);ctx.globalCompositeOperation='destination-in';ctx.drawImage(mask,0,0,w,h);
+    const copy={c,w,h,across:w-overlap,down:h-overlap};
+    worn.set(key,copy);
+    return copy;
+  }
+  // Lays the copies like bricks over the map, seen through a window at x0,y0.
+  function quilt(ctx,copy,x0,y0){
+    const {c,w,h,across,down}=copy;
+    for(let r=Math.floor((y0-h)/down);r*down<y0+height;r++){
+      const shift=Math.round(across*((r&1)*.5+.22*hash(r,0,73)));
+      for(let q=Math.floor((x0-shift-w)/across);q*across+shift<x0+width;q++)ctx.drawImage(c,q*across+shift-x0,r*down-y0);
+    }
+  }
+  function sheetCopy(cell){
+    const w=terrain.naturalWidth/2,h=terrain.naturalHeight/2;
+    return wornCopy('cell '+cell,terrain,[cell%2*w+2,Math.floor(cell/2)*h+2,w-4,h-4],1.47,210);
+  }
+  // One 1120 by 720 sector of open ground. Every site has its own stretch of it.
+  function groundSector(course,i,j){
+    const c=canvasOf(width,height),ctx=c.getContext('2d'),ground=groundOf(course),art=groundPicture(ground);
+    const seed=[...String(course.site)].reduce((n,ch)=>Math.imul(n,31)+ch.charCodeAt(0)|0,7);
+    const x0=i*width+Math.floor(hash(seed,1,74)*9000),y0=j*height+Math.floor(hash(seed,2,74)*9000);
+    const blend=(mode,alpha,paint)=>{ctx.save();ctx.globalCompositeOperation=mode;ctx.globalAlpha=alpha;paint();ctx.restore();};
+    // A layer is finished on its own before it is blended in, or its overlaps would count twice.
+    const layer=(cell,mode,alpha)=>{
+      scratch??=canvasOf(width,height);
+      quilt(scratch.getContext('2d'),sheetCopy(cell),x0,y0);
+      blend(mode,alpha,()=>ctx.drawImage(scratch,0,0));
+    };
+    ctx.fillStyle=ground.soil;ctx.fillRect(0,0,width,height);
+    if(art?.naturalWidth)quilt(ctx,wornCopy(ground.art,art,[2,2,art.naturalWidth-4,art.naturalHeight-4],1.2,300,ground.flip),x0,y0);
+    if(terrain.naturalWidth){
+      if(!art)quilt(ctx,sheetCopy(ground.cell),x0,y0);
+      else if(art.naturalWidth&&ground.cell!=null)layer(ground.cell,'soft-light',.7);
+    }
+    if(ground.tint)blend('color',1,()=>{ctx.fillStyle=ground.tint;ctx.fillRect(0,0,width,height);});
+    if(course.green&&!ground.sea&&terrain.naturalWidth)layer(GROUNDS.meadow.cell,'source-over',course.green);
+    ctx.fillStyle=ground.shade;ctx.fillRect(0,0,width,height);
+    return c;
+  }
+  // On open water everything stands on a floating steel deck, like a homebase offshore.
+  function floatingDeck(ctx,{x,y,w,h},margin=13){
+    const plate=(grow,round)=>{ctx.beginPath();ctx.roundRect(x-w/2-margin-grow,y-h/2-margin-grow,w+2*(margin+grow),h+2*(margin+grow),round);};
+    ctx.save();
+    ctx.save();ctx.translate(6,8);plate(0,10);ctx.fillStyle='#030d1699';ctx.fill();ctx.restore();
+    plate(3,13);ctx.strokeStyle='#c4ecf83a';ctx.lineWidth=6;ctx.stroke();
+    plate(7,16);ctx.strokeStyle='#dcf6ff40';ctx.lineWidth=1.3;ctx.stroke();
+    const steel=ctx.createLinearGradient(x-w/2,y-h/2,x+w/2,y+h/2);
+    steel.addColorStop(0,'#4a5a66');steel.addColorStop(1,'#26313b');
+    plate(0,9);ctx.fillStyle=steel;ctx.fill();ctx.strokeStyle='#a5cddc78';ctx.lineWidth=1.5;ctx.stroke();
+    for(const a of [-1,1])for(const b of [-1,1]){
+      const px=x+a*(w/2+margin-7),py=y+b*(h/2+margin-7);
+      ctx.fillStyle='#5c6d7a';ctx.beginPath();ctx.arc(px,py,4,0,TAU);ctx.fill();
+      ctx.fillStyle='#f2b857';ctx.beginPath();ctx.arc(px,py,1.6,0,TAU);ctx.fill();
+    }
+    ctx.restore();
+  }
+  function citySector(i,j){
+    const c=canvasOf(width,height),ctx=c.getContext('2d');
+    ctx.fillStyle='#192330';ctx.fillRect(0,0,width,height);
+    if(city.naturalWidth){
+      ctx.save();ctx.translate(i&1?width:0,j&1?height:0);ctx.scale(i&1?-1:1,j&1?-1:1);
+      ctx.drawImage(city,0,0,width,height);ctx.restore();
+      ctx.fillStyle='#08122088';ctx.fillRect(0,0,width,height);
+    }
+    return c;
+  }
   function settlementRoads(course){
     const road=points=>transitPath(points.map(([x,y])=>[course.pad.x<width/2?width-x:x,y]));
     // Route the roads through the service gaps, mirroring them with the landing pad.
@@ -331,14 +472,16 @@ const FrontierLanding = (() => {
     if(course.props?.some(p=>p.kind==='dome'))links.push([[337,502],[337,569],[110,569],[110,610]],[[220,569],[220,609]],[[330,569],[330,610]]);
     return {circuits,segments:[...circuits,...links.map(road)]};
   }
-  function drawRoads(ctx,{segments}){
+  function drawRoads(ctx,{segments},sea){
     ctx.save();ctx.lineJoin='round';ctx.lineCap='round';
     const route=new Path2D();
     for(const line of segments){
       route.moveTo(line[0].x,line[0].y);
       for(const p of line)route.lineTo(p.x,p.y);
     }
-    for(const [w,color] of [[37,'#221d182e'],[31,'#15161677'],[27,'#817868'],[24,'#33373a'],[19,'#444648']]){
+    // Over water a road is a causeway: foam along its sides and a steel kerb.
+    const verge=sea?[[45,'#c4ecf82e'],[35,'#030d1699'],[28,'#71848f']]:[[37,'#221d182e'],[31,'#15161677'],[27,'#817868']];
+    for(const [w,color] of [...verge,[24,'#33373a'],[19,'#444648']]){
       ctx.lineWidth=w;ctx.strokeStyle=color;ctx.stroke(route);
     }
     ctx.lineWidth=1;ctx.setLineDash([6,8]);ctx.strokeStyle='#e7c68cbb';ctx.stroke(route);
@@ -376,70 +519,75 @@ const FrontierLanding = (() => {
     }
   }
   function paintField(course){
-    const raster=canvasOf(width,height),ctx=raster.getContext('2d');
-    ctx.fillStyle=course.soil||'#694730';ctx.fillRect(0,0,width,height);
-    if(course.metro){
-      ctx.fillStyle='#192330';ctx.fillRect(0,0,width,height);
-      if(city.naturalWidth){
-        ctx.drawImage(city,0,0,width,height);
-        ctx.fillStyle='#08122088';ctx.fillRect(0,0,width,height);
-      }
-    }else if(terrain.naturalWidth){
-      const cell=course.lunar?0:course.feature==='ice'?3:['green','lab'].includes(course.feature)?2:1;
-      const w=terrain.naturalWidth/2,h=terrain.naturalHeight/2;
-      ctx.drawImage(terrain,cell%2*w+2,Math.floor(cell/2)*h+2,w-4,h-4,0,0,width,height);
-      ctx.fillStyle=course.lunar?'#1421334f':course.feature==='ice'?'#10263d66':'#241d1640';
-      ctx.fillRect(0,0,width,height);
-    }
+    const ground=groundOf(course),sea=ground.sea&&!course.metro,lane=course.pad.x<width/2?width-750:750;
+    // A sector of open ground, with the road that runs south from the port.
+    const open=(i,j)=>{
+      if(course.metro)return citySector(i,j);
+      const c=groundSector(course,i,j);
+      if(!i&&j>0)drawRoads(c.getContext('2d'),{segments:[transitPath([[lane,-20],[lane,height+20]])]},sea);
+      return c;
+    };
+    const raster=open(0,0),ctx=raster.getContext('2d');
     // The local port retains its save coordinates, surrounded by eleven approach sectors.
-    const tiles=[];
-    const district=canvasOf(width,height);
-    district.getContext('2d').drawImage(raster,0,0);
+    const tiles=[],beyond=new Map();
     for(let j=-1;j<=2;j++)for(let i=-1;i<=1;i++){
-      if(!i&&!j)continue;
-      const c=canvasOf(width,height),g=c.getContext('2d');
-      g.save();g.translate(i?width:0,j%2?height:0);g.scale(i?-1:1,j%2?-1:1);
-      g.drawImage(district,0,0);g.restore();
-      if(!course.metro&&i===0&&j>0){
-        const x=course.pad.x<width/2?width-750:750;
-        const line=transitPath([[x,-20],[x,height+20]]);
-        drawRoads(g,{segments:[line]});
-      }
-      tiles.push({c,x:i*width,y:j*height,w:width,h:height});
+      if(i||j)tiles.push({c:open(i,j),x:i*width,y:j*height,w:width,h:height});
     }
     const roads=course.metro?null:settlementRoads(course);
-    if(roads)drawRoads(ctx,roads);
+    if(roads)drawRoads(ctx,roads,sea);
     if(course.feature==='green'){
       const x=course.pad.x<width/2?width-220:60;
+      if(sea)floatingDeck(ctx,{x:x+73.5,y:88,w:165,h:112},9);
       for(let i=0;i<8;i++){
         box(ctx,x+i*21,88,18,112,'#122e26','#749060');
         for(let j=0;j<20;j++)box(ctx,x+i*21,37+j*5,14,2,'#83ad64');
       }
     }
     course.structures.forEach(item=>{
+      if(sea)floatingDeck(ctx,item,8);
       castShadow(ctx,item,c=>{
         c.beginPath();c.roundRect(item.x-item.w*.47,item.y-item.h*.46,item.w*.94,item.h*.92,18);c.fill();
       });
       platform(ctx,item);
     });
+    // A tall building reaches past the port's own sector, into the one above.
+    const north=tiles.find(t=>!t.x&&t.y<0).c.getContext('2d');
+    north.save();north.translate(0,height);
+    for(const item of course.structures)if(item.y<item.h/2){if(sea)floatingDeck(north,item,8);platform(north,item);}
+    north.restore();
+    if(sea)floatingDeck(ctx,course.pad,22);
     paintPad(ctx,course.pad,course.homebase?'HOME':course.lunar?'L 04':course.industry===false?'P 04':'M 04');
-    for(const p of course.props||[])groundProp(ctx,p);
+    for(const p of course.props||[])groundProp(ctx,p,ground);
     tiles.push({c:raster,x:0,y:0,w:width,h:height});
-    return {roads,tiles,district};
+    // Past those the ground goes on for as long as the pilot flies, painted a sector at a time.
+    const sector=(i,j)=>{
+      const key=i+','+j;
+      if(!beyond.has(key)){
+        if(beyond.size>11)beyond.delete(beyond.keys().next().value);
+        beyond.set(key,open(i,j));
+      }
+      return beyond.get(key);
+    };
+    return {roads,tiles,sector,dust:course.metro?GROUNDS.rock.dust:ground.dust};
   }
   // The sun is up and to the left, as for the ship: a prop of height m throws its shadow m·(0.7, 0.45) along the ground.
   const SUN=[.7,.45];
-  // The shadow is the footprint swept from the ground to the top, drawn solid on a layer and laid down once.
+  // The shadow is the footprint swept from the ground to the top, drawn solid on a layer just big enough and laid down once.
   function castShadow(ctx,p,shape){
-    const layer=canvasOf(width,height),x=layer.getContext('2d');
+    const reach=Math.max(p.w,p.h)/2+8,left=Math.floor(p.x-reach),top=Math.floor(p.y-reach);
+    const layer=canvasOf(Math.ceil(reach*2+SUN[0]*p.hull)+1,Math.ceil(reach*2+SUN[1]*p.hull)+1),x=layer.getContext('2d');
+    x.translate(-left,-top);
     x.fillStyle='#100c0a';
     const steps=Math.max(6,Math.ceil(p.hull/3));
     for(let i=0;i<=steps;i++){const m=p.hull*i/steps;x.save();x.translate(SUN[0]*m,SUN[1]*m);shape(x,1-i/steps);x.restore();}
-    ctx.save();ctx.globalAlpha=.4;ctx.filter='blur(2px)';ctx.drawImage(layer,0,0);ctx.restore();
+    // Without the clip the blur is worked out for the whole sector.
+    ctx.save();ctx.beginPath();ctx.rect(left,top,layer.width,layer.height);ctx.clip();
+    ctx.globalAlpha=.4;ctx.filter='blur(2px)';ctx.drawImage(layer,left,top);ctx.restore();
   }
   // Low things and every footing are painted into the ground picture; tall parts are drawn each frame.
-  function groundProp(ctx,p){
+  function groundProp(ctx,p,ground){
     const {x,y,w,h}=p;
+    if(ground.sea&&p.kind!=='rock')floatingDeck(ctx,p);
     if(p.kind==='dome'){
       castShadow(ctx,p,c=>{c.beginPath();c.arc(x,y,w/2,0,TAU);c.fill();});
       if(architecture.naturalWidth){facility(ctx,4,x,y,w,h);return;}
@@ -452,10 +600,10 @@ const FrontierLanding = (() => {
     }
     if(p.kind==='rock'){
       castShadow(ctx,p,c=>{c.beginPath();c.ellipse(x,y,w/2,h/2,.4,0,TAU);c.fill();});
-      const g=ctx.createRadialGradient(x-w*.18,y-h*.2,2,x,y,w*.6);g.addColorStop(0,'#a07a5c');g.addColorStop(.6,'#6b4c39');g.addColorStop(1,'#3e2c22');
+      const g=ctx.createRadialGradient(x-w*.18,y-h*.2,2,x,y,w*.6);[0,.6,1].forEach((at,i)=>g.addColorStop(at,ground.rock[i]));
       ctx.fillStyle=g;ctx.beginPath();
       for(let i=0;i<9;i++){const a=i/9*TAU,r=.42+.12*hash(i,x|0,31);ctx.lineTo(x+Math.cos(a)*w*r,y+Math.sin(a)*h*r);}
-      ctx.closePath();ctx.fill();ctx.strokeStyle='#2a1e1766';ctx.stroke();
+      ctx.closePath();ctx.fill();ctx.lineWidth=ground.sea?3:1;ctx.strokeStyle=ground.sea?'#dcf6ff70':'#0000004d';ctx.stroke();
       return;
     }
     if(p.kind==='containers'){
@@ -1281,20 +1429,18 @@ const FrontierLanding = (() => {
     ctx.save();
     if(run.shake>0)ctx.translate((Math.random()-.5)*run.shake*16,(Math.random()-.5)*run.shake*16);
     ctx.scale(S,S);ctx.translate(-cam.x,-cam.y);
+    // Sectors overlap by a hair, or the backdrop shows between them.
+    const lap=st?0:1/S;
     // Continue the surrounding terrain while the pilot flies beyond the approach map.
     if(!st&&run.departing){
       for(let j=Math.floor(cam.y/height);j*height<cam.y+VH;j++){
         for(let i=Math.floor(cam.x/width);i*width<cam.x+VW;i++){
           if(i>=-1&&i<=1&&j>=-1&&j<=2)continue;
-          ctx.save();
-          ctx.translate((i+Math.abs(i%2))*width,(j+Math.abs(j%2))*height);
-          ctx.scale(i%2?-1:1,j%2?-1:1);
-          ctx.drawImage(raster.district,0,0);
-          ctx.restore();
+          ctx.drawImage(raster.sector(i,j),i*width,j*height,width+lap,height+lap);
         }
       }
     }
-    for(const t of raster.tiles)if(t.x<cam.x+VW&&t.x+t.w>cam.x&&t.y<cam.y+VH&&t.y+t.h>cam.y)ctx.drawImage(t.c,t.x,t.y,t.w,t.h);
+    for(const t of raster.tiles)if(t.x<cam.x+VW&&t.x+t.w>cam.x&&t.y<cam.y+VH&&t.y+t.h>cam.y)ctx.drawImage(t.c,t.x,t.y,t.w+lap,t.h+lap);
     const overBay=st&&bayAt(st,ship),target=st?overBay?.pad:course.pad;
     const pad=target&&canTouchDown(run,target);
     const cleared=Boolean(pad&&pad.inside&&pad.aligned&&pad.slow&&(!st||overBay?.id===run.assigned));
@@ -1326,11 +1472,12 @@ const FrontierLanding = (() => {
     const glowA=clamp(1-altitude/30,0,1)*.35;
     glow.addColorStop(0,st?'rgba(140,220,255,'+glowA+')':'rgba(255,180,110,'+glowA+')');glow.addColorStop(1,'rgba(0,0,0,0)');
     ctx.fillStyle=glow;ctx.fillRect(ship.x-ship.L*1.2,ship.y-ship.L*1.2,ship.L*2.4,ship.L*2.4);
+    ctx.fillStyle=st?'#bee1ff':raster.dust;
     for(const p of run.wash){
-      const a=(1-p.t/p.life)*(st?.16:.32);
-      ctx.fillStyle=st?'rgba(190,225,255,'+a+')':'rgba(205,160,115,'+a+')';
+      ctx.globalAlpha=(1-p.t/p.life)*(st?.16:.32);
       ctx.beginPath();ctx.arc(p.x,p.y,p.s*(1+p.t*2.2),0,TAU);ctx.fill();
     }
+    ctx.globalAlpha=1;
     const wr=run.wreck;
     if(wr){
       // A scorch spreads where the wreck came down.
@@ -1620,8 +1767,14 @@ const FrontierLanding = (() => {
     if(!st&&!architecture.src)architecture.src='settlement-buildings.webp?v=1';
     const renderDeck=()=>st?paintStation(course):paintField(course);
     const raster=renderDeck(),ctx=canvas.getContext('2d');
-    for(const sheet of st?(st.subtype==='reaver_bastion'?[atlas,armor]:[atlas]):course.metro?[atlas,city]:[atlas,architecture,terrain]){
-      if(!sheet.complete)sheet.addEventListener('load',()=>{Object.assign(raster,renderDeck());},{once:true,signal});
+    const ground=st||course.metro?null:groundPicture(groundOf(course));
+    let repaint=0;
+    for(const sheet of st?(st.subtype==='reaver_bastion'?[atlas,armor]:[atlas]):course.metro?[atlas,city]:[atlas,architecture,terrain,...ground?[ground]:[]]){
+      if(!sheet.complete)sheet.addEventListener('load',()=>{
+        // Pictures that arrive together are painted in one go.
+        clearTimeout(repaint);
+        repaint=setTimeout(()=>{if(!signal.aborted)Object.assign(raster,renderDeck());},120);
+      },{once:true,signal});
     }
     const sky=st?paintSky(state,course):null;
     const portrait=st?Object.assign(new Image(),{src:'port-representatives.webp?v=3'}):null;
@@ -1775,11 +1928,11 @@ const FrontierLanding = (() => {
     }
     finish.addEventListener('click',complete,{signal});
     dialog.addEventListener('close',()=>{
-      cancelAnimationFrame(raf);scope.abort();clear();flight.quiet?.();
+      cancelAnimationFrame(raf);scope.abort();clear();flight.quiet?.();worn.clear();
       if(record.report&&record.damage>record.sent){const damage=record.damage-record.sent;record.sent=record.damage;record.report({damage});}
     },{signal,once:true});
     dialog.showModal();
     start();
   }
-  return {courseAt,homeCourse,open,courses};
+  return {courseAt,homeCourse,open,courses,groundOf,worlds:Object.keys(WORLD_GROUNDS)};
 })();
