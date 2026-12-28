@@ -103,51 +103,84 @@ void main(){
   frag=vec4(c,clamp(max(c.r,max(c.g,c.b)),0.,1.));
 }`;
 
-  // The screen of carbon is drawn over both the photosphere and the corona.
+  // Bake the slower outer shell and the dense foreground puff side by side.
+  // Their independent motion can then follow the clock without re-rendering
+  // the turbulence on every change in stellar brightness.
   SpaceModels.shaders.carbonVeil=`
-uniform float reach,decline;
 void main(){
-  vec2 p=(gl_FragCoord.xy/size-.5)*2.*reach;
+  vec2 uv=gl_FragCoord.xy/size.y;
+  bool foreground=uv.x>=1.;
+  float reach=foreground?1.95:2.52;
+  vec2 p=(fract(uv)-.5)*2.*reach;
   float r=length(p);
   if(r>reach){frag=vec4(0.);return;}
-  vec3 q=vec3(p*vec2(1.45,1.1)-vec2(.085,.021)*time,seed+.031*time);
+  vec3 q=vec3(p*vec2(1.45,1.1),seed+(foreground?.31:0.));
   float billow=fb(q,5);
   float eddy=fb(q*3.4+1.42*billow,5);
   float soot=fb(q*10.+1.65*eddy+.72*billow,4);
   float silk=fb(q*31.+.85*soot+eddy,3);
   float clumps=.50*billow+.34*eddy+.19*soot+.085*silk;
-  float edge=r+.37*clumps;
-  float cloud=decline*2.35-1.09-.60*p.x+clumps;
-  float outer=smoothstep(.86,1.33,r);
-  float cover=smoothstep(-.45,.69,cloud)*(1.-smoothstep(1.08,1.97,edge))*smoothstep(0.,.26,decline);
   float filament=exp(-abs(eddy+.74*soot+.39*silk)*6.);
+  if(!foreground){
+    float edge=r+.37*clumps;
+    float haze=max(.0,.55+clumps+.51*eddy+.39*soot+.18*silk);
+    float puff=exp(-abs(edge-1.37)*4.)+.36*exp(-abs(edge-1.94)*6.);
+    vec3 c=vec3(.69,.225,.064)*smoothstep(.86,1.33,r)*haze*puff*(.36+.57*filament);
+    frag=vec4(c,c.r)*(1.-smoothstep(1.92,reach,r));
+    return;
+  }
+  float cloud=(1.38-r)*1.83+1.26*clumps-.13*p.x;
+  float cover=smoothstep(-.45,.69,cloud);
   float depth=(.51+.48*smoothstep(-.28,1.02,cloud))*cover;
   vec3 c=vec3(.048,.026,.032)*depth;
   // Warm light seeps through the thinnest smoke, leaving a russet rim.
-  c+=vec3(.48,.108,.018)*exp(-abs(cloud-.19)*2.91)*cover*(.8+.54*filament);
+  c+=vec3(.20,.05,.011)*exp(-abs(cloud-.19)*2.91)*cover*(.8+.54*filament);
   c+=vec3(.265,.082,.021)*depth*max(0.,.45+clumps+.52*soot+.33*silk)*(.27+.6*filament);
-  float haze=max(.0,.55+clumps+.51*eddy+.39*soot+.18*silk);
-  float puff=exp(-abs(edge-1.37)*4.)+.36*exp(-abs(edge-1.94)*6.);
-  c+=vec3(.69,.225,.064)*outer*haze*puff*(.36+.57*filament)*(1.-.53*cover);
-  float fade=1.-smoothstep(1.92,reach,r);
-  frag=vec4(c,max(depth,c.r))*fade;
+  frag=vec4(c,max(depth,c.r))*(1.-smoothstep(1.72,reach,r));
 }`;
 
   const store=new Map();
   function veil(ctx,r,body,t,decline){
     if(!SpaceModels.ready)return false;
-    const reach=2.52,span=2*r*reach,shown=span*SpaceModels.pixelScale(ctx);
-    const width=Math.max(64,Math.min(640,Math.ceil(shown/80)*64));
-    const image=SpaceModels.sprite('carbonVeil',body.id,width,width,t,width<=192?.23:.14,
-      {seed:roll(body,'dust')*24,reach,decline},.024,undefined,store,12);
-    if(!image)return false;
-    ctx.drawImage(image.image,-span/2,-span/2,span,span);
+    const span=5.04*r,shown=span*SpaceModels.pixelScale(ctx);
+    const width=Math.max(64,Math.min(512,Math.ceil(shown/80)*64));
+    const entry=SpaceModels.sprite('carbonVeil',body.id,2*width,width,0,1,
+      {seed:roll(body,'dust')*24},undefined,store,12);
+    if(!entry)return false;
+    ctx.rotate(.023*t);
+    ctx.drawImage(entry.image,0,0,width,width,-span/2,-span/2,span,span);
+    if(decline>0){
+      const size=3.9*r*(.72+.28*decline);
+      ctx.translate(r*(1.64*(decline-1)+.075*Math.sin(.51*t)),r*.09*Math.sin(.36*t));
+      ctx.rotate(-.061*t);
+      ctx.globalAlpha*=smooth(.02,.94,decline);
+      ctx.drawImage(entry.image,width,0,width,width,-size/2,-size/2,size,size);
+    }
     return true;
   }
+
+  // The gradients have a fixed profile. Reuse them at different scales as a
+  // light front travels across the dust, including on software renderers.
+  const brushes=new Map();
+  function brush(color,spread=0){
+    const key=color+'/'+spread;
+    if(brushes.has(key))return brushes.get(key);
+    const side=spread?384:128,mid=side/2;
+    const tile=Object.assign(document.createElement('canvas'),{width:side,height:side});
+    const ctx=tile.getContext('2d');
+    const start=spread?(1-spread)/(1+.5*spread):0;
+    const g=ctx.createRadialGradient(mid,mid,start*mid,mid,mid,mid);
+    if(spread){
+      for(const [at,a] of [[0,'00'],[.41,'32'],[.57,'64'],[.66,'ff'],[.73,'55'],[1,'00']])g.addColorStop(at,color+a);
+    }else{
+      g.addColorStop(0,color);g.addColorStop(1,color.slice(0,7)+'00');
+    }
+    ctx.fillStyle=g;ctx.fillRect(0,0,side,side);
+    brushes.set(key,tile);
+    return tile;
+  }
   function glow(ctx,x,y,r,color){
-    const g=ctx.createRadialGradient(x,y,0,x,y,r);
-    g.addColorStop(0,color);g.addColorStop(1,color.slice(0,7)+'00');
-    ctx.fillStyle=g;ctx.fillRect(x-r,y-r,2*r,2*r);
+    ctx.drawImage(brush(color),x-r,y-r,2*r,2*r);
   }
   // Classic mode also supplies the first frame while the shader compiles.
   function classicVeil(ctx,r,body,t,decline){
@@ -165,11 +198,10 @@ void main(){
   }
 
   function wave(ctx,d,spread,color,alpha){
-    const g=ctx.createRadialGradient(0,0,Math.max(0,d-spread),0,0,d+spread*.5);
-    for(const [at,a] of [[0,'00'],[.41,'32'],[.57,'64'],[.66,'ff'],[.73,'55'],[1,'00']])g.addColorStop(at,color+a);
+    if(alpha<=0)return;
+    const radius=d*(1+.5*spread);
     ctx.save();ctx.globalAlpha*=alpha;
-    const radius=d+spread*.5;
-    ctx.fillStyle=g;ctx.fillRect(-radius,-radius,2*radius,2*radius);
+    ctx.drawImage(brush(color,spread),-radius,-radius,2*radius,2*radius);
     ctx.restore();
   }
   function illuminate(ctx,bipolar,echoes,p,burst,classic=false){
@@ -178,11 +210,11 @@ void main(){
       ctx.save();
       if(classic)ctx.scale(1,.49);
       glow(ctx,0,0,2.6+burst*1.7,'#75cbff');
-      wave(ctx,.86+5.25*p,1.08,'#7cdcff',.87*launch*(1-smooth(.58,.96,p)));
+      wave(ctx,.86+5.25*p,.36,'#7cdcff',.87*launch*(1-smooth(.58,.96,p)));
       ctx.restore();
     }
     if(echoes){
-      for(const [speed,spread,color,alpha] of [[7,.79,'#6ac8ff',1],[5.35,.61,'#dca2fd',.74],[4.05,.48,'#ffb067',.52]]){
+      for(const [speed,spread,color,alpha] of [[7,.27,'#6ac8ff',1],[5.35,.24,'#dca2fd',.74],[4.05,.22,'#ffb067',.52]]){
         const d=1+speed*p;
         if(d<5)wave(ctx,d,spread,color,alpha*launch*(1-smooth(3.86,5,d)));
       }
@@ -197,7 +229,7 @@ void main(){
     const width=Math.max(64,Math.min(bipolar&&echoes?640:960,Math.ceil(shown/72)*64));
     const base=bipolar?width/2:0,height=echoes?width:width/2;
     const entry=SpaceModels.ready&&SpaceModels.sprite('stellarEjecta',body.type+'/'+body.id,width,height+base,0,1,
-      {seed:roll(body,'dust')*24,reach,base,bipolar:Number(bipolar),echoes:Number(echoes)},.25,undefined,store,12);
+      {seed:roll(body,'dust')*24,reach,base,bipolar:Number(bipolar),echoes:Number(echoes)},undefined,store,12);
     ctx.save();ctx.translate(x,y);ctx.rotate(angle(body));ctx.scale(r,r);
     ctx.globalCompositeOperation='lighter';
     if(entry){

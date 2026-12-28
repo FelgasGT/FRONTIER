@@ -33,11 +33,43 @@ const StellarPlasma=(()=>{
     'White giant','White supergiant','Be star'];
   const surfaceAliases=new Map([['Luminous blue variable','Blue supergiant'],['R Coronae Borealis','Hypergiant']]);
   const surfaces=new Set([...types.slice(0,11),...types.slice(28),...surfaceAliases.keys()]);
-  const activeStars=new Set(['Be star','Blue supergiant','Red supergiant','White supergiant','Hypergiant']);
+  const layeredTypes=new Set(['Protostar','Thorne–Żytkow object','Wolf–Rayet','Red giant','Asymptotic giant',
+    'Mira variable','Hypergiant','Born-again giant','Luminous blue variable','R Coronae Borealis',
+    'Binary black hole','Disk dust']);
+  const outerWinds=new Set(['Wolf–Rayet','Red giant','Asymptotic giant','Mira variable','Hypergiant','Born-again giant']);
+  // The scene clock runs at 30 Hz, with short ticks on 50/75 Hz displays.
+  const refreshInterval=1/64;
   const preference='frontier.star-renderer';
   let enabled=true,device=null,failed=false;
   try {enabled=localStorage.getItem(preference)!=='classic';} catch {}
   const sprites=new Map(), worlds=new Map(), closeups=new Map();
+  // A contact binary shares one canvas and one frame deadline. Use the
+  // preceding tick's draw count so the first member also leaves time for
+  // its siblings. Count only new renders, not repeated draws of a sprite.
+  const scenes=new WeakMap();
+  function sceneLayers(ctx,t,sprite){
+    let scene=scenes.get(ctx);
+    if(!scene){
+      scene={time:t,count:0,previous:1,cost:0,parity:0,stagger:false,fast:0};
+      scenes.set(ctx,scene);
+    }else if(scene.time!==t){
+      const continuous=t>scene.time&&t-scene.time<.5;
+      scene.previous=continuous?scene.count:1;
+      // When the combined shaders can't meet a frame, alternate texture
+      // updates. Orbits, eclipses, jet rotation and lighting still move every tick.
+      if(!continuous||scene.count<2)scene.stagger=false;
+      else if(scene.cost>33)scene.stagger=true;
+      scene.fast=scene.stagger&&scene.cost<10?scene.fast+1:0;
+      if(scene.fast>=20)scene.stagger=false;
+      scene.parity^=1;
+      scene.cost=scene.count=0;
+      scene.time=t;
+    }
+    const slot=scene.count++;
+    const age=t-sprite.last;
+    if(scene.stagger&&(slot&1)===scene.parity&&age>0&&age<.09)return 0;
+    return Math.max(scene.count,scene.previous);
+  }
   function select(mode){
     enabled=mode==='plasma';
     if(!enabled){
@@ -71,7 +103,8 @@ float noise3(vec3 p){
 const mat3 turn=mat3(.00,.8,.60,-.80,.36,-.48,-.60,-.48,.64);
 float fb(vec3 p){
   float n=0., a=.68;
-  for(int j=0;j<${activeStars.has(types[kind])?4:6};j++){n+=a*noise3(p);p=turn*p*2.08+13.15;a*=.56;}
+  // The finest layers of the turbulence fall below a pixel on the stellar sprites.
+  for(int j=0;j<${kind===26?6:4};j++){n+=a*noise3(p);p=turn*p*2.08+13.15;a*=.56;}
   return n;
 }
 vec3 drift(vec3 p){
@@ -540,6 +573,8 @@ vec4 world(vec2 p,float t){
   int k=int(orientation);
   bool gas=k==0||k==1, ice=k==2, dry=k==3, lava=k==4, toxic=k==5;
   bool sea=k==6||k==7, earth=k==7, bare=k>=8&&k<=10, alien=k==11;
+  // Airless worlds have no outer glow. Keep a two-pixel margin for derivatives.
+  if(bare&&r>1.+4.4/side)return vec4(0.);
   float z=sqrt(max(0.,1.-r*r));
   vec3 n=vec3(p,z);
   vec3 local=localNormal(n);
@@ -633,8 +668,10 @@ vec4 world(vec2 p,float t){
     float h=.56*field1+.30*field2+.21*grain;
     vec3 tangent=sun-n*mu;
     relief=.54*clamp((dFdx(h)*tangent.x+dFdy(h)*tangent.y)*side*.003,-.44,.44);
-    tangent=localNormal(tangent);
-    relief+=impact(pos*3.4,tangent,field2)+.7*impact(pos*9.,tangent,grain)+.5*impact(pos*23.,tangent,field2);
+    if(mu>-.18){
+      tangent=localNormal(tangent);
+      relief+=impact(pos*3.4,tangent,field2)+.7*impact(pos*9.,tangent,grain)+.5*impact(pos*23.,tangent,field2);
+    }
     col*=.92+.46*h;
     if(k==10)col+=vec3(.57,.74,.96)*shine*(.36+.44*grain);
   }else if(alien){
@@ -737,6 +774,8 @@ void main(){
   if(kind>=12&&kind<=16){frag=lens(p*(1.12/1.77),t);return;}
   if(kind==17){frag=gasDisk(p/1.77,t);return;}
   bool disk=kind==BE&&orientation>0.;
+  // Outside the final radial fade even an expanding giant is transparent.
+  if(!disk&&initialRadius>=1.77){frag=vec4(0.);return;}
   vec2 plane=vec2(0.);
   if(disk){
     plane=(gl_FragCoord.xy/side-vec2(.5,.25))*7.6;
@@ -820,7 +859,8 @@ void main(){
   }
   float pixel=(disk?7.6:3.54)/side;
   float profile=1.-smoothstep(-pixel,pixel,edge),clump=0.;
-  if(kind==28||lateGiant)clump=fb(vec3(dir*3.,t*.05)+seed);
+  if((kind==28&&shedding)||((kind==28||lateGiant)&&abs(edge)<.11+pixel))
+    clump=fb(vec3(dir*3.,t*.05)+seed);
   // The thin outer layers of a red giant have no sharp edge.
   if(kind==28||lateGiant)profile=1.-smoothstep(-.050-3.54/side,.022+3.54/side,edge+.030*clump);
   vec3 light=vec3(0.);
@@ -859,7 +899,7 @@ void main(){
     col+=vec3(.42,.31,.92)*(.83*systemWind+.63*max(.0,.37+plume)*exp(-d*3.8));
   }
   if(kind==CEPHEID)col+=tint*.19*(1.+breath(t))*exp(-abs(edge)*7.);
-  if(lateGiant){
+  if(lateGiant&&r>.42){
     // Broken patches of incandescent gas diffuse into the dust. Wind advects in radius.
     float fall=max(edge,0.);
     vec3 u=vec3(dir*3.7,edge*3.4-.17*t)+seed;
@@ -873,8 +913,8 @@ void main(){
     col+=gas*mist*(kind==MIRA?.46:kind==HYPER?1.18:.70);
     float veil=smoothstep(.25,1.25,wind+.48*fil+.32*knot)*smoothstep(.42,.93,r);
     col*=1.-.53*veil;
-    col*=.94+(kind==MIRA?.24:.08)*breath(t);
   }
+  if(lateGiant)col*=.94+(kind==MIRA?.24:.08)*breath(t);
   if(kind==28&&shedding){
     // Soot condenses in puffs above the surface. It dims the face of the star and glows dull red beside it.
     float ang=atan(p.y,p.x),fine=fb(vec3(dir*11.,r*7.-t*.07)+seed);
@@ -981,8 +1021,15 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       }else gl.bindTexture(gl.TEXTURE_2D,sprite.map);
     }
     // A small viewport avoids reallocation when rendering multiple stars at different scales.
-    function render(sprite,t){
+    function render(sprite,t,layers=1){
       const {program,dwarfStyle,side,clock,seed,shedding,axis,offset,tint,orientation,clouds,angles,worldLight}=shaderFor(sprite.kind);
+      if(sprite.nextSize){
+        const ratio=sprite.image.height/sprite.image.width;
+        sprite.image.width=sprite.nextSize;
+        sprite.image.height=sprite.nextSize*ratio;
+        sprite.ctx.globalCompositeOperation='copy';
+        sprite.nextSize=0;
+      }
       const start=performance.now();
       const size=sprite.image.width,height=sprite.image.height;
       gl.useProgram(program);
@@ -990,8 +1037,8 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       gl.viewport(0,0,size,height);
       if(sprite.kind===9||sprite.kind===28)gl.uniform1i(dwarfStyle,sprite.style);
       const view=sprite.view;
-      gl.uniform1f(side,view?.side??size);
-      gl.uniform2f(offset,view?.left??0,view?.bottom??0);
+      gl.uniform1f(side,view?view.side*size:size);
+      gl.uniform2f(offset,view?view.left*size:0,view?view.bottom*size:0);
       gl.uniform1f(seed,sprite.seed);
       gl.uniform1i(shedding,sprite.shedding?1:0);
       gl.uniform1f(clock,t);
@@ -1020,22 +1067,23 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       sprite.ctx.drawImage(layer,0,limit-height,size,height,0,0,size,height);
       // Some drivers finish compiling at the first draw. Never turn that
       // one-off cost into a long pause followed by gradually shorter pauses.
-      if(sprite.last===-Infinity)return;
+      if(sprite.last===-Infinity||!sprite.fullSize)return;
+      const floor=layers===1?sprite.floor:Math.max(96,Math.floor(sprite.floor/Math.sqrt(layers)/32)*32);
+      if(sprite.fullSize<=floor&&size===sprite.fullSize)return;
+      const budget=Math.min(sprite.budget,19/layers);
       const cost=performance.now()-start;
-      if(sprite.fullSize){
-        // Leave room for compositing within the orbital layer's 32 ms frame.
-        sprite.slow=cost>22?sprite.slow+1:0;
-        sprite.fast=cost<9?sprite.fast+1:0;
-        const floor=height===size?320:480;
-        if((sprite.slow>=2||cost>60)&&size>floor){
-          sprite.nextSize=Math.max(floor,Math.floor(size*Math.max(.5,Math.sqrt(18/cost))/32)*32);
-          sprite.slow=0;
-        }
-        if(sprite.fast>=45&&size<sprite.fullSize){
-          sprite.nextSize=Math.min(sprite.fullSize,size+64);
-          sprite.fast=0;
-        }
-      }else if(sprite.kind!==16)sprite.interval=Math.min(.48,Math.max(sprite.minimum,cost*.003,sprite.interval*.80));
+      // Keep layers on the same clock. Scale pixel count to the measured cost,
+      // with room for compositing, then restore detail after sustained headroom.
+      sprite.slow=cost>budget*1.25?sprite.slow+1:0;
+      sprite.fast=cost<budget*.5?sprite.fast+1:0;
+      if((sprite.slow>=2||cost>60)&&size>floor){
+        sprite.nextSize=Math.max(floor,Math.floor(size*Math.max(.5,Math.sqrt(budget/cost))/32)*32);
+        sprite.slow=0;
+      }
+      if(sprite.fast>=45&&size<sprite.fullSize){
+        sprite.nextSize=Math.min(sprite.fullSize,size+64);
+        sprite.fast=0;
+      }
     }
     return {shaderFor,render};
   }
@@ -1066,21 +1114,26 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
     let sprite=cache.get(key);
     if(!sprite){
       const image=document.createElement('canvas');
+      const jet=type.startsWith('Jet:');
       image.width=size;
-      image.height=type.startsWith('Jet:')?size/4:disk?size/2:size;
+      image.height=jet?size/4:disk?size/2:size;
       const ctx=image.getContext('2d');
       ctx.globalCompositeOperation='copy';
-      const minimum=world?(size<=64?.32+.14*Frontier.random(id+'/refresh'):size<=128?.14:.05):
-        kind===17?.20:image.height!==size?1/32:size<=128?.12:.05;
+      // Jets, dust and stars with separate wind layers share a frame with
+      // other expensive draws. Keep the wide Be disk and thin lens rims sharp.
+      const layered=layeredTypes.has(type);
+      const wind=outerWinds.has(type);
+      const budget=jet?4:wind?9:layered?12:18;
+      const floor=jet?192:disk?480:kind>=12&&kind<=16?384:wind?224:world||layered?288:320;
+      // The disk rotates every frame in canvas coordinates. Its residual
+      // differential flow advances only a fraction of a texel per refresh.
+      // Stagger those redraws when several disks occupy the same nursery.
+      const interval=kind===17?(size<=320?.42:.18)*(1+.36*Frontier.random(id+'/refresh')):
+        kind===16?0:refreshInterval;
       const rgb=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255);
-      sprite={image,ctx,style,base:world?.paint(size),coverage:world?.coverage,tilt:world?.tilt,kind,shedding,rgb,orientation,seed:textureSeed(id),last:-Infinity,minimum,interval:kind===16?0:minimum};
-      if(!flight&&!world&&size>128&&activeStars.has(surface)){
-        // The 30 Hz scene alternates 26.7 and 40 ms on 75 Hz displays.
-        // Leave headroom for refresh jitter or we'd discard every short frame.
-        sprite.interval=1/48;
-        sprite.fullSize=size;
-        sprite.slow=sprite.fast=0;
-      }
+      // A second draw of the same plume reuses the first pole.
+      sprite={image,ctx,style,base:world?.paint(size),coverage:world?.coverage,tilt:world?.tilt,kind,shedding,rgb,orientation,
+        seed:textureSeed(id),last:-Infinity,interval,fullSize:size,floor,budget,slow:0,fast:0};
     }
     if(sprite.orientation!==orientation){
       sprite.orientation=orientation;
@@ -1104,10 +1157,10 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
         y+span*(patch.y+patch.size)<Math.min(height,y+span/2)-1);
       if(!patch||outside||Math.abs(time-sprite.last)>=sprite.interval){
         const extent=Math.min(span,Math.max(width,height)*1.24);
-        const scale=size/extent;
         const left=Math.max(0,Math.min(span-extent,(width-extent)/2-x+span/2));
         const top=Math.max(0,Math.min(span-extent,(height-extent)/2-y+span/2));
-        sprite.view={side:span*scale,left:left*scale,bottom:(span-top-extent)*scale,
+        // Store fractions of the patch so a resolution change keeps the same view.
+        sprite.view={side:span/extent,left:left/extent,bottom:(span-top-extent)/extent,
           x:left/span-.5,y:top/span-.5,size:extent/span};
         device.render(sprite,time);
         sprite.last=time;
@@ -1117,18 +1170,17 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
     };
     return (ctx,x,y,time,displayRadius=radius,pose)=>{
       const t=time??0;
-      const reoriented=pose&&(pose.tilt!==sprite.pose?.tilt||pose.pitch!==sprite.pose?.pitch||!!pose.sun!==!!sprite.pose?.sun);
-      const interval=world&&displayRadius<8?sprite.interval*2:sprite.interval;
-      if(device&&(reoriented||Math.abs(t-sprite.last)>=interval)){
+      const reoriented=world&&pose&&(pose.tilt!==sprite.pose?.tilt||pose.pitch!==sprite.pose?.pitch||!!pose.sun!==!!sprite.pose?.sun);
+      const interval=world&&displayRadius<8?1/16:sprite.interval;
+      // A repeated pole or a second clipped pass must reuse this tick's result.
+      const due=device&&(reoriented||Math.abs(t-sprite.last)>=interval);
+      const shared=!world&&kind!==17&&kind!==16;
+      const layers=!due?0:!shared?1:sprite.attempt===t&&sprite.last!==-Infinity?0:sceneLayers(ctx,t,sprite);
+      if(due&&shared)sprite.attempt=t;
+      if(layers){
         if(world)sprite.pose=pose??WorldMotion.frame(world.motion,t);
         let frame=t;
-        if(sprite.fullSize){
-          if(sprite.nextSize){
-            sprite.image.width=sprite.nextSize;
-            sprite.image.height=disk?sprite.nextSize/2:sprite.nextSize;
-            sprite.ctx.globalCompositeOperation='copy';
-            sprite.nextSize=0;
-          }
+        if(!world&&surfaces.has(surface)&&surface!=='Cepheid variable'&&surface!=='Mira variable'){
           // A slow first frame can put the orbital clock well ahead of the
           // visible star. Ease back into sync without jumping several degrees.
           const elapsed=t-sprite.last;
@@ -1138,7 +1190,9 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
           }
           sprite.frame=frame;
         }
-        device.render(sprite,frame);
+        const start=performance.now();
+        device.render(sprite,frame,layers);
+        if(shared&&sprite.last!==-Infinity)scenes.get(ctx).cost+=performance.now()-start;
         sprite.last=t;
       }
       const span=(world?2.18:disk?7.6:3.54)*displayRadius;
@@ -1169,13 +1223,12 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
     if(!enabled||failed||!device||!ready(27))return null;
     const image=document.createElement('canvas');
     const sprite={image,kind:27,ctx:image.getContext('2d'),seed:Frontier.random(name+'/sky')*26,
-      orientation:Frontier.random(name+'/strength'),rgb:[1,3,5].map(i=>parseInt(tint.slice(i,i+2),16)/255),
-      minimum:0,interval:0};
+      orientation:Frontier.random(name+'/strength'),rgb:[1,3,5].map(i=>parseInt(tint.slice(i,i+2),16)/255)};
     const sizes=[192,288,416,512,640];
     let level=2,last=-Infinity,slow=0,fast=0;
     return (t,x,y,flash)=>{
       if(!device||failed||!enabled)return null;
-      if(t>=last&&t-last<1/30&&!!flash===!!sprite.flash)return image;
+      if(t>=last&&t-last<refreshInterval&&!!flash===!!sprite.flash)return image;
       const size=sizes[level];
       if(image.width!==size){image.width=size;image.height=size*9/16;}
       sprite.flash=flash;sprite.x=x;sprite.y=y;

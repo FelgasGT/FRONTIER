@@ -196,7 +196,7 @@ function paintWolfRayetLayers(ctx,x,y,radius,surface,time=0) {
       // Each layer fractures wider and billows more as wind shreds it outward
       const span=arc.span*(1-cycle*0.18);
       const start=arc.start+cycle*0.22;
-      const steps=diffuse?82:28;
+      const steps=diffuse?Math.max(28,Math.min(82,Math.ceil(reach*span/12))):28;
       const pts=[];
       for(let i=0;i<=steps;i++){
         const u=i/steps;
@@ -236,7 +236,7 @@ function paintWolfRayetLayers(ctx,x,y,radius,surface,time=0) {
       // Pass B: Luminous ionized shell body
       ctx.lineWidth=baseWidth*0.78;
       ctx.globalAlpha=diffuse?.18:.44;
-      trace();ctx.stroke();
+      ctx.stroke();
 
       // Pass C: Crisp glowing shock-front ridge (gives unmistakable "peeling shell" edge!)
       const hotGrad=ctx.createLinearGradient(p0[0],p0[1],pEnd[0],pEnd[1]);
@@ -248,7 +248,7 @@ function paintWolfRayetLayers(ctx,x,y,radius,surface,time=0) {
       ctx.strokeStyle=hotGrad;
       ctx.lineWidth=Math.max(1.1,radius*(0.022+cycle*0.025));
       ctx.globalAlpha=diffuse?.24:.72;
-      trace();ctx.stroke();
+      ctx.stroke();
     }
     ctx.restore();
   }
@@ -722,7 +722,7 @@ function paintProtostarInfall(ctx,inner,r,id,time){
   ctx.restore();
 }
 
-function paintProtoplanetaryDisk(ctx,x,y,r,angle,systemId,starRadius,dense=false,time=0,infall=false) {
+function paintProtoplanetaryDisk(ctx,x,y,r,angle,systemId,starRadius,dense=false,time=0,infall=false,textureRadius=192) {
   const inner=(starRadius*(dense?.40:1)+r*(dense?.009:.012))/.31;
   ctx.save();
   ctx.translate(x,y);
@@ -743,7 +743,7 @@ function paintProtoplanetaryDisk(ctx,x,y,r,angle,systemId,starRadius,dense=false
   ctx.rotate((time??0)*.010);
   // Keep the same full-resolution dust field through the entire jump. Only the
   // destination rectangle scales, even when the star itself is subpixel.
-  const texture=StellarPlasma.prepare(192,'Disk dust','disk/'+systemId,dense,'#ffffff',Math.round(inner/r*1e4)/1e4);
+  const texture=StellarPlasma.prepare(textureRadius,'Disk dust','disk/'+systemId,dense,'#ffffff',Math.round(inner/r*1e4)/1e4);
   if(texture){
     ctx.imageSmoothingEnabled=true;
     ctx.imageSmoothingQuality='medium';
@@ -2153,6 +2153,10 @@ function orbitalTerrainTexture(type,key,opts){
     length:.33+F.random(baseKey+index+'/'+branch+'/flow-length')*.52,
     curve:.10+(F.random(baseKey+index+'/'+branch+'/flow-curve')-.5)*.24,
   })));
+  // Don't evaluate trigonometry and noise for every volcano on every texel.
+  // The cutoffs below are beyond the sub-pixel tails of the heat curves.
+  for(const vent of volcanoes){vent.cos=Math.cos(vent.orientation);vent.sin=Math.sin(vent.orientation);}
+  for(const flow of lavaFlows){flow.cos=Math.cos(flow.angle);flow.sin=Math.sin(flow.angle);}
   const lavaPools=lavaFlows.filter((flow,i)=>flow.index%2===0&&lavaFlows[i-1]?.index!==flow.index).map(flow=>{
     const roll=tag=>F.random(baseKey+'/lava-pool/'+flow.index+'/'+tag);
     const angle=flow.angle+(roll('angle')-.5)*1.3;
@@ -2325,23 +2329,26 @@ function orbitalTerrainTexture(type,key,opts){
       }
     }else if(type==='Volcanic / Magma'){
       let lava=0;
+      let flowNoise;
       for(const stream of lavaFlows){
         const dx=u-stream.x,dy=v-stream.y;
-        const cos=Math.cos(stream.angle),sin=Math.sin(stream.angle);
-        const along=dx*cos+dy*sin,across=dy*cos-dx*sin;
+        const along=dx*stream.cos+dy*stream.sin,across=dy*stream.cos-dx*stream.sin;
+        if(along<=-.07||along>2*stream.length||Math.abs(across)>Math.abs(stream.curve)+.02+11*stream.width)continue;
         const bend=Math.sin(along*4.6)*stream.curve+Math.sin(along*9)*.020;
         const progress=Math.max(0,along)/stream.length;
         const width=stream.width*(.78+.34*Math.sin(along*7+.7));
+        if(Math.abs(across-bend)>9*width)continue;
         const heat=Math.exp(-((along/stream.length)**4))*Math.min(1,Math.max(0,(along+.07)/.085));
         const channel=Math.exp(-(((across-bend)/width)**2));
         const fringe=Math.exp(-(((across-bend)/(width*2.6))**2));
-        const flicker=.54+.25*Math.sin(along*19+stream.angle)+.19*nebulaNoise(u*19,v*19,seed);
+        flowNoise??=nebulaNoise(u*19,v*19,seed);
+        const flicker=.54+.25*Math.sin(along*19+stream.angle)+.19*flowNoise;
         lava=Math.max(lava,heat*Math.max(0,1-progress*.29)*flicker*(.43*channel+.12*fringe));
       }
       for(const crater of volcanoes){
         const dx=u-crater.x,dy=v-crater.y;
-        const c=Math.cos(crater.orientation),s=Math.sin(crater.orientation);
-        const vx=dx*c+dy*s,vy=(dy*c-dx*s)/crater.aspect;
+        if(dx*dx+dy*dy>36*crater.size*crater.size)continue;
+        const vx=dx*crater.cos+dy*crater.sin,vy=(dy*crater.cos-dx*crater.sin)/crater.aspect;
         const theta=Math.atan2(vy,vx);
         const edge=crater.size*(.84+.18*Math.sin(theta*3+crater.orientation)+.11*Math.cos(theta*5));
         const vent=Math.exp(-((Math.hypot(vx,vy)/edge)**1.65));
@@ -2349,7 +2356,7 @@ function orbitalTerrainTexture(type,key,opts){
       }
       for(const pool of lavaPools){
         const dx=u-pool.x,dy=v-pool.y;
-        if(Math.hypot(dx,dy)>pool.radius*(redMagma?2.45:1.8))continue;
+        if(dx*dx+dy*dy>(pool.radius*(redMagma?2.45:1.8))**2)continue;
         const px=dx*pool.cos+dy*pool.sin,py=(dy*pool.cos-dx*pool.sin)/pool.aspect;
         const angle=Math.atan2(py,px);
         const shape=redMagma?Math.max(.38,1+.43*Math.sin(angle*2+pool.phase)+.30*Math.sin(angle*3-pool.phase)+

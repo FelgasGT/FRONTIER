@@ -1110,8 +1110,8 @@ void main(){
     const small=shown<=72,reach=small&&name!=='rubble'?1.05:wide;
     const width=small?64:Math.max(64,Math.min(832,Math.ceil(shown/64)*64));
     const sun=pose.sun?[pose.sun.x,-pose.sun.y,pose.sun.z]:[-.66,.52,.54];
-    const entry=SpaceModels.sprite('world-'+name,rings?key+'/ringed':key,width,width,time??0,width<=64?.24:width<=192?.10:.045,
-      {...plan(name,key),...rings,pose:[pose.angle,pose.tilt,pose.pitch],sun:unit(sun),reach},.35,undefined,store,48);
+    const entry=SpaceModels.sprite('world-'+name,rings?key+'/ringed':key,width,width,time??0,width<=64?.12:width<=192?.05:.020,
+      {...plan(name,key),...rings,pose:[pose.angle,pose.tilt,pose.pitch],sun:unit(sun),reach},undefined,store,48);
     if(!entry)return entry;
     ctx.drawImage(entry.image,x-reach*r,y-reach*r,2*reach*r,2*reach*r);
     return true;
@@ -1137,8 +1137,8 @@ void main(){
     if(!SpaceModels.ready)return false;
     const reach=3.35,span=2*reach*r;
     const width=Math.max(96,Math.min(960,Math.ceil(span*SpaceModels.pixelScale(ctx)/80)*80));
-    const entry=SpaceModels.sprite('world-ejecta',id,width,width/2,time??0,.15,
-      {seed:random(id+'/ejecta')*24,flatten,reach,bands:bands.flatMap(b=>[b.radius,b.width])},.35,undefined,store,48);
+    const entry=SpaceModels.sprite('world-ejecta',id,width,width/2,time??0,.21,
+      {seed:random(id+'/ejecta')*24,flatten,reach,bands:bands.flatMap(b=>[b.radius,b.width])},undefined,store,48);
     if(!entry)return false;
     ctx.save();
     ctx.translate(x,y);
@@ -1155,8 +1155,8 @@ void main(){
     if(shown<24)return null;
     const width=Math.max(64,Math.min(aspect===.5?1408:type==='Red giant'?512:896,Math.ceil(shown/(type==='Red giant'?112:80))*64));
     const key=shader==='shells'?id:type+'/'+id;
-    const entry=SpaceModels.sprite('world-'+shader,key,width,width*aspect,time??0,width<=192?.4:.16,
-      {seed:random(id+'/shells')*24,reach,windType},.35,undefined,store,48);
+    const entry=SpaceModels.sprite('world-'+shader,key,width,width*aspect,time??0,width<=192?.17:windType===2?.14:.09,
+      {seed:random(id+'/shells')*24,reach,windType},undefined,store,48);
     if(!entry)return entry;
     ctx.drawImage(entry.image,x-span/2,y-span*aspect/2,span,span*aspect);
     return true;
@@ -1197,8 +1197,8 @@ void main(){
     if(SpaceModels.ready){
       const shown=2.7*span*SpaceModels.pixelScale(ctx),width=Math.max(64,Math.min(1000,Math.ceil(shown/64)*64));
       const key=id+'/'+star.type+'/'+source.type;
-      const entry=SpaceModels.sprite('world-nova',key,width,width,time,width<=192?.10:.033,
-        {seed:random(id+'/gas')*24,...clock,...light,cells:look.cells,starR,stream,wide,offset,orbit,wind:Number(wind)},.30);
+      const entry=SpaceModels.sprite('world-nova',key,width,width,time,width<=192?.06:.020,
+        {seed:random(id+'/gas')*24,...clock,...light,cells:look.cells,starR,stream,wide,offset,orbit,wind:Number(wind)});
       if(entry){
         ctx.drawImage(entry.image,-1.35*span,-1.35*span,2.7*span,2.7*span);
         return;

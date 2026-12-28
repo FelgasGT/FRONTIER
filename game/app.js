@@ -3507,6 +3507,14 @@ function focusedPlasma(art,x,y,r,body,key,animate,ring=null,extra=null,behind=nu
   const receiver=body.lightEcho&&echoReceiver(ctx.canvas.parentElement,x,y,r,body);
   const surface=!plasma&&stellarSurface(key,body.type);
   const flares=solarFlares(state.seed,{...body,id:key});
+  const still=!plasma&&orbitalLayer(ctx);
+  if(still){
+    const base=still.getContext('2d');
+    paintStellarCorona(base,x,y,r,body.type);
+    paintBody(base,x,y,r,body.type,key);
+    if(surface)paintStellarSurface(base,x,y,r,surface);
+    paintStellarDetail(base,x,y,r,body.type,key,Boolean(ring));
+  }
   if(ring)paintRings(ctx,x,y,r,ring,false,key,body.type);
   const draw=time=>{
     behind?.(time??0);
@@ -3515,12 +3523,7 @@ function focusedPlasma(art,x,y,r,body,key,animate,ring=null,extra=null,behind=nu
     if(body.type==='Wolf–Rayet')paintWolfRayetLayers(ctx,x,y,r,stellarSurface(key,body.type),time);
     if(flares.length)paintSolarFlares(ctx,x,y,r,flares,time,F.classes[body.type]);
     if(plasma)plasma(ctx,x,y,time);
-    else{
-      paintStellarCorona(ctx,x,y,r,body.type);
-      paintBody(ctx,x,y,r,body.type,key);
-      if(surface)paintStellarSurface(ctx,x,y,r,surface);
-      paintStellarDetail(ctx,x,y,r,body.type,key,Boolean(ring));
-    }
+    else ctx.drawImage(still,0,0,art.width,art.height);
     StellarWeather.front(ctx,x,y,r,body,time??0);
     if(receiver)receiver(time??0);
     if(ring)paintRings(ctx,x,y,r,ring,true,key,body.type,undefined,time);
@@ -4461,8 +4464,9 @@ function systemArt(star, surveyed) {
   }
   const companionCoronas=[],companionShedders=[],plasmaLayers=[];
   const queuePlasma=draw=>plasmaLayers.push(draw);
-  const stellarLayer=movingOrbits?orbitalLayer(ctx):null;
-  const paintCompanions=ctx=>star.companions.forEach((companion, index) => {
+  let stellarLayer;
+  const staticLayer=()=>movingOrbits?(stellarLayer??=orbitalLayer(ctx)).getContext('2d'):ctx;
+  const paintCompanions=()=>star.companions.forEach((companion, index) => {
     if(showCoreCompanion)return;
     const side = index ? -1 : 1;
     const cx = x + side * companionOffset * orbitalScale, cy = y - companionRise * orbitalScale;
@@ -4478,7 +4482,7 @@ function systemArt(star, surveyed) {
           paintCompactMotion(art.ctx,0,0,companion.type,companionId,time??0,17.5,true,planeAngle,undefined,false,companion.polarVariant);
           art.ctx.restore();
         });
-      }else paintCompactMotion(ctx,cx,cy,companion.type,companionId,0,companionRadius*3.5,true,planeAngle);
+      }else paintCompactMotion(staticLayer(),cx,cy,companion.type,companionId,0,companionRadius*3.5,true,planeAngle);
       return;
     }
     const plasma=StellarPlasma.prepare(companionRadius,companion.type,companionId,sheddingGiant(companion.type,companionId));
@@ -4492,6 +4496,7 @@ function systemArt(star, surveyed) {
       });
       return;
     }
+    const ctx=staticLayer();
     const surface=companionRadius>=8?stellarSurface(companionId,companion.type):null;
     glow(ctx, cx, cy, 18*companionScale, F.classes[companion.type] + '99');
     paintStellarCorona(ctx,cx,cy,companionRadius,companion.type);
@@ -4505,7 +4510,7 @@ function systemArt(star, surveyed) {
     paintStellarDetail(ctx,cx,cy,companionRadius,companion.type,companionId);
     if(sheddingGiant(companion.type,companionId))companionShedders.push([cx,cy,companionRadius,companion.type,companionId]);
   });
-  paintCompanions(stellarLayer?.getContext('2d')??ctx);
+  paintCompanions();
   const paintBackground=time=>{
     paintOrbitBackground(time);
     if(stellarLayer)ctx.drawImage(stellarLayer,0,0,width,height);
@@ -4569,18 +4574,20 @@ function systemArt(star, surveyed) {
       paintStellarDetail(ctx,x,y,radius,star.type,star.id,Boolean(star.disk));
     };
     if(plasma||stellarWeatherActive(star)){
+      const still=!plasma&&orbitalLayer(ctx);
+      if(still)paintPrimary(still.getContext('2d'));
       const ring=plasma&&star.disk&&!diskRadius;
-      if(ring)paintRings(stellarLayer?.getContext('2d')??ctx,x,y,radius,star.disk,false,star.id,star.type);
+      if(ring)paintRings(staticLayer(),x,y,radius,star.disk,false,star.id,star.type);
       queuePlasma(time=>{
         StellarWeather.behind(ctx,x,y,radius,star,time??0);
         if(!diskRadius)SpaceWorlds.shells(ctx,x,y,radius,star.id,time??0,star.type);
         if(star.type==='Wolf–Rayet')paintWolfRayetLayers(ctx,x,y,radius,stellarSurface(star.id,star.type),time);
         if(plasma)plasma(ctx,x,y,time);
-        else paintPrimary(ctx);
+        else ctx.drawImage(still,0,0,width,height);
         StellarWeather.front(ctx,x,y,radius,star,time??0);
         if(ring)paintRings(ctx,x,y,radius,star.disk,true,star.id,star.type,undefined,time);
       });
-    }else paintPrimary(stellarLayer?.getContext('2d')??ctx);
+    }else paintPrimary(staticLayer());
     const paintProtostarForeground=time=>{
       if(!star.jetProtostar)return;
       paintProtostarJets(ctx,x,y,radius,planeAngle,time??0,diskRadius?1:0);

@@ -46,13 +46,23 @@ const StellarGroups=(()=>{
     const sprite=StellarPlasma.prepare(r,body.type,id,false);
     const surface=!sprite&&r>=8?stellarSurface(id,body.type):null;
     const flares=r>=6?solarFlares(state.seed,{type:body.type,id}):[];
+    let still;
     return (ctx,x,y,t,mark)=>{
       if(flares.length)paintSolarFlares(ctx,x,y,r,flares,t,color);
       if(sprite)sprite(ctx,x,y,t);
       else{
-        paintStellarCorona(ctx,x,y,r,body.type);
-        paintBody(ctx,x,y,r,body.type,id);
-        if(surface)paintStellarSurface(ctx,x,y,r,surface);
+        // In the fallback renderer only the flares and position change.
+        const span=8*r;
+        if(!still){
+          const size=Math.max(16,Math.min(1536,Math.ceil(span*SpaceModels.pixelScale(ctx))));
+          still=Object.assign(document.createElement('canvas'),{width:size,height:size});
+          const base=still.getContext('2d');
+          base.scale(size/span,size/span);
+          paintStellarCorona(base,span/2,span/2,r,body.type);
+          paintBody(base,span/2,span/2,r,body.type,id);
+          if(surface)paintStellarSurface(base,span/2,span/2,r,surface);
+        }
+        ctx.drawImage(still,x-span/2,y-span/2,span,span);
       }
       mark?.(key,x,y,r);
     };
@@ -85,7 +95,7 @@ const StellarGroups=(()=>{
         glow(ctx,px,py,radius*4.8,i===2?'#f572366b':'#f6ae773a');
         if(jet)paintProtostarJets(ctx,px,py,radius*.78,angle,t);
         surface(ctx,px,py,t,mark);
-        if(i===1||i===2)paintProtoplanetaryDisk(ctx,px,py,radius*(jet?5.9:4.7),angle,id,radius,true,t,true);
+        if(i===1||i===2)paintProtoplanetaryDisk(ctx,px,py,radius*(jet?5.9:4.7),angle,id,radius,true,t,true,72);
       };
     });
     return (ctx,t)=>{for(const draw of members)draw(ctx,t);};

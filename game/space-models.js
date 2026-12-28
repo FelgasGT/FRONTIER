@@ -49,7 +49,7 @@ const SpaceModels=(()=>{
   function magnetar(ctx,span,time,phase,palette,id){
     const field=magnetarField(id);
     const R=span*.112,px=1/pixelScale(ctx),shown=R/px;
-    const strands=shown>26?13:shown>12?9:6,steps=shown>26?46:30;
+    const strands=shown>26?10:shown>12?7:5,steps=shown>26?36:24;
     const a=phase+time*field.spin,ca=Math.cos(a),sa=Math.sin(a);
     const cl=Math.cos(field.lean),sl=Math.sin(field.lean),cr=Math.cos(field.roll),sr=Math.sin(field.roll);
     // Spin about the star's own axis, then lean it towards the viewer.
@@ -568,13 +568,18 @@ void main(){
   float ra=pair.z,rb=pair.w,apart=length(A),clear=1.,dark=0.,close=9.;
   vec3 light=vec3(0.);
   int order=5;
+  // Outer rays miss both photon rings. Take longer steps there on small
+  // targets, retaining the short integration steps close to either horizon.
+  bool coarse=size.x<=288.;
   for(int i=0;i<120;i++){
     vec3 qa=p-A,qb=p-B;
     float da=length(qa),db=length(qb);
     // Whatever passes inside one and a half radii can only fall in.
     close=min(close,min(da/ra,db/rb));
     if(close<1.5){dark=1.;break;}
-    float h=clamp((close<2.2?.07:.12)*min(da,db),.05,2.6);
+    float nearest=min(da,db);
+    float h=clamp((close<2.2?.07:.12)*nearest,.05,2.6);
+    if(coarse&&nearest>4.)h=mix(h,min(5.,nearest*.26),smoothstep(4.,10.,nearest));
     vec3 nv=v+(bend(qa,v,ra)+bend(qb,v,rb))*h,np=p+nv*h;
     if(p.y*np.y<0.){
       vec3 c=mix(p,np,p.y/(p.y-np.y));
@@ -584,12 +589,14 @@ void main(){
       float R=length(c.xz),around=atan(c.z,c.x),lead=atan(A.z,A.x),ring=apart*2.12;
       vec4 g3=gas(c,nv,1.,ring,ring*2.02,seed+3.,order);
       g3.rgb*=mix(vec3(1.),mid,.75)*.20;
-      float arm=mod(around-lead+1.9*log(R/apart)+.25*layers(vec3(c.xz*.9,seed),3),3.14159);
-      arm=min(arm,3.14159-arm);
-      float feed=exp(-sq(arm/.13))*smoothstep(ring*1.2,ring*.8,R)*smoothstep(apart*.95,apart*1.35,R);
-      feed*=.55+.9*max(0.,layers(vec3(arm*9.,R*3.-time*1.4,seed),4)+.4);
-      g3.rgb+=heat(.50)*feed*.9*(1.-g3.a);
-      g3.a=max(g3.a,feed*.5);
+      if(R>apart*.95&&R<ring*1.2){
+        float arm=mod(around-lead+1.9*log(R/apart)+.25*layers(vec3(c.xz*.9,seed),3),3.14159);
+        arm=min(arm,3.14159-arm);
+        float feed=exp(-sq(arm/.13))*smoothstep(ring*1.2,ring*.8,R)*smoothstep(apart*.95,apart*1.35,R);
+        feed*=.55+.9*max(0.,layers(vec3(arm*9.,R*3.-time*1.4,seed),4)+.4);
+        g3.rgb+=heat(.50)*feed*.9*(1.-g3.a);
+        g3.a=max(g3.a,feed*.5);
+      }
       g+=g3*(1.-g.a);
       if(order<5)g*=smoothstep(1.55,2.05,close);
       light+=clear*g.rgb;
@@ -890,10 +897,10 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
   }
   // Render one shader into a canvas of its own. Returns null while it is still
   // compiling, and false when WebGL is out.
-  function render(name,target,values,rows=null,timed=false){
+  function render(name,target,values,from=0,to=target.height){
     const tools=open();
     if(!tools)return false;
-    const {gl,layer}=tools,{width,height}=target,[from,to]=rows??[0,height];
+    const {gl,layer}=tools,{width,height}=target;
     try{
       const entry=program(tools,name);
       if(!entry)return null;
@@ -914,8 +921,6 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       }
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.drawArrays(gl.TRIANGLES,0,3);
-      // Reading a pixel back waits for the graphics card, which shows what a picture really costs.
-      if(timed)gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4));
       if(gl.isContextLost())return false;
     }catch(error){broken=true;device=null;console.warn('Using classic space art',error);return false;}
     const paint=target.getContext('2d');
@@ -926,65 +931,74 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
   }
   const ready=()=>StellarPlasma.enabled&&!broken;
 
-  // ---- Comets -------------------------------------------------------------
+  // ---- Shared moving textures --------------------------------------------
   const sprites=new Map();
-  // How many milliseconds a whole moving picture takes on this device, from a
-  // quarter-size drawing less a tiny one, which is all waiting and no drawing.
-  const costs=new Map();
   const blank=(width,height)=>Object.assign(document.createElement('canvas'),{width,height});
-  function costOf(name,width,height,time,values){
-    if(!time||width<=288)return 0;
-    if(!costs.has(name)){
-      const [tiny,quarter]=[blank(24,16),blank(width>>2,height>>2)].map(canvas=>{
-        if(!render(name,canvas,{time,...values}))return null;
-        return Math.min(...[1,2].map(()=>{
-          const start=performance.now();
-          render(name,canvas,{time,...values},null,true);
-          return performance.now()-start;
-        }));
-      });
-      if(tiny===null||quarter===null)return 0;
-      costs.set(name,Math.max(0,quarter-tiny)/((width>>2)*(height>>2)));
-    }
-    return costs.get(name)*width*height;
-  }
-  // Keep a picture and replace it as time passes. A costly one is drawn in bands over
-  // several frames, and gets smaller only if a new one would take longer than `patience`.
-  // Until its shader is ready a still picture gives way to the classic art, and a
-  // moving one is null: it can catch up a frame later.
-  function sprite(name,key,width,height,time,minimum,values,patience=.35,finish,store=sprites,limit=18){
-    let cost=costOf(name,width,height,time,values);
-    const share=clamp(Math.sqrt(patience*500/cost),Math.min(1,288/width),1);
-    width=Math.round(width*share);height=Math.round(height*share);cost*=share*share;
+  // Measure the actual image copy. Explicit GPU readbacks or throwaway test
+  // draws here stall the very first frame and count shader compilation as motion.
+  function sprite(name,key,width,height,time,minimum,values,finish,store=sprites,limit=18){
+    width=Math.round(width);height=Math.round(height);
     const id=[name,key,width,height].join('/');
-    const entry=remember(store,id,store.get(id)??{image:null,spare:null,last:-Infinity,interval:minimum,job:null,seen:0},limit);
-    if(!time)entry.job=null;
-    if(!entry.job){
-      const watch=[values.vigor??0,values.front??1,...values.sun??[],...values.pose??[]];
-      const changed=!entry.watch||watch.some((value,i)=>Math.abs(value-entry.watch[i])>.025);
-      if(changed||Math.abs(time-entry.last)>=entry.interval)entry.job={watch,row:0,values:{time,...values}};
+    const entry=remember(store,id,store.get(id)??{image:null,spare:null,last:-Infinity,next:-Infinity,scale:1,slow:0,fast:0},limit);
+    const watch=[values.vigor??0,values.front??1,...values.sun??[],...values.pose??[]];
+    const changed=!entry.watch||watch.some((value,i)=>Math.abs(value-entry.watch[i])>.025);
+    if(!changed&&time>=entry.last&&time+.001<entry.next)return entry;
+    const animated=!!time,first=!entry.image;
+    // Bound the first animated frame on large canvases. Increase resolution
+    // promptly if this device has headroom, with a longer delay after a slow frame.
+    if(first&&animated)entry.scale=Math.min(1,(name==='pair'?288:name==='hole'?512:640)/width);
+    const scale=animated?entry.scale:1;
+    const w=Math.round(width*scale),h=Math.max(1,Math.round(height*scale));
+    // When even the minimum texture is too expensive, share that work
+    // over a few ticks. Only swap complete images, all sampled at one time.
+    if(!animated||time<entry.job?.values.time||time-entry.job?.values.time>1.5)entry.job=null;
+    const job=entry.job??={
+      target:entry.spare?.width===w&&entry.spare.height===h?entry.spare:blank(w,h),
+      row:0,cost:0,values:{time,...values},watch
+    };
+    const {target}=job;
+    const end=animated?Math.min(h,job.row+Math.ceil(h/(entry.parts||1))):h;
+    const start=performance.now();
+    const drawn=render(name,target,job.values,job.row,end);
+    if(!drawn){
+      entry.job=null;
+      entry.spare=target;
+      return drawn===false||!animated?false:entry.image?entry:null;
     }
-    const job=entry.job;
-    if(job){
-      const start=performance.now(),target=entry.spare??=blank(width,height);
-      // About a quarter of each frame: 14 ms, or more where frames are far apart anyway.
-      const budget=clamp((start-entry.seen)/4,14,400);
-      const to=time?Math.min(height,job.row+Math.ceil(height/Math.max(1,Math.ceil(cost/budget)))):height;
-      const drawn=render(name,target,job.values,[job.row,to]);
-      if(!drawn){
-        entry.job=null;
-        return drawn===false||!time?false:entry.image?entry:null;
-      }
-      job.row=to;
-      if(to===height){
-        finish?.(target,job.values);
-        [entry.image,entry.spare]=[target,entry.image];
-        entry.interval=clamp((performance.now()-start)/1000*3,minimum,.5);
-        entry.last=job.values.time;entry.watch=job.watch;entry.job=null;
+    job.row=end;
+    if(end<h){
+      job.cost+=performance.now()-start;
+      return entry;
+    }
+    finish?.(target,job.values,scale<1);
+    entry.job=null;
+    [entry.image,entry.spare]=[target,entry.image];
+    entry.watch=job.watch;
+    const cost=job.cost+performance.now()-start;
+    if(animated&&!first&&width>192){
+      const budget=minimum>=.08?9:minimum>=.05?13:19;
+      const floor=Math.min(1,(name==='pair'?176:name==='hole'?256:minimum>=.08?160:name==='world-rubble'?192:224)/width);
+      // Avoid reacting to a single slow composite and never multiply the
+      // number of passes in response to the cost of the copies themselves.
+      if(scale<=floor&&cost>54&&entry.slow>=2&&!(entry.parts>1)){
+        entry.parts=cost>100?3:2;
+      }else if(cost<34)entry.parts=1;
+      entry.slow=cost>budget*1.22?entry.slow+1:0;
+      entry.fast=cost<budget*.48?entry.fast+1:0;
+      if((entry.slow>=2||cost>55)&&scale>floor){
+        entry.scale=Math.max(floor,Math.floor(w*Math.max(.45,Math.sqrt(budget/cost))/16)*16/width);
+        entry.slow=0;
+        entry.reduced=true;
+      }else if(entry.fast>=(entry.reduced?45:6)&&scale<1){
+        entry.scale=Math.min(1,scale+(entry.reduced?32:128)/width);
+        entry.fast=0;
       }
     }
-    entry.seen=performance.now();
-    return entry.image?entry:null;
+    // Carry fractional deadlines through the 30 Hz scene clock. Discard
+    // missed ticks on a pause, a still preview or a backwards seek.
+    entry.next=!animated||time<entry.last||time-entry.next>minimum||changed?time+minimum:entry.next+minimum;
+    entry.last=job.values.time;
+    return entry;
   }
   const cometLight=unit([-.86,.22,.46]);
   function cometNucleus(ctx,r,id,time,activity,expose){
@@ -1070,8 +1084,8 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       return true;
     }
     const shown=4.1*r*pixelScale(ctx),width=clamp(Math.ceil(shown/64)*64,64,1280),height=Math.round(width*.625);
-    const entry=sprite('wreck',key,width,height,time,width<=256?.4:.08,{seed:roll('seed')*24,sun,atlas:picture,
-      set:[Math.cos(angle),Math.sin(angle),mirror],near:shown>420&&time?1:0},.8);
+    const entry=sprite('wreck',key,width,height,time,width<=256?.16:.05,{seed:roll('seed')*24,sun,atlas:picture,
+      set:[Math.cos(angle),Math.sin(angle),mirror],near:shown>420&&time?1:0});
     if(entry===false)return false;
     if(entry)ctx.drawImage(entry.image,x-2.05*r,y-1.28125*r,4.1*r,2.5625*r);
     if(time&&shown>420){
@@ -1108,7 +1122,7 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       values.pair=[-x*view[3],-y*view[3]/Math.sin(view[0]),1.25,.95];
     }
     const name=pair?'pair':'hole';
-    const entry=sprite(name,id+palette,width,height,time,width<=216?.12:.033,values,pair?.2:.35,(image,shown)=>bloom(name,image,shown));
+    const entry=sprite(name,type+'/'+id+palette,width,height,time,width<=216?.08:.020,values,(image,shown,reduced)=>bloom(name,image,shown,reduced));
     if(entry===false)return false;
     return {time:entry?.last??time,draw(){
       if(entry)ctx.drawImage(entry.image,-half,-half*25/36,half*2,half*50/36);
@@ -1123,18 +1137,21 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
   }
   // Camera glow around the brightest gas: a small picture of it, spread by enlarging it.
   let glare=null;
-  function bloom(name,image,values){
+  function bloom(name,image,values,reduced){
     glare??=[6,24].map(shrink=>({shrink,canvas:document.createElement('canvas')}));
     const g=image.getContext('2d');
-    let source=null;
+    // On slow devices build the glow from the rendered light instead of
+    // tracing both gravity wells a second time for a tiny bloom texture.
+    let source=reduced?image:null;
     for(const {shrink,canvas} of glare){
-      canvas.width=Math.max(12,Math.round(image.width/shrink));
-      canvas.height=Math.max(8,Math.round(image.height/shrink));
+      const w=Math.max(12,Math.round(image.width/shrink)),h=Math.max(8,Math.round(image.height/shrink));
+      if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+      canvas.getContext('2d').clearRect(0,0,w,h);
       if(source)canvas.getContext('2d').drawImage(source,0,0,canvas.width,canvas.height);
       else if(!render(name,canvas,{...values,bloom:1}))return;
       source=canvas;
       g.globalCompositeOperation='lighter';
-      g.globalAlpha=shrink===6?.24:.34;
+      g.globalAlpha=(shrink===6?.24:.34)*(reduced?.65:1);
       g.imageSmoothingQuality='high';
       g.drawImage(canvas,0,0,image.width,image.height);
       g.globalAlpha=1;
@@ -1237,8 +1254,8 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
   function belt(ctx,x,y,r,key,time=0,pose=null){
     if(!ready()||!open())return false;
     const shown=4.1*r*pixelScale(ctx),width=clamp(Math.ceil(shown/64)*64,64,1280);
-    const entry=sprite('belt',key,width,width*.625,time,width<=256?.4:.08,{...beltPlans.get(key)??beltPlan(key),shots:width<=256?2:1,
-      sun:pose?.sun?unit([pose.sun.x,-pose.sun.y,pose.sun.z]):unit([-.80,.42,-.18])},2);
+    const entry=sprite('belt',key,width,width*.625,time,width<=256?.16:.05,{...beltPlans.get(key)??beltPlan(key),shots:width<=256?2:1,
+      sun:pose?.sun?unit([pose.sun.x,-pose.sun.y,pose.sun.z]):unit([-.80,.42,-.18])});
     if(!entry)return false;
     ctx.drawImage(entry.image,x-2.05*r,y-1.28125*r,4.1*r,2.5625*r);
     return true;
@@ -1247,7 +1264,7 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
   function starBelt(ctx,r,id,time=0){
     if(!ready()||!open())return false;
     const shown=2.24*r*pixelScale(ctx),width=clamp(Math.ceil(shown/90)*90,90,1440);
-    const entry=sprite('ring',id,width,Math.round(width*.3125),time,width<=270?.2:.05,{seed:random(id+'/stellar-belt')*24,look:[.23,1.12,.72,1]},1);
+    const entry=sprite('ring',id,width,Math.round(width*.3125),time,width<=270?.2:.05,{seed:random(id+'/stellar-belt')*24,look:[.23,1.12,.72,1]});
     if(!entry)return false;
     ctx.drawImage(entry.image,-1.12*r,-.35*r,2.24*r,.7*r);
     return true;

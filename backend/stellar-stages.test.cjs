@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const F=require('../game/engine.js');
 const seed=F.create().seed;
-const ui=vm.createContext({Frontier:F,F,ResizeObserver:class{},addEventListener(){}});
+const ui=vm.createContext({Frontier:F,F,ResizeObserver:class{},IntersectionObserver:class{},addEventListener(){}});
 for(const name of ['stellar-plasma','catalogue']){
   vm.runInContext(fs.readFileSync(__dirname+'/../game/'+name+'.js','utf8'),ui);
 }

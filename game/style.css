@@ -1297,7 +1297,12 @@ body:has(.orbital-photo) { overflow:hidden; }
 .debug-catalogue-layout { display: grid; grid-template-columns: minmax(13rem, 17rem) minmax(0, 1fr); gap: 1rem; margin-top: .8rem; }
 .debug-catalogue label { display: grid; gap: .22rem; margin-bottom: .65rem; }
 .debug-catalogue :is(input, select) { box-sizing: border-box; width: 100%; }
-.debug-catalogue-viewport { min-width: 0; }
+.debug-catalogue-viewport { min-width: 0; position: relative; }
+.debug-catalogue-viewport .preview-fps {
+  position:absolute; right:.6rem; top:.6rem; padding:.2rem .42rem;
+  font:500 .72rem/1.3 ui-monospace,monospace; color:var(--muted);
+  background:#080b0fba; border-radius:.2rem;
+}
 .debug-catalogue-viewport canvas { display: block; width: 100%; height: clamp(16rem, 55vh, 36rem); border-radius: .45rem; background: #101623; }
 .debug-catalogue-viewport p { color: var(--muted); }
 @media (max-width: 630px) {

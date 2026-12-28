@@ -183,6 +183,17 @@ function catalogueSignalPhoto(signal){
 
 const cataloguePreviews=new WeakMap();
 const cataloguePreviewSizes=new WeakMap();
+// A catalogue can contain dozens of unique shaders. Only compile a card
+// when it approaches the viewport, including after a model finishes loading.
+const visiblePreviews=new WeakSet();
+const catalogueVisibility=new IntersectionObserver(entries=>{
+  for(const {target,isIntersecting} of entries){
+    if(!isIntersecting){visiblePreviews.delete(target);continue;}
+    visiblePreviews.add(target);
+    const entry=cataloguePreviews.get(target);
+    if(entry&&target.isConnected)cataloguePreview(target,entry);
+  }
+},{rootMargin:'96px 0px'});
 const catalogueImageObserver=new ResizeObserver(entries=>{
   for(const {target} of entries){
     const entry=cataloguePreviews.get(target);
@@ -214,7 +225,7 @@ addEventListener('nebula-art-ready',()=>{
 });
 
 function cataloguePreview(element,entry){
-  if(!element.clientWidth||!element.clientHeight)return;
+  if(!visiblePreviews.has(element)||!element.clientWidth||!element.clientHeight)return;
   const size=element.clientWidth+'/'+element.clientHeight+'/'+devicePixelRatio;
   if(cataloguePreviewSizes.get(element)===size)return;
   cataloguePreviewSizes.set(element,size);
@@ -262,6 +273,7 @@ function cataloguePreview(element,entry){
 
 function renderCatalogue(){
   catalogueImageObserver.disconnect();
+  catalogueVisibility.disconnect();
   // Polls and focus changes refresh the records. Keep the generator mounted
   // so its preview, in-progress edits and keyboard focus survive those redraws.
   const catalogue=$('catalogue');
@@ -358,6 +370,7 @@ function renderCatalogue(){
       else{
         const preview=card.querySelector('canvas');
         cataloguePreviews.set(preview,entry);
+        catalogueVisibility.observe(preview);
         catalogueImageObserver.observe(preview);
       }
     }
@@ -372,11 +385,12 @@ function debugCatalogue(catalogue,records){
     '<label>Object type<select name="type"></select></label><div class="debug-catalogue-properties"></div>'+
     '<label>Generation seed<input name="seed" type="number" min="0" max="999999999" value="1" required></label>'+
     '<button type="submit">Generate</button> <button type="button" class="debug-reroll">Random seed</button>'+
-    '</form><div class="debug-catalogue-viewport"><canvas aria-label="Generated object preview" role="img"></canvas><p role="status"></p></div></div>';
+    '</form><div class="debug-catalogue-viewport"><canvas aria-label="Generated object preview" role="img"></canvas><span class="preview-fps" title="Preview redraws per second, up to 30. Individual effects can update less often." hidden></span><p role="status"></p></div></div>';
   records.before(panel);
   const form=panel.querySelector('form'), field=name=>form.elements.namedItem(name);
   const surface=panel.querySelector('canvas'),status=panel.querySelector('[role=status]');
   const choices=panel.querySelector('.debug-catalogue-properties');
+  const meter=panel.querySelector('.preview-fps');
   const eclipseTypes=['Yellow dwarf','Orange dwarf','Red dwarf','Yellow-white dwarf','White star'];
   const starTypes=[...Object.keys(catalogueStarReference).filter(type=>type!=='Rogue system'),'Close binary','Eclipsing binary','Stellar nursery','Light echo','Jetting protostar','Binary neutron stars','Light-Eater','Mirror-Flare Pulsar'];
   const stageHosts={'Blue-white dwarf':'Reflection','Blue main-sequence star':'Emission','Be star':'Reflection','Post-AGB star':'Planetary','Born-again giant':'Planetary','Helium star':'Emission'};
@@ -560,6 +574,7 @@ function debugCatalogue(catalogue,records){
   }
   function render(){
     cancelAnimationFrame(frame);
+    meter.hidden=true;
     if(!panel.open||catalogue.hidden||!panel.isConnected)return;
     const art=canvas(surface);
     if(!art||!sample)return;
@@ -569,11 +584,24 @@ function debugCatalogue(catalogue,records){
       background.height=surface.height;
       background.getContext('2d').drawImage(surface,0,0);
       const due=stellarCadence();
+      let since=0,count=0;
       const tick=time=>{
         if(!panel.open||catalogue.hidden||!panel.isConnected)return;
         if(due(time)){
           ctx.drawImage(background,0,0,width,height);
           draw(time/1000);
+          // Count completed redraws, not browser callbacks or the time spent
+          // waiting for an inactive tab. Never force a GPU sync for the meter.
+          const now=performance.now();
+          if(!since||now-since>2500){since=now;count=0;}
+          else{
+            ++count;
+            if(now-since>=1200){
+              meter.textContent=Math.round(1000*count/(now-since))+' FPS';
+              meter.hidden=false;
+              since=now;count=0;
+            }
+          }
         }
         if(!motion.matches)frame=requestAnimationFrame(tick);
       };
