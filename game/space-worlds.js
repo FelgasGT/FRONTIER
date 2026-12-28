@@ -786,33 +786,48 @@ void main(){
   c=pow(max(c,0.)/(1.+.5*c),vec3(1./1.75));
   frag=vec4(c,clamp(max(c.r,max(c.g,c.b)),0.,1.));
 }`,
-    // A white dwarf stealing gas from a swollen neighbour. The gas circles in a disk, and now and then it all goes off.
+    // Close nova donors overflow their lobes. In a wider symbiotic pair the dwarf catches the giant's wind.
     nova:`
-uniform float spin,burst,launch;
-const float tilt=.36,deep=.933,wide=.235;
+uniform float spin,burst,launch,starR,wide,offset,orbit,cells,wind,stream;
+uniform vec3 ember,flame,flare;
+const float tilt=.36,deep=.933;
 vec3 lift(vec2 o){return vec3(o.x,o.y*tilt,-o.y*deep);}
 vec3 heart;
-// The donor fills the space its own gravity can hold, drawn out to a point towards the dwarf.
+// The wind donor is detached, so its envelope stays round.
 float drop(vec3 q){
   float l=length(q),c=dot(q,heart)/max(l,1e-4);
-  return l-.238*(1.+.035*c+.16*pow(max(0.,c),5.)+.30*pow(max(0.,c),26.));
+  return l-starR*(1.+(1.-wind)*(.035*c+.16*pow(max(0.,c),5.)+.30*pow(max(0.,c),26.)));
+}
+// Blue light from the hot dwarf picks out the inner faces of the dusty bipolar wind.
+vec3 windLight(vec2 v){
+  float height=abs(v.y);
+  vec3 q=vec3(v.x*4.,height*3.-time*.065,seed+sign(v.y)*.65);
+  float knots=fb(q,4),lace=fb(q*3.1+knots,4);
+  float body=v.x-.043*sin(v.y*7.+seed)+.06*knots+.023*lace;
+  float edge=length(vec2(body/(.07+.45*height),(height-.38)*2.1))+.15*knots;
+  float shell=exp(-abs(edge-1.)*7.)+.39*exp(-abs(edge-.79-.13*lace)*19.);
+  float veil=(shell*.46+smoothstep(1.13,.18,edge)*.18)*smoothstep(.0,.13,height);
+  vec3 tint=mix(vec3(.085,.61,.89),vec3(.95,.18,.18),smoothstep(.58,1.10,edge+.17*lace));
+  return tint*veil*max(.0,.51+.74*knots+.53*lace)*smoothstep(1.1,.69,height);
 }
 void main(){
   vec2 p=(gl_FragCoord.xy/size-.5)*2.7;
   float px=2.7/size.x;
   vec2 axis=vec2(cos(spin),sin(spin)),side=vec2(-axis.y,axis.x);
-  vec3 dwarf=lift(-axis*.21),donor=lift(axis*.52);
+  vec3 dwarf=lift(-axis*offset),donor=lift(axis*orbit);
   heart=normalize(dwarf-donor);
   vec3 c=vec3(0.);
   float cover=0.,front=-9.;
   // The old ejecta surround the pair. Each fresh shell expands from the
   // dwarf's position at ignition and stays there as the binary turns.
   float d=distance(p,dwarf.xy);
-  vec2 off=p-lift(-vec2(cos(launch),sin(launch))*.21).xy;
+  vec2 off=p-lift(-vec2(cos(launch),sin(launch))*offset).xy;
   float frontR=length(off);
   vec2 out_=off/max(frontR,1e-4);
   float old=length(p*vec2(1.09,.92));
-  if(old>.56&&old<1.28){
+  if(wind>.5){
+    if(abs(p.x-dwarf.x)<.69)c+=windLight(p-dwarf.xy);
+  }else if(old>.56&&old<1.28){
     float web=fb(vec3(p*5.,seed),4);
     float wall=old+.16*web+.041*fb(vec3(p*28.,seed+7.),3);
     float filaments=exp(-abs(wall-.95)*22.)+.44*exp(-abs(wall-.83)*38.);
@@ -831,7 +846,7 @@ void main(){
     c+=ejecta*(skin+.49*rims)*max(0.,.58+1.18*fine+.7*knots)*blast*1.64;
   }
   // Gas circling the dwarf.
-  vec2 flat_=vec2(p.x,p.y/tilt),rel=flat_+axis*.21;
+  vec2 flat_=vec2(p.x,p.y/tilt),rel=flat_+axis*offset;
   float rr=length(rel),x=rr/wide;
   vec3 gas=vec3(0.);
   float thick=0.;
@@ -843,6 +858,7 @@ void main(){
     float arms=.5+.5*cos(2.*ang+4.6*log(x+.08)+1.2);
     vec3 tone=mix(vec3(.70,.86,1.),vec3(1.,.83,.58),smoothstep(.05,.36,x));
     tone=mix(tone,vec3(1.,.40,.125),smoothstep(.34,1.,x));
+    if(wind>.5)tone=mix(vec3(.92,.98,1.),vec3(.17,.55,.98),smoothstep(.10,.99,x));
     float power=(.14/(x+.18)+.36)*(.52+.75*streak+.64*arms);
     power*=.83+.24*sin(81.*x+5.*streak+2.*ang);
     power*=smoothstep(.045,.29,x);
@@ -856,29 +872,41 @@ void main(){
   float level=-flat_.y*deep;
   // March to the donor's surface.
   vec2 near=p-donor.xy;
-  float beyond=max(0.,length(near)-.238);
-  c+=vec3(1.,.30,.075)*(.30*exp(-beyond*24.)+.085*exp(-beyond*6.5))*(1.+.5*fb(vec3(normalize(near+1e-4)*7.,length(near)*5.-time*.05),3));
-  if(length(near)<.43){
-    float z=.42,h=1.;
+  float beyond=max(0.,length(near)-starR),reach=starR*mix(1.55,1.06,wind);
+  vec2 dir=near/max(1e-4,length(near));
+  float plume=fb(vec3(dir*7.,length(near)*5.-time*.05),3);
+  c+=flame*(.30*exp(-beyond*5.7/starR)+.085*exp(-beyond*1.55/starR))*(1.+.5*plume);
+  if(wind>.5){
+    float dust=fb(vec3(dir*3.6+plume*.42,seed+beyond*3.-time*.17),4);
+    float wave=beyond*23.-time*.77+2.6*dust+.8*plume;
+    c+=flame*(.067+.23*exp(-abs(sin(wave))*5.))*max(.0,.44+dust+.5*plume)*exp(-beyond*3.2);
+  }
+  if(length(near)<reach){
+    float z=reach,h=1.;
     vec3 q;
-    for(int i=0;i<44;i++){q=vec3(near,z);h=drop(q);if(h<.0012||z<-.42)break;z-=max(.0015,h*.66);}
+    for(int i=0;i<44;i++){q=vec3(near,z);h=drop(q);if(h<.0012||z< -reach)break;z-=max(.0015,h*.66);}
     if(h<.006){
       vec2 e=vec2(.004,-.004);
       vec3 n=normalize(e.xyy*drop(q+e.xyy)+e.yyx*drop(q+e.yyx)+e.yxy*drop(q+e.yxy)+e.xxx*drop(q+e.xxx));
       front=donor.z+z;
-      float tip=pow(max(0.,dot(normalize(q),heart)),7.);
+      float tip=pow(max(0.,dot(normalize(q),heart)),7.)*(1.-wind);
       // It always turns the same face to the dwarf.
-      vec3 own=vec3(dot(q,heart),q.y*deep+q.z*tilt,dot(q,lift(side)))*8.5+seed;
+      vec3 surface=vec3(dot(q,heart),q.y*deep+q.z*tilt,dot(q,lift(side)))/starR;
+      vec3 own=surface*abs(cells)+seed;
       float boil=fb(own+vec3(0.,0.,time*.10),5),lanes=exp(-abs(fb(own*1.4+boil,4))*6.);
       float f=.52+.42*boil-.24*lanes;
-      vec3 star=mix(vec3(.44,.058,.018),vec3(1.,.36,.090),smoothstep(.0,.62,f));
-      star=mix(star,vec3(1.,.60,.25),smoothstep(.62,1.10,f));
+      // Cloud belts on cool brown dwarfs, small dark spots on the hotter dwarfs.
+      if(cells<0.)f=.42+.15*sin(24.*surface.y+2.6*boil)+.22*boil-.09*lanes;
+      if(cells>2.1)f-=.35*smoothstep(.35,.64,fb(own*.85+3.,4)+.14*lanes);
+      if(cells<1.6&&cells>0.)f+=.16*boil+.085*fb(own*7.+boil,4);
+      vec3 star=mix(ember,flame,smoothstep(.0,.62,f));
+      star=mix(star,flare,smoothstep(.62,1.02,f));
       star*=.86;
       star*=(.20+.98*pow(max(0.,n.z),.72))*(1.-.42*tip);
-      star+=vec3(1.,.34,.09)*.30*pow(1.-max(0.,n.z),5.);
+      star+=flame*.30*pow(1.-max(0.,n.z),5.);
       vec3 to=dwarf-(donor+q);
       float lit=max(0.,dot(n,normalize(to)));
-      star+=vec3(1.,.80,.60)*lit*lit*(.42+3.*flash)*(.8+.5*boil);
+      star+=vec3(1.,.80,.60)*lit*lit*(.42-.26*wind+3.*flash)*(.8+.5*boil);
       float solid=smoothstep(.006,.0012,h);
       vec3 back=c;
       if(level<front)back+=gas;
@@ -889,21 +917,31 @@ void main(){
   }
   if(front<-8.){c=mix(c,gas,min(1.,thick));cover=max(cover,thick);}
   // A thread of gas falls from the donor's tip, runs ahead of the orbit and joins the disk.
-  vec2 a0=axis*.172,a1=axis*.055+side*.095,a2=-axis*.21+wide*.93*(axis*cos(1.02)+side*sin(1.02));
-  float gap=9.,along=0.;
+  vec2 a0=axis*(orbit-starR*mix(1.46,.86,wind)),a2=-axis*offset+wide*.93*(axis*cos(1.02)+side*sin(1.02));
+  vec2 a1=.5*(a0+a2)+side*mix(.048,.14,wind);
+  float gap=9.,along=0.,across=0.;
   vec2 last=lift(a0).xy;
   for(int i=1;i<=14;i++){
     float t=float(i)/14.;
     vec2 next=lift(mix(mix(a0,a1,t),mix(a1,a2,t),t)).xy,v=next-last;
     float h=clamp(dot(p-last,v)/max(dot(v,v),1e-8),0.,1.),m=length(p-last-v*h);
-    if(m<gap){gap=m;along=t-(1.-h)/14.;}
+    if(m<gap){gap=m;along=t-(1.-h)/14.;across=dot(p-last,vec2(-v.y,v.x))/max(length(v),1e-5);}
     last=next;
   }
   float depth_=-mix(mix(a0,a1,along),mix(a1,a2,along),along).y*deep;
-  if(gap<.07&&depth_>front-.05){
-    float lumps=.73+.77*fb(vec3(along*11.-time*1.6,gap*40.,seed),3);
-    float w=max(px*.52,.010+.007*along);
-    vec3 tone=mix(vec3(1.,.42,.13),vec3(1.,.84,.58),along);
+  if(wind>.5&&gap<.36&&depth_>front-.05){
+    // The captured fan narrows and becomes ionized at the accretion disk.
+    float w=.027+.143*(1.-along);
+    float curl=fb(vec3(along*4.-time*.65,across*14.,seed),3);
+    float strand=across/w+.23*curl;
+    float wisps=fb(vec3(along*6.-time,4.*strand,seed+curl),4);
+    float gasFlow=exp(-sq(gap/w))*(.36+.5*wisps+.3*curl+.45*exp(-abs(sin(strand*9.+wisps))*5.));
+    vec3 ion=mix(flame,vec3(.29,.73,1.),smoothstep(.13,.96,along+.16*wisps));
+    c+=ion*max(.0,gasFlow)*(.30+.89*along);
+  }else if(wind<.5&&gap<.07&&depth_>front-.05){
+    float lumps=(.73+.77*fb(vec3(along*11.-time*1.6,gap*40.,seed),3))*smoothstep(.07,.031,gap);
+    float w=max(px*.52,stream*(.010+.007*along));
+    vec3 tone=mix(mix(flare,vec3(1.,.42,.13),.44),vec3(1.,.84,.58),along);
     c+=tone*(exp(-sq(gap/w))*1.22+exp(-gap/.017)*.32)*lumps*(1.+.65*flash);
     c+=vec3(.76,.88,1.)*exp(-sq(gap/(.32*w)))*(.4+.56*sin(28.*along-time*5.));
   }
@@ -1059,7 +1097,8 @@ void main(){
     'Born-again giant':  {shader:'secondWind',reach:5.5,frame:.38},
     'Post-AGB star':     {shader:'reflectedWind',reach:16,frame:.16,aspect:.5},
   };
-  const starFraming=type=>winds[type]?.frame??1;
+  // The Be disk is wide but shallow and can use the extra room on a landscape display.
+  const starFraming=(type,aspect=1)=>type==='Be star'?Math.min(.81,.47*Math.max(1,aspect)):winds[type]?.frame??1;
   function shells(ctx,x,y,r,id,time,type='Red giant'){
     const wind=winds[type];
     if(!wind||!SpaceModels.ready)return false;
@@ -1076,18 +1115,36 @@ void main(){
   }
 
   // ---- Nova stars ----------------------------------------------------------
+  // Compressed radii leave the Roche tip, stream and impact point readable on the chart.
+  // The classic renderer uses these same three surface colors in display space.
+  const donors={
+    'Brown dwarf': {radius:.127,cells:-2.8,colors:['#391731','#a34037','#ef874b']},
+    'Red dwarf':   {radius:.198,cells:3.3, colors:['#76141d','#f5532c','#ff9761']},
+    'Orange dwarf':{radius:.238,cells:2.5, colors:['#a93d22','#ff984d','#ffc680']},
+    Subgiant:      {radius:.266,cells:2.0, colors:['#b47134','#ffe59a','#fffce4']},
+    'Red giant':   {radius:.303,cells:1.35,colors:['#791423','#ff6132','#ffce71']},
+  };
+  for(const look of Object.values(donors)){
+    const [ember,flame,flare]=look.colors.map(color=>[1,3,5].map(i=>(parseInt(color.slice(i,i+2),16)/255)**2));
+    look.light={ember,flame,flare};
+  }
   // One turn of the pair, and seconds since the latest eruption. A still picture shows a quiet moment.
-  function novaClock(id,time){
+  function novaClock(id,time,wind){
     const roll=tag=>random(id+'/nova/'+tag),period=48+44*roll('period');
-    const rate=TAU/(26+12*roll('orbit')),spin=.55+roll('phase')*.5+time*rate;
-    const burst=(time+period*(.42+.3*roll('wait')))%period;
+    const rate=TAU/((wind?60:26)+12*roll('orbit')),spin=.55+roll('phase')*.5+time*rate;
+    const burst=wind?0:(time+period*(.42+.3*roll('wait')))%period;
     return {spin,burst,launch:spin-burst*rate};
   }
-  function nova(ctx,span,id,time=0){
-    const clock=novaClock(id,time);
+  function nova(ctx,span,id,time=0,star={id,type:'Nova star'}){
+    const source=Frontier.novaDonor(star),look=donors[source.type],wind=star.type==='Symbiotic binary';
+    const clock=novaClock(id,time,wind);
+    const starR=wind?.355:look.radius,stream=.48+starR*2.2;
+    const wide=wind?.175:.318-.35*starR,offset=wind?.40:.21,orbit=wind?.47:.52;
     if(SpaceModels.ready){
       const shown=2.7*span*SpaceModels.pixelScale(ctx),width=Math.max(64,Math.min(1000,Math.ceil(shown/64)*64));
-      const entry=SpaceModels.sprite('world-nova',id,width,width,time,width<=192?.10:.033,{seed:random(id+'/gas')*24,...clock},.30);
+      const key=id+'/'+star.type+'/'+source.type;
+      const entry=SpaceModels.sprite('world-nova',key,width,width,time,width<=192?.10:.033,
+        {seed:random(id+'/gas')*24,...clock,...look.light,cells:look.cells,starR,stream,wide,offset,orbit,wind:Number(wind)},.30);
       if(entry){
         ctx.drawImage(entry.image,-1.35*span,-1.35*span,2.7*span,2.7*span);
         return;
@@ -1096,28 +1153,61 @@ void main(){
     // The classic picture: donor, disk, stream and dwarf, nearer parts last.
     const {spin,burst,launch}=clock,tilt=.36,cos=Math.cos(spin),sin=Math.sin(spin);
     const at=(a,s=0)=>[span*(a*cos-s*sin),-span*tilt*(a*sin+s*cos)];
-    const [dx,dy]=at(-.21),[sx,sy]=at(.52),wide=.235*span;
+    const [dx,dy]=at(-offset),[sx,sy]=at(orbit),[ember,flame,flare]=look.colors;
     const donor=()=>{
-      const r=.24*span,angle=Math.atan2(dy-sy,dx-sx),reach=.355*span*Math.min(1,Math.hypot(dx-sx,dy-sy)/(.73*span));
-      glow(ctx,sx,sy,r*1.9,'#ff7a3a66');
+      const r=starR*span,angle=Math.atan2(dy-sy,dx-sx),reach=1.49*r*Math.hypot(dx-sx,dy-sy)/((orbit+offset)*span);
+      glow(ctx,sx,sy,r*(wind?2.45:1.9),flame+'66');
       ctx.save();ctx.translate(sx,sy);ctx.rotate(angle);
       const body=ctx.createRadialGradient(r*.25,0,r*.05,0,0,r*1.25);
-      body.addColorStop(0,'#ffcf8c');body.addColorStop(.5,'#ee7438');body.addColorStop(1,'#7c2312');
-      ctx.fillStyle=body;ctx.beginPath();ctx.arc(0,0,r,.72,TAU-.72);
-      ctx.quadraticCurveTo(r*1.05,-r*.32,Math.max(r,reach),0);ctx.quadraticCurveTo(r*1.05,r*.32,r*Math.cos(.72),r*Math.sin(.72));
-      ctx.fill();ctx.restore();
+      body.addColorStop(0,flare);body.addColorStop(.5,flame);body.addColorStop(1,ember);
+      if(wind)disc(ctx,0,0,r,body);
+      else{
+        ctx.fillStyle=body;ctx.beginPath();ctx.arc(0,0,r,.72,TAU-.72);
+        ctx.quadraticCurveTo(r*1.05,-r*.32,Math.max(r,reach),0);ctx.quadraticCurveTo(r*1.05,r*.32,r*Math.cos(.72),r*Math.sin(.72));
+        ctx.fill();
+      }
+      ctx.restore();
     };
     const disk=()=>{
-      const rim=1.02,[hx,hy]=at(-.21+.93*.235*Math.cos(rim),.93*.235*Math.sin(rim)),[tx,ty]=at(.172),[mx,my]=at(.055,.095);
-      ctx.strokeStyle='#ffb070';ctx.lineWidth=Math.max(.7,span*.018);ctx.lineCap='round';
-      ctx.beginPath();ctx.moveTo(tx,ty);ctx.quadraticCurveTo(mx,my,hx,hy);ctx.stroke();
+      const rim=1.02,[hx,hy]=at(-offset+.93*wide*Math.cos(rim),.93*wide*Math.sin(rim));
+      const [tx,ty]=at(orbit-starR*(wind?.86:1.46)),[cx,cy]=at(0,wind?.14:.048);
+      const mx=(tx+hx)*.5+cx,my=(ty+hy)*.5+cy;
+      if(wind){
+        const flow=ctx.createLinearGradient(tx,ty,hx,hy);
+        flow.addColorStop(0,flame+'20');flow.addColorStop(.7,'#dfa59360');flow.addColorStop(1,'#98e6ffcb');
+        ctx.strokeStyle=flow;
+        for(let i=-6;i<=6;i++){
+          const spread=i*span*.021;
+          ctx.lineWidth=Math.max(.7,span*.014);ctx.beginPath();
+          ctx.moveTo(tx-spread*sin,ty-spread*cos);
+          ctx.quadraticCurveTo(mx-spread*sin*.6,my-spread*cos*.6+.016*span*Math.sin(i+time*.6),hx,hy);ctx.stroke();
+        }
+      }else{
+        const flow=ctx.createLinearGradient(tx,ty,hx,hy);
+        flow.addColorStop(0,flare);flow.addColorStop(1,'#ffecce');
+        ctx.strokeStyle=flow;ctx.lineWidth=Math.max(.7,span*.018*stream);ctx.lineCap='round';
+        ctx.beginPath();ctx.moveTo(tx,ty);ctx.quadraticCurveTo(mx,my,hx,hy);ctx.stroke();
+        const t=(time*.65)%1,k=1-t;
+        glow(ctx,k*k*tx+2*k*t*mx+t*t*hx,k*k*ty+2*k*t*my+t*t*hy,span*.038,'#ffffffc0');
+      }
       ctx.save();ctx.translate(dx,dy);ctx.scale(1,tilt);
-      const gas=ctx.createRadialGradient(0,0,0,0,0,wide);
-      gas.addColorStop(0,'#f4f9ff');gas.addColorStop(.22,'#ffe6bd');gas.addColorStop(.62,'#f08a45e0');gas.addColorStop(1,'#a83c1c00');
-      disc(ctx,0,0,wide,gas);ctx.restore();
+      const gas=ctx.createRadialGradient(0,0,0,0,0,wide*span);
+      gas.addColorStop(0,'#f4f9ff');gas.addColorStop(.22,wind?'#cfedff':'#ffe6bd');
+      gas.addColorStop(.62,wind?'#5394ffe0':'#f08a45e0');gas.addColorStop(1,wind?'#2f6ade00':'#a83c1c00');
+      disc(ctx,0,0,wide*span,gas);
+      ctx.strokeStyle=wind?'#91cfff85':'#ffce9885';ctx.lineWidth=.006*span;
+      for(let i=1;i<=5;i++){
+        const start=i*5.7-time*(2.2-.26*i);
+        ctx.beginPath();ctx.arc(0,0,wide*span*(.19+.15*i),start,start+4.4);ctx.stroke();
+      }
+      ctx.restore();
       glow(ctx,hx,hy,span*.07,'#ffdca8b0');
       glow(ctx,dx,dy,span*.13,'#dcecffc0');disc(ctx,dx,dy,Math.max(.8,span*.013),'#ffffff');
     };
+    if(wind)for(const side of [-1,1]){
+      ctx.save();ctx.translate(dx,dy+side*.36*span);ctx.scale(.56,1);
+      glow(ctx,0,0,span*.44,'#4eafff61');ctx.restore();
+    }
     if(sin>0){donor();disk();}else{disk();donor();}
     const flash=Math.min(1,burst/.9)*Math.exp(-burst/5);
     if(flash>.02){

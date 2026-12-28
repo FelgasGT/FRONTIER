@@ -6,11 +6,13 @@ const flareActivity = {
   'Red giant':.46, 'White star':.05,
   Subgiant:.21, 'Red clump':.09, 'Asymptotic giant':.04, 'Mira variable':.03, 'Post-AGB star':0,
   'Blue straggler':.13, 'Helium star':.24, 'Cepheid variable':.07, Hypergiant:.19, 'Born-again giant':.04,
+  'Orange dwarf':.49, 'Yellow-white dwarf':.16, 'Blue-white dwarf':.055, 'Blue main-sequence star':.14,
+  'White giant':.08, 'White supergiant':.18, 'Be star':0,
 };
 const hasStellarSurface=type=>Object.hasOwn(flareActivity,type)||type==='Thorne–Żytkow object';
 
 function paintStellarCorona(ctx,x,y,radius,type) {
-  if (!hasStellarSurface(type)) return;
+  if (!hasStellarSurface(type)||type==='Be star') return;
   const color = F.classes[type];
   if(type==='Wolf–Rayet'){
     // Multi-layered Wolf–Rayet wind nebula: incandescent blue-violet inner ionization + expanding rose-violet shed-envelope halo.
@@ -39,7 +41,7 @@ function paintStellarCorona(ctx,x,y,radius,type) {
 
 const stellarSurfaces = new Map();
 function stellarSurface(id,type) {
-  if (!hasStellarSurface(type)) return null;
+  if (!hasStellarSurface(type)||type==='Be star') return null;
   // Keyed by type too: the debug catalogue reuses one id for every type at a seed.
   const cacheKey=id+'|'+type;
   const cached=stellarSurfaces.get(cacheKey);
@@ -391,6 +393,12 @@ function paintStellarSurface(ctx,x,y,radius,surface,limbDarkening=true) {
 
 const stellarArtProfiles={
   'Yellow dwarf':{cells:12,contrast:.13,warm:'#fff0cc'},
+  'Orange dwarf':{cells:15,contrast:.16,warm:'#ffd58a',rim:'#ff8025',shade:'#b5431627'},
+  'Yellow-white dwarf':{cells:19,contrast:.11,warm:'#ffffed',wash:'#fffae785',rim:'#fff1b1'},
+  'Blue-white dwarf':{cells:12,contrast:.12,warm:'#f3faff',wash:'#edfaff81',rim:'#8bcaff'},
+  'Blue main-sequence star':{cells:9,contrast:.19,warm:'#bbf5ff',shade:'#1547dc4c',rim:'#2983ff'},
+  'White giant':{cells:9,contrast:.18,warm:'#ffffff',wash:'#e2efffb0',rim:'#bacfff'},
+  'White supergiant':{cells:5,contrast:.29,warm:'#fff9e7',shade:'#476bb429',rim:'#e4eeff',spread:.4},
   'Red dwarf':{cells:5,contrast:.12,warm:'#ffc397'},
   'Orange giant':{cells:8,contrast:.19,warm:'#ffe0a0'},
   'Red supergiant':{cells:5,contrast:.32,warm:'#ffd39e',rim:'#ee8d65',spread:.42},
@@ -446,7 +454,52 @@ function paintStellarDetail(ctx,x,y,r,type,key,hasDisk=false){
   }
 }
 
+// The near edge of the disk passes in front of the oblate star.
+function paintBeStar(ctx,x,y,r,key){
+  const {angle,flatten}=beStarPlane(key);
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.rotate(angle);
+  ctx.scale(r,r);
+  const gasDisk=front=>{
+    ctx.save();
+    if(front){
+      ctx.beginPath();
+      ctx.ellipse(0,0,1,.826,0,0,Math.PI);
+      ctx.clip();
+    }
+    ctx.scale(1,flatten);
+    const gas=ctx.createRadialGradient(0,0,.92,0,0,3.78);
+    gas.addColorStop(0,'#e1faff00');gas.addColorStop(.065,'#bedbffbd');
+    gas.addColorStop(.24,'#c895f283');gas.addColorStop(.52,'#f3718c57');gas.addColorStop(1,'#ff686e00');
+    disc(ctx,0,0,3.78,gas);
+    ctx.lineWidth=.024;
+    for(let i=0;i<48;i++){
+      const start=F.random(key+'/be-gas/'+i)*Math.PI*2;
+      const distance=1.04+2.42*(i/48)**1.5;
+      ctx.globalAlpha=.55*(1-i/48);
+      ctx.strokeStyle=distance<1.6?'#ebf9ff':'#ffb4c0';
+      ctx.beginPath();ctx.arc(0,0,distance,start,start+1.93);ctx.stroke();
+    }
+    ctx.restore();
+  };
+  gasDisk(false);
+  ctx.save();
+  ctx.scale(1,.826);
+  glow(ctx,0,0,1.58,'#498bffed');
+  const poles=ctx.createLinearGradient(0,-1,0,1);
+  poles.addColorStop(0,'#eefaff');poles.addColorStop(.36,'#6fafff');
+  poles.addColorStop(.54,'#3f76de');poles.addColorStop(1,'#e5f7ff');
+  disc(ctx,0,0,1,poles);
+  ctx.restore();
+  gasDisk(true);
+  ctx.globalCompositeOperation='lighter';
+  for(const sign of [-1,1])glow(ctx,sign,0,.46,'#c9e8ffdf');
+  ctx.restore();
+}
+
 function solarFlares(seed, star) {
+  if(star.type==='Be star')return [];
   const roll = salt => F.random(seed+'/'+star.id+'/solar-flare/'+salt);
   if (star.type==='Wolf–Rayet') return Array.from({length:5+Math.floor(roll('count')*3)},(_,i) => ({
     angle:roll(i+'/angle')*Math.PI*2,
@@ -2928,6 +2981,7 @@ function worldSurface(ctx,r,type,key,planet,rings){
   });
 }
 function paintBody(ctx, x, y, r, type, key, rings, hideRings=false,time=0,pose=null) {
+  if(type==='Be star'&&!hideRings)return paintBeStar(ctx,x,y,r,key);
   const surfaceRings=visiblePlanetRings(rings,key,type);
   // A caller that draws the rings itself still names them, so that their shadow falls on the globe.
   const casting=hideRings&&!rings?null:surfaceRings;
@@ -2965,7 +3019,8 @@ function paintBody(ctx, x, y, r, type, key, rings, hideRings=false,time=0,pose=n
     ctx.restore();
   } else {
     const shade = ctx.createRadialGradient(x - r * .42, y - r * .42, 0, x + r * .12, y + r * .1, r * 1.25);
-    shade.addColorStop(0, planet ? planet[0] : type==='Brown dwarf'?'#e4ad85':['Blue supergiant','White dwarf'].includes(type)?'#f2f8ff':'#fff7df');
+    shade.addColorStop(0, planet ? planet[0] : type==='Brown dwarf'?'#e4ad85':
+      ['Blue supergiant','White dwarf','Blue-white dwarf','Blue main-sequence star','White giant','Be star'].includes(type)?'#f2f8ff':'#fff7df');
     shade.addColorStop(.54, planet ? planet[0] : color);
     shade.addColorStop(1, planet ? planet[1] : type==='Brown dwarf'?'#4b2940':color+'65');
     disc(ctx, x, y, r, shade);
@@ -3512,7 +3567,7 @@ function compactMotionType(type) {
   if (/black hole|quasar/i.test(type)) return 'disk';
   if (type === 'Pulsar' || type === 'Neutron star') return 'polar';
   if (type === 'Magnetar') return 'magnetar';
-  if (type === 'Nova star') return 'nova';
+  if (type === 'Nova star' || type === 'Symbiotic binary') return 'nova';
   return null;
 }
 
@@ -4164,7 +4219,8 @@ function compactMotionSpan(type,mode,maxRadius,id) {
   return Math.min(maxRadius,type==='Supermassive black hole'?178:mode==='disk'?110:mode==='polar'?130:75);
 }
 
-function paintCompactMotion(ctx, x, y, type, id, time, maxRadius, active = true, planeAngle = orbitalPlaneAngle(id), diskPalette, showCoreCompanion = false, polarVariant, coreBeam, diskFrontOpacity=1) {
+function paintCompactMotion(ctx, x, y, type, source, time, maxRadius, active = true, planeAngle = orbitalPlaneAngle(source.id??source), diskPalette, showCoreCompanion = false, polarVariant, coreBeam, diskFrontOpacity=1) {
+  const id=source.id??source;
   const mode = compactMotionType(type);
   const palette=mode==='polar'?polarPalette(id,polarVariant):
     type==='Magnetar'?magnetarPalette(id,polarVariant):null;
@@ -4230,7 +4286,7 @@ function paintCompactMotion(ctx, x, y, type, id, time, maxRadius, active = true,
     }
   } else if(mode==='nova'){
     ctx.rotate(planeAngle);
-    SpaceWorlds.nova(ctx,span,id,time||0);
+    SpaceWorlds.nova(ctx,span,id,time||0,source.type===type?source:{id,type});
   } else if(mode==='magnetar'){
     SpaceModels.magnetar(ctx,span,time||0,phase,palette,id);
   } else {
@@ -4950,9 +5006,9 @@ function paintSingularityPass({ctx,width,height},scene,elapsed,exitProgress,stil
 }
 
 function prepareCoronaPass(job,core=false){
-  // The tap on a nova star works on the white dwarf, not on the star that feeds it.
-  if(job.type==='Nova star')job={...job,type:'White dwarf',donor:true};
-  const color=F.classes[job.donor?'Nova star':job.type]??'#ffd08d';
+  // Both kinds of accreting pair tap the white dwarf.
+  const color=F.classes[job.type]??'#ffd08d';
+  if(compactMotionType(job.type)==='nova')job={...job,type:'White dwarf',donor:true};
   const system=F.recordAt(state.seed,job.location);
   const source=system&&F.harvestStellarObject(system,job.sourceId??'primary');
   const id=source?.type===job.type||job.donor&&source?source.id:job.location+'/'+job.name;

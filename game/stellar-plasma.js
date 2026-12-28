@@ -6,6 +6,11 @@ function brownDwarfStyle(id){
   const spectral=Frontier.stellarClass({id,type:'Brown dwarf'})[0];
   return 'LTY'.indexOf(spectral)*2+Number(Frontier.random(id+'/cloud-deck')>=.5);
 }
+// Shared by the plasma and classic views. The equator and its gas lie in one plane.
+function beStarPlane(id){
+  const roll=Frontier.random(id+'/be-plane');
+  return {angle:(roll<.5?-1:1)*(.13+.32*Math.abs(roll*2-1)),flatten:.18+.16*Frontier.random(id+'/be-inclination')};
+}
 const StellarPlasma=(()=>{
   // GLSL kind values follow this order. The first eleven are ordinary stellar surfaces.
   const types=['Yellow dwarf','Blue supergiant','Red supergiant','Red dwarf','Orange giant',
@@ -15,7 +20,9 @@ const StellarPlasma=(()=>{
     'Jet: hole','Jet: pulsar','Jet: neutron','Jet: protostar','Jet: giant','Jet: mirror',
     'World','Sky','Red giant','White star',
     'Red clump','Asymptotic giant','Post-AGB star','Subgiant','Mira variable',
-    'Blue straggler','Helium star','Cepheid variable','Hypergiant','Born-again giant'];
+    'Blue straggler','Helium star','Cepheid variable','Hypergiant','Born-again giant',
+    'Orange dwarf','Yellow-white dwarf','Blue-white dwarf','Blue main-sequence star',
+    'White giant','White supergiant','Be star'];
   const surfaces=new Set([...types.slice(0,11),...types.slice(28)]);
   const preference='frontier.star-renderer';
   let enabled=true,device=null,failed=false;
@@ -243,6 +250,7 @@ vec4 jet(vec2 uv,float t){
 // Evolutionary stages. The periods here are compressed to seconds of flight time.
 const int CLUMP=30, AGB=31, POST_AGB=32, SUBGIANT=33, MIRA=34;
 const int STRAGGLER=35, HELIUM=36, CEPHEID=37, HYPER=38, REBORN=39;
+const int K_V=40, F_V=41, B_V=42, O_V=43, A_III=44, A_I=45, BE=46;
 float breath(float t){
   if(kind==MIRA)return sin(t*.523598776);
   if(kind==CEPHEID){
@@ -287,7 +295,9 @@ vec3 agbLight(vec3 n,float t,float z){
 }
 vec3 plasma(vec3 n,float t){
   if(kind==9)return cloudDeck(n,t);
-  float z=n.z; n.xz=rot((kind==29?.128:.016)*t)*n.xz;
+  float z=n.z;
+  float spin=kind==29?.128:kind==BE?.32:kind==B_V?.095:kind==O_V?.063:kind==F_V?.043:.016;
+  n.xz=rot(spin*t)*n.xz;
   if(kind==CLUMP)return clumpLight(n,t,z);
   if(kind==AGB||kind==MIRA||kind==REBORN){
     vec3 surface=agbLight(n,t,z);
@@ -315,6 +325,12 @@ vec3 plasma(vec3 n,float t){
   if(kind==SUBGIANT)cells=6.7;
   if(kind==CEPHEID)cells=4.2;
   if(kind==HYPER)cells=2.1;
+  if(kind==K_V)cells=9.6;
+  if(kind==F_V)cells=14.1;
+  if(kind==A_III)cells=5.8;
+  if(kind==A_I)cells=3.1;
+  if(kind==B_V||kind==BE)cells=12.4;
+  if(kind==O_V)cells=8.2;
   if(kind==STRAGGLER||kind==HELIUM){
     n.xz=rot((kind==STRAGGLER?.24:.08)*t)*n.xz;
     p=n+seed;
@@ -330,6 +346,42 @@ vec3 plasma(vec3 n,float t){
   float filament=exp(-abs(lace+.18*grain)*8.);
   float heat=.43*broad+.56*storm+.31*grain+.39*filament;
 
+  if(kind==K_V){
+    // Paired magnetic spots with bright, ragged margins and smaller companions.
+    vec2 g=rot(seed)*vec2(.36,.23);
+    vec2 h=rot(seed*.69)*vec2(-.61,.14);
+    float spot=umbra(n,g,.106,grain)+umbra(n,g+vec2(.112,.076),.049,grain)
+              +umbra(n,g+vec2(.067,-.05),.023,grain)+umbra(n,h,.068,grain)+umbra(n,h-vec2(.12,.03),.029,grain);
+    float plage=exp(-sq((spot-.13)*13.))*(.32+.31*grain);
+    float f=.29+.35*z+.49*heat+.17*grain+.09*noise3(p*141.)+plage-.84*spot;
+    vec3 orange=mix(vec3(.48,.044,.014),vec3(1.,.34,.039),smoothstep(-.06,.57,f));
+    return mix(orange,vec3(1.,.84,.42),smoothstep(.48,1.2,f))*(1.-.72*min(1.,spot));
+  }
+  if(kind==F_V){
+    float lanes=exp(-abs(lace+.21*grain)*6.);
+    float f=.37+.41*z+.29*heat+.22*grain-.23*lanes+.12*noise3(p*167.);
+    vec3 straw=mix(vec3(.86,.43,.11),vec3(1.,.876,.55),smoothstep(-.12,.54,f));
+    return mix(straw,vec3(1.,1.,.985),smoothstep(.40,1.04,f));
+  }
+  if(kind==B_V||kind==BE){
+    // Gravity darkening is strongest on the fast equator of an emission-line star.
+    float polar=pow(abs(n.y),1.85);
+    float f=(kind==BE?.08+.27*z+.87*polar:.20+.49*z+.33*polar)+.28*heat+.13*filament;
+    vec3 blue=mix(vec3(.11,.18,.63),vec3(.445,.71,1.),smoothstep(.03,.54,f));
+    return mix(blue,vec3(.98,1.,1.),smoothstep(.43,1.03,f));
+  }
+  if(kind==O_V){
+    float f=.21+.39*z*z+.39*heat+.18*filament+.12*grain;
+    vec3 blue=mix(vec3(.065,.057,.54),vec3(.083,.44,1.),smoothstep(-.15,.48,f));
+    return mix(blue,vec3(.80,.98,1.),smoothstep(.32,1.05,f));
+  }
+  if(kind==A_III||kind==A_I){
+    float f=.25+.42*z+.34*heat+.12*grain;
+    if(kind==A_I)f+=.21*broad+.11*storm+.06*sin(.44*t+seed);
+    vec3 pearl=mix(vec3(.26,.39,.68),vec3(.79,.86,1.),smoothstep(-.16,.60,f));
+    vec3 white=kind==A_I?vec3(1.,.98,.88):vec3(1.);
+    return mix(pearl,white,smoothstep(.42,.99,f))+.10*filament;
+  }
   if(kind==SUBGIANT){
     vec2 g=rot(seed)*vec2(.36,.1);
     float spots=umbra(n,g,.085,grain)+umbra(n,g+vec2(.12,-.07),.038,grain)+umbra(n,-g*1.6,.057,grain);
@@ -629,6 +681,37 @@ vec3 skyPass(vec2 uv,float t){
 }
 
 
+// An equatorial decretion disk. In the compressed plane the near half crosses
+// the photosphere, while the far half disappears behind the spinning star.
+vec3 emissionDisk(vec3 color,vec2 p,float t,float cover){
+  vec2 q=vec2(p.x,p.y/orientation);
+  float radius=length(q);
+  float nearSide=1.-smoothstep(-.03,.03,p.y);
+  float open=1.-cover*(1.-nearSide);
+  float tip=abs(p.x)-1.;
+  float beam=exp(-abs(p.y)*39.)*exp(-abs(tip)*2.1);
+  float halo=exp(-sq(p.y*3.1)-sq(tip*1.35));
+  color+=vec3(.39,.55,1.)*(.92*beam+.27*halo)*smoothstep(-.39,.0,tip);
+  if(radius<.90||radius>3.78||open<=0.)return color;
+  vec2 dir=q/radius;
+  // Two overlapping flows shear past each other. The inner gas turns faster.
+  vec2 outer=rot(.21*t+seed)*dir,inner=rot(.64*t+seed)*dir;
+  float bend=.07*noise3(vec3(outer*2.,radius*2.)+seed);
+  float d=radius+bend;
+  float curl=fb(vec3(outer*2.9,d*6.)+seed);
+  float sheet=fb(vec3(inner*2.2,(d+.025*curl)*19.)+seed);
+  float striae=fb(vec3(outer*5.,(d+.018*sheet)*47.)+seed);
+  float spiral=.5+.5*dot(outer,vec2(cos(4.5*d),sin(4.5*d)));
+  float cloud=max(0.,.61+.62*curl+.41*sheet+.23*striae+.22*spiral);
+  float edge=smoothstep(.90,1.08,radius)*(1.-smoothstep(2.26,3.76,d));
+  float depth=edge*exp(-.71*(radius-1.))*(.36+.94*cloud);
+  float lines=exp(-abs(sheet+.15*striae)*6.)*(.25+.75*spiral);
+  vec3 gas=mix(vec3(.58,.78,1.),vec3(.97,.24,.46),smoothstep(.97,2.1,radius));
+  gas+=mix(vec3(.74,.81,1.),vec3(1.,.51,.44),smoothstep(1.3,2.6,d))*lines;
+  // Cooler foreground gas absorbs some of the continuum and glows in hydrogen.
+  color*=1.-cover*nearSide*min(.72,depth*.62);
+  return color+gas*open*depth*(.72-.26*cover);
+}
 void main(){
   if(kind==27){frag=vec4(skyPass(gl_FragCoord.xy/side*2.-vec2(1.,.5625),time),1.);return;}
   if(kind==26){frag=world((gl_FragCoord.xy/side-.5)*2.18,time);return;}
@@ -638,6 +721,13 @@ void main(){
   if(kind==11){frag=voidStar(p,t);return;}
   if(kind>=12&&kind<=16){frag=lens(p*(1.12/1.77),t);return;}
   if(kind==17){frag=gasDisk(p/1.77,t);return;}
+  bool disk=kind==BE&&orientation>0.;
+  vec2 plane=vec2(0.);
+  if(disk){
+    plane=(gl_FragCoord.xy/side-vec2(.5,.25))*7.6;
+    p=plane*vec2(1.,1.21);
+    r=length(p);
+  }
   vec2 dir=p/max(.0001,r);
   bool lateGiant=kind==AGB||kind==MIRA||kind==REBORN||kind==HYPER;
   if(kind==STRAGGLER||kind==29){
@@ -673,10 +763,15 @@ void main(){
   if(kind==HYPER||kind==CEPHEID)tint=vec3(1.,.57,.14);
   if(kind==STRAGGLER||kind==POST_AGB)tint=vec3(.18,.56,1.);
   if(kind==HELIUM)tint=vec3(.52,.36,1.);
+  if(kind==K_V)tint=vec3(1.,.29,.043);
+  if(kind==F_V)tint=vec3(1.,.75,.39);
+  if(kind==B_V||kind==BE)tint=vec3(.35,.61,1.);
+  if(kind==O_V)tint=vec3(.11,.39,1.);
+  if(kind==A_III||kind==A_I)tint=vec3(.66,.79,1.);
   float edge=r-1.;
   vec3 aura=vec3(0.);
-  if(r>=1.77){frag=vec4(0.);return;}
-  if(edge>-.1){
+  if(r>=1.77&&!disk){frag=vec4(0.);return;}
+  if(edge>-.1&&r<1.77){
     vec3 pt=vec3(dir*9.,edge*5.-.30*t)+seed;
     float billow=fb(pt*.66);
     pt.xy+=.32*drift(vec3(dir*13.,edge*14.-t*.31)).xy; float strokes=fb(pt*vec3(6.,6.,1.4)+billow*1.2);
@@ -684,6 +779,8 @@ void main(){
     float ray=clamp(.5+.58*billow+.34*strokes+.17*wisps,.03,1.);
     float d=max(0.,edge);
     float falloff=kind==0?13.:kind==1?7.:(kind==28||lateGiant||kind==HELIUM)?5.:10.;
+    if(kind==K_V||kind==F_V||kind==B_V)falloff=14.;
+    if(kind==O_V||kind==A_I)falloff=5.1;
     float haze=.19*exp(-d*4.6)+.28*exp(-d*falloff);
     float corona=exp(-d*falloff*1.65/(ray+.09))*(.18+.77*ray);
     aura=tint*(haze+corona);
@@ -691,11 +788,23 @@ void main(){
     if(lateGiant)aura=tint*(.85*haze+corona*.6);
     if(kind==6)aura=tint*(haze+.5*corona);
     if(kind==29)aura=tint*(.8*haze+.33*corona)*(.76+.57*dir.y*dir.y);
+    if(kind==BE)aura=tint*(haze+.48*corona)*(.75+.41*dir.y*dir.y);
+    if(kind==F_V||kind==A_III)aura=tint*(.76*haze+.68*corona);
+    if(kind==O_V||kind==A_I){
+      // Swept-back rays in the thin, fast wind from the most luminous stars.
+      vec2 u=rot(d*.72-t*.047)*dir;
+      float plume=fb(vec3(u*6.,d*3.-.31*t)+seed);
+      float filament=fb(vec3(u*31.,d*6.-t*.63)+.69*plume+seed);
+      float wind=max(0.,.36+.94*plume+.56*filament+.33*wisps);
+      vec3 hot=kind==O_V?vec3(.17,.57,1.):vec3(.95,.88,.79);
+      aura+=mix(tint,hot,.68)*wind*exp(-d*4.8)*.72;
+    }
     if(kind==7)aura*=1.33;
     if(kind==9)aura=tintRGB*(dwarfStyle<2?.34:.145)*exp(-d*15.);
     aura+=(kind==28?vec3(.9,.30,.12)*.4:kind==29?vec3(.8,.9,1.):vec3(1.,.82,.57))*.22*exp(-abs(edge)*104.);
   }
-  float profile=1.-smoothstep(-3.54/side,3.54/side,edge),clump=0.;
+  float pixel=(disk?7.6:3.54)/side;
+  float profile=1.-smoothstep(-pixel,pixel,edge),clump=0.;
   if(kind==28||lateGiant)clump=fb(vec3(dir*3.,t*.05)+seed);
   // The thin outer layers of a red giant have no sharp edge.
   if(kind==28||lateGiant)profile=1.-smoothstep(-.050-3.54/side,.022+3.54/side,edge+.030*clump);
@@ -776,6 +885,7 @@ void main(){
     col*=1.-.56*exp(-sq(fall*3.1))*clamp(.8+dust,0.,1.);
   }
   col*=1.-smoothstep(1.61,1.77,max(r,initialRadius));
+  if(disk)col=emissionDisk(col,plane,t,profile);
   // Premultiplied luminosity outside the surface lets background stars shine through.
   frag=vec4(col,max(profile,max(col.r,max(col.g,col.b))));
 }`;
@@ -903,14 +1013,17 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
       try {device=createDevice();}
       catch(error){failed=true;console.warn('Using classic stellar art',error);return null;}
     }
-    const size=Math.min(768,Math.max(64,Math.ceil(radius*scale*(world?2.8:4.25)/64)*64));
+    // The Be star and its disk share a wide sprite. A corona tap samples only the surface.
+    const disk=type==='Be star'&&!flight?beStarPlane(id):null;
+    if(disk)orientation=disk.flatten;
+    const size=Math.min(768,Math.max(64,Math.ceil(radius*scale*(world?2.8:disk?9.12:4.25)/64)*64));
     const cache=world?(size>192?closeups:worlds):sprites;
     const key=[kind,id,size,shedding,hex,flight,world?.tilt].join(':');
     let sprite=cache.get(key);
     if(!sprite){
       const image=document.createElement('canvas');
       image.width=size;
-      image.height=type.startsWith('Jet:')?size/4:size;
+      image.height=type.startsWith('Jet:')?size/4:disk?size/2:size;
       const ctx=image.getContext('2d');
       ctx.globalCompositeOperation='copy';
       const minimum=world?(size<=64?.32+.14*Frontier.random(id+'/refresh'):size<=128?.14:.05):
@@ -960,8 +1073,14 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
         device(sprite,t);
         sprite.last=t;
       }
-      const span=(world?2.18:3.54)*displayRadius;
-      ctx.drawImage(sprite.image,x-span/2,y-span/2,span,span);
+      const span=(world?2.18:disk?7.6:3.54)*displayRadius;
+      if(disk){
+        ctx.save();
+        ctx.translate(x,y);
+        ctx.rotate(disk.angle);
+        ctx.drawImage(sprite.image,-span/2,-span/4,span,span/2);
+        ctx.restore();
+      }else ctx.drawImage(sprite.image,x-span/2,y-span/2,span,span);
       return sprite.pose;
     };
   }

@@ -23,10 +23,10 @@ Rates are **fuel units per minute** for the baseline target. Gas skimming works 
 | Hypergiant | 55 | 110 |
 | Helium star or post-AGB star | | 120 |
 | Red supergiant | 40 | 80 |
-| Blue supergiant | 50 | 100 |
+| Blue or white supergiant | 50 | 100 |
 | Thorne–Żytkow object | 45 | 90 |
 | Binary black hole | | 105 |
-| Nova star | | 140 |
+| Nova star or symbiotic binary | | 140 |
 | Supermassive black hole | | 120 |
 | Accreting black hole | | 135 |
 | Quasar | | 150 |

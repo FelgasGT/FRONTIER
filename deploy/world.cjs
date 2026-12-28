@@ -17,6 +17,7 @@ function configure(F,world){
     preserveEarthlikeCatalog:'earthlike_catalog_preserved',preserveRogueCatalog:'rogue_catalog_preserved',
     preserveVarietyCatalog:'variety_catalog_preserved',preserveNebulaCatalog:'nebula_catalog_preserved',
     preserveNebulaFinds:'nebula_finds_preserved',preserveStellarStages:'stellar_stages_preserved',
+    preserveStellarFamilies:'stellar_families_preserved',
   };
   for(const [method,column] of Object.entries(preserved))F[method]?.(world[column]??[]);
 }
@@ -61,6 +62,14 @@ async function run(){
       await c.query('ALTER TABLE worlds ADD COLUMN IF NOT EXISTS stellar_stages_preserved text[]');
       const filled=await c.query("UPDATE worlds w SET stellar_stages_preserved=ARRAY(SELECT x FROM (SELECT system_id AS x FROM systems WHERE world_id=w.id UNION SELECT unnest(w.catalog_preserved) UNION SELECT jsonb_object_keys(p.state->'deepScans') FROM players p WHERE p.world_id=w.id AND jsonb_typeof(p.state->'deepScans')='object') q ORDER BY x) WHERE w.id='frontier-main' AND w.stellar_stages_preserved IS NULL RETURNING cardinality(stellar_stages_preserved) AS n");
       if(filled.rowCount)console.log('Kept '+filled.rows[0].n+' known systems with their original stellar classes');
+      ({rows:[world]}=await c.query("SELECT * FROM worlds WHERE id='frontier-main' FOR UPDATE"));
+    }
+    // Keep discoveries made since the original stages joined, including nova donors.
+    // Reusing the stages snapshot would erase those stages on subsequent loads.
+    if(mode==='migrate'&&typeof require(game+'/engine.js').preserveStellarFamilies==='function'){
+      await c.query('ALTER TABLE worlds ADD COLUMN IF NOT EXISTS stellar_families_preserved text[]');
+      const filled=await c.query("UPDATE worlds w SET stellar_families_preserved=ARRAY(SELECT x FROM (SELECT system_id AS x FROM systems WHERE world_id=w.id UNION SELECT unnest(w.catalog_preserved) UNION SELECT jsonb_object_keys(p.state->'deepScans') FROM players p WHERE p.world_id=w.id AND jsonb_typeof(p.state->'deepScans')='object') q ORDER BY x) WHERE w.id='frontier-main' AND w.stellar_families_preserved IS NULL RETURNING cardinality(stellar_families_preserved) AS n");
+      if(filled.rowCount)console.log('Kept '+filled.rows[0].n+' known systems with their original stars and donors');
       ({rows:[world]}=await c.query("SELECT * FROM worlds WHERE id='frontier-main' FOR UPDATE"));
     }
     const from=mode==='rollback'?nextHash:oldHash,to=mode==='rollback'?oldHash:nextHash;

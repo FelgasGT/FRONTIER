@@ -614,6 +614,7 @@ function acceptServer(data) {
   F.preserveNebulaCatalog(data.world?.preservedNebulaSystems ?? []);
   F.preserveNebulaFinds(data.world?.preservedNebulaFindSystems ?? []);
   F.preserveStellarStages(data.world?.preservedStellarSystems ?? []);
+  F.preserveStellarFamilies(data.world?.preservedStellarFamilies ?? []);
   systemNames=new Map((data.systemNames||[]).map(entry=>[entry.id,entry]));
   if (serverReady) announceRescue(state, data.state);
   const wasActive=serverPollingActive(state);
@@ -2087,14 +2088,14 @@ function paintBookmarkStars(){
     const type=surveyedAt(star.id)?star.type:state.deepScans?.[star.id];
     const art=canvas(picture);
     if(!art)continue;
-    const {ctx,width,height}=art,x=width/2,y=height/2,r=Math.min(width,height)*.25;
+    const {ctx,width,height}=art,x=width/2,y=height/2,r=Math.min(width,height)*(type==='Be star'?.125:.25);
     backdrop(ctx,width,height,18,star.id);
     if(type==='Rogue system'||!type){
       ctx.font='18px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#b8c5e0';
       ctx.fillText(type==='Rogue system'?'◇':'?',x,y);
     }else if(compactMotionType(type)){
       const scanned=worldStore.surveyed(state.seed,star);
-      paintCompactMotion(ctx,x,y,type,star.id,0,r*1.65,blackHoleActive(scanned));
+      paintCompactMotion(ctx,x,y,type,star,0,r*1.65,blackHoleActive(scanned));
     }else{
       const plasma=StellarPlasma.prepare(r,type,star.id,sheddingGiant(type,star.id));
       if(plasma){plasma(ctx,x,y,0);continue;}
@@ -2602,7 +2603,7 @@ function startCompactMotion(art, type, id, active, scale, paintForeground = () =
     ctx.save();
     ctx.translate(x,y);
     ctx.scale(scale*framing,scale*framing);
-    paintCompactMotion(ctx,0,0,type,id,time,maxRadius,active,art.binaryPlane,undefined,showCoreCompanion);
+    paintCompactMotion(ctx,0,0,type,art.star??id,time,maxRadius,active,art.binaryPlane,undefined,showCoreCompanion);
     ctx.restore();
     paintForeground(time);
   };
@@ -3007,11 +3008,15 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
     'class="cockpit-jump" aria-label="Jump to selected system"'):''};
   const starCloud=F.localNebula(state.seed,F.address(star.id).galaxy,F.address(star.id).sector,star);
   const groups=surveyed?orbitalBodyGroups(star):[];
+  const classification=surveyed?F.systemClassification(star):'';
+  // Early Stolen Fire charts stored only the white dwarf's mass.
+  const legacyDonor=star.mass===star.primaryMass&&!star.donorMass&&F.novaDonor(star);
   const systemReadout=(nav=false)=>cockpitConsole(systemName(star),orbitalStats([
     '<div class="system-owner-row" hidden><dt><span aria-hidden="true">⌂</span> Owned by</dt><dd id="system-owners" data-system="'+star.id+'"></dd></div>',
-    orbitalStat('◈','System mass',mass(star)+' M☉'),
+    orbitalStat('◈','System mass',mass(legacyDonor?{mass:star.mass+legacyDonor.mass}:star)+' M☉'),
     surveyed&&star.planets&&FleetOps.intel(star),
     surveyed&&orbitalStat('✦','Primary',stellarDisplayType(star.type)),
+    classification&&orbitalStat('✧','Classification',portEscape(classification)),
     ...groups.map(([label,indices])=>(label==='Planets'||indices.length>0)&&orbitalStat(label==='Planets'?'●':'⁙',label,indices.length)),
     surveyed&&star.disk&&orbitalStat('⊚','Disk',star.diskRadiusAu&&star.type==='Protostar'?'Protoplanetary':star.disk==='asteroid-belt'?'Asteroid belt':'Debris'),
     starCloud&&orbitalStat('☁','Nebula',starCloud.type),
@@ -3078,12 +3083,16 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
     const binaryHole=star.type==='Binary black hole';
     const corePair=isStar&&isAnchorageCorePair(star);
     const shared=isStar&&(binaryHole||star.systemKind==='close_binary'||corePair);
+    const readoutStar=shared?(stars[cockpitStarIndex]??stars[0]):object;
+    const donor=isStar&&F.novaDonor(readoutStar);
+    const starCodes=classification.split(' + ');
+    const selectedCode=stars.indexOf(readoutStar);
     const stellarMeasurements=body=>orbitalStats([
-      body.type==='White star'&&orbitalStat('✦','Classification','A-type · Main sequence (V)'),
-      body.type==='Nova star'&&orbitalStat('✦','Binary','White dwarf + gas donor'),
+      classification&&orbitalStat('✧','Classification',starCodes.map((code,i)=>
+        i===selectedCode&&starCodes.length>1?'<strong>'+portEscape(code)+'</strong>':portEscape(code)).join(' + ')),
+      donor&&orbitalStat('◌','Gas donor',donor.type+' · '+F.stellarClassification(donor)+' · '+donor.mass+' M☉'),
       body.diameterKm&&orbitalStat('↔','Diameter',body.diameterKm.toLocaleString('en-US')+' km'),
       body.mass!=null&&orbitalStat('◈','Mass',mass(body)+' M☉'),
-      body.donorMass&&orbitalStat('◌','Gas donor',mass({mass:body.donorMass})+' M☉'),
       stellarTemperature(star,body)&&orbitalStat('◒','Temperature',stellarTemperature(star,body).replace(/^Temp\. /,'')),
       body.nebulaHost&&F.stellarStages[body.type]&&orbitalStat('☁','Host nebula',body.nebulaHost),
       (body.type==='Mira variable'||body.type==='Cepheid variable')&&
@@ -3091,7 +3100,6 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
       (body.type==='Pulsar'||orbitalObjectId(star,body)==='0:0:520:0/companion/0')&&
         orbitalStat('⟳','Spin period',polarSpinPeriod(body.type,orbitalObjectId(star,body))+' ms'),
     ]);
-    const readoutStar=shared?(stars[cockpitStarIndex]??stars[0]):object;
     const measurements=isStar?stellarMeasurements(readoutStar):'';
     const starSelector=shared?'<select class="cockpit-star-selector" aria-label="Star readout">'+stars.map((body,index)=>
       '<option value="'+index+'"'+(body===readoutStar?' selected':'')+'>'+body.name+'</option>').join('')+'</select>':'';
@@ -3151,7 +3159,8 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
     const screenControls='<div class="cockpit-screen-actions"><button type="button" data-orbital="overview">◎ Orbital plane</button>'+
         (parent?'<button type="button" data-orbital="'+parent+'">Back to planet</button>':'')+'</div>'+
         (planetOps.get(object.name)?'<div class="cockpit-planet-ops">'+planetOps.get(object.name)+'</div>':'');
-    const typeLabel=stellarDisplayType(oceanDisplayType(cometDetails?'Comet':readoutStar.type,readoutStar.name));
+    const typeLabel=stellarDisplayType(oceanDisplayType(cometDetails?'Comet':readoutStar.type,readoutStar.name))+
+      (donor?' · Accreting white dwarf':'');
     const display=planetaryDetails&&/^(body|moon)-/.test(object.key)
       ? planetSheet(object,ringDetails,star,typeLabel,bodyEvents)
       : (starSelector||'<h3 tabindex="-1">'+objectName+'</h3>')+'<small>'+typeLabel+'</small>'+
@@ -3603,7 +3612,7 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
   const bottom=framed?height-(panel.querySelector('.claude-dash')?.offsetHeight||height*.26):height;
   const x=width/2,y=framed?(top+bottom)/2:height*(panoramic?.40:.48);
   let r=Math.min(width,height)*((object.disk||object.rings)?.44/outer:hasMoons?.21:panoramic?.225:.28);
-  if(StellarPlasma.supports(object.type))r*=SpaceWorlds.starFraming(object.type);
+  if(object.type==='Be star'||StellarPlasma.supports(object.type))r*=SpaceWorlds.starFraming(object.type,width/height);
   const tilt=systemOrbitalAngle(star);
   const localRing=object.rings?planetRingPlane(object.name,object.type):null;
   const plane=localRing?{...localRing,angle:localRing.angle+tilt}:null;
@@ -3698,7 +3707,7 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
         span:Math.max(80,compactArtRadius(type,width,height)*overviewScale)*.27,
         widthScale:.78*overviewScale,
       }:undefined;
-      paintCompactMotion(ctx,0,0,type,id,time,80,active,systemOrbitalAngle(star),palette,corePair,object.polarVariant,coreBeam);
+      paintCompactMotion(ctx,0,0,type,compactMode==='nova'?star:id,time,80,active,systemOrbitalAngle(star),palette,corePair,object.polarVariant,coreBeam);
       ctx.restore();
     };
     if(stellarMotionPreference.matches)draw(0);
@@ -4100,7 +4109,7 @@ function systemArt(star, surveyed) {
   const companionOffset = Math.max(26,outerOrbit*.46,starRadius+12);
   const companionRise = Math.max(30,outerOrbit*projectedHeight+26);
   const aphelion=comet?Math.max(outerOrbit*.96,starRadius*1.12*track.distanceRatio):0;
-  const halfWidth = Math.max(aphelion,outerOrbit,starRadius*1.9,star.companions.length ? companionOffset+12 : 0);
+  const halfWidth = Math.max(aphelion,outerOrbit,starRadius*(star.type==='Be star'?3.8:1.9),star.companions.length ? companionOffset+12 : 0);
   const halfHeight = Math.max(aphelion*(Math.abs(Math.sin(planeAngle))+.22),outerOrbit*projectedHeight,starRadius*1.9,star.companions.length && star.systemKind!=='close_binary' ? companionRise+18 : 0);
   const framing = Math.min(5,width*.44/halfWidth,height*.37/halfHeight);
   const visualSize=size*camera.scale;
@@ -4418,7 +4427,7 @@ function systemArt(star, surveyed) {
       paintStellarStreamers(ctx,cx,cy,companionRadius,companionColor,surface);
       companionCoronas.push([cx,cy,companionRadius,companionColor,surface]);
     }
-    if(companion.type==='Brown dwarf')paintBody(ctx,cx,cy,companionRadius,companion.type,companionId);
+    if(companion.type==='Brown dwarf'||companion.type==='Be star')paintBody(ctx,cx,cy,companionRadius,companion.type,companionId);
     else disc(ctx,cx,cy,companionRadius,companionColor);
     if(surface)paintStellarSurface(ctx,cx,cy,companionRadius,surface);
     paintStellarDetail(ctx,cx,cy,companionRadius,companion.type,companionId);
@@ -4447,7 +4456,7 @@ function systemArt(star, surveyed) {
   };
   if (compactMode) {
     if(!binaryHole)mark('primary',x,y,compactMode==='disk'?horizonRadius*orbitalScale:compactMode==='nova'?diskSpan*.55*compactFraming*visualSize:12*visualSize);
-    startCompactMotion({...art,center:{x,y},binaryPlane:binaryHole?planeAngle:undefined},star.type,star.id,blackHoleActive(star),size,paintForeground,compactFraming*visualSize/size,showCoreCompanion,hasDyson||movingOrbits||plasmaLayers.length,paintBackground);
+    startCompactMotion({...art,star,center:{x,y},binaryPlane:binaryHole?planeAngle:undefined},star.type,star.id,blackHoleActive(star),size,paintForeground,compactFraming*visualSize/size,showCoreCompanion,hasDyson||movingOrbits||plasmaLayers.length,paintBackground);
     return;
   }
   if(star.type==='Thorne–Żytkow object'){
@@ -4476,7 +4485,7 @@ function systemArt(star, surveyed) {
     const paintPrimary=ctx=>{
       paintStellarCorona(ctx,x,y,radius,star.type);
       if(surface)paintStellarStreamers(ctx,x,y,radius,color,surface);
-      if ((star.disk&&!diskRadius)||star.type==='Brown dwarf') paintBody(ctx,x,y,radius,star.type,star.id,star.disk);
+      if ((star.disk&&!diskRadius)||star.type==='Brown dwarf'||star.type==='Be star') paintBody(ctx,x,y,radius,star.type,star.id,star.disk);
       else {
         glow(ctx,x,y,radius*3.4,color+'91');
         const core = ctx.createRadialGradient(x-5*orbitalScale,y-6*orbitalScale,orbitalScale,x,y,radius);
@@ -8335,7 +8344,7 @@ function renderLibrary() {
     'Brown dwarf':'L, T or Y class. Dim on charts. Gas giants offer emergency skimming.',
     'Red giant':'M or C class. A swollen star near its end, wrapped in shells of soot. The deep red ones are carbon stars. Corona tapping.',
     'White star':'An A-type main-sequence star like Sirius A. Rapid rotation broadens its equator and leaves the poles hotter and brighter. Supports corona tapping.',
-    'Nova star':'A white dwarf draws gas from a companion into a disk. Watch for the hot spot where the stream hits. Accumulated gas ignites on the dwarf and throws off a shell. Core siphoning with an Abyssal Tap strains the hull a little.',
+    'Nova star':'A white dwarf draws gas from a red, orange or brown dwarf, a subgiant or a red giant into a disk. Watch for the hot spot where the stream hits. Accumulated gas ignites on the dwarf and throws off a shell. Core siphoning with an Abyssal Tap strains the hull a little.',
     'Red supergiant':'M Ia/Ib. High-output Corona tapping can damage the hull with a Corona Siphon.',
     'Blue supergiant':'O/B Ia+. Bright landmark with rapid Corona tapping.',
     'White dwarf':'Core siphoning with an Abyssal Tap.',
