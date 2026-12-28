@@ -287,7 +287,7 @@ vec3 agbLight(vec3 n,float t,float z){
 }
 vec3 plasma(vec3 n,float t){
   if(kind==9)return cloudDeck(n,t);
-  float z=n.z; n.xz=rot(.016*t)*n.xz;
+  float z=n.z; n.xz=rot((kind==29?.128:.016)*t)*n.xz;
   if(kind==CLUMP)return clumpLight(n,t,z);
   if(kind==AGB||kind==MIRA||kind==REBORN){
     vec3 surface=agbLight(n,t,z);
@@ -381,10 +381,12 @@ vec3 plasma(vec3 n,float t){
     return c*(.50+.58*pow(z,.55));
   }
   if(kind==29){
-    // Calm, white and spinning fast: a little hotter at the poles than round the equator.
-    vec2 lean=rot(.35+.5*sin(seed))*n.xy;
-    float f=.38+.42*z+.24*heat+.20*lean.y*lean.y+.09*filament;
-    return mix(mix(vec3(.30,.47,.95),vec3(.78,.88,1.),smoothstep(.20,.78,f)),vec3(1.),smoothstep(.70,1.10,f));
+    // Gravity darkening follows the rotation axis of the oblate surface.
+    float polar=pow(abs(n.y),1.55);
+    float shimmer=.23*heat+.085*grain+.09*filament;
+    float f=.18+.32*z+.61*polar+shimmer;
+    vec3 ivory=mix(vec3(.32,.43,.70),vec3(.85,.89,.97),smoothstep(.06,.68,f));
+    return mix(ivory,vec3(1.,1.,1.),smoothstep(.64,1.10,f));
   }
   if(kind==1){
     float f=.19+.53*pow(z,3.)+.61*heat+.16*filament;
@@ -638,9 +640,9 @@ void main(){
   if(kind==17){frag=gasDisk(p/1.77,t);return;}
   vec2 dir=p/max(.0001,r);
   bool lateGiant=kind==AGB||kind==MIRA||kind==REBORN||kind==HYPER;
-  if(kind==STRAGGLER){
-    p=rot(.29*sin(seed))*p;
-    p.y*=1.13;
+  if(kind==STRAGGLER||kind==29){
+    p=rot(kind==29?.32+.41*sin(seed):.29*sin(seed))*p;
+    p.y*=kind==29?1.062+.023*cos(seed*1.7):1.13;
     r=length(p);
     dir=p/max(.0001,r);
   }
@@ -688,6 +690,7 @@ void main(){
     if(kind==CLUMP)aura=tint*(haze*.76+corona*.70);
     if(lateGiant)aura=tint*(.85*haze+corona*.6);
     if(kind==6)aura=tint*(haze+.5*corona);
+    if(kind==29)aura=tint*(.8*haze+.33*corona)*(.76+.57*dir.y*dir.y);
     if(kind==7)aura*=1.33;
     if(kind==9)aura=tintRGB*(dwarfStyle<2?.34:.145)*exp(-d*15.);
     aura+=(kind==28?vec3(.9,.30,.12)*.4:kind==29?vec3(.8,.9,1.):vec3(1.,.82,.57))*.22*exp(-abs(edge)*104.);

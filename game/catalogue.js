@@ -22,8 +22,8 @@ const catalogueStarReference={
   'Thorne–Żytkow object':[[300000000,1200000000],[8,35],[3150,4200],'A hypothetical giant star containing a neutron star.'],
   'Rogue system':[null,null,null,'A starless system centered on a free-floating body.'],
   'Red giant':[[140000000,250000000],[1.5,3.8],[2200,3900],'A star near the end of its life, swollen and cool, shedding soot. Carbon stars are the deepest red of all.'],
-  'White star':[[1800000,3100000],[1.5,2.7],[7500,10000],'A hot white star that spins fast and shows few spots.'],
-  'Nova star':[[7500,12000],[.9,1.4],[18000,70000],'A white dwarf drawing gas from a close companion until the layer explodes.'],
+  'White star':[[1800000,3100000],[1.5,2.7],[7500,10000],'An A-type main-sequence star with a broad equator and bright poles.'],
+  'Nova star':[[7500,12000],[.9,1.4],[18000,70000],'A white dwarf and a close donor. Follow the gas stream to the disk and watch for an expanding shell.'],
 };
 // The library, survey cards and debug generator share these names and readings.
 const catalogueStageNotes={

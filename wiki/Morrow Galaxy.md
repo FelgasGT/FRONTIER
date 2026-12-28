@@ -17,8 +17,8 @@ These types appear only in systems nobody had charted before December 2026. Ever
 | Type | Where to look | What it offers |
 | --- | --- | --- |
 | Red giant | Some former orange giants. The deep red ones are carbon stars. | Corona tapping |
-| White star | Hot, calm stars of class A, some with a wide dust disk | Corona tapping |
-| Nova star | A lone white dwarf fed by a close neighbour, with regular eruptions | Core siphoning, with some hull stress |
+| White star | A-type main-sequence stars with bright poles and a cooler equator, sometimes with a wide dust disk | Corona tapping |
+| Nova star | A white dwarf fed by a close companion, with a bright impact spot on the disk and an expanding shell after each eruption | Core siphoning, with some hull stress |
 | Sub-Neptune | 18,000–36,000 km across, often with rings | Gas skimming |
 | Eyeball world | Close to a cool star, one side always lit | A high chance of life |
 | Carbon world | Rare, more often around carbon stars | Carbon grains and carbon-rich dust on raw materials routes |

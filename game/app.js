@@ -3079,6 +3079,8 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
     const corePair=isStar&&isAnchorageCorePair(star);
     const shared=isStar&&(binaryHole||star.systemKind==='close_binary'||corePair);
     const stellarMeasurements=body=>orbitalStats([
+      body.type==='White star'&&orbitalStat('✦','Classification','A-type · Main sequence (V)'),
+      body.type==='Nova star'&&orbitalStat('✦','Binary','White dwarf + gas donor'),
       body.diameterKm&&orbitalStat('↔','Diameter',body.diameterKm.toLocaleString('en-US')+' km'),
       body.mass!=null&&orbitalStat('◈','Mass',mass(body)+' M☉'),
       body.donorMass&&orbitalStat('◌','Gas donor',mass({mass:body.donorMass})+' M☉'),
@@ -8332,8 +8334,8 @@ function renderLibrary() {
     'Orange giant':'Corona tapping',
     'Brown dwarf':'L, T or Y class. Dim on charts. Gas giants offer emergency skimming.',
     'Red giant':'M or C class. A swollen star near its end, wrapped in shells of soot. The deep red ones are carbon stars. Corona tapping.',
-    'White star':'A class, like Sirius. Hot, white and calm. Corona tapping.',
-    'Nova star':'A white dwarf stealing gas from a close neighbour. The gas ignites now and then. Core siphoning with an Abyssal Tap strains the hull a little.',
+    'White star':'An A-type main-sequence star like Sirius A. Rapid rotation broadens its equator and leaves the poles hotter and brighter. Supports corona tapping.',
+    'Nova star':'A white dwarf draws gas from a companion into a disk. Watch for the hot spot where the stream hits. Accumulated gas ignites on the dwarf and throws off a shell. Core siphoning with an Abyssal Tap strains the hull a little.',
     'Red supergiant':'M Ia/Ib. High-output Corona tapping can damage the hull with a Corona Siphon.',
     'Blue supergiant':'O/B Ia+. Bright landmark with rapid Corona tapping.',
     'White dwarf':'Core siphoning with an Abyssal Tap.',

@@ -788,7 +788,7 @@ void main(){
 }`,
     // A white dwarf stealing gas from a swollen neighbour. The gas circles in a disk, and now and then it all goes off.
     nova:`
-uniform float spin,burst;
+uniform float spin,burst,launch;
 const float tilt=.36,deep=.933,wide=.235;
 vec3 lift(vec2 o){return vec3(o.x,o.y*tilt,-o.y*deep);}
 vec3 heart;
@@ -805,17 +805,31 @@ void main(){
   heart=normalize(dwarf-donor);
   vec3 c=vec3(0.);
   float cover=0.,front=-9.;
-  // What is left of earlier eruptions, and the newest one racing outwards.
-  vec2 off=p-dwarf.xy;
-  float d=length(off);
-  vec2 out_=off/max(d,1e-4);
-  float knots=fb(vec3(out_*5.2,seed),4),fine=fb(vec3(off*8.5+out_*2.6,seed),4);
-  float old=d/(1.+.08*knots),shell=smoothstep(1.05,.95,old)*smoothstep(.70,.99,old);
-  c+=mix(vec3(.50,.115,.085),vec3(.16,.34,.36),smoothstep(.98,.80,old))*shell*pow(max(0.,.30+1.25*fine+.45*knots),1.6)*.135;
+  // The old ejecta surround the pair. Each fresh shell expands from the
+  // dwarf's position at ignition and stays there as the binary turns.
+  float d=distance(p,dwarf.xy);
+  vec2 off=p-lift(-vec2(cos(launch),sin(launch))*.21).xy;
+  float frontR=length(off);
+  vec2 out_=off/max(frontR,1e-4);
+  float old=length(p*vec2(1.09,.92));
+  if(old>.56&&old<1.28){
+    float web=fb(vec3(p*5.,seed),4);
+    float wall=old+.16*web+.041*fb(vec3(p*28.,seed+7.),3);
+    float filaments=exp(-abs(wall-.95)*22.)+.44*exp(-abs(wall-.83)*38.);
+    vec3 dust=mix(vec3(.055,.32,.54),vec3(.80,.17,.055),smoothstep(.80,1.,wall));
+    c+=dust*filaments*pow(max(0.,.39+web),1.65)*.32;
+  }
   float flash=smoothstep(0.,.9,burst)*exp(-burst/5.),radius=.05+1.32*(1.-exp(-burst/10.));
-  float young=d/(radius*(1.+.10*knots)),blast=exp(-burst/9.)*smoothstep(0.,.5,burst);
-  float skin=smoothstep(1.03,.95,young)*(.16+.84*pow(min(young,1.),7.));
-  c+=mix(vec3(.60,.80,1.),vec3(1.,.36,.25),smoothstep(.55,1.,young))*skin*max(0.,.45+1.1*fine+.6*knots)*blast*1.5;
+  float blast=exp(-burst/9.)*smoothstep(0.,.5,burst);
+  if(blast>.002&&frontR<radius*1.36){
+    float knots=fb(vec3(out_*5.2,seed+3.),4);
+    float fine=fb(vec3(6.*off/radius+out_*3.8,seed),4);
+    float young=frontR/(radius*(.86+.25*out_.y*out_.y+.095*knots+.04*fine));
+    float skin=(1.-smoothstep(.95,1.055,young))*(.085+.75*pow(min(young,1.),9.));
+    float rims=exp(-abs(young-.95-.04*fine)*65.)+.48*exp(-abs(young-.78-.09*fine)*43.);
+    vec3 ejecta=mix(vec3(.28,.61,1.),vec3(1.,.23,.12),smoothstep(.75,1.,young));
+    c+=ejecta*(skin+.49*rims)*max(0.,.58+1.18*fine+.7*knots)*blast*1.64;
+  }
   // Gas circling the dwarf.
   vec2 flat_=vec2(p.x,p.y/tilt),rel=flat_+axis*.21;
   float rr=length(rel),x=rr/wide;
@@ -829,13 +843,15 @@ void main(){
     float arms=.5+.5*cos(2.*ang+4.6*log(x+.08)+1.2);
     vec3 tone=mix(vec3(.70,.86,1.),vec3(1.,.83,.58),smoothstep(.05,.36,x));
     tone=mix(tone,vec3(1.,.40,.125),smoothstep(.34,1.,x));
-    float power=(.46/(x+.10)+.52)*(.70+.62*streak+.38*arms*smoothstep(.2,.6,x));
+    float power=(.14/(x+.18)+.36)*(.52+.75*streak+.64*arms);
+    power*=.83+.24*sin(81.*x+5.*streak+2.*ang);
+    power*=smoothstep(.045,.29,x);
     // The stream strikes the rim here.
     vec2 mark=rel-wide*.93*(axis*cos(1.02)+side*sin(1.02));
     power+=2.3*exp(-dot(mark,mark)/.0016)+.9*exp(-sq((x-.93)/.10))*exp(-sq((ang-1.45)/.55));
     tone=mix(tone,vec3(1.,.90,.70),exp(-dot(mark,mark)/.0022));
     thick=smoothstep(1.03+.05*streak,.88+.05*streak,x)*(.90+.10*streak);
-    gas=tone*max(.05,power)*(1.+3.2*flash)*thick;
+    gas=tone*max(.014,power)*(1.+.62*flash)*thick;
   }
   float level=-flat_.y*deep;
   // March to the donor's surface.
@@ -885,15 +901,23 @@ void main(){
   }
   float depth_=-mix(mix(a0,a1,along),mix(a1,a2,along),along).y*deep;
   if(gap<.07&&depth_>front-.05){
-    float lumps=.75+.8*fb(vec3(along*9.-time*1.1,gap*40.,seed),3),w=.0105+.0085*along;
+    float lumps=.73+.77*fb(vec3(along*11.-time*1.6,gap*40.,seed),3);
+    float w=max(px*.52,.010+.007*along);
     vec3 tone=mix(vec3(1.,.42,.13),vec3(1.,.84,.58),along);
-    c+=tone*(exp(-sq(gap/w))*1.15+exp(-gap/.016)*.22)*lumps*(1.+2.*flash);
+    c+=tone*(exp(-sq(gap/w))*1.22+exp(-gap/.017)*.32)*lumps*(1.+.65*flash);
+    c+=vec3(.76,.88,1.)*exp(-sq(gap/(.32*w)))*(.4+.56*sin(28.*along-time*5.));
   }
-  // The dwarf itself: a point too bright to look at.
+  // Keep the compact core distinct even at orbital-chart scale. Light
+  // from the impact spot is hidden when the donor crosses in front.
+  vec3 spot=lift(a2);
+  if(front<spot.z)c+=vec3(1.,.51,.18)*exp(-distance(p,spot.xy)/.019)*(.64+.15*sin(time*4.));
   if(front<dwarf.z){
-    c+=vec3(.86,.94,1.)*(3.2*exp(-sq(d/max(.0115,px*.9)))+.85*exp(-d/.034)*(1.+5.*flash)+.10*exp(-d/.13));
+    float core=max(.016,px*.88);
+    c*=1.-.84*exp(-sq(d/(core*1.95)));
+    c+=vec3(.55,.79,1.)*(3.25*exp(-sq(d/core))+.39*exp(-d/.040));
+    c+=vec3(.43,.64,1.)*flash*(1.60*exp(-d/.040)+.25*exp(-d/.26));
+    c+=vec3(.84,.92,1.)*flash*.64*exp(-d/.20)*exp(-abs(p.y-dwarf.y)*182.);
   }
-  c+=vec3(.95,.93,1.)*flash*(.95*exp(-d/.10)+.24*exp(-d/.27))*smoothstep(1.12,.15,d);
   c*=smoothstep(1.35,1.05,length(p));
   c=max(c,0.);c=c*(1.+c*.12)/(1.+c*.60);c=pow(c,vec3(1./2.));
   frag=vec4(c+cover*grain(),max(cover,clamp(max(c.r,max(c.g,c.b)),0.,1.)));
@@ -1055,12 +1079,14 @@ void main(){
   // One turn of the pair, and seconds since the latest eruption. A still picture shows a quiet moment.
   function novaClock(id,time){
     const roll=tag=>random(id+'/nova/'+tag),period=48+44*roll('period');
-    return {spin:.55+roll('phase')*.5+time*TAU/(26+12*roll('orbit')),burst:(time+period*(.42+.3*roll('wait')))%period};
+    const rate=TAU/(26+12*roll('orbit')),spin=.55+roll('phase')*.5+time*rate;
+    const burst=(time+period*(.42+.3*roll('wait')))%period;
+    return {spin,burst,launch:spin-burst*rate};
   }
   function nova(ctx,span,id,time=0){
     const clock=novaClock(id,time);
     if(SpaceModels.ready){
-      const shown=2.7*span*SpaceModels.pixelScale(ctx),width=Math.max(64,Math.min(1088,Math.ceil(shown/64)*64));
+      const shown=2.7*span*SpaceModels.pixelScale(ctx),width=Math.max(64,Math.min(1000,Math.ceil(shown/64)*64));
       const entry=SpaceModels.sprite('world-nova',id,width,width,time,width<=192?.10:.033,{seed:random(id+'/gas')*24,...clock},.30);
       if(entry){
         ctx.drawImage(entry.image,-1.35*span,-1.35*span,2.7*span,2.7*span);
@@ -1068,7 +1094,7 @@ void main(){
       }
     }
     // The classic picture: donor, disk, stream and dwarf, nearer parts last.
-    const {spin,burst}=clock,tilt=.36,cos=Math.cos(spin),sin=Math.sin(spin);
+    const {spin,burst,launch}=clock,tilt=.36,cos=Math.cos(spin),sin=Math.sin(spin);
     const at=(a,s=0)=>[span*(a*cos-s*sin),-span*tilt*(a*sin+s*cos)];
     const [dx,dy]=at(-.21),[sx,sy]=at(.52),wide=.235*span;
     const donor=()=>{
@@ -1101,7 +1127,7 @@ void main(){
     const spread=span*(.05+1.32*(1-Math.exp(-burst/10))),fade=Math.exp(-burst/9)*Math.min(1,burst*2);
     if(fade>.02){
       ctx.save();ctx.globalAlpha*=fade*.7;ctx.strokeStyle='#ff9378';ctx.lineWidth=span*.03;
-      ctx.beginPath();ctx.arc(dx,dy,spread,0,TAU);ctx.stroke();ctx.restore();
+      ctx.beginPath();ctx.ellipse(-.21*span*Math.cos(launch),.21*span*tilt*Math.sin(launch),spread*.86,spread*1.11,0,0,TAU);ctx.stroke();ctx.restore();
     }
   }
 
