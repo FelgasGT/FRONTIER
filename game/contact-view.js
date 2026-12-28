@@ -88,25 +88,18 @@
     return {guides,draw};
   }
 
-  // Bypass the surface projection for floating wrecks. Keep each label tethered
-  // to a piece of hardware visible among the fragments, even on the far side.
+  // Floating targets use the same reticle as contacts in open space.
   function field(art,rows,x,y,r){
     const panel=art.ctx.canvas.parentElement;
-    const labels=Array.from(panel.querySelectorAll('.event-site'));
     const controls=Array.from(panel.querySelectorAll('.field-target'));
     const targets=rows.map((row,i)=>{
-      const label=labels.find(l=>l.dataset.orbitalContact===row.id);
       const target=controls.find(b=>b.dataset.orbitalContact===row.id);
       const px=x+r*((i%2 ? .14 : -.32)+F.random(row.id+'/drift')*.22);
       const py=y+r*((i%2 ? .29 : -.34)+(i>1 ? .26 : 0));
-      const lx=x-Math.min(r*1.36,x-(label?.offsetWidth??0)-18);
-      const ly=y+r*(i%2 ? .69 : -.71)+(i>1?44:0);
-      if(label){
-        label.style.left=lx+'px';label.style.top=ly+'px';
-        label.style.setProperty('--length',Math.hypot(px-lx,py-ly)+'px');
-        label.style.setProperty('--angle',Math.atan2(py-ly,px-lx)+'rad');
+      if(target){
+        target.style.left=px+'px';target.style.top=py+'px';
+        target.style.setProperty('--extent',Math.max(32,Math.min(74,r*.32)+8)+'px');
       }
-      if(target){target.style.left=px+'px';target.style.top=py+'px';}
       return {row,px,py};
     });
     return time=>{

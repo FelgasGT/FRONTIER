@@ -34,7 +34,7 @@ The **Galaxy map** shows the Pathfinder’s position, region names, patrol terri
 | Scanner mode | How it works | Where it applies |
 | --- | --- | --- |
 | Spectrum tuning | Move the frequency slider until the signal is at least 80% coherent and lock it. Tune a second time at 82% if the survey reports faint interference. | Routine surveys and optional faint beacons or gravitational echoes |
-| Probe triangulation | Ping both probes, then mark the grid cell where their two bearings cross. | Wrecks and buried caches |
+| Probe triangulation | Tap the scope or press Space as each probe sweeps through its bright arc. Three locked bearings reveal the target. A miss repeats just the current sweep. | Wrecks and buried caches |
 | Echo tracking | Find a 100% echo on each of two bearings. The target can move between readings. | Biosignatures and patrols |
 | Signal reconstruction | Arrange three strips so the end symbol of one matches the beginning of the next. | Beacons and anomalies |
 | Deep Scan | Select an unvisited or unsurveyed star within 26 ly and match three spectral lines to a reference. | Reveals only the remote system’s primary object |

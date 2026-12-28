@@ -921,43 +921,33 @@ html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-tria
   border-color: var(--pan-trim-soft);
   background: var(--pan-panel-bg);
 }
-html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo .echo-fix-chip,
-html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-triangulate .tri-buoy-row {
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo .echo-fix-chip {
   border-color: var(--pan-trim-soft);
   background: var(--pan-canvas-well);
 }
 html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo .echo-fix-chip small,
-html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo .echo-meter-head,
-html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-triangulate .echo-meter-head,
-html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-triangulate .tri-buoy-row,
-html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-triangulate .tri-hint-note {
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo .echo-meter-head {
   color: var(--pan-muted);
 }
-html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo .echo-fix-chip strong,
-html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-triangulate .tri-buoy-row strong {
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo .echo-fix-chip strong {
   color: var(--pan-heading);
 }
-html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo .echo-fix-chip.is-active,
-html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-triangulate .tri-buoy-row.is-next {
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo .echo-fix-chip.is-active {
   border-color: var(--pan-trim);
   color: var(--pan-ink);
 }
-html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo .echo-fix-chip.is-locked,
-html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-triangulate .tri-buoy-row.is-active {
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo .echo-fix-chip.is-locked {
   border-color: var(--pan-accent);
   background: var(--pan-key-hover-bg);
   color: var(--pan-heading);
 }
-html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo .echo-fix-chip.is-locked strong,
-html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-triangulate .tri-buoy-row.is-active strong {
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo .echo-fix-chip.is-locked strong {
   color: var(--pan-accent);
 }
-html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo .echo-meter-track,
-html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-triangulate .echo-meter-track {
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo .echo-meter-track {
   background: var(--pan-trim-track);
 }
-html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo .echo-meter-track i,
-html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-triangulate .echo-meter-track i {
+html[data-cockpit=claude][data-cockpit-layout^="panoramic"] .contact-puzzle-echo .echo-meter-track i {
   background: var(--pan-prog-fill);
   box-shadow: 0 0 8px var(--pan-accent-glow);
 }

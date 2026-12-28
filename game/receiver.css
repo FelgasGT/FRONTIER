@@ -191,12 +191,19 @@ dialog.rx {
 }
 #chart .signal-tag:hover{background:#010309;color:white}
 #chart .moon-return,#chart .planet-site.scan-link{color:var(--pan-accent,#ffd18c)}
-#chart .event-site{
-  background:var(--pan-crt,#111a28);border-color:var(--pan-trim,#917752);color:var(--pan-ink,#fff2ce);
+#chart .system-art .surface-contact{
+  position:absolute;left:0;top:0;z-index:3;display:grid;place-items:center;
+  width:29px;height:29px;min-height:0;padding:0;overflow:visible;
+  color:var(--pan-accent,#ffd18c);background:var(--pan-crt,#111a28);
+  border:1px solid var(--pan-trim-soft,#665940);border-radius:50%;
 }
-#chart .event-site i,#chart .event-site i::after{background:var(--pan-accent,#ffd18c)}
-#chart .event-site:is([aria-pressed=true],:hover){border-color:var(--pan-accent,#ffd18c)}
-#chart .event-site small{color:var(--pan-accent,#ffd18c)}
+#chart .system-art .surface-contact b{font:18px/1 system-ui}
+#chart .system-art .orbital-home-marker{background:var(--pan-accent,#ffd18c);color:var(--pan-crt,#111a28)}
+#chart .system-art .surface-contact.far-side{border-style:dashed}
+#chart .surface-contact.far-side .target-name::after{content:'Far side';display:block;font-size:11px;opacity:.76}
+#chart .surface-contact .target-name small{display:block;color:var(--pan-accent,#ffd18c)}
+#chart .system-art :is(.surface-contact,.space-contact,.field-target,.orbital-designation):is(:hover,:focus-within){z-index:4}
+#chart .system-art .signal-tag{overflow:visible;--name-x:0px;--name-y:0px}
 #chart .system-art .space-contact{
   --extent:32px;position:absolute;left:0;top:0;overflow:visible;
   width:var(--extent);height:var(--extent);border:0;background:transparent;
@@ -204,16 +211,20 @@ dialog.rx {
 }
 #chart .system-art .space-contact[hidden]{display:none}
 #chart .system-art .field-target{
-  position:absolute;transform:translate(-50%,-50%);width:64px;height:64px;background:transparent;
+  position:absolute;transform:translate(-50%,-50%);width:var(--extent,64px);height:var(--extent,64px);padding:0;background:transparent;
   border:0;border-radius:50%;box-shadow:none;z-index:2;
 }
-#chart .space-contact span{
-  position:absolute;visibility:hidden;left:50%;top:95%;transform:translateX(-50%);white-space:nowrap;
-  color:var(--pan-ink,#fff2ce);background:var(--pan-crt,#111a28);font-size:12px;line-height:1.3;
-  padding:4px 8px;border-radius:4px;border:1px solid var(--pan-trim-soft,#665940);pointer-events:none;
+#chart .system-art .target-name{
+  position:absolute;display:none;left:50%;top:100%;transform:translate(calc(-50% + var(--name-x,0px)),var(--name-y,0px));
+  white-space:nowrap;pointer-events:none;color:var(--pan-ink,#fff2ce);background:var(--pan-crt,#111a28);
+  font-size:12px;line-height:1.3;font-weight:500;letter-spacing:normal;text-transform:none;
+  padding:4px 8px;border-radius:4px;border:1px solid var(--pan-trim-soft,#665940);
 }
-#chart .space-contact:is(:hover,:focus-visible,[aria-pressed=true]) span{visibility:visible}
-#chart .system-art :is(.field-target,.space-contact):is(:hover,:focus-visible){
+#chart .system-art .label-above .target-name{top:auto;bottom:100%}
+#chart .system-art :is(.field-target,.space-contact,.surface-contact,.signal-tag):is(:hover,:focus-visible,[aria-pressed=true]) .target-name,
+#chart .system-art .orbital-designation.target-active .orbital-designation-name .target-name{display:block}
+#chart .system-art .orbital-designation.target-active:not(.large-target) .orbital-designation-name,
+#chart .system-art :is(.field-target,.space-contact,.surface-contact):is(:hover,:focus-visible){
   box-shadow:0 0 0 1px var(--pan-accent,#ffd18c),inset 0 0 9px #fff3;
 }
 #chart .contact-focus .orbital-signal-card .contact-card figure{display:none}

@@ -3017,7 +3017,20 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
   ]) + (starCloud?'<small class="readout-cloud">'+starCloud.effectsSummary+'</small>':'') + (!orbitalFocus&&surveyed?'<small id="system-discovery" data-system="'+star.id+'" hidden></small>':''),{...cockpitControls,nav});
   const sites=surveyed?FrontierPorts.sites(state.seed,star,state.warFront):[];
   const settled=new Set(sites.filter(site=>site.body&&site.category!=='space_station').map(site=>site.body));
-  const house='<span class="orbital-home-symbol" aria-hidden="true">⌂</span>';
+  function orbitalTarget(body,focusedMoon=false){
+    const name=orbitalName(star,body.name);
+    const home=ownHomePlanet(star,body);
+    const colony=settled.has(body.name);
+    const title=portEscape(name)+(home?' · Homebase':'')+(colony?' · Settlement':'');
+    // In the overview the parent already carries the moon's signal shortcut.
+    const satellite=body.key.startsWith('moon-')&&!focusedMoon;
+    const attached=satellite?[]:SystemContacts.forBody(signals,body.key);
+    const badge=attached.length?contactBadge(attached[0],attached.length,body.key):'';
+    const house=(home||colony)&&!satellite?'<span class="orbital-home-symbol" aria-hidden="true">⌂</span>':'';
+    return '<div class="orbital-designation" data-orbital-label="'+body.key+'" hidden>'+
+      '<button type="button" class="orbital-designation-name" data-orbital="'+body.key+'" aria-label="'+title+'">'+
+      '<span class="target-name">'+title+'</span></button>'+house+badge+'</div>';
+  }
   const canvas='<div class="system-art"><canvas id="system-art" role="img" aria-label="Orbital view"></canvas>'+
     // The camera keeps its slot before a survey (disabled) so the notification bar beside it does not shift.
     '<button type="button" class="orbital-photo-open" data-photo-open'+(surveyed?' title="Orbital photo"':' disabled title="Survey the system to take an orbital photo"')+' aria-label="Orbital photo"></button>'+
@@ -3111,27 +3124,27 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
       (diskDetails?'<small>'+diskDetails+'</small>':'')+cometDetails+'</div>';
     const bodyEvents=signals.filter(row=>row.bodyKey===object.key);
     const fieldTargets=bodyEvents.filter(row=>row.area==='field').map(row=>
-      '<button class="field-target" type="button" aria-label="'+portEscape(row.name)+'" data-orbital-contact="'+portEscape(row.id)+'"></button>').join('');
-    const pins=bodyEvents.map((row,i)=>{
+      '<button class="field-target" type="button" aria-label="'+portEscape(row.name)+'" data-orbital-contact="'+portEscape(row.id)+'"><span class="target-name">'+portEscape(row.name)+'</span></button>').join('');
+    const pins=bodyEvents.filter(row=>row.area!=='field').map((row,i)=>{
       const dy=i%2 ? .28 : -.36;
       const dx=-.25-.35*F.random(row.id+'/contact-pin');
-      return '<button type="button" class="surface-contact west event-site" data-orbital-contact="'+portEscape(row.id)+
-        '" data-dx="'+dx+'" data-dy="'+dy+'" aria-pressed="'+(orbitalSignal?.id===row.id)+'">'+
-        '<i aria-hidden="true"></i><span>'+portEscape(row.name)+'</span><small>'+portEscape(row.area==='field'?'Inspect object':row.life?'Biosignature':Frontier.giantBody(row.bodyType)?'Cloud deck':row.kind==='wreck'?'Impact site':'Signal source')+'</small></button>';
+      const detail=row.life?'Biosignature':Frontier.giantBody(row.bodyType)?'Cloud deck':row.kind==='wreck'?'Impact site':'Signal source';
+      return '<button type="button" class="surface-contact event-site" data-orbital-contact="'+portEscape(row.id)+
+        '" data-dx="'+dx+'" data-dy="'+dy+'" aria-label="'+portEscape(row.name)+'" aria-pressed="'+(orbitalSignal?.id===row.id)+'">'+
+        signalGlyph+'<span class="target-name">'+portEscape(row.name)+'<small>'+detail+'</small></span></button>';
     }).join('');
-    const surfaceLabels=(object.settlements??[]).map(({site,index,side})=>{
+    const surfaceLabels=(object.settlements??[]).map(({site,index,dx,dy})=>{
       const local=star.id===state.location&&!state.battle;
-      return '<button type="button" class="surface-contact'+(side<0?' west':'')+'" data-action="port-contact" data-value="'+index+'"'+
-        (local?'':' disabled title="Contact available in this system"')+'><i aria-hidden="true"></i><span>⌂ '+portEscape(site.name)+'</span>'+
-        (site.largeSettlement?'<small>Large settlement · '+(site.population/1e9).toFixed(2)+'B</small>':'')+'</button>';
+      return '<button type="button" class="surface-contact" data-dx="'+dx+'" data-dy="'+dy+'" data-action="port-contact" data-value="'+index+'"'+
+        ' aria-label="'+portEscape(site.name)+'"'+(local?'':' disabled')+'><b aria-hidden="true">⌂</b><span class="target-name">'+portEscape(site.name)+
+        (site.largeSettlement?'<small>Large settlement · '+(site.population/1e9).toFixed(2)+'B</small>':'')+
+        (local?'':'<small>Contact available in this system</small>')+'</span></button>';
     }).join('');
-    const homeMarker=ownHomePlanet(star,object)?'<button type="button" class="orbital-home-marker" '+(star.id===state.location&&!homeFlightBlock()&&!logistics.docked(state)?'data-action="base-dock" title="Land at homebase"':'data-view="homebase" title="Open homebase"')+'><span aria-hidden="true">⌂</span> Homebase</button>':'';
-    const moons=(object.moons??[]).map((moon,index)=>
-      '<button type="button" class="orbital-designation moon-designation" data-orbital="'+
-      object.key.replace('body-','moon-')+'-'+index+'" title="'+portEscape(orbitalName(star,moon.name))+'" aria-label="'+portEscape(orbitalName(star,moon.name))+
-      (settled.has(moon.name)?' · Settlement':'')+'" hidden>'+
-      String.fromCharCode(97+index)+(settled.has(moon.name)?' '+house:'')+
-      (signals.some(row=>row.bodyKey===object.key.replace('body-','moon-')+'-'+index)?'<span class="moon-return" title="Signal detected"> ∿</span>':'')+'</button>').join('');
+    const homeMarker=ownHomePlanet(star,object)?'<button type="button" class="surface-contact orbital-home-marker" aria-label="Homebase" '+
+      (star.id===state.location&&!homeFlightBlock()&&!logistics.docked(state)?'data-action="base-dock"':'data-view="homebase"')+
+      '><b aria-hidden="true">⌂</b><span class="target-name">Homebase</span></button>':'';
+    const moons=(object.moons??[]).map((moon,index)=>orbitalTarget({...moon,
+      key:object.key.replace('body-','moon-')+'-'+index},true)).join('');
     const screenControls='<div class="cockpit-screen-actions"><button type="button" data-orbital="overview">◎ Orbital plane</button>'+
         (parent?'<button type="button" data-orbital="'+parent+'">Back to planet</button>':'')+'</div>'+
         (planetOps.get(object.name)?'<div class="cockpit-planet-ops">'+planetOps.get(object.name)+'</div>':'');
@@ -3145,21 +3158,7 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
     if(collection)return collectionView(readout);
     return '<section class="orbital-focus">'+canvas.replace('</canvas>','</canvas>'+overlay+detail+moons+ringControls+fuelCallouts+surfaceLabels+pins+fieldTargets+homeMarker+readout+signalLayer)+'</section>';
   }
-  const designated=[...stars,...bodies.filter(body=>body.key.startsWith('body-')||body.key==='comet'||body.note)];
-  const prefixes=[systemName(star)+' ',star.name+' '];
-  const labels=designated.map(body=>{
-    const name=orbitalName(star,body.name);
-    const prefix=prefixes.find(prefix=>name.startsWith(prefix));
-    const designation=prefix?name.slice(prefix.length):name;
-    const home=ownHomePlanet(star,body);
-    const settlement=body.key.startsWith('body-')&&settled.has(body.name);
-    const title=portEscape(name)+(home?' · Homebase':'')+(settlement?' · Settlement':'');
-    const attached=SystemContacts.forBody(signals,body.key);
-    const contacts=attached.length?contactBadge(attached[0],attached.length,body.key):'';
-    return '<div class="orbital-designation orbital-designation-group" data-orbital-label="'+body.key+'" hidden>'+
-      '<button type="button" class="orbital-designation-name" data-orbital="'+body.key+'" title="'+title+'" aria-label="'+title+'">'+
-      portEscape(designation)+(home||settlement?' '+house:'')+'</button>'+contacts+'</div>';
-  }).join('');
+  const labels=[...stars,...bodies].map(body=>orbitalTarget(body)).join('');
   return '<section class="orbital-overview">'+canvas.replace('</canvas>','</canvas>'+markers+signalLayer+labels+(flight?'':systemReadout(!orbitalSignal&&!puzzle&&!surveyConsole&&!remoteSurvey)))+'</section>';
 }
 
@@ -3224,130 +3223,132 @@ function paintSettlements(ctx,body,x,y,r,pose){
 
 // Keep contact controls still while their leaders follow the visible surface.
 function surfaceTracker(art,star,object,x,y,r,top,bottom){
-  const panel=art.ctx.canvas.parentElement;
-  const labels=[...(panel?.querySelectorAll('.surface-contact')??[])].map((label,i)=>{
-    const {dx,dy,side}=label.classList.contains('event-site')
-      ?{dx:Number(label.dataset.dx),dy:Number(label.dataset.dy),side:-1}:object.settlements[i];
-    const end=x+side*Math.min(r+42,art.width/2-label.offsetWidth-12);
-    const level=Math.min(bottom-label.offsetHeight/2-8,Math.max(top+label.offsetHeight/2+8,y+r*dy+Math.sign(dy)*(.22*r+14)));
-    return {label,dx,dy,end,level,leader:'--'};
+  const pins=Array.from(art.ctx.canvas.parentElement.querySelectorAll('.surface-contact'),button=>{
+    if(button.classList.contains('orbital-home-marker')){
+      const roll=F.random(star.id+'/'+object.name+'/home-marker');
+      return {button,dx:.26+roll*.20,dy:-.16-roll*.15};
+    }
+    return {button,dx:Number(button.dataset.dx),dy:Number(button.dataset.dy)};
   });
-  const marker=panel?.querySelector('.orbital-home-marker');
-  if(marker&&ownHomePlanet(star,object)){
-    const roll=F.random(star.id+'/'+object.name+'/home-marker');
-    const end=Math.min(art.width-marker.offsetWidth-7,x+r*.93+20);
-    const dy=-.16-roll*.15;
-    labels.push({label:marker,dx:.26+roll*.20,dy,end,level:Math.max(top+16,y+r*(dy-.39)),leader:'--leader-'});
-  }
-  if(!labels.length)return null;
-  // Put the signal leaders in free rows on the same side as their sites.
-  const west=labels.filter(item=>item.label.classList.contains('west')).sort((a,b)=>a.level-b.level);
-  let edge=top+8;
-  for(const item of west){
-    const half=item.label.offsetHeight/2;
-    item.level=Math.max(item.level,edge+half);
-    edge=item.level+half+6;
-  }
-  edge=bottom-8;
-  for(const item of west.reverse()){
-    const half=item.label.offsetHeight/2;
-    item.level=Math.min(item.level,edge-half);
-    edge=item.level-half-6;
-  }
-  for(const {label,end,level} of labels){
-    label.style.left=end+'px';
-    label.style.top=level+'px';
-  }
+  if(!pins.length)return null;
   let previous;
   return pose=>{
-    if(!pose)return;
-    for(const {label,dx,dy,end,level,leader} of labels){
-      const pin=WorldMotion.project(dx,dy,pose);
-      const px=x+r*pin.x,py=y+r*pin.y;
-      if(pose!==previous){
-        label.classList.toggle('far-side',pin.z<=0);
-        label.style.setProperty(leader+'length',pin.z<=0?'0px':Math.hypot(px-end,py-level)+'px');
-        label.style.setProperty(leader+'angle',Math.atan2(py-level,px-end)+'rad');
-      }
-      if(label===marker&&pin.z>0)disc(art.ctx,px,py,Math.max(1.7,r*.022),'#ffe0a6');
-    }
+    if(previous&&pose===previous)return;
     previous=pose;
-  };
-}
-
-function orbitalLabelTracker(art,hits,movingOrbits,movesWithOrbit){
-  const {ctx,width}=art;
-  let lastLabelLayout=-Infinity;
-  let movingLabels=[];
-  return time=>{
-    const ratio=ctx.canvas.width/width;
-    if(lastLabelLayout===-Infinity||(movingOrbits&&time-lastLabelLayout>=1)){
-      lastLabelLayout=time;
-      positionOrbitalDesignations(art,hits);
-      if(movingOrbits){
-        movingLabels=Array.from(ctx.canvas.parentElement.querySelectorAll('.orbital-designation:not([hidden])')).flatMap(label=>{
-          const key=label.dataset.orbitalLabel??label.dataset.orbital;
-          const hit=hits.get(key);
-          return hit&&movesWithOrbit(key)?[{label,key,origin:hit}]:[];
-        });
+    for(let i=0;i<pins.length;i++){
+      const item=pins[i],{button,dx,dy}=item;
+      const pin=pose?WorldMotion.project(dx,dy,pose):{x:dx,y:dy,z:1};
+      const far=pin.z<=0;
+      // Park a far-side contact just past the limb until it rotates back.
+      const px=far?x+Math.sign(dx)*(r+23):x+r*pin.x;
+      let py=y+r*pin.y;
+      const direction=py+32*i>bottom-16?-1:1;
+      for(let step=0;step<i;step++){
+        const other=pins.find((p,j)=>j<i&&Math.abs(p.x-px)<31&&Math.abs(p.y-py)<31);
+        if(!other)break;
+        py=other.y+direction*32;
       }
-    }
-    for(const {label,key,origin} of movingLabels){
-      const hit=hits.get(key);
-      label.hidden=hit.x<0||hit.x>ctx.canvas.width||hit.y<0||hit.y>ctx.canvas.height;
-      label.style.transform='translate('+((hit.x-origin.x)/ratio)+'px,'+((hit.y-origin.y)/ratio)+'px)';
+      py=Math.min(bottom-16,Math.max(top+16,py));
+      item.x=px;item.y=py;
+      button.style.transform='translate3d('+px+'px,'+py+'px,0) translate(-50%,-50%)';
+      button.classList.toggle('far-side',far);
+      button.classList.toggle('label-above',py+80>bottom);
     }
   };
 }
 
-function positionOrbitalDesignations({ctx,width,height},hits) {
-  const ratio=ctx.canvas.width/width;
-  const labels=ctx.canvas.parentElement.querySelectorAll('.orbital-designation');
-  const occupied=[];
-  const cockpit=ctx.canvas.parentElement.querySelector('.orbit-cockpit:not([hidden]) .cockpit-console-base');
-  const nav=cockpit?.querySelector('.cockpit-nav-open .cockpit-nav-slot');
-  const bottom=cockpit?height-Math.min(cockpit.offsetHeight,width*.11)-5:height-20;
-  if(nav?.clientWidth){
-    const viewport=ctx.canvas.getBoundingClientRect(),screen=nav.getBoundingClientRect();
-    occupied.push({left:screen.left-viewport.left,right:screen.right-viewport.left,
-      top:screen.top-viewport.top,bottom:screen.bottom-viewport.top});
-  }
-  const intersects=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
-  for(const label of labels){
-    const hit=hits.get(label.dataset.orbitalLabel??label.dataset.orbital);
-    label.style.transform='';
-    label.hidden=!hit;
-    if(!hit)continue;
-    const px=hit.x/ratio,py=hit.y/ratio;
-    if(px<0||px>width||py<0||py>height){label.hidden=true;continue;}
-    const w=label.offsetWidth,h=label.offsetHeight;
-    const radius=hit.r/ratio;
-    let place=null,score=Infinity;
-    for(const angle of [-.7,-2.45,.7,2.45,-1.35,1.35]){
-      for(const gap of [10,23,39,58]){
-        const dx=Math.cos(angle),dy=Math.sin(angle);
-        const startX=px+dx*radius,startY=py+dy*radius;
-        const tipX=startX+dx*gap,tipY=startY+dy*gap;
-        const left=tipX-(dx<0?w:0),top=tipY-h/2;
-        const rect={left:left-2,top:top-2,right:left+w+2,bottom:top+h+2};
-        const overlap=occupied.filter(other=>intersects(rect,other)).length;
-        const spill=Math.max(0,4-rect.left)+Math.max(0,rect.right-(width-4))+
-          Math.max(0,33-rect.top)+Math.max(0,rect.bottom-bottom);
-        const cost=gap+overlap*130+spill*12;
-        if(cost>=score)continue;
-        score=cost;
-        place={rect,left,top,gap,tipX,tipY,angle};
-      }
+// The same projected centre selects the object and places its label. Pointer
+// input stays on the canvas so zooming or dragging over a star still works.
+function orbitalLabelTracker({ctx,width,height},hits,star,enabled){
+  const canvas=ctx.canvas,panel=canvas.parentElement;
+  if(!enabled)return ()=>{};
+  const ratio=canvas.width/width;
+  const labels=Array.from(panel.querySelectorAll('.orbital-designation'),element=>({
+    element,key:element.dataset.orbitalLabel,button:element.firstElementChild,
+    hasBadge:element.childElementCount>1
+  }));
+  const bottom=height-(panel.querySelector('.claude-dash')?.offsetHeight??0);
+  const ceiling=panel.querySelector('.claude-rail')?.offsetHeight??0;
+  let active=null;
+  function nearest(pointer){
+    if(!pointer||canvas.classList.contains('orbital-dragging'))return null;
+    const px=pointer.x*ratio,py=pointer.y*ratio;
+    let key=null,best=Infinity;
+    for(const [id,hit] of hits){
+      if(hit.band)continue;
+      // A moon in system view can be only a pixel from its planet.
+      const tiny=id.startsWith('moon-')&&hit.r<9.5*ratio;
+      const limit=tiny?4*ratio:Math.max(hit.r+3*ratio,16*ratio);
+      const distance=(px-hit.x)**2+(py-hit.y)**2;
+      if(distance<=limit*limit&&distance<best){key=id;best=distance;}
     }
-    const {rect,left,top,gap,tipX,tipY,angle}=place;
-    occupied.push(rect);
-    label.style.left=left+'px';
-    label.style.top=top+'px';
-    label.style.setProperty('--leader-x',tipX-left+'px');
-    label.style.setProperty('--leader-y',tipY-top+'px');
-    label.style.setProperty('--leader-length',gap+'px');
-    label.style.setProperty('--leader-angle',(angle+Math.PI)+'rad');
+    // Stellar belts occupy an ellipse. Resolve the whole visible band after
+    // individual objects, so the dust never steals clicks from a planet.
+    const band=hits.get('disk')?.band;
+    if(!key&&band){
+      const dx=px-band.x,dy=py-band.y;
+      const d=Math.hypot(dx*band.cos+dy*band.sin,(dy*band.cos-dx*band.sin)/band.flat);
+      if(d>=band.inner&&d<=band.outer)return 'disk';
+    }
+    return key;
   }
+  function update(){
+    const hovered=nearest(canvas.orbitalPointer);
+    const focused=document.activeElement;
+    const key=hovered??(focused?.matches('.orbital-designation-name:focus-visible')?focused.dataset.orbital:null);
+    if(active&&active.key!==key){active.element.classList.remove('target-active');active=null;}
+    for(const label of labels){
+      const {element,key:id,hasBadge}=label;
+      const hit=hits.get(id);
+      const pointer=hit?.band&&hovered===id?canvas.orbitalPointer:null;
+      const x=pointer?.x??hit?.x/ratio,y=pointer?.y??hit?.y/ratio;
+      const hidden=!hit||(hovered!==id&&(x<0||x>width||y<0||y>height));
+      if(element.hidden!==hidden)element.hidden=hidden;
+      if(hidden||(!hasBadge&&key!==id))continue;
+      const radius=Math.max(16,hit.r/ratio+4);
+      if(label.radius!==radius){
+        element.style.setProperty('--extent',2*radius+'px');
+        element.classList.toggle('large-target',radius>23);
+        label.radius=radius;
+      }
+      if(x!==label.x||y!==label.y){
+        element.style.transform='translate3d('+x+'px,'+y+'px,0) translate(-50%,-50%)';
+        label.x=x;label.y=y;
+      }
+      if(id!==key)continue;
+      if(label!==active){
+        active=label;
+        element.classList.add('target-active');
+        label.half=label.button.firstElementChild.offsetWidth/2+6;
+      }
+      const dx=Math.max(label.half-x,Math.min(0,width-x-label.half));
+      const above=y+radius+35>bottom&&y-radius-35>ceiling;
+      const dy=above?0:Math.max(ceiling+5-y-radius,Math.min(0,bottom-34-y-radius));
+      element.style.setProperty('--name-x',dx+'px');
+      element.style.setProperty('--name-y',dy+'px');
+      element.classList.toggle('label-above',above);
+    }
+  }
+  function point(event){
+    const rect=canvas.getBoundingClientRect();
+    return {x:(event.clientX-rect.left)*width/rect.width,y:(event.clientY-rect.top)*height/rect.height};
+  }
+  for(const {button,element} of labels){
+    element.classList.remove('target-active');
+    button.onfocus=()=>{canvas.orbitalPointer=null;update();};
+    button.onblur=update;
+  }
+  canvas.onpointermove=canvas.onpointerdown=event=>{
+    canvas.orbitalPointer=event.buttons&&event.pointerType!=='touch'?null:point(event);
+    update();
+  };
+  canvas.onpointerleave=canvas.onpointercancel=()=>{canvas.orbitalPointer=null;update();};
+  canvas.classList.add('orbital-clickable');
+  canvas.onclick=event=>{
+    const key=nearest(point(event));
+    if(key)selectOrbitalObject(star,key);
+  };
+  return update;
 }
 
 function paintOrbitalContact(ctx,star,x,y,planeAngle,fit,mark=()=>{},animationCtx=ctx) {
@@ -3727,7 +3728,7 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
   }else {
     const type=moonSurface(object.type);
     const hits=new Map();
-    const updateLabels=hasMoons?orbitalLabelTracker(art,hits,true,()=>true):null;
+    const updateLabels=hasMoons?orbitalLabelTracker(art,hits,star,!orbitalPhoto):null;
     const rotation=bodyLighting(star,object);
     const field=F.fieldBody(type)&&isPlanet&&star.id===state.location;
     const fieldEvents=field?systemScan(star).filter(row=>row.bodyKey===object.key):[];
@@ -3735,13 +3736,11 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
     const debris=fieldEvents.length?ContactView.field(art,fieldEvents,x,y,r):null;
     if(debris&&stellarMotionPreference.matches)refreshContactTextures(ctx.canvas,star,fieldEvents);
     const satellites=hasMoons?object.moons.map((moon,j)=>bodyRotation(star,moon,object.key,j)):null;
-    let bindMoons=true;
     const renderWorld=time=>{
       const pose=rotation&&WorldMotion.frame(rotation,time,tilt);
       if(hasMoons){
-        paintFocusedMoons(art,star,object,x,y,r,outer,time,bindMoons,hits,reach,pose,satellites,tracker);
+        paintFocusedMoons(art,star,object,x,y,r,outer,time,hits,reach,pose,satellites,tracker);
         if(!orbitalPhoto)updateLabels(time);
-        bindMoons=false;
       }else{
         const drawn=paintBody(ctx,x,y,r,type,object.name,object.rings,false,time,pose);
         if(typeof paintColonyOrbitalOverlay==='function')paintColonyOrbitalOverlay(ctx,star.id,object.name,x,y,r);
@@ -3808,7 +3807,7 @@ function moonPhase(planet,moon,index,time){
   return phase+rate*time;
 }
 
-function paintFocusedMoons(art,star,planet,x,y,r,outer,time,bind,hits,farthest,pose,satellites,tracker){
+function paintFocusedMoons(art,star,planet,x,y,r,outer,time,hits,farthest,pose,satellites,tracker){
   const {ctx,width,height}=art;
   const photo=orbitalPhoto?.id===star.id;
   const nearest=planet.rings?r*outer*1.09:r*1.33;
@@ -3838,22 +3837,12 @@ function paintFocusedMoons(art,star,planet,x,y,r,outer,time,bind,hits,farthest,p
     const key=planet.key?.replace('body-','moon-')+'-'+index;
     hits.set(key,{x:x*scale,y:y*scale,r:Math.max(10,radius)*scale});
   };
-  moons.filter(moon=>moon.dy<0).forEach(paintMoon);
+  moons.filter(moon=>moon.dy<0&&Math.hypot(moon.x-x,moon.y-y)+moon.radius>r).forEach(paintMoon);
   const drawn=paintBody(ctx,x,y,r,planet.type,planet.name,planet.rings,false,time,pose);
   if(typeof paintColonyOrbitalOverlay==='function')paintColonyOrbitalOverlay(ctx,star.id,planet.name,x,y,r);
   paintSettlements(ctx,planet,x,y,r,drawn);
   tracker?.(drawn);
   moons.filter(moon=>moon.dy>=0).forEach(paintMoon);
-  if(!bind)return;
-  canvas.classList.toggle('orbital-clickable',!photo);
-  canvas.onclick=photo?null:event=>{
-    const rect=canvas.getBoundingClientRect();
-    const px=(event.clientX-rect.left)*canvas.width/rect.width;
-    const py=(event.clientY-rect.top)*canvas.height/rect.height;
-    const candidates=[...hits].map(([key,hit])=>({key,distance:Math.hypot(px-hit.x,py-hit.y),radius:hit.r}));
-    const target=candidates.filter(hit=>hit.distance<=hit.radius).sort((a,b)=>a.distance-b.distance)[0];
-    if(target)selectOrbitalObject(star,target.key);
-  };
 }
 
 function selectOrbitalObject(star,key) {
@@ -4087,23 +4076,15 @@ function systemArt(star, surveyed) {
   const contacts=surveyed&&!approach&&local?systemScan(star).filter(row=>row.area==='space'):[];
   const movingOrbits=orbitMotion&&!zooming&&(star.planets.length>0||stations.length>0||!!comet||!!dustDisk||contacts.length>0);
   const binaryHole=star.type==='Binary black hole';
-  const movingTargets=movingOrbits||(binaryHole&&surveyed&&!approach&&!stellarMotionPreference.matches);
-  const movesWithOrbit=key=>key==='comet'||(binaryHole&&(key==='primary'||key==='companion-0'))||key?.startsWith('body-')||key?.startsWith('moon-')||key?.startsWith('station-');
+  const movingPair=binaryHole||star.systemKind==='double_neutron_star';
+  const movingTargets=movingOrbits||(movingPair&&surveyed&&!approach&&!stellarMotionPreference.matches);
+  const movesWithOrbit=key=>key==='comet'||(movingPair&&(key==='primary'||key==='companion-0'))||key?.startsWith('body-')||key?.startsWith('moon-')||key?.startsWith('station-');
   const hits=new Map();
   const mark=(key,x,y,r,transform=ctx.getTransform())=>{
     if(!surveyed||(hits.has(key)&&!(movingTargets&&movesWithOrbit(key))))return;
     const point=transform.transformPoint({x,y});
     hits.set(key,{x:point.x,y:point.y,r:Math.max(9*ctx.canvas.width/width,r*Math.hypot(transform.a,transform.b))});
   };
-  ctx.canvas.classList.toggle('orbital-clickable',surveyed&&!photo);
-  ctx.canvas.onclick=surveyed&&!photo?event=>{
-    const rect=ctx.canvas.getBoundingClientRect();
-    const x=(event.clientX-rect.left)*ctx.canvas.width/rect.width;
-    const y=(event.clientY-rect.top)*ctx.canvas.height/rect.height;
-    const candidates=[...hits].map(([key,point])=>({key,distance:Math.hypot(x-point.x,y-point.y),radius:point.r}));
-    const target=candidates.filter(hit=>hit.distance<=hit.radius).sort((a,b)=>a.distance-b.distance)[0];
-    if(target)selectOrbitalObject(star,target.key);
-  }:null;
   const color = F.classes[star.type];
   const solarDiameters=(star.diameterKm??1391410)/1391410;
   const diskRadius=star.diskRadiusAu?156:0;
@@ -4184,7 +4165,7 @@ function systemArt(star, surveyed) {
     bodies.sort((a,b)=>a.py-b.py);
   };
   positionBodies(frameTime);
-  const updateOrbitLabels=orbitalLabelTracker(art,hits,movingTargets,movesWithOrbit);
+  const updateOrbitLabels=orbitalLabelTracker(art,hits,star,surveyed&&!photo&&!approach);
   const hasDyson=objects?.bodies.some(body=>body.key==='oddity-dyson')??false;
   const guideArcs=foreground=>{
     if(!showOrbitLines||photo||(!bodies.length&&!track))return null;
@@ -4324,11 +4305,21 @@ function systemArt(star, surveyed) {
       updateOrbitLabels(time??0);
     }
   };
+  function markBand(inner,outer,angle,flat){
+    if(!surveyed)return;
+    const cos=Math.cos(angle),sin=Math.sin(angle),mid=(inner+outer)/2;
+    mark('disk',x+mid*cos,y+mid*sin,10);
+    const scale=ctx.canvas.width/width;
+    hits.get('disk').band={x:x*scale,y:y*scale,inner:inner*scale,outer:outer*scale,cos,sin,flat};
+  }
   const paintDust=time=>star.disk==='asteroid-belt'?paintCircumstellarBelt(ctx,x,y,diskRadius*orbitalScale,planeAngle,star.id,time)
     :paintProtoplanetaryDisk(ctx,x,y,diskRadius*orbitalScale,planeAngle,star.id,starRadius*orbitalScale,false,time,star.type==='Protostar');
   if(diskRadius){
     if(dustDisk&&!movingOrbits)paintDust(frameTime);
-    mark('disk',x+diskRadius*orbitalScale*.81,y+diskRadius*orbitalScale*.81*Math.tan(planeAngle),12);
+    const radius=diskRadius*orbitalScale,stellar=starRadius*orbitalScale;
+    const belt=star.disk==='asteroid-belt';
+    const inner=belt?.75*radius:(star.jetProtostar?stellar*.4+radius*.009:stellar+radius*.012)/.31;
+    markBand(inner,radius,planeAngle,belt?.23:.31);
   }
   // Composite moving lensing before orbit guides and bodies on both sides.
   if(!pairLens&&!(dustDisk&&movingOrbits))paintOrbitalLayer(false,frameTime,movingOrbits);
@@ -4356,11 +4347,9 @@ function systemArt(star, surveyed) {
   if(star.systemKind==='double_neutron_star'){
     const scale=27*visualSize;
     const beamSpan=Math.min(105,Math.min(width,height)*.21)*visualSize;
-    mark('primary',x-scale*.61,y,5);
-    mark('companion-0',x+scale*.61,y,5);
     const draw=time=>{
       paintOrbitBackground(time);
-      paintNeutronPair(ctx,star,x,y,scale,time,beamSpan);
+      paintNeutronPair(ctx,star,x,y,scale,time,beamSpan,mark);
       paintOrbitalLayer(true,time);
     };
     if(stellarMotionPreference.matches)draw(0);
@@ -4474,7 +4463,10 @@ function systemArt(star, surveyed) {
   if (star.type !== 'Rogue system') {
     const radius = starRadius*orbitalScale;
     mark('primary',x,y,radius);
-    if(star.disk&&!diskRadius)mark('disk',x+radius*1.35,y,radius*.4);
+    if(star.disk&&!diskRadius){
+      const bands=ringBandLayout(star.disk,star.id,star.type);
+      markBand(radius*(bands[0].radius-bands[0].width/2),radius*(bands.at(-1).radius+bands.at(-1).width/2),-.32,.27);
+    }
     const shedding=sheddingGiant(star.type,star.id);
     const plasma=StellarPlasma.prepare(radius,star.type,star.id,shedding);
     const surface=!plasma&&radius>=8?stellarSurface(star.id,star.type):null;
@@ -5764,32 +5756,7 @@ function contactPanel(signal, patrol = false, info = null) {
   let statusReadout = patrol ? 'Patrol' : signal.name;
 
   if (mode === 'triangulate') {
-    const buoys = puzzle.buoys ?? [];
-    const deployed = buoys.length;
-    const buoyLabels = ['α', 'β', 'γ'];
-    statusReadout = deployed < 3 ? 'Buoys ' + deployed + '/3' : 'Convergence live';
-    stageMarkup =
-      '<canvas id="contact-puzzle-canvas" class="contact-puzzle-canvas contact-triangulate-canvas" data-contact-mode="triangulate" data-signal-id="' + portEscape(signal.id) + '" role="img" aria-label="Orbital trilateration chart. Click three points to deploy range buoys, then click where all three range rings intersect."></canvas>';
-    dockMarkup =
-      '<div class="tri-buoy-list">' +
-        buoyLabels.map((sym, i) => {
-          const b = buoys[i];
-          const cls = b ? ' is-active' : (i === deployed ? ' is-next' : '');
-          return '<div id="tri-buoy-' + i + '" class="tri-buoy-row' + cls + '">' +
-            '<span>BUOY ' + sym + '</span>' +
-            '<strong id="tri-buoy-val-' + i + '">' + (b ? (b.r * 65).toFixed(1) + ' kkm' : (i === deployed ? 'DROP' : 'IDLE')) + '</strong>' +
-          '</div>';
-        }).join('') +
-      '</div>' +
-      '<div class="echo-meter-box">' +
-        '<div class="echo-meter-head"><span id="tri-phase-out">' + (deployed < 3 ? 'Drop Buoy ' + buoyLabels[deployed] : 'Pinpoint 3-ring cross') + '</span><output id="contact-hover-coord" class="contact-coord-out">' + (deployed < 3 ? deployed + '/3' : 'READY') + '</output></div>' +
-        '<div class="echo-meter-track"><i id="tri-conv-fill" style="width:0%"></i></div>' +
-      '</div>' +
-      '<p id="tri-hint-note" class="tri-hint-note">' + (deployed < 3 ? 'Click anywhere on chart to drop buoys · drag buoys to adjust.' : 'Click where all 3 range rings cross · drag any buoy to refine.') + '</p>' +
-      '<div class="actions contact-action-bar echo-side-actions">' +
-        button('Reset buoys', 'probe-reset', '', deployed ? '' : 'No buoys deployed.', 'id="tri-reset-btn"') +
-        button('Exit', 'puzzle-close', '') +
-      '</div>';
+    ({stageMarkup, dockMarkup, statusReadout} = ProbeTriangulation.markup('contact-puzzle-canvas', portEscape(signal.id), puzzle));
   } else if (mode === 'echo') {
     const { locks = [] } = puzzle;
     const initDeg = puzzle.angleDeg ?? ((puzzle.bearing ?? 0) * 45);
@@ -5936,400 +5903,16 @@ function wireContactPuzzle(star) {
   };
 
   if (mode === 'triangulate') {
-    const WORLD_W = 2.4;
-    const WORLD_H = 1.0;
-    const buoyLabels = ['α', 'β', 'γ'];
-    const coordOut = $('contact-hover-coord');
-    const phaseOut = $('tri-phase-out');
-    const headStatus = $('contact-head-status');
-    const convFill = $('tri-conv-fill');
-    const hintNote = $('tri-hint-note');
-    const resetBtn = $('tri-reset-btn');
-
-    // Deterministic hidden anomaly inside the 2.4 x 1.0 panoramic sector
-    let hSeed = (Number(state.seed) || 17) ^ ((task.answer + 1) * 2654435761);
-    for (const ch of String(signal.id || '')) hSeed = Math.imul(hSeed ^ ch.charCodeAt(0), 2246822519);
-    const rx = ((hSeed >>> 0) % 1000) / 1000;
-    hSeed = Math.imul(hSeed ^ 0x9e3779b9, 3266489917);
-    const ry = ((hSeed >>> 0) % 1000) / 1000;
-    const target = { x: .26 + rx * 1.88, y: .16 + ry * .68 };
-
-    // Faint ambient background stars for the tactical chart
-    const stars = [];
-    for (let i = 0; i < 42; i++) {
-      hSeed = Math.imul(hSeed ^ (i + 7), 2246822519);
-      const sx = ((hSeed >>> 0) % 1000) / 1000 * WORLD_W;
-      hSeed = Math.imul(hSeed ^ 0x517cc1b7, 3266489917);
-      const sy = ((hSeed >>> 0) % 1000) / 1000 * WORLD_H;
-      stars.push({ x: sx, y: sy, a: .12 + ((hSeed >>> 8) % 100) / 320 });
-    }
-
-    puzzle.buoys ??= [];
-    let hover = null;
-    let dragIdx = -1;
-    let missPing = null;
-    let solvedAt = 0;
-
-    const getViewport = (w, h) => {
-      const padX = Math.max(14, w * .025);
-      const padY = Math.max(18, h * .085);
-      const availW = Math.max(80, w - padX * 2);
-      const availH = Math.max(60, h - padY * 2);
-      const scale = Math.min(availW / WORLD_W, availH / WORLD_H);
-      const mapW = WORLD_W * scale;
-      const mapH = WORLD_H * scale;
-      const ox = (w - mapW) * .5;
-      const oy = (h - mapH) * .5;
-      return { ox, oy, mapW, mapH, scale };
-    };
-
-    const toWorld = event => {
-      const rect = canvas.getBoundingClientRect();
-      if (!rect.width || !rect.height) return null;
-      const ratio = devicePixelRatio || 1;
-      const px = (event.clientX - rect.left) * ratio;
-      const py = (event.clientY - rect.top) * ratio;
-      const { ox, oy, scale } = getViewport(rect.width * ratio, rect.height * ratio);
-      const x = (px - ox) / scale;
-      const y = (py - oy) / scale;
-      if (x < -.04 || x > WORLD_W + .04 || y < -.04 || y > WORLD_H + .04) return null;
-      return {
-        x: Math.max(.04, Math.min(WORLD_W - .04, x)),
-        y: Math.max(.05, Math.min(WORLD_H - .05, y)),
-        px, py, scale,
-      };
-    };
-
-    const findBuoyNear = pt => {
-      const hitR = 22 * (devicePixelRatio || 1) / Math.max(1, pt.scale);
-      let best = -1, bestD = hitR;
-      for (let i = 0; i < puzzle.buoys.length; i++) {
-        const b = puzzle.buoys[i];
-        const d = Math.hypot(pt.x - b.x, pt.y - b.y);
-        if (d < bestD) { bestD = d; best = i; }
-      }
-      return best;
-    };
-
-    const syncSideDock = () => {
-      const buoys = puzzle.buoys ?? [];
-      const n = buoys.length;
-      if (headStatus) headStatus.textContent = n < 3 ? 'Buoys ' + n + '/3' : 'Convergence live';
-      if (phaseOut) phaseOut.textContent = n < 3 ? 'Drop Buoy ' + buoyLabels[n] : 'Pinpoint 3-ring cross';
-      if (hintNote) hintNote.textContent = n < 3
-        ? 'Click anywhere on chart to drop buoys · drag buoys to adjust.'
-        : 'Click where all 3 range rings cross · drag any buoy to refine.';
-      if (resetBtn) resetBtn.disabled = n === 0;
-      for (let i = 0; i < 3; i++) {
-        const row = $('tri-buoy-' + i);
-        const val = $('tri-buoy-val-' + i);
-        const b = buoys[i];
-        if (row) {
-          row.classList.toggle('is-active', Boolean(b));
-          row.classList.toggle('is-next', !b && i === n);
-        }
-        if (val) val.textContent = b ? (b.r * 65).toFixed(1) + ' kkm' : (i === n ? 'DROP' : 'IDLE');
-      }
-    };
-    syncSideDock();
-
-    const updateConvergenceUI = pt => {
-      const buoys = puzzle.buoys ?? [];
-      if (!pt || buoys.length < 3) {
-        if (coordOut) coordOut.textContent = buoys.length + '/3';
-        if (convFill) convFill.style.width = Math.round((buoys.length / 3) * 35) + '%';
-        return { locked: false, residual: 99, pct: 0 };
-      }
-      let maxErr = 0;
-      for (const b of buoys) {
-        const d = Math.hypot(pt.x - b.x, pt.y - b.y);
-        maxErr = Math.max(maxErr, Math.abs(d - b.r));
-      }
-      const trueDist = Math.hypot(pt.x - target.x, pt.y - target.y);
-      const pct = Math.max(0, Math.min(100, Math.round((1 - maxErr / .42) * 100)));
-      const locked = trueDist <= .095 && maxErr <= .085;
-      if (convFill) convFill.style.width = (locked ? 100 : pct) + '%';
-      if (coordOut) coordOut.textContent = locked ? 'LOCK READY' : 'Δ ' + (maxErr * 65).toFixed(1) + ' kkm';
-      return { locked, residual: maxErr, pct };
-    };
-
-    canvas.addEventListener('pointerdown', event => {
-      if (event.button !== 0 && event.pointerType === 'mouse') return;
-      if (solvedAt) return;
-      const pt = toWorld(event);
-      if (!pt) return;
-      FlightAudio.unlock();
-      const near = findBuoyNear(pt);
-      if (near >= 0) {
-        dragIdx = near;
-        canvas.setPointerCapture?.(event.pointerId);
-        canvas.style.cursor = 'grabbing';
-        return;
-      }
-      const buoys = puzzle.buoys ?? (puzzle.buoys = []);
-      if (buoys.length < 3) {
-        const r = Math.hypot(target.x - pt.x, target.y - pt.y);
-        buoys.push({ x: pt.x, y: pt.y, r, born: performance.now() / 1000 });
-        const proximity = Math.max(20, Math.min(95, Math.round((1 - r / 1.8) * 100)));
-        FlightAudio.play('tune', proximity);
-        syncSideDock();
-        updateConvergenceUI(pt);
-        if ($('puzzle-status')) {
-          $('puzzle-status').textContent = buoys.length < 3
-            ? 'Buoy ' + buoyLabels[buoys.length - 1] + ' range ' + (r * 65).toFixed(1) + ' kkm. Drop Buoy ' + buoyLabels[buoys.length] + '.'
-            : 'All 3 range rings active. Click their convergence point to lock anomaly.';
-        }
-        return;
-      }
-      // 3 buoys deployed: attempt target lock at click point
-      const distToTarget = Math.hypot(pt.x - target.x, pt.y - target.y);
-      if (distToTarget <= .105) {
-        solvedAt = performance.now() / 1000;
-        FlightAudio.play('lock');
-        if ($('puzzle-status')) $('puzzle-status').textContent = 'Triangulation lock confirmed!';
-        setTimeout(() => puzzleAction('probe-answer', String(task.answer)), 180);
-      } else {
-        let maxErr = 0;
-        for (const b of buoys) maxErr = Math.max(maxErr, Math.abs(Math.hypot(pt.x - b.x, pt.y - b.y) - b.r));
-        missPing = { x: pt.x, y: pt.y, at: performance.now() / 1000 };
-        FlightAudio.play('tune', 22);
-        if ($('puzzle-status')) {
-          $('puzzle-status').textContent = 'Off-convergence (Δ ' + (maxErr * 65).toFixed(1) + ' kkm). Click where all 3 range rings cross.';
-        }
-      }
+    const attempt = puzzle;
+    ProbeTriangulation.mount({
+      canvas, task, signal, attempt, readPalette,
+      onDispose: () => window.removeEventListener('keydown', onEsc),
+      onSolve: async proof => {
+        if (puzzle !== attempt || attempt.id !== signal.id) return;
+        await puzzleAction('probe-answer', proof);
+        return puzzle !== attempt;
+      },
     });
-
-    canvas.addEventListener('pointermove', event => {
-      const pt = toWorld(event);
-      hover = pt;
-      if (dragIdx >= 0 && pt && puzzle.buoys?.[dragIdx]) {
-        const b = puzzle.buoys[dragIdx];
-        b.x = pt.x;
-        b.y = pt.y;
-        b.r = Math.hypot(target.x - b.x, target.y - b.y);
-        syncSideDock();
-        return;
-      }
-      if (!pt) { canvas.style.cursor = 'default'; return; }
-      const near = findBuoyNear(pt);
-      if (near >= 0) {
-        canvas.style.cursor = 'grab';
-      } else {
-        canvas.style.cursor = 'crosshair';
-      }
-      updateConvergenceUI(pt);
-    });
-
-    const stopBuoyDrag = event => {
-      if (dragIdx < 0) return;
-      dragIdx = -1;
-      canvas.style.cursor = 'crosshair';
-      if (event?.pointerId != null) { try { canvas.releasePointerCapture?.(event.pointerId); } catch {} }
-    };
-    canvas.addEventListener('pointerup', stopBuoyDrag);
-    canvas.addEventListener('pointercancel', stopBuoyDrag);
-    canvas.addEventListener('pointerleave', () => { hover = null; });
-
-    const tick = stamp => {
-      if (!canvas.isConnected) return;
-      const now = stamp / 1000;
-      const ratio = devicePixelRatio || 1;
-      const w = Math.max(1, Math.round(canvas.clientWidth * ratio));
-      const h = Math.max(1, Math.round(canvas.clientHeight * ratio));
-      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-      const pal = readPalette();
-      const { ox, oy, mapW, mapH, scale } = getViewport(w, h);
-      const toX = x => ox + x * scale;
-      const toY = y => oy + y * scale;
-      const buoys = puzzle?.buoys ?? [];
-      const fSize = Math.max(10, Math.min(13, Math.round(h * .044)));
-      const mono = '600 ' + fSize + 'px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-
-      // Background & subtle radial depth
-      context.fillStyle = pal.bg;
-      context.fillRect(0, 0, w, h);
-      const vig = context.createRadialGradient(w * .5, h * .5, mapH * .1, w * .5, h * .5, Math.max(w, h) * .72);
-      vig.addColorStop(0, withAlpha(pal.accent, .05));
-      vig.addColorStop(1, 'rgba(0,0,0,.45)');
-      context.fillStyle = vig;
-      context.fillRect(0, 0, w, h);
-
-      // Clip interior map plot
-      context.save();
-      context.strokeStyle = pal.axis;
-      context.lineWidth = Math.max(1, ratio);
-      context.strokeRect(ox, oy, mapW, mapH);
-
-      // Subtle tactical sector graticule (8 cols x 4 rows across 2.4 x 1.0)
-      context.strokeStyle = pal.grid;
-      for (let c = 1; c < 8; c++) {
-        const gx = ox + (c / 8) * mapW;
-        context.beginPath(); context.moveTo(gx, oy); context.lineTo(gx, oy + mapH); context.stroke();
-      }
-      for (let r = 1; r < 4; r++) {
-        const gy = oy + (r / 4) * mapH;
-        context.beginPath(); context.moveTo(ox, gy); context.lineTo(ox + mapW, gy); context.stroke();
-      }
-
-      // Axis labels along top & left
-      context.font = mono;
-      context.fillStyle = pal.hud;
-      context.globalAlpha = .68;
-      context.textAlign = 'center';
-      context.textBaseline = 'bottom';
-      for (let c = 0; c < 8; c++) context.fillText(String.fromCharCode(65 + c), ox + ((c + .5) / 8) * mapW, oy - 3 * ratio);
-      context.textAlign = 'right';
-      context.textBaseline = 'middle';
-      for (let r = 0; r < 4; r++) context.fillText(String(r + 1), ox - 5 * ratio, oy + ((r + .5) / 4) * mapH);
-      context.globalAlpha = 1;
-
-      // Ambient chart stars
-      context.beginPath();
-      context.rect(ox, oy, mapW, mapH);
-      context.clip();
-      for (const st of stars) {
-        context.fillStyle = pal.hud;
-        context.globalAlpha = st.a;
-        context.fillRect(toX(st.x), toY(st.y), 1.6 * ratio, 1.6 * ratio);
-      }
-      context.globalAlpha = 1;
-
-      // Range rings from deployed sensor buoys
-      const ringColors = [pal.accent, pal.second, pal.good];
-      for (let i = 0; i < buoys.length; i++) {
-        const b = buoys[i];
-        const bx = toX(b.x), by = toY(b.y);
-        const age = Math.max(0, now - (b.born || 0));
-        const grow = reducedMotion ? 1 : Math.min(1, age / .38);
-        const ease = 1 - Math.pow(1 - grow, 3);
-        const rPx = Math.max(6 * ratio, b.r * scale * ease);
-        const col = ringColors[i % ringColors.length];
-
-        // Soft range band halo
-        context.save();
-        context.strokeStyle = col;
-        context.globalAlpha = .16;
-        context.lineWidth = 7 * ratio;
-        context.beginPath(); context.arc(bx, by, rPx, 0, Math.PI * 2); context.stroke();
-
-        // Crisp primary range ring
-        context.globalAlpha = .88;
-        context.lineWidth = 1.9 * ratio;
-        context.shadowColor = col;
-        context.shadowBlur = 10 * ratio;
-        if (i === 1) context.setLineDash([8 * ratio, 5 * ratio]);
-        else if (i === 2) context.setLineDash([4 * ratio, 3 * ratio]);
-        context.beginPath(); context.arc(bx, by, rPx, 0, Math.PI * 2); context.stroke();
-        context.setLineDash([]);
-
-        // Expanding telemetry ping pulse
-        if (!reducedMotion) {
-          const pulsePhase = ((now * .55) + i * .33) % 1;
-          context.globalAlpha = (1 - pulsePhase) * .28;
-          context.lineWidth = 1.2 * ratio;
-          context.shadowBlur = 0;
-          context.beginPath(); context.arc(bx, by, rPx * pulsePhase, 0, Math.PI * 2); context.stroke();
-        }
-        context.restore();
-
-        // Buoy transmitter node & label
-        context.save();
-        context.fillStyle = pal.bg;
-        context.strokeStyle = col;
-        context.lineWidth = 2.2 * ratio;
-        context.shadowColor = col;
-        context.shadowBlur = 8 * ratio;
-        context.beginPath(); context.arc(bx, by, 7.5 * ratio, 0, Math.PI * 2); context.fill(); context.stroke();
-        context.shadowBlur = 0;
-        context.fillStyle = col;
-        context.font = '700 ' + Math.max(9, Math.round(fSize * .9)) + 'px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-        context.textAlign = 'center';
-        context.textBaseline = 'middle';
-        context.fillText(buoyLabels[i], bx, by + .5 * ratio);
-        context.restore();
-      }
-
-      // Miss ping ripple feedback
-      if (missPing && now - missPing.at < .85) {
-        const p = (now - missPing.at) / .85;
-        context.save();
-        context.strokeStyle = pal.bad;
-        context.globalAlpha = 1 - p;
-        context.lineWidth = 2 * ratio;
-        context.beginPath(); context.arc(toX(missPing.x), toY(missPing.y), (6 + p * 26) * ratio, 0, Math.PI * 2); context.stroke();
-        context.restore();
-      }
-
-      // Solved confirmation flare
-      if (solvedAt) {
-        const tx = toX(target.x), ty = toY(target.y);
-        context.save();
-        context.strokeStyle = pal.good;
-        context.fillStyle = pal.good;
-        context.shadowColor = pal.good;
-        context.shadowBlur = 16 * ratio;
-        context.lineWidth = 2.4 * ratio;
-        context.beginPath(); context.arc(tx, ty, 12 * ratio, 0, Math.PI * 2); context.stroke();
-        context.beginPath(); context.arc(tx, ty, 4.5 * ratio, 0, Math.PI * 2); context.fill();
-        context.restore();
-      }
-
-      // Interactive cursor reticle (drop marker for buoys 1-3, convergence crosshair once 3 deployed)
-      if (hover && dragIdx < 0 && !solvedAt) {
-        const hx = toX(hover.x), hy = toY(hover.y);
-        if (buoys.length < 3) {
-          const nextCol = ringColors[buoys.length % ringColors.length];
-          context.save();
-          context.strokeStyle = nextCol;
-          context.globalAlpha = .72;
-          context.lineWidth = 1.4 * ratio;
-          context.setLineDash([4 * ratio, 4 * ratio]);
-          context.beginPath(); context.arc(hx, hy, 12 * ratio, 0, Math.PI * 2); context.stroke();
-          context.setLineDash([]);
-          context.fillStyle = nextCol;
-          context.font = mono;
-          context.textAlign = 'left';
-          context.textBaseline = 'bottom';
-          context.fillText('DROP ' + buoyLabels[buoys.length], hx + 14 * ratio, hy - 6 * ratio);
-          context.restore();
-        } else {
-          let maxErr = 0;
-          for (const b of buoys) maxErr = Math.max(maxErr, Math.abs(Math.hypot(hover.x - b.x, hover.y - b.y) - b.r));
-          const trueDist = Math.hypot(hover.x - target.x, hover.y - target.y);
-          const locked = trueDist <= .095 && maxErr <= .085;
-          const retCol = locked ? pal.good : pal.accent;
-          const arm = (locked ? 15 : 11) * ratio;
-          context.save();
-          context.strokeStyle = retCol;
-          context.lineWidth = (locked ? 2.2 : 1.5) * ratio;
-          context.shadowColor = retCol;
-          context.shadowBlur = (locked ? 12 : 4) * ratio;
-          context.beginPath();
-          context.arc(hx, hy, arm * .85, 0, Math.PI * 2);
-          context.moveTo(hx - arm * 1.4, hy); context.lineTo(hx - arm * .5, hy);
-          context.moveTo(hx + arm * .5, hy); context.lineTo(hx + arm * 1.4, hy);
-          context.moveTo(hx, hy - arm * 1.4); context.lineTo(hx, hy - arm * .5);
-          context.moveTo(hx, hy + arm * .5); context.lineTo(hx, hy + arm * 1.4);
-          context.stroke();
-          context.shadowBlur = 0;
-          context.fillStyle = retCol;
-          context.font = mono;
-          context.textAlign = 'left';
-          context.textBaseline = 'bottom';
-          context.fillText(locked ? 'LOCK TARGET' : 'Δ ' + (maxErr * 65).toFixed(1) + ' kkm', hx + arm * 1.2, hy - 5 * ratio);
-          context.restore();
-        }
-      }
-      context.restore();
-
-      if (!reducedMotion) {
-        context.fillStyle = 'rgba(0, 0, 0, 0.10)';
-        const step = Math.max(2, Math.round(3 * ratio));
-        for (let sy = 0; sy < h; sy += step) context.fillRect(0, sy, w, Math.max(1, Math.round(ratio * .6)));
-      }
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
     return;
   }
 
@@ -7693,10 +7276,11 @@ function paintContactArt(scope,rows){
   }
 }
 
+const signalGlyph='<svg viewBox="0 0 20 18" width="17" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 9h4l2-5 3 11 3-13 2 7h4"/></svg>';
 function contactBadge(row,count,key){
+  const name=portEscape(count>1?count+' signals · '+row.displaySite:row.name);
   return '<button type="button" class="orbital-label-contact signal-tag" '+(count>1?'data-orbital="'+key:'data-orbital-contact="'+portEscape(row.id))+'"'+
-    ' title="'+portEscape(row.displaySite+' · '+row.name)+'" aria-label="'+portEscape(row.name+' · '+row.displaySite)+'">'+
-    '<svg viewBox="0 0 20 18" width="17" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 9h4l2-5 3 11 3-13 2 7h4"/></svg>'+(count>1?count:'')+'</button>';
+    ' aria-label="'+name+'">'+signalGlyph+(count>1?count:'')+'<span class="target-name">'+name+'</span></button>';
 }
 
 function renderChart() {
@@ -7790,7 +7374,7 @@ function renderChart() {
     const name=portEscape(row.name);
     return '<button type="button" class="orbital-contact space-contact" data-orbital-contact="'+portEscape(row.id)+
       '" aria-label="'+name+' · '+portEscape(row.displaySite)+'" aria-pressed="'+(orbitalSignal?.id===row.id)+'">'+
-      '<span>'+name+'</span></button>';
+      '<span class="target-name">'+name+'</span></button>';
   }).join('');
   let contactTakeover = '';
   let signalCard=activeSignalIndex<0?'':(()=>{
@@ -8814,7 +8398,7 @@ function renderLibrary() {
       ['Spectrum tuning', 'Sweep the multi-band signature analyzer across Signals, Rocky, Giants, and Stellar peaks to illuminate each planetary group in real time. Used for system surveys and faint contacts.'],
       ['Local contacts', 'Inspect a signal on its planet or moon, approach a drifting object, or start the investigation directly. Isolate faint interference to reveal its source.'],
       ['Long range', 'Record bearings from different systems to triangulate a distant transmission. Return to the signal log to follow its clues.'],
-      ['Probe triangulation', 'Drop three orbital range buoys on the sector chart, drag to refine their arcs, and click where all three rings intersect.'],
+      ['Probe triangulation', 'Tap the scope or press Space when each beam crosses the bright arc. Three locked bearings reveal the contact. A miss keeps your earlier bearings.'],
       ['Echo tracking', 'Watch the automatic sonar pings reveal the echo bounce, slide the compass beam onto it, and hold steady to scan two bearings.'],
       ['Signal reconstruction', 'Tune Frequency, Amplitude, and Phase on the dual-trace oscilloscope until your live waveform locks onto the dashed reference trace.'],
       ['Spectral Survey', 'Drag across the precision tracking scope to ride a remote star’s drifting emission beam across 3 lock checkpoints out to ' + F.deepScanner.margin + ' ly past your jump range, more with survey arrays. Holding dead-center engages up to 2× lock boost.'],
@@ -9184,10 +8768,6 @@ async function puzzleAction(action, value) {
       (next || $('node-' + selected))?.focus({ preventScroll: true });
     }
     return true;
-  } else if (action === 'probe-ping') {
-    puzzle.pings = Number(value);
-  } else if (action === 'probe-reset') {
-    puzzle.buoys = [];
   } else if (action === 'echo-aim') {
     puzzle.bearing = Number(value);
   } else if (action === 'echo-lock') {

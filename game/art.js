@@ -4443,7 +4443,7 @@ function paintLightEater(ctx,x,y,r,time) {
     ctx.stroke();
   }
 }
-function paintNeutronPair(ctx,star,x,y,r,time,beamSpan=r*.87){
+function paintNeutronPair(ctx,star,x,y,r,time,beamSpan=r*.87,mark){
   const phase=(time||0)*5.8;
   if(StellarPlasma.enabled&&!StellarPlasma.failed){
     ctx.save();ctx.translate(x,y);
@@ -4468,6 +4468,7 @@ function paintNeutronPair(ctx,star,x,y,r,time,beamSpan=r*.87){
   for(const [body,id,side] of components){
     const offsetX=side*r*.61*Math.cos(phase);
     const offsetY=side*r*.25*Math.sin(phase);
+    mark?.(side<0?'primary':'companion-0',x+offsetX,y+offsetY,5);
     paintCompactMotion(ctx,x+offsetX,y+offsetY,body.type,id,time,beamSpan,true,undefined,undefined,false,body.polarVariant);
   }
 }

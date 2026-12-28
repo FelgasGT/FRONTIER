@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FRONTIER | Event Simulator</title>
-<link rel="stylesheet" href="/style.css?v=221">
-<link rel="stylesheet" href="/cockpit-layouts.css?v=33">
+<link rel="stylesheet" href="/style.css?v=222">
+<link rel="stylesheet" href="/cockpit-layouts.css?v=34">
 <link rel="stylesheet" href="/power-routing.css?v=1">
-<script src="/engine.js?v=100" defer></script>
+<script src="/engine.js?v=101" defer></script>
 <script src="/mixer.js?v=3" defer></script>
 <script src="/audio.js?v=34" defer></script>
 <script src="/industry.js?v=1" defer></script>
@@ -19,7 +19,7 @@
 <script src="/approach.js?v=1" defer></script>
 <script src="/combat.js?v=91" defer></script>
 <script src="/rings.js?v=6" defer></script>
-<script src="/art.js?v=190" defer></script>
+<script src="/art.js?v=192" defer></script>
 <script src="/stellar-plasma.js?v=17" defer></script>
 <script src="/space-models.js?v=3" defer></script>
 <script src="/comets.js?v=1" defer></script>
@@ -31,7 +31,8 @@
 <script src="/derelicts.js?v=1" defer></script>
 <script src="/derelict-ui.js?v=1" defer></script>
 <link rel="stylesheet" href="/derelicts.css?v=1">
-<script src="/contact-art.js?v=3" defer></script>
+<script src="/contact-art.js?v=4" defer></script>
+<script src="/probe-triangulation.js?v=1" defer></script>
 <script src="/contact-simulator.js?v=2" defer></script>
 <script src="/oddities.js?v=12" defer></script>
 <script src="/port-comms.js?v=5" defer></script>
@@ -725,31 +726,7 @@ window.addEventListener('DOMContentLoaded', () => {
     let statusReadout = activeEvent.name;
 
     if (mode === 'triangulate') {
-      const buoys = simPuzzle.buoys ?? [];
-      const deployed = buoys.length;
-      const buoyLabels = ['α', 'β', 'γ'];
-      statusReadout = deployed < 3 ? 'Buoys ' + deployed + '/3' : 'Convergence live';
-      stageMarkup = '<canvas id="sim-puzzle-canvas" class="contact-puzzle-canvas contact-triangulate-canvas"></canvas>';
-      dockMarkup =
-        '<div class="tri-buoy-list">' +
-          buoyLabels.map((sym, i) => {
-            const b = buoys[i];
-            const cls = b ? ' is-active' : (i === deployed ? ' is-next' : '');
-            return '<div id="tri-buoy-' + i + '" class="tri-buoy-row' + cls + '">' +
-              '<span>BUOY ' + sym + '</span>' +
-              '<strong id="tri-buoy-val-' + i + '">' + (b ? (b.r * 65).toFixed(1) + ' kkm' : (i === deployed ? 'DROP' : 'IDLE')) + '</strong>' +
-            '</div>';
-          }).join('') +
-        '</div>' +
-        '<div class="echo-meter-box">' +
-          '<div class="echo-meter-head"><span id="tri-phase-out">' + (deployed < 3 ? 'Drop Buoy ' + buoyLabels[deployed] : 'Pinpoint 3-ring cross') + '</span><output id="contact-hover-coord" class="contact-coord-out">' + (deployed < 3 ? deployed + '/3' : 'READY') + '</output></div>' +
-          '<div class="echo-meter-track"><i id="tri-conv-fill" style="width:0%"></i></div>' +
-        '</div>' +
-        '<p id="tri-hint-note" class="tri-hint-note">Click chart to drop 3 buoys · drag buoys to adjust · click convergence.</p>' +
-        '<div class="actions contact-action-bar echo-side-actions">' +
-          '<button type="button" id="tri-reset-btn" data-sim-act="tri-reset">Reset buoys</button>' +
-          '<button type="button" data-sim-act="sim-complete">Skip</button>' +
-        '</div>';
+      ({stageMarkup, dockMarkup, statusReadout} = ProbeTriangulation.markup('sim-puzzle-canvas', esc(signal.id), simPuzzle));
     } else if (mode === 'echo') {
       const locks = simPuzzle.locks ?? [];
       const initDeg = simPuzzle.angleDeg ?? 0;
@@ -849,138 +826,11 @@ window.addEventListener('DOMContentLoaded', () => {
     };
 
     if (mode === 'triangulate') {
-      const targetRow = task.row;
-      const targetCol = task.row + task.diagonal;
-      const tx = 0.14 + (targetCol / 4) * 0.72 + (F.random(simSeed + '/' + signal.id + '/tx') - 0.5) * 0.08;
-      const ty = 0.16 + (targetRow / 4) * 0.68 + (F.random(simSeed + '/' + signal.id + '/ty') - 0.5) * 0.08;
-      const buoyLabels = ['α', 'β', 'γ'];
-      simPuzzle.buoys ??= [];
-      let hoverPos = null, dragIndex = -1, lockFlash = 0, solved = false, missFlash = 0;
-
-      const chartBounds = (w, h) => {
-        const pad = Math.max(18, Math.round(Math.min(w, h) * 0.065));
-        return { x0: pad, y0: pad, cw: Math.max(10, w - pad * 2), ch: Math.max(10, h - pad * 2) };
-      };
-      const eventNorm = e => {
-        const rect = canvas.getBoundingClientRect();
-        const b = chartBounds(rect.width, rect.height);
-        return { x: Math.max(0.03, Math.min(0.97, (e.clientX - rect.left - b.x0) / b.cw)), y: Math.max(0.03, Math.min(0.97, (e.clientY - rect.top - b.y0) / b.ch)) };
-      };
-      const distAspect = (ax, ay, bx, by) => {
-        const rect = canvas.getBoundingClientRect();
-        const b = chartBounds(rect.width || 600, rect.height || 300);
-        return Math.hypot((ax - bx) * (b.cw / b.ch), ay - by);
-      };
-      const syncDock = () => {
-        const deployed = simPuzzle.buoys.length;
-        const head = document.getElementById('contact-head-status');
-        if (head) head.textContent = solved ? 'Signal locked' : deployed < 3 ? 'Buoys ' + deployed + '/3' : 'Convergence live';
-        buoyLabels.forEach((_, i) => {
-          const b = simPuzzle.buoys[i];
-          const rowEl = document.getElementById('tri-buoy-' + i);
-          const valEl = document.getElementById('tri-buoy-val-' + i);
-          if (rowEl) { rowEl.classList.toggle('is-active', Boolean(b)); rowEl.classList.toggle('is-next', !b && i === deployed); }
-          if (valEl) valEl.textContent = b ? (distAspect(b.x, b.y, tx, ty) * 65).toFixed(1) + ' kkm' : (i === deployed ? 'DROP' : 'IDLE');
-        });
-      };
-      canvas.addEventListener('pointerdown', e => {
-        if (solved) return;
-        AudioFX.unlock();
-        const pos = eventNorm(e);
-        const hitIdx = simPuzzle.buoys.findIndex(b => distAspect(b.x, b.y, pos.x, pos.y) < 0.085);
-        if (hitIdx >= 0) { dragIndex = hitIdx; canvas.setPointerCapture?.(e.pointerId); return; }
-        if (simPuzzle.buoys.length < 3) {
-          simPuzzle.buoys.push({ x: pos.x, y: pos.y, r: distAspect(pos.x, pos.y, tx, ty), born: performance.now() / 1000 });
-          AudioFX.play('tick');
-          syncDock();
-          return;
-        }
-        if (distAspect(pos.x, pos.y, tx, ty) <= 0.13) {
-          solved = true;
-          lockFlash = 1;
-          AudioFX.play('lock');
-          syncDock();
-          pendingOutcome = setTimeout(showCompletedPopup, 260);
-        } else {
-          missFlash = 1;
-          AudioFX.play('miss');
-        }
+      const token = outcomeRequest;
+      ProbeTriangulation.mount({
+        canvas, task, signal, attempt: simPuzzle, readPalette,
+        onSolve: () => { if (token === outcomeRequest) showCompletedPopup(); },
       });
-      canvas.addEventListener('pointermove', e => {
-        const pos = eventNorm(e);
-        hoverPos = pos;
-        if (dragIndex >= 0 && simPuzzle.buoys[dragIndex]) {
-          simPuzzle.buoys[dragIndex].x = pos.x;
-          simPuzzle.buoys[dragIndex].y = pos.y;
-          simPuzzle.buoys[dragIndex].r = distAspect(pos.x, pos.y, tx, ty);
-          syncDock();
-        }
-        const fill = document.getElementById('tri-conv-fill');
-        const coord = document.getElementById('contact-hover-coord');
-        if (simPuzzle.buoys.length >= 3 && !solved) {
-          const prox = Math.max(0, Math.min(100, Math.round((1 - distAspect(pos.x, pos.y, tx, ty) / 0.42) * 100)));
-          if (fill) fill.style.width = prox + '%';
-          if (coord) coord.textContent = prox + '%';
-        }
-      });
-      canvas.addEventListener('pointerup', () => { dragIndex = -1; });
-      canvas.addEventListener('pointerleave', () => { hoverPos = null; dragIndex = -1; });
-
-      const tick = stamp => {
-        if (!canvas.isConnected) return;
-        const now = stamp / 1000;
-        const ratio = devicePixelRatio || 1;
-        const w = Math.max(1, Math.round(canvas.clientWidth * ratio));
-        const h = Math.max(1, Math.round(canvas.clientHeight * ratio));
-        if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-        const pal = readPalette();
-        const b = chartBounds(w, h);
-        const toX = nx => b.x0 + nx * b.cw;
-        const toY = ny => b.y0 + ny * b.ch;
-        const targetPxX = toX(tx), targetPxY = toY(ty);
-        if (missFlash > 0) missFlash = Math.max(0, missFlash - 0.04);
-
-        context.fillStyle = pal.bg;
-        context.fillRect(0, 0, w, h);
-        context.strokeStyle = pal.grid;
-        context.lineWidth = Math.max(1, ratio * 0.85);
-        for (let i = 0; i <= 8; i++) {
-          const gx = Math.round(b.x0 + (b.cw * i) / 8) + 0.5;
-          context.beginPath(); context.moveTo(gx, b.y0); context.lineTo(gx, b.y0 + b.ch); context.stroke();
-        }
-        for (let j = 0; j <= 4; j++) {
-          const gy = Math.round(b.y0 + (b.ch * j) / 4) + 0.5;
-          context.beginPath(); context.moveTo(b.x0, gy); context.lineTo(b.x0 + b.cw, gy); context.stroke();
-        }
-
-        context.save();
-        context.beginPath(); context.rect(b.x0, b.y0, b.cw, b.ch); context.clip();
-        simPuzzle.buoys.forEach((buoy, idx) => {
-          const bx = toX(buoy.x), by = toY(buoy.y);
-          const ringR = Math.hypot(bx - targetPxX, by - targetPxY);
-          const c = idx === 0 ? pal.accent : idx === 1 ? pal.second : pal.good;
-          context.strokeStyle = withAlpha(c, solved ? 0.9 : 0.72);
-          context.lineWidth = (solved ? 2.4 : 1.9) * ratio;
-          context.beginPath(); context.arc(bx, by, ringR, 0, Math.PI * 2); context.stroke();
-          context.fillStyle = c;
-          context.beginPath(); context.arc(bx, by, 5 * ratio, 0, Math.PI * 2); context.fill();
-        });
-        if (hoverPos && !solved) {
-          const hx = toX(hoverPos.x), hy = toY(hoverPos.y);
-          context.strokeStyle = withAlpha(pal.accent, 0.5);
-          context.lineWidth = 1.2 * ratio;
-          context.beginPath(); context.arc(hx, hy, 12 * ratio, 0, Math.PI * 2); context.stroke();
-        }
-        if (solved) {
-          context.strokeStyle = pal.good;
-          context.lineWidth = 2.6 * ratio;
-          context.beginPath(); context.arc(targetPxX, targetPxY, 16 * ratio, 0, Math.PI * 2); context.stroke();
-        }
-        context.restore();
-        requestAnimationFrame(tick);
-      };
-      syncDock();
-      requestAnimationFrame(tick);
       return;
     }
 
@@ -1295,7 +1145,6 @@ window.addEventListener('DOMContentLoaded', () => {
         simAct.parentElement.querySelector('[data-sim-act="sim-back"]').hidden = true;
         document.getElementById('sim-status-note').textContent = 'Pickup simulated';
       }
-      else if (act === 'tri-reset') { simPuzzle.buoys = []; renderStage(); }
       else if (act === 'sim-ambush') FlightPractice.fight('ambush',activeEvent);
     }
   });
