@@ -25,6 +25,24 @@ const catalogueStarReference={
   'White star':[[1800000,3100000],[1.5,2.7],[7500,10000],'A hot white star that spins fast and shows few spots.'],
   'Nova star':[[7500,12000],[.9,1.4],[18000,70000],'A white dwarf drawing gas from a close companion until the layer explodes.'],
 };
+// The library, survey cards and debug generator share these names and readings.
+const catalogueStageNotes={
+  Subgiant:'Hydrogen fusion has moved from the core to a shell. The star is starting to swell and cool.',
+  'Red clump':'Helium now burns in the core. The star has settled into a smaller, steadier golden disk.',
+  'Asymptotic giant':'A cool giant on the asymptotic giant branch (AGB). Huge convection cells drive material into a dusty wind.',
+  'Mira variable':'This AGB star brightens and fades as it pulses. Fuel flows faster during a surge, but your ship also heats up more.',
+  'Post-AGB star':'The exposed core heats up inside a veil of dust. Its light can escape in two broad beams before the gas lights up as a planetary nebula.',
+  'Born-again giant':'A late helium flash swelled a dying star back to giant size. Look for fresh dust inside an older planetary nebula.',
+  'Blue straggler':'An unusually hot, blue star among older neighbours. It may have gained mass from a companion or merged with one.',
+  'Helium star':'Stripped of its hydrogen envelope, this hot star can light up the gas of an emission nebula.',
+  'Cepheid variable':'The whole star pulses in a steady rhythm. Follow that beat to track its signal during a spectral survey.',
+  Hypergiant:'A huge, unstable yellow star. Bursts of mass loss leave shells of cooling gas around it.',
+};
+for(const [type,stage] of Object.entries(Frontier.stellarStages)){
+  const {radius,mass,temperature,planetary}=stage;
+  const diameter=[planetary?.radius[0]??radius[0],radius[1]].map(r=>Math.round(r*1391410));
+  catalogueStarReference[type]=[diameter,mass,[temperature[0],planetary?.temperature[1]??temperature[1]],catalogueStageNotes[type]];
+}
 const catalogueBodyReference={
   Rocky:[5500,15500,1,'A solid world dominated by rock.'],
   'Gas giant':[46000,155000,.24,'A large world with a deep gaseous envelope.'],
@@ -58,7 +76,7 @@ const catalogueBodyReference={
 function catalogueReadings(star,body,kind){
   if(kind==='star'){
     const id=body.key?orbitalObjectId(star,body):star.id;
-    return [body.diameterKm,body.mass,F.stellarTemperatureValue({id,type:body.type,coolRemnant:body.coolRemnant})];
+    return [body.diameterKm,body.mass,F.stellarTemperatureValue({...body,id})];
   }
   return [body.diameterKm,body.massEarth,null];
 }
@@ -164,15 +182,19 @@ const catalogueImageObserver=new ResizeObserver(entries=>{
 
 // Model shaders and wreck art load on demand. Redraw the cards that first showed a stand-in.
 addEventListener('space-models-ready',()=>{
+  if(window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+    document.querySelector('.debug-catalogue[open] canvas')?.dispatchEvent(new Event('debug-preview-resize'));
   for(const element of document.querySelectorAll('.catalogue-card canvas')){
     const entry=cataloguePreviews.get(element);
-    if(!/debris|belt|comet|black hole|quasar|nova star/i.test(entry?.type??'')&&!SpaceWorlds.has(entry?.example?.object?.type))continue;
+    if(!entry)continue;
+    if(!F.stellarStages[entry.type]&&!/debris|belt|comet|black hole|quasar|nova star|red giant/i.test(entry.type)&&!SpaceWorlds.has(entry.example.object?.type))continue;
     cataloguePreviewSizes.delete(element);
     cataloguePreview(element,entry);
   }
 });
 
 addEventListener('nebula-art-ready',()=>{
+  document.querySelector('.debug-catalogue[open] canvas')?.dispatchEvent(new Event('debug-preview-resize'));
   for(const element of document.querySelectorAll('.catalogue-card canvas')){
     const entry=cataloguePreviews.get(element);
     if(entry?.kind!=='nebula')continue;
@@ -189,7 +211,8 @@ function cataloguePreview(element,entry){
   const art=canvas(element);
   if(!art)return;
   const {ctx,width,height}=art,{star,object}=entry.example;
-  const x=width/2,y=height/2,r=Math.min(width,height)*(object.type==='Wolf–Rayet'?.20:['Debris field','Asteroid / Proto-belt'].includes(object.type)&&object.key!=='disk'?.44:.29);
+  const framing=entry.kind==='star'&&StellarPlasma.supports(object.type)?SpaceWorlds.starFraming(object.type):1;
+  const x=width/2,y=height/2,r=Math.min(width,height)*(object.type==='Wolf–Rayet'?.20:['Debris field','Asteroid / Proto-belt'].includes(object.type)&&object.key!=='disk'?.44:.29*framing);
   backdrop(ctx,width,height,40,star.id+'/'+entry.type);
   if(object.key==='comet'){
     paintComet(ctx,x*.78,y,r*.54,object,star.id,-.28,0);
@@ -205,13 +228,18 @@ function cataloguePreview(element,entry){
     }else{
       if(entry.kind==='star'){
         const plasma=StellarPlasma.prepare(r,type,key,sheddingGiant(type,key));
-        if(plasma){plasma(ctx,x,y,0);return;}
+        if(plasma){
+          SpaceWorlds.shells(ctx,x,y,r,key,0,type);
+          plasma(ctx,x,y,0);
+          return;
+        }
         paintStellarCorona(ctx,x,y,r,type);
       }
       const surface=entry.kind==='star'?stellarSurface(key,type):null;
       if(surface&&surface.wolfRayet)paintStellarStreamers(ctx,x,y,r,F.classes[type],surface);
       paintBody(ctx,x,y,r,type,key,object.rings);
       if(surface)paintStellarSurface(ctx,x,y,r,surface);
+      if(F.stellarStages[type])paintStellarDetail(ctx,x,y,r,type,key);
       if(surface&&surface.wolfRayet)paintWolfRayetFlames(ctx,x,y,r,F.classes[type],surface,0);
     }
   }
@@ -329,15 +357,16 @@ function debugCatalogue(catalogue,records){
   const surface=panel.querySelector('canvas'),status=panel.querySelector('[role=status]');
   const choices=panel.querySelector('.debug-catalogue-properties');
   const starTypes=[...Object.keys(catalogueStarReference).filter(type=>type!=='Rogue system'),'Close binary','Jetting protostar','Binary neutron stars','Light-Eater','Mirror-Flare Pulsar'];
+  const stageHosts={'Post-AGB star':'Planetary','Born-again giant':'Planetary','Helium star':'Emission'};
   const bodyTypes=Object.keys(catalogueBodyReference);
   const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
   let sample,frame;
   const options=(select,values)=>select.replaceChildren(...values.map(value=>
     new Option(value==='Black hole'?'Inactive black hole':value,value)));
-  const property=(name,label,values)=>{
+  const property=(name,label,values,random=true)=>{
     const row=document.createElement('label'),select=document.createElement('select');
     select.name=name;
-    options(select,['Random',...values]);
+    options(select,random?['Random',...values]:values);
     row.append(label,select);
     choices.append(row);
   };
@@ -380,11 +409,16 @@ function debugCatalogue(catalogue,records){
         field(key).onchange=generate;
       }
     }
-    if(field('group').value==='star'&&!compactMotionType(type)&&
+    const host=stageHosts[type];
+    if(host&&type!=='Born-again giant'){
+      property('environment','Setting',['Clear space',host+' nebula'],false);
+      field('environment').onchange=generate;
+    }
+    if(field('group').value==='star'&&!F.stellarStages[type]&&!compactMotionType(type)&&
         !['Close binary','Thorne–Żytkow object','Brown dwarf','Jetting protostar','Binary neutron stars','Light-Eater','Mirror-Flare Pulsar'].includes(type)){
       property('disk','Stellar disk',['No disk','Dusty debris disk','Asteroid belt']);
     }
-    if(sheddingOdds[type])property('shedding','Outer layers',['Shedding','Stable']);
+    if(sheddingOdds[type]&&!F.stellarStages[type])property('shedding','Outer layers',['Shedding','Stable']);
     const rings=field('rings'),material=field('material');
     if(rings)rings.onchange=()=>{material.disabled=rings.value==='No rings';};
     generate();
@@ -412,6 +446,7 @@ function debugCatalogue(catalogue,records){
       if(choice.ruin&&anomalyLandform(name)!==choice.ruin)continue;
       const disk=choice.disk==='Dusty debris disk'||(!choice.disk&&field('disk')&&F.random(id+'/disk')<.12)?'debris':null;
       const star={id,type:type==='Close binary'?'Blue supergiant':type,planets:[],companions:[],disk};
+      if(stageHosts[type]&&selected('environment')!=='Clear space')star.nebulaHost=stageHosts[type];
       if(choice.disk==='Asteroid belt')Object.assign(star,{disk:'asteroid-belt',diskRadiusAu:30});
       const envelope=selected('shedding');
       if(envelope)star.shedding=envelope==='Shedding';
@@ -442,7 +477,10 @@ function debugCatalogue(catalogue,records){
       const object=group==='star'?{...star,key:'primary'}:{name,type,rings};
       sample={star,object,palette:accretionDiskPalettes[choice.diskColor]};
       const materials=group==='body'?ringComposition(visiblePlanetRings(rings,name,type),name,type):[];
-      status.textContent=[stellarDisplayType(type),...(['Close binary','Binary neutron stars'].includes(type)?[star.type+' + '+star.companions[0].type]:[]),'Seed '+seed,...materials].join(' · ');
+      const readings=[];
+      if(F.stellarStages[type])readings.push(F.stellarTemperatureValue(star).toLocaleString('en-US')+' K');
+      if(star.nebulaHost)readings.push(star.nebulaHost+' nebula');
+      status.textContent=[stellarDisplayType(type),...(['Close binary','Binary neutron stars'].includes(type)?[star.type+' + '+star.companions[0].type]:[]),...readings,'Seed '+seed,...materials].join(' · ');
       render();
       return;
     }
@@ -473,6 +511,11 @@ function debugCatalogue(catalogue,records){
       tick(performance.now());
     };
     backdrop(art.ctx,art.width,art.height,125,sample.star.id);
+    if(sample.star.nebulaHost){
+      const {id,nebulaHost:type}=sample.star;
+      const cloud={...F.nebulaTypes.find(t=>t.name===type),name:id+'/'+type,type,aspect:.82,rotation:F.random(id+'/tilt')*Math.PI};
+      paintNebulaCloud(art.ctx,cloud,art.width/2,art.height/2,Math.max(art.width,art.height)*.48,.46);
+    }
     if(sample.object.type==='Mirror-Flare Pulsar'){
       const draw=time=>FrontierOddities.mirror(art.ctx,art.width,art.height,time);
       if(motion.matches)draw(0);

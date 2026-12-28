@@ -612,6 +612,7 @@ function acceptServer(data) {
   F.preserveVarietyCatalog(data.world?.preservedVarietySystems ?? []);
   F.preserveNebulaCatalog(data.world?.preservedNebulaSystems ?? []);
   F.preserveNebulaFinds(data.world?.preservedNebulaFindSystems ?? []);
+  F.preserveStellarStages(data.world?.preservedStellarSystems ?? []);
   systemNames=new Map((data.systemNames||[]).map(entry=>[entry.id,entry]));
   if (serverReady) announceRescue(state, data.state);
   const wasActive=serverPollingActive(state);
@@ -1197,7 +1198,9 @@ function orbitalNebulae(seed,star) {
     const edge=F.nebulaEdge(cloud,Math.atan2(along,across))/Math.hypot(across,along);
     const gap=Math.max(0,Math.hypot(dx,dy)-edge);
     const proximity=Math.max(0,1-gap/22);
-    if(F.random(seed+'/'+star.id+'/'+cloud.name+'/orbital-visibility')>=.88*proximity)continue;
+    // A stellar nucleus is always shown in its own nebula, even when looking away.
+    const host=star.nebulaHost===cloud.type&&cell===candidate;
+    if(!host&&F.random(seed+'/'+star.id+'/'+cloud.name+'/orbital-visibility')>=.88*proximity)continue;
     visible.push({cloud,dx,dy,proximity});
   }
   return visible.sort((a,b)=>a.proximity-b.proximity);
@@ -3066,6 +3069,9 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
       body.mass!=null&&orbitalStat('◈','Mass',mass(body)+' M☉'),
       body.donorMass&&orbitalStat('◌','Gas donor',mass({mass:body.donorMass})+' M☉'),
       stellarTemperature(star,body)&&orbitalStat('◒','Temperature',stellarTemperature(star,body).replace(/^Temp\. /,'')),
+      body.nebulaHost&&F.stellarStages[body.type]&&orbitalStat('☁','Host nebula',body.nebulaHost),
+      (body.type==='Mira variable'||body.type==='Cepheid variable')&&
+        orbitalStat('∿','Pulse cycle',body.type==='Mira variable'?'12 s':'4.9 s'),
       (body.type==='Pulsar'||orbitalObjectId(star,body)==='0:0:520:0/companion/0')&&
         orbitalStat('⟳','Spin period',polarSpinPeriod(body.type,orbitalObjectId(star,body))+' ms'),
     ]);
@@ -3463,7 +3469,7 @@ function focusedPlasma(art,x,y,r,body,key,animate,ring=null,extra=null,behind=nu
   if(ring)paintRings(ctx,x,y,r,ring,false,key,body.type);
   const draw=time=>{
     behind?.(time??0);
-    if(body.type==='Red giant')SpaceWorlds.shells(ctx,x,y,r,key,time??0);
+    SpaceWorlds.shells(ctx,x,y,r,key,time??0,body.type);
     if(body.type==='Wolf–Rayet')paintWolfRayetLayers(ctx,x,y,r,stellarSurface(key,body.type),time);
     if(flares.length)paintSolarFlares(ctx,x,y,r,flares,time,F.classes[body.type]);
     plasma(ctx,x,y,time);
@@ -3593,6 +3599,7 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
   const bottom=framed?height-(panel.querySelector('.claude-dash')?.offsetHeight||height*.26):height;
   const x=width/2,y=framed?(top+bottom)/2:height*(panoramic?.40:.48);
   let r=Math.min(width,height)*((object.disk||object.rings)?.44/outer:hasMoons?.21:panoramic?.225:.28);
+  if(StellarPlasma.supports(object.type))r*=SpaceWorlds.starFraming(object.type);
   const tilt=systemOrbitalAngle(star);
   const localRing=object.rings?planetRingPlane(object.name,object.type):null;
   const plane=localRing?{...localRing,angle:localRing.angle+tilt}:null;
@@ -4405,6 +4412,7 @@ function systemArt(star, surveyed) {
     if(plasma){
       const flares=solarFlares(state.seed,{...companion,id:companionId});
       queuePlasma(time=>{
+        SpaceWorlds.shells(art.ctx,cx,cy,companionRadius,companionId,time??0,companion.type);
         if(companion.type==='Wolf–Rayet')paintWolfRayetLayers(art.ctx,cx,cy,companionRadius,stellarSurface(companionId,companion.type),time);
         if(flares.length)paintSolarFlares(art.ctx,cx,cy,companionRadius,flares,time,companionColor);
         plasma(art.ctx,cx,cy,time);
@@ -4488,7 +4496,7 @@ function systemArt(star, surveyed) {
       const ring=star.disk&&!diskRadius;
       if(ring)paintRings(stellarLayer?.getContext('2d')??ctx,x,y,radius,star.disk,false,star.id,star.type);
       queuePlasma(time=>{
-        if(star.type==='Red giant'&&!diskRadius)SpaceWorlds.shells(ctx,x,y,radius,star.id,time??0);
+        if(!diskRadius)SpaceWorlds.shells(ctx,x,y,radius,star.id,time??0,star.type);
         if(star.type==='Wolf–Rayet')paintWolfRayetLayers(ctx,x,y,radius,stellarSurface(star.id,star.type),time);
         plasma(ctx,x,y,time);
         if(ring)paintRings(ctx,x,y,radius,star.disk,true,star.id,star.type);
@@ -5180,6 +5188,14 @@ function remoteTrackingPath(record, anchorPeak) {
   const p2 = roll('p2') * Math.PI * 2;
   // Center the drifting emission beam near the star's real spectral band while keeping generous room to track.
   const center = Math.max(24, Math.min(76, anchorPeak * .65 + 50 * .35));
+  // Use the Cepheid's regular light curve for the signal that the pilot tracks.
+  if(record.type==='Cepheid variable'){
+    const phase=F.random(record.id+'/texture')*26;
+    return t=>{
+      const p=1.28*(t-stellarMotionEpoch/1000)+phase;
+      return center+17*(.82*Math.sin(p)-.22*Math.sin(2*p+.8));
+    };
+  }
   const a1 = 15 + roll('a1') * 7;
   const a2 = 5.5 + roll('a2') * 3.5;
   return t => Math.max(8, Math.min(92, center + a1 * Math.sin(t * w1 + p1) + a2 * Math.sin(t * w2 + p2)));
@@ -8742,13 +8758,15 @@ function renderLibrary() {
   };
   const columns = F.regionalStarOdds.map(weights => weights.reduce((sum, weight) => sum + weight, 0));
   const stars = '<article class="panel fits stellar-odds"><h2>Star types and regional odds</h2>' +
-    '<p class="subtle">Percentages are normalized for eligible rolls inside nebulae. In clear space the generator skips protostars and redistributes their weight. Fixed depots, existing discoveries and special charts are separate.</p>' +
+    '<p class="subtle">These are the initial odds inside nebulae, before stellar stages are assigned. In clear space the generator skips protostars and redistributes their weight. Nebula hosts, fixed depots, existing discoveries and special charts are separate.</p>' +
     '<div class="stellar-odds-scroll"><table><thead><tr><th scope="col">Primary object</th>' +
     names.map(name => '<th scope="col">' + name + '</th>').join('') + '</tr></thead><tbody>' +
     F.regionalStarTypes.map((type,index) => '<tr><th scope="row">' + stellarDisplayType(type) + '</th>' +
       F.regionalStarOdds.map((weights, region) => '<td>' + (weights[index] * 100 / columns[region]).toFixed(2) + '%</td>').join('') +
       '</tr>').join('') + '</tbody></table></div></article>' +
     entries('Stellar navigation and fuel', 'Landmarks, compact remnants, and fuel sources to look for.', Object.entries(stellarNotes).map(([type,note])=>[stellarDisplayType(type),note])) +
+    entries('Stellar stages and variants', 'Look for pulses, expanding shells and the light of nearby nebulae. Your catalogue records each type separately.',
+      Object.entries(catalogueStageNotes).map(([type,note])=>[type,note,F.fuelCollectionMethod(type)])) +
     entries('Special charts', 'These objects are found at fixed charts outside the standard random rolls.', [
       ['Supermassive black hole','Singularity tapping'],
       ['Quasar','Singularity tapping · high fuel yield, exotic sample and hull stress'],

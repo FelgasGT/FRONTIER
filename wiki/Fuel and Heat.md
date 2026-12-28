@@ -16,6 +16,12 @@ Rates are **fuel units per minute** for the baseline target. Gas skimming works 
 | --- | ---: | ---: |
 | Protostar | 25 | 50 |
 | Red giant | 35 | 70 |
+| Asymptotic giant | 38 | 76 |
+| Mira variable, cycle average | 40 | 80 |
+| Born-again giant | 42 | 84 |
+| Cepheid variable | 40 | 80 |
+| Hypergiant | 55 | 110 |
+| Helium star or post-AGB star | | 120 |
 | Red supergiant | 40 | 80 |
 | Blue supergiant | 50 | 100 |
 | Thorne–Żytkow object | 45 | 90 |
@@ -24,6 +30,8 @@ Rates are **fuel units per minute** for the baseline target. Gas skimming works 
 | Supermassive black hole | | 120 |
 | Accreting black hole | | 135 |
 | Quasar | | 150 |
+
+A **Mira variable** runs through a 12-second cycle. Its fuel rate swings 35% above and below the average, and the heat target rises by up to 12 percentage points. The flow is strongest three seconds into the pass. Fuel already collected stays in the tank throughout the cycle.
 
 The cockpit tracks heat separately from fuel. Heat can build during corona tapping and when riding an accretion disk. In core siphoning, follow the moving signal to steady your heat. Heat cools gradually after you leave a hot collection run.
 

@@ -4,6 +4,8 @@ const flareActivity = {
   'Red dwarf':.66, 'Yellow dwarf':.32, 'Orange giant':.25, 'Blue giant':.30,
   'Red supergiant':.70, 'Blue supergiant':.63, Protostar:.86, 'Wolf–Rayet':.48, 'White dwarf':.035,
   'Red giant':.46, 'White star':.05,
+  Subgiant:.21, 'Red clump':.09, 'Asymptotic giant':.04, 'Mira variable':.03, 'Post-AGB star':0,
+  'Blue straggler':.13, 'Helium star':.24, 'Cepheid variable':.07, Hypergiant:.19, 'Born-again giant':.04,
 };
 const hasStellarSurface=type=>Object.hasOwn(flareActivity,type)||type==='Thorne–Żytkow object';
 
@@ -391,8 +393,18 @@ const stellarArtProfiles={
   'Yellow dwarf':{cells:12,contrast:.13,warm:'#fff0cc'},
   'Red dwarf':{cells:5,contrast:.12,warm:'#ffc397'},
   'Orange giant':{cells:8,contrast:.19,warm:'#ffe0a0'},
-  'Red supergiant':{cells:5,contrast:.32,warm:'#ffd39e',rim:'#ee8d65'},
-  'Red giant':{cells:4,contrast:.30,warm:'#ffa477',rim:'#d9502f',shade:'#4a0c0440'},
+  'Red supergiant':{cells:5,contrast:.32,warm:'#ffd39e',rim:'#ee8d65',spread:.42},
+  'Red giant':{cells:4,contrast:.30,warm:'#ffa477',rim:'#d9502f',shade:'#4a0c0440',spread:.42},
+  Subgiant:{cells:11,contrast:.16,warm:'#ffebbd',rim:'#ffb561'},
+  'Red clump':{cells:15,contrast:.12,warm:'#fff4c2',rim:'#ffb558'},
+  'Asymptotic giant':{cells:5,contrast:.41,warm:'#ffc376',rim:'#e95823',shade:'#520c1250',spread:.46},
+  'Mira variable':{cells:4,contrast:.45,warm:'#ffb782',rim:'#ff4835',shade:'#48000c62',spread:.48},
+  'Post-AGB star':{cells:0,warm:'#fff6df',wash:'#fffcf3c0',rim:'#c6deff'},
+  'Blue straggler':{cells:8,contrast:.08,warm:'#c6f4ff',wash:'#dbfbff88',rim:'#7cc1ff'},
+  'Helium star':{cells:6,contrast:.1,warm:'#f3f5ff',wash:'#e1daffc0',rim:'#ae99ff'},
+  'Cepheid variable':{cells:9,contrast:.21,warm:'#fffbe0',rim:'#ffe999'},
+  Hypergiant:{cells:6,contrast:.29,warm:'#fff9bd',rim:'#ffc16f',spread:.36},
+  'Born-again giant':{cells:5,contrast:.33,warm:'#ffcf9f',rim:'#fe6534',shade:'#4f143342',spread:.39},
   'White star':{cells:0,warm:'#ffffff',wash:'#ffffffa0',rim:'#c3d6ff'},
   'Blue giant':{cells:7,contrast:.12,warm:'#ebf7ff',wash:'#daeaff65'},
   'Blue supergiant':{cells:7,contrast:.16,warm:'#f1f8ff',wash:'#e2efff78',rim:'#a4cbff'},
@@ -416,7 +428,7 @@ function paintStellarDetail(ctx,x,y,r,type,key,hasDisk=false){
   for(let i=0;i<style.cells;i++){
     const angle=roll(i+'/angle')*Math.PI*2,spread=Math.sqrt(roll(i+'/distance'))*.83;
     const px=x+Math.cos(angle)*r*spread,py=y+Math.sin(angle)*r*spread;
-    const wide=r*(.08+roll(i+'/width')*(type==='Red supergiant'||type==='Red giant'?.42:.22));
+    const wide=r*(.08+roll(i+'/width')*(style.spread??.22));
     ctx.globalAlpha=style.contrast*(.5+.5*roll(i+'/brightness'));
     const cell=ctx.createRadialGradient(px-wide*.20,py-wide*.18,0,px,py,wide);
     cell.addColorStop(0,style.warm);cell.addColorStop(.47,style.warm+'88');cell.addColorStop(1,style.warm+'00');
@@ -4460,7 +4472,8 @@ function paintNeutronPair(ctx,star,x,y,r,time,beamSpan=r*.87){
   }
 }
 // A red giant always sheds: that is what ends its life.
-const sheddingOdds={'Red giant':1,'Orange giant':.21,'Blue giant':.09,'Red supergiant':.38,'Blue supergiant':.16};
+const sheddingOdds={'Red giant':1,'Orange giant':.21,'Blue giant':.09,'Red supergiant':.38,'Blue supergiant':.16,
+  'Asymptotic giant':1,'Mira variable':1,'Hypergiant':1,'Born-again giant':1};
 function sheddingGiant(type,id){
   const chance=sheddingOdds[type]??0;
   return chance>0&&F.random(id+'/ejected-envelope')<chance;

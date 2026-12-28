@@ -9,6 +9,8 @@ const starPoints={
   'Neutron star':14,Pulsar:16,'Black hole':17,Magnetar:20,
   'Supermassive black hole':30,Quasar:35,'Accreting black hole':30,'Thorne–Żytkow object':35,
   'Binary black hole':35,'Rogue system':25,'White star':4,'Red giant':7,'Nova star':22,
+  'Red clump':5,'Asymptotic giant':9,'Post-AGB star':18,Subgiant:4,'Mira variable':13,
+  'Blue straggler':14,'Helium star':14,'Cepheid variable':12,Hypergiant:20,'Born-again giant':32,
 };
 const bodyPoints={
   Rocky:2,'Gas giant':2,'Barren / Airless':2,'Ice world':3,Desert:3,'Asteroid / Proto-belt':3,

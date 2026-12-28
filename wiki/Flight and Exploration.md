@@ -15,16 +15,28 @@ The **Galaxy map** shows explored parts of [[Morrow Galaxy]]. The **Catalogue** 
 
 See [[Fuel and Heat]] before planning a long leg and [[Rings and Prospecting]] if a survey reveals rings.
 
+## Stellar stages
+
+Open **Catalogue** to compare discoveries. Each star keeps its stage between visits. A previously surveyed system keeps its old primary.
+
+- **Subgiants** show dark starspots. **Red clump** stars have a steadier, finely textured golden surface.
+- **Asymptotic giants** shed dusty winds. **Mira variables** pulse every 12 seconds, changing the rate and heat of [[Fuel and Heat|corona tapping]].
+- **Post-AGB stars** can light up two lobes in the surrounding dust. Look in planetary nebulae for hotter cores and the rare **born-again giant** inside an old shell.
+- **Blue stragglers** spin rapidly and flatten at the poles. **Helium stars** have violet winds and can power emission nebulae.
+- A **Cepheid variable** repeats its survey signal about every five seconds. **Hypergiants** throw off uneven shells of yellow dust.
+
+To compare them on demand, use the star generator in **Debug Catalogue**. The setting selector lets you compare post-AGB and helium stars in clear space and inside their host nebulae.
+
 ## Nebulae
 
 About one chart tile in forty holds a nebula. Its kind decides which star sits in it and what happens inside. The Library and the Catalogue show the same numbers.
 
 | Nebula | Star inside | Fuel collection | Stellar scoop heat | Ring ore | Capacitor in fights | Scan noise | Anomaly |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Emission | Blue giant, rarely Wolf–Rayet | +25% | +8% | – | – | −10% | 58% |
+| Emission | Blue giant, Wolf–Rayet or helium star | +25% | +8% | – | – | −10% | 58% |
 | Reflection | Blue giant | – | −5% | – | – | −38% | 54% |
 | Dark | Protostar or red dwarf | – | −15% | +15% | – | +22% | 62% |
-| Planetary | White dwarf | +15% | – | +10% | +8% | −28% | 60% |
+| Planetary | White dwarf, hot post-AGB star or born-again giant | +15% | – | +10% | +8% | −28% | 60% |
 | Supernova remnant | Neutron star, pulsar, rarely magnetar | – | +12% | +20% | +10% | +5% | 68% |
 | Molecular cloud | Protostar | – | −18% | +25% | – | – | 58% |
 | Wolf–Rayet wind bubble | Wolf–Rayet | ×2 | +32% | +15% | +12% | −5% | 72% |

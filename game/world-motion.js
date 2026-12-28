@@ -25,7 +25,8 @@
     let chance=0;
     if(orbit&&moon)chance=.90/(1+(orbit.distance/16)**1.65);
     else if(orbit&&star&&!ringPlane&&!giant&&star.type!=='Rogue system'&&star.type!=='Protostar'){
-      const inner=star.type==='Brown dwarf'?.76:star.type==='Red dwarf'?.62:star.type==='Yellow dwarf'?.27:.14;
+      const host=F.stellarStages[star.type]?.base??star.type;
+      const inner=host==='Brown dwarf'?.76:host==='Red dwarf'?.62:host==='Yellow dwarf'?.27:.14;
       chance=inner*(body.orbitAu!=null?Math.exp(-body.orbitAu*6):.32**index);
     }
     // Some bodies are what they are because one face never turns away.

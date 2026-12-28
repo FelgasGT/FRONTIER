@@ -13,8 +13,10 @@ const StellarPlasma=(()=>{
     'Light-Eater','Black hole','Accreting black hole','Supermassive black hole','Quasar',
     'Binary black hole','Disk dust','Compact core','Mirror-Flare Pulsar',
     'Jet: hole','Jet: pulsar','Jet: neutron','Jet: protostar','Jet: giant','Jet: mirror',
-    'World','Sky','Red giant','White star'];
-  const surfaces=new Set([...types.slice(0,11),'Red giant','White star']);
+    'World','Sky','Red giant','White star',
+    'Red clump','Asymptotic giant','Post-AGB star','Subgiant','Mira variable',
+    'Blue straggler','Helium star','Cepheid variable','Hypergiant','Born-again giant'];
+  const surfaces=new Set([...types.slice(0,11),...types.slice(28)]);
   const preference='frontier.star-renderer';
   let enabled=true,device=null,failed=false;
   try {enabled=localStorage.getItem(preference)!=='classic';} catch {}
@@ -237,9 +239,69 @@ vec4 jet(vec2 uv,float t){
   c*=strength*(1.-smoothstep(.82,1.,abs(uv.y*2.-1.)));
   return vec4(c,max(c.r,max(c.g,c.b)));
 }
+
+// Evolutionary stages. The periods here are compressed to seconds of flight time.
+const int CLUMP=30, AGB=31, POST_AGB=32, SUBGIANT=33, MIRA=34;
+const int STRAGGLER=35, HELIUM=36, CEPHEID=37, HYPER=38, REBORN=39;
+float breath(float t){
+  if(kind==MIRA)return sin(t*.523598776);
+  if(kind==CEPHEID){
+    float p=t*1.28+seed;
+    return .82*sin(p)-.22*sin(2.*p+.8);
+  }
+  float a=t*.66+seed;
+  return .85*sin(a)+.15*sin(a*2.-.8);
+}
+// Convection on the helium burning giant. Disperse tiny hot cells between larger granules.
+vec3 clumpLight(vec3 n,float t,float z){
+  vec3 p=n*8.6+seed;
+  float haze=fb(p*.47);
+  vec3 q=p+drift(p*.77+.015*t)*.46;
+  q+=.14*drift(q*2.15-.021*t);
+  float patches=fb(q+.031*t);
+  vec3 fine=q*3.1+.36*drift(q*3.5-.034*t);
+  float grain=fb(fine-.05*t);
+  float lane=exp(-abs(fb(fine*1.07+.053*t)+.21*grain)*6.7);
+  float f=.52+.26*z+.24*haze+.23*patches+.26*grain-.23*lane+.10*noise3(p*19.+.05*t);
+  vec3 mid=mix(vec3(.71,.225,.043),vec3(1.,.616,.203),smoothstep(.06,.61,f));
+  vec3 lit=mix(mid,vec3(1.,.965,.74),smoothstep(.48,1.10,f));
+  return lit*(.69+.34*pow(z,.66))+.085*vec3(1.,.62,.26)*pow(z,3.);
+}
+// A few continent-sized hot upwellings. Cooler, dark filaments thread between them.
+vec3 agbLight(vec3 n,float t,float z){
+  vec3 p=n*2.25+seed;
+  float b=breath(t);
+  vec3 q=p+.52*drift(p*.83-.058*t);
+  q+=.21*drift(q*1.9+.045*t);
+  vec3 v=q*3.5+.54*drift(q*3.8-.032*t);
+  float fine=fb(v*2.9+.041*t);
+  float churn=fb(v+.015*t);
+  float billows=fb(q-.046*t+.13*churn);
+  float seams=exp(-abs(billows+.24*churn+.10*fine)*5.5);
+  float boil=.5+.24*z+.44*fb(p*.76+.027*t)+.31*billows+.27*churn+.16*fine-.31*seams;
+  float f=boil+.075*b-.25*(1.-z);
+  vec3 ash=vec3(.21,.006,.014),brick=vec3(.85,.082,.026);
+  vec3 red=mix(ash,brick,smoothstep(-.35,.49,f));
+  vec3 gold=mix(vec3(1.,.32,.065),vec3(1.,.785,.435),smoothstep(.69,1.28,f));
+  return mix(red,gold,smoothstep(.35,.91,f))*(.75+.27*sqrt(z));
+}
 vec3 plasma(vec3 n,float t){
   if(kind==9)return cloudDeck(n,t);
   float z=n.z; n.xz=rot(.016*t)*n.xz;
+  if(kind==CLUMP)return clumpLight(n,t,z);
+  if(kind==AGB||kind==MIRA||kind==REBORN){
+    vec3 surface=agbLight(n,t,z);
+    if(kind==AGB)return surface;
+    if(kind==MIRA){
+      float pulse=breath(t);
+      float shadow=fb(n*4.+seed+t*.063);
+      float absorption=.45+.46*smoothstep(-.37,.46,shadow+.58*pulse);
+      return surface*vec3(1.11,.61+.35*pulse,.75+.17*pulse)*absorption+vec3(.105,.001,.02);
+    }
+    // Carbon-rich ejecta obscure much of the swollen core.
+    float soot=fb(n*3.+seed+.1*t+drift(n*6.-t*.083)*.62);
+    return surface*vec3(1.,.72,.44)*(.30+.83*smoothstep(-.45,.26,soot));
+  }
   if(kind==18||kind==19){
     vec3 crust=n*2.35+seed;
     float seam=fb(crust+.35*drift(crust+t*.08));
@@ -250,6 +312,14 @@ vec3 plasma(vec3 n,float t){
   }
   vec3 p=n+seed;
   float cells=kind==28?1.75:kind==29?12.:kind==2?4.1:kind==1?6.7:kind==4||kind==10?2.8:kind==3?8.:kind==8?5.1:10.5;
+  if(kind==SUBGIANT)cells=6.7;
+  if(kind==CEPHEID)cells=4.2;
+  if(kind==HYPER)cells=2.1;
+  if(kind==STRAGGLER||kind==HELIUM){
+    n.xz=rot((kind==STRAGGLER?.24:.08)*t)*n.xz;
+    p=n+seed;
+    cells=kind==STRAGGLER?8.:5.;
+  }
   vec3 q=p*cells;
   float broad=fb(q*.63);
   q+=.78*drift(q*.82+.035*t)+.26*drift(q*2.1-.08*t);
@@ -260,6 +330,34 @@ vec3 plasma(vec3 n,float t){
   float filament=exp(-abs(lace+.18*grain)*8.);
   float heat=.43*broad+.56*storm+.31*grain+.39*filament;
 
+  if(kind==SUBGIANT){
+    vec2 g=rot(seed)*vec2(.36,.1);
+    float spots=umbra(n,g,.085,grain)+umbra(n,g+vec2(.12,-.07),.038,grain)+umbra(n,-g*1.6,.057,grain);
+    float f=.31+.36*z+.45*heat+.17*grain;
+    vec3 color=mix(vec3(.71,.20,.03),vec3(1.,.68,.30),smoothstep(.0,.63,f));
+    return mix(color,vec3(1.,.99,.89),smoothstep(.46,1.10,f))*(1.-.84*spots);
+  }
+  if(kind==POST_AGB)return mix(vec3(.41,.70,1.),vec3(.97,.98,1.),.43+.32*z+.17*heat);
+  if(kind==STRAGGLER){
+    float poles=pow(abs(n.y),1.6);
+    float f=.21+.28*z+.46*poles+.26*heat+.11*filament;
+    return mix(mix(vec3(.045,.15,.65),vec3(.15,.55,1.),smoothstep(.13,.56,f)),vec3(.93,1.,1.),smoothstep(.49,1.01,f));
+  }
+  if(kind==HELIUM){
+    float f=.17+.54*z+.46*heat+.16*filament;
+    return mix(mix(vec3(.38,.17,.87),vec3(.61,.70,1.),smoothstep(.1,.55,f)),vec3(1.,.99,1.),smoothstep(.42,.95,f));
+  }
+  if(kind==CEPHEID){
+    float phase=breath(t);
+    float f=.29+.35*z+.34*heat+.09*grain+.18*phase;
+    vec3 gold=mix(vec3(.81,.33,.06),vec3(1.,.74,.32),smoothstep(-.1,.56,f));
+    return mix(gold,vec3(1.,1.,.96),smoothstep(.35,1.,f))*(.91+.12*phase);
+  }
+  if(kind==HYPER){
+    float cell=.42+.31*z+.34*heat+.32*broad-.17*filament+.12*grain;
+    vec3 amber=mix(vec3(.68,.16,.031),vec3(1.,.68,.24),smoothstep(-.1,.53,cell));
+    return mix(amber,vec3(1.,1.,.91),smoothstep(.37,1.00,cell));
+  }
   if(kind==0){
     float angle=sin(seed*21.5)*.49;
     vec2 group=rot(angle)*vec2(.34,.31);
@@ -534,11 +632,31 @@ void main(){
   if(kind==26){frag=world((gl_FragCoord.xy/side-.5)*2.18,time);return;}
   if(kind>=20&&kind<26){frag=jet(gl_FragCoord.xy/vec2(side,side*.25),time);return;}
   vec2 p=((gl_FragCoord.xy+cameraOffset)/side-.5)*3.54;
-  float r=length(p), t=time;
+  float initialRadius=length(p), r=initialRadius, t=time;
   if(kind==11){frag=voidStar(p,t);return;}
   if(kind>=12&&kind<=16){frag=lens(p*(1.12/1.77),t);return;}
   if(kind==17){frag=gasDisk(p/1.77,t);return;}
   vec2 dir=p/max(.0001,r);
+  bool lateGiant=kind==AGB||kind==MIRA||kind==REBORN||kind==HYPER;
+  if(kind==STRAGGLER){
+    p=rot(.29*sin(seed))*p;
+    p.y*=1.13;
+    r=length(p);
+    dir=p/max(.0001,r);
+  }
+  if(kind==CEPHEID){
+    float radius=1.-.048*breath(t);
+    p/=radius;
+    r/=radius;
+  }
+  float plume=0.;
+  if(lateGiant){
+    plume=fb(vec3(dir*2.3,.04*t)+seed);
+    float pulsation=kind==MIRA?.115:kind==HYPER?.016:.041;
+    float rad=1.+pulsation*breath(t)+.071*plume+.022*fb(vec3(dir*9.,seed+t*.09));
+    p/=rad;
+    r/=rad;
+  }
   float z=sqrt(max(0.,1.-r*r));
   vec3 tint=kind==0?vec3(1.,.54,.105):kind==1?vec3(.23,.52,1.):vec3(1.,.21,.06);
   if(kind==3)tint=vec3(1.,.079,.012);
@@ -548,6 +666,11 @@ void main(){
   if(kind==18||kind==19)tint=tintRGB;
   if(kind==28)tint=dwarfStyle==1?vec3(.86,.085,.030):vec3(1.,.225,.060);
   if(kind==29)tint=vec3(.56,.70,1.);
+  if(kind==CLUMP||kind==SUBGIANT)tint=vec3(1.,.54,.18);
+  if(lateGiant)tint=vec3(1.,.155,.044);
+  if(kind==HYPER||kind==CEPHEID)tint=vec3(1.,.57,.14);
+  if(kind==STRAGGLER||kind==POST_AGB)tint=vec3(.18,.56,1.);
+  if(kind==HELIUM)tint=vec3(.52,.36,1.);
   float edge=r-1.;
   vec3 aura=vec3(0.);
   if(r>=1.77){frag=vec4(0.);return;}
@@ -558,19 +681,21 @@ void main(){
     float wisps=fb(pt*vec3(18.,18.,2.8)+strokes*.7);
     float ray=clamp(.5+.58*billow+.34*strokes+.17*wisps,.03,1.);
     float d=max(0.,edge);
-    float falloff=kind==0?13.:kind==1?7.:kind==28?5.:10.;
+    float falloff=kind==0?13.:kind==1?7.:(kind==28||lateGiant||kind==HELIUM)?5.:10.;
     float haze=.19*exp(-d*4.6)+.28*exp(-d*falloff);
     float corona=exp(-d*falloff*1.65/(ray+.09))*(.18+.77*ray);
     aura=tint*(haze+corona);
+    if(kind==CLUMP)aura=tint*(haze*.76+corona*.70);
+    if(lateGiant)aura=tint*(.85*haze+corona*.6);
     if(kind==6)aura=tint*(haze+.5*corona);
     if(kind==7)aura*=1.33;
     if(kind==9)aura=tintRGB*(dwarfStyle<2?.34:.145)*exp(-d*15.);
     aura+=(kind==28?vec3(.9,.30,.12)*.4:kind==29?vec3(.8,.9,1.):vec3(1.,.82,.57))*.22*exp(-abs(edge)*104.);
   }
   float profile=1.-smoothstep(-3.54/side,3.54/side,edge),clump=0.;
-  if(kind==28)clump=fb(vec3(dir*3.,t*.05)+seed);
+  if(kind==28||lateGiant)clump=fb(vec3(dir*3.,t*.05)+seed);
   // The thin outer layers of a red giant have no sharp edge.
-  if(kind==28)profile=1.-smoothstep(-.050-3.54/side,.022+3.54/side,edge+.030*clump);
+  if(kind==28||lateGiant)profile=1.-smoothstep(-.050-3.54/side,.022+3.54/side,edge+.030*clump);
   vec3 light=vec3(0.);
   if(profile>0.){
     light=plasma(vec3(p,z),t);
@@ -578,8 +703,8 @@ void main(){
       light=mix(light,vec3(.35,.68,1.),.69*exp(-sq(r/.145)));
       light+=vec3(.70,.81,1.)*exp(-sq(r/.039));
     }
-    if(kind!=9&&kind!=28)light+=tint*.38*exp(-abs(edge)*31.);
-    if(kind!=28)light+=mix(tint,vec3(1.),.55)*.32*exp(-abs(edge)*129.);
+    if(kind!=9&&kind!=28&&!lateGiant)light+=tint*.38*exp(-abs(edge)*31.);
+    if(kind!=28&&!lateGiant)light+=mix(tint,vec3(1.),.55)*.32*exp(-abs(edge)*129.);
   }
   vec3 col=mix(aura,light,profile);
   if(kind==9)col=mix(aura*.44,light,profile);
@@ -596,6 +721,32 @@ void main(){
       float shell=stream(p,.56,.82,1.+phase*.65,t*.6,z);
       col+=vec3(.28,.48,.86)*shell*sin(phase*3.14159);
     }
+  }
+  if(kind==HELIUM){
+    // Fast, curved streams from the stripped core.
+    float turnAngle=.15*t+seed;
+    float systemWind=stream(p,turnAngle,.76,1.23,t,z)+stream(p,turnAngle+1.53,.81,1.39,t+7.,z);
+    float d=abs(edge);
+    vec2 spiral=rot(-turnAngle+d*1.35)*dir;
+    float plume=fb(vec3(spiral*9.,d*3.-t*.71)+seed);
+    col+=vec3(.42,.31,.92)*(.83*systemWind+.63*max(.0,.37+plume)*exp(-d*3.8));
+  }
+  if(kind==CEPHEID)col+=tint*.19*(1.+breath(t))*exp(-abs(edge)*7.);
+  if(lateGiant){
+    // Broken patches of incandescent gas diffuse into the dust. Wind advects in radius.
+    float fall=max(edge,0.);
+    vec3 u=vec3(dir*3.7,edge*3.4-.17*t)+seed;
+    float wind=fb(u+drift(u)*.6);
+    float fil=fb(vec3(dir*14.,edge*7.-t*.35)+wind*.88+seed);
+    float knot=fb(u*10.+fil*1.1);
+    float filaments=max(0.,.40+.80*wind+.50*fil+.34*knot+.4*plume);
+    float mist=filaments*exp(-fall*4.25)*smoothstep(.62,1.045,r);
+    vec3 gas=mix(vec3(.73,.059,.030),vec3(1.,.49,.18),smoothstep(.5,1.8,filaments));
+    if(kind==HYPER)gas=mix(vec3(.94,.40,.09),vec3(1.,.98,.65),clamp(filaments,0.,1.));
+    col+=gas*mist*(kind==MIRA?.46:kind==HYPER?1.18:.70);
+    float veil=smoothstep(.25,1.25,wind+.48*fil+.32*knot)*smoothstep(.42,.93,r);
+    col*=1.-.53*veil;
+    col*=.94+(kind==MIRA?.24:.08)*breath(t);
   }
   if(kind==28&&shedding){
     // Soot condenses in puffs above the surface. It dims the face of the star and glows dull red beside it.
@@ -621,7 +772,7 @@ void main(){
     col+=(kind==5?vec3(.1,.31,.64):vec3(.57,.19,.10))*cloud*smoothstep(.71,1.09,r);
     col*=1.-.56*exp(-sq(fall*3.1))*clamp(.8+dust,0.,1.);
   }
-  col*=1.-smoothstep(1.61,1.77,r);
+  col*=1.-smoothstep(1.61,1.77,max(r,initialRadius));
   // Premultiplied luminosity outside the surface lets background stars shine through.
   frag=vec4(col,max(profile,max(col.r,max(col.g,col.b))));
 }`;

@@ -622,6 +622,143 @@ void main(){
   c=c*(1.+c*.14)/(1.+c*.62);
   frag=vec4(pow(max(vec3(0.),c),vec3(1./2.2))*solid+solid*grain(),solid);
 }`,
+    agbWind:`
+uniform float reach;
+uniform int windType;
+void main(){
+  vec2 p=(gl_FragCoord.xy/size-.5)*2.*reach;
+  float r=length(p);
+  vec2 dir=p/max(.0001,r);
+  vec3 c=vec3(0.);
+  if(r>.85&&r<reach){
+    float age=r-1.;
+    float wave=age-(windType==1?.076:.041)*time;
+    vec3 stream=vec3(dir*2.35,wave*1.35+seed);
+    float haze=fb(stream,5);
+    float structure=fb(stream*2.7+.61*haze+.04*time,5);
+    float swirl=fb(vec3(dir*16.,wave*6.+seed)+structure*.92+.53*haze,4);
+    float wind=fb(vec3(dir*49.,wave*14.+seed)+structure*1.15+haze+swirl,3);
+    float density=max(.02,.56+.52*haze+.57*structure+.56*swirl+.29*wind);
+    float light=exp(-age*1.91)*density;
+    if(windType==1){
+      light*=.82+.38*cos(wave*6.);
+    }
+    float lace=exp(-abs(structure+.16*wind+.41*swirl)*6.);
+    c+=vec3(.39,.064,.017)*light*(.34+.3*lace+.38*density);
+    for(int i=0;i<4;i++){
+      float f=float(i),a=fract(time/52.+f*.25+seed*.37);
+      float at=1.+a*2.2;
+      float warp=fb(vec3(dir*1.6,seed+7.61*f),4);
+      float d=r-at-.175*warp-.056*haze-.023*swirl;
+      float region=smoothstep(-.4,.51,fb(vec3(dir*.95,f*3.1+seed*2.),3)+.2*swirl);
+      float line=exp(-abs(d)/(d>0.?.024+.022*a:.10+.14*a));
+      float fold=exp(-abs(d+.118+.05*structure)/.034);
+      c+=mix(vec3(.64,.145,.05),vec3(.29,.145,.117),a)*(line+.55*fold)*region*density*sin(3.14159*a)*exp(-a*2.);
+    }
+
+    if(windType==1)c*=vec3(1.,.51,.85);
+    if(windType==2){
+      // A yellow hypergiant ejects slow, ragged dust shells separated by a darker cavity.
+      float a=length(p*vec2(.93,1.08))-.095*haze-.077*structure-.036*swirl-.012*wind;
+      float farRim=a-2.27-.015*sin(.42*time);
+      float nearRim=a-1.42-.036*sin(.54*time);
+      float wall=.74*exp(-abs(farRim)*8.)+.31*exp(-abs(nearRim)*10.);
+      c*=vec3(1.,1.61,1.84)*.60;
+      c+=vec3(.69,.31,.069)*wall*density*(.28+lace+.36*density);
+    }
+  }
+  c*=(1.-smoothstep(2.,reach,r))*smoothstep(.85,1.08,r);
+  c=pow(max(c,0.)/(1.+.55*c),vec3(1./1.73));
+  frag=vec4(c,clamp(max(c.r,max(c.g,c.b)),0.,1.));
+}`,
+    reflectedWind:`
+// A dusty waist around a contracting star, illuminated through the poles.
+// The outflow is a pair of fluted cavities in a much older, arc-rich wind.
+void main(){
+  vec2 uv=gl_FragCoord.xy/size-.5;
+  vec2 xy=uv*vec2(2.,2.*size.y/size.x);
+  float angle=.21+.085*sin(seed);
+  float ca=cos(angle),sa=sin(angle);
+  vec2 p=mat2(ca,-sa,sa,ca)*xy;
+  float r=max(length(p),.0001);
+  vec2 dir=p/r;
+  float a=abs(p.x), b=abs(p.y),t=.012*time;
+  vec3 q=vec3(p*5.,seed);
+  vec3 jitter=vec3(fb(q,5),fb(q+11.7,4),fb(q+21.4,4));
+  float cloud=fb(q*2.7+jitter*1.1-t,6);
+  float tex=fb(q*10.+2.35*jitter+.87*cloud-t,5);
+  float grain=fb(q*26.+jitter+tex,4);
+  float billows=.46*cloud+.29*tex+.14*grain+.36*jitter.x;
+  vec3 c=vec3(0.);
+  // Older expanding wind, more visible when crossed by the light cones.
+  float radius=length(p*vec2(.81,1.))+.019*jitter.y+.006*cloud+.002*tex;
+  float shells=0.;
+  float phi=radius*49.+.5*tex+.15*grain-time*.22+1.6*fb(vec3(radius*6.,seed,1.),3);
+  shells=exp(-abs(sin(phi)) * 6.)+.56*exp(-abs(sin(phi*1.17+.77)) * 9.);
+  float cloth=.34+.32*cloud+.18*tex+.20*grain+.42*jitter.y;
+  float cone=p.y/(a+.017)+.029*cloud;
+  float boundary=abs(cone)-.247;
+  float rays=exp(-sq(boundary/.045))*.65+exp(-sq((boundary+.14)/.034))*.21;
+  float plume=max(.0,.48+fb(vec3(dir*22.,seed+a),5));
+  float search=(.14+rays+plume*.42)*exp(-sq(cone/.38));
+  c+=mix(vec3(.39,.19,.09),vec3(.39,.59,.78),smoothstep(.2,.72,abs(dir.x)))*(.085+shells*(.23+.14*tex+.12*jitter.y))*max(.06,cloth+.3)*exp(-sq(radius/.57))*(.14+1.7*search);
+  // Reflecting surfaces of the lobes curl towards their tips.
+  float axis=p.y+.021*sin(a*12.)*sign(p.x)+.026*jitter.y+.012*cloud+.004*tex;
+  float wid=.027+.52*a+.023*cloud;
+  float wall=length(vec2((a-.278)*3.3,axis/wid));
+  float edge=wall+.15*billows;
+  float flare=exp(-abs(edge-1.)*7.)+.39*exp(-abs(edge-.81)*9.);
+  float material=max(.025,.61+billows+.27*tex+.17*grain);
+  float path=exp(-sq(a/.62))*smoothstep(.016,.09,a);
+  vec3 icy=mix(vec3(.11,.38,.54),vec3(.57,.74,.98),smoothstep(-.30,.58,billows+.4*flare));
+  vec3 pearl=mix(vec3(.82,.35,.12),vec3(1.,.88,.62),smoothstep(-.25,.84,billows+flare*.45));
+  vec3 dust=mix(pearl,icy,smoothstep(.04,.40,a+.07*tex+.11*jitter.x));
+  float gas=(.33+flare)*(1.-smoothstep(.65,1.32,edge));
+  gas+=.53*flare;
+  c+=dust*path*gas*material*(.62+search);
+  c+=mix(vec3(.77,.54,.32),vec3(.42,.64,.98),smoothstep(.08,.33,a))*search*exp(-sq(a/.58))*max(.025,.6+billows+.25*shells+grain*.14)*.82;
+  // Dense equatorial dust lane and warm rim.
+  float lane=abs(p.x+.029*cloud+.012*tex+.042*jitter.x);
+  float obsc=exp(-sq(lane/.049)-sq(b/.206));
+  c*=1.-.94*obsc;
+  c+=vec3(.68,.27,.078)*exp(-sq(lane/.114)-sq(b/.24))*max(.0,.39+billows+.1*grain)*(1.-.93*obsc);
+  c+=vec3(1.,.48,.21)*exp(-r*22.)*.73;
+  c*=1.-smoothstep(.64,.99,abs(xy.x));
+  c*=1.-smoothstep(.27,.49,abs(uv.y));
+  c=pow(max(c,0.)/(1.+.41*max(c,0.)),vec3(.68));
+  frag=vec4(c,clamp(max(c.r,max(c.g,c.b))+.52*obsc,0.,1.));
+}`,
+    secondWind:`
+// A second, carbon-rich wind expanding inside the much older ionized shell.
+uniform float reach;
+void main(){
+  vec2 p=(gl_FragCoord.xy/size-.5)*2.*reach;
+  vec2 v=mat2(.91,.414,-.414,.91)*p*vec2(.93,1.06);
+  float r=length(v);
+  vec2 dir=v/max(r,.001);
+  vec3 q=vec3(v*1.6,seed+.009*time);
+  float d=fb(q*.67,4);
+  float dust=fb(q*1.9+d*.81,5);
+  float lace=fb(q*6.+1.8*d+.66*dust,5);
+  float fil=fb(q*18.+1.18*lace+.44*dust,4);
+  float arc=fb(vec3(dir*2.7,seed),4);
+  float wave=r-.28*arc-.18*d-.12*dust-.08*lace-.03*fil;
+  float shell=wave-3.54;
+  float knots=clamp(.65+.86*d+.52*lace+.43*fil,.0,1.6);
+  float bright=exp(-abs(shell)*3.1)+.52*exp(-abs(shell-.36)*8.);
+  float strand=exp(-abs(shell-.18*lace)*17.)+.36*exp(-abs(shell+.76+.37*d)*8.);
+  vec3 ion=mix(vec3(.021,.34,.41),vec3(.22,.80,.61),smoothstep(-.4,.52,arc+lace));
+  vec3 c=ion*(.31*bright+.26*strand)*knots;
+  c+=vec3(.026,.041,.092)*exp(-sq((r-2.63)*.74))*max(.0,.68+dust+lace*.25);
+  vec3 ejecta=vec3(dir*4.,r*.84-.068*time+seed);
+  float clumps=fb(ejecta,5);
+  float fingers=fb(ejecta*vec3(5.,5.,1.1)+.53*clumps,5);
+  float flow=exp(-sq((wave-1.46-.31*clumps)/.5));
+  c+=vec3(.78,.117,.037)*flow*max(0.,.49+.87*clumps+.61*fingers+.21*dust+.31*fil);
+  c*=smoothstep(.72,1.05,r)*(1.-smoothstep(reach*.77,reach,length(p)));
+  c=pow(max(c,0.)/(1.+.55*c),vec3(1./1.68));
+  frag=vec4(c,clamp(max(c.r,max(c.g,c.b)),0.,1.));
+}`,
     // Soot blown off a red giant in broken shells, each drifting outwards as it cools.
     shells:`
 uniform float reach;
@@ -888,15 +1025,29 @@ void main(){
     ctx.drawImage(entry.image,x-reach*r,y-reach*r,2*reach*r,2*reach*r);
     return true;
   }
-  // Broken shells of soot around a red giant, drawn before the star. The star's own radius is r.
-  function shells(ctx,x,y,r,id,time){
-    if(!SpaceModels.ready)return false;
-    const reach=3.3,shown=2*reach*r*SpaceModels.pixelScale(ctx);
+  // Radii here refer to the central star. Dust is a separate, slower layer so the
+  // surface can keep moving without redrawing the entire wind every frame.
+  const winds={
+    'Red giant':         {shader:'shells',reach:3.3,frame:1},
+    'Asymptotic giant':  {shader:'agbWind',reach:3.3,frame:.79,windType:0},
+    'Mira variable':     {shader:'agbWind',reach:3.3,frame:.79,windType:1},
+    'Hypergiant':        {shader:'agbWind',reach:3.3,frame:.61,windType:2},
+    'Born-again giant':  {shader:'secondWind',reach:5.5,frame:.38},
+    'Post-AGB star':     {shader:'reflectedWind',reach:16,frame:.16,aspect:.5},
+  };
+  const starFraming=type=>winds[type]?.frame??1;
+  function shells(ctx,x,y,r,id,time,type='Red giant'){
+    const wind=winds[type];
+    if(!wind||!SpaceModels.ready)return false;
+    const {shader,reach,aspect=1,windType=0}=wind;
+    const span=2*reach*r,shown=span*SpaceModels.pixelScale(ctx);
     if(shown<24)return null;
-    const width=Math.max(64,Math.min(512,Math.ceil(shown/112)*64));
-    const entry=SpaceModels.sprite('world-shells',id,width,width,time??0,width<=192?.4:.16,{seed:random(id+'/shells')*24,reach},.35,undefined,store,48);
+    const width=Math.max(64,Math.min(aspect===.5?1408:type==='Red giant'?512:896,Math.ceil(shown/(type==='Red giant'?112:80))*64));
+    const key=shader==='shells'?id:type+'/'+id;
+    const entry=SpaceModels.sprite('world-'+shader,key,width,width*aspect,time??0,width<=192?.4:.16,
+      {seed:random(id+'/shells')*24,reach,windType},.35,undefined,store,48);
     if(!entry)return entry;
-    ctx.drawImage(entry.image,x-reach*r,y-reach*r,2*reach*r,2*reach*r);
+    ctx.drawImage(entry.image,x-span/2,y-span*aspect/2,span,span*aspect);
     return true;
   }
 
@@ -1124,5 +1275,5 @@ void main(){
     if(SpaceModels.ready)SpaceModels.render('world-giant',Object.assign(document.createElement('canvas'),{width:1,height:1}),
       {...plan('giant','first'),time:0,pose:[0,0,0],sun:[0,0,1],reach:1});
   },1500),{once:true});
-  return {picture:globePicture,squash,clouds,shells,nova,map,sky,has:type=>Object.hasOwn(looks,type)};
+  return {picture:globePicture,squash,clouds,shells,starFraming,nova,map,sky,has:type=>Object.hasOwn(looks,type)};
 })();

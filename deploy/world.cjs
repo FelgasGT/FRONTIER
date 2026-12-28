@@ -16,7 +16,7 @@ function configure(F,world){
     preserveBodyCatalog:'body_catalog_preserved',preserveAmmoniaCatalog:'ammonia_catalog_preserved',
     preserveEarthlikeCatalog:'earthlike_catalog_preserved',preserveRogueCatalog:'rogue_catalog_preserved',
     preserveVarietyCatalog:'variety_catalog_preserved',preserveNebulaCatalog:'nebula_catalog_preserved',
-    preserveNebulaFinds:'nebula_finds_preserved',
+    preserveNebulaFinds:'nebula_finds_preserved',preserveStellarStages:'stellar_stages_preserved',
   };
   for(const [method,column] of Object.entries(preserved))F[method]?.(world[column]??[]);
 }
@@ -54,6 +54,13 @@ async function run(){
       await c.query('ALTER TABLE worlds ADD COLUMN IF NOT EXISTS nebula_finds_preserved text[]');
       const filled=await c.query("UPDATE worlds w SET nebula_finds_preserved=ARRAY(SELECT x FROM (SELECT system_id AS x FROM systems WHERE world_id=w.id UNION SELECT unnest(w.catalog_preserved) UNION SELECT jsonb_object_keys(p.state->'deepScans') FROM players p WHERE p.world_id=w.id AND jsonb_typeof(p.state->'deepScans')='object') q ORDER BY x) WHERE w.id='frontier-main' AND w.nebula_finds_preserved IS NULL RETURNING cardinality(nebula_finds_preserved) AS n");
       if(filled.rowCount)console.log('Kept '+filled.rows[0].n+' known systems without the newer nebula finds');
+      ({rows:[world]}=await c.query("SELECT * FROM worlds WHERE id='frontier-main' FOR UPDATE"));
+    }
+    // Preserve the primaries of visited and remotely scanned systems before comparing engines.
+    if(mode==='migrate'&&typeof require(game+'/engine.js').preserveStellarStages==='function'){
+      await c.query('ALTER TABLE worlds ADD COLUMN IF NOT EXISTS stellar_stages_preserved text[]');
+      const filled=await c.query("UPDATE worlds w SET stellar_stages_preserved=ARRAY(SELECT x FROM (SELECT system_id AS x FROM systems WHERE world_id=w.id UNION SELECT unnest(w.catalog_preserved) UNION SELECT jsonb_object_keys(p.state->'deepScans') FROM players p WHERE p.world_id=w.id AND jsonb_typeof(p.state->'deepScans')='object') q ORDER BY x) WHERE w.id='frontier-main' AND w.stellar_stages_preserved IS NULL RETURNING cardinality(stellar_stages_preserved) AS n");
+      if(filled.rowCount)console.log('Kept '+filled.rows[0].n+' known systems with their original stellar classes');
       ({rows:[world]}=await c.query("SELECT * FROM worlds WHERE id='frontier-main' FOR UPDATE"));
     }
     const from=mode==='rollback'?nextHash:oldHash,to=mode==='rollback'?oldHash:nextHash;
