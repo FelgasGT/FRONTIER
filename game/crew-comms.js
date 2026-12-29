@@ -235,6 +235,9 @@
     ]
   };
   const anomalies={
+    escort2:['Our capacitors are charging something outside the ship. I just disconnected the feed. It’s still drawing power.'],
+    escort3:['Check the aft scope. See that? It turns when we turn. It’s transmitting our own callsign.'],
+    escort4:['The cargo bay is empty. I’ve checked it twice. Can someone please come down here with me?'],
     ruins:['Those angles are wrong. I’ve traced the same corner six times and I’m still going down.','That pattern runs all the way around the planet. Who could build that?'],
     scar:['Same star out both windows. Please tell me someone else sees it.','Port and starboard are showing the same sky. I need a minute.'],
     dust:['That dust just changed direction with us. Don’t bring any of it inside.','It’s in the shape of the ship. Look at the dust.'],

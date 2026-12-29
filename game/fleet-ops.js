@@ -100,8 +100,11 @@ const FleetOps=(()=>{
     const impact=r.conflict?'Wartime demand · +22% on fuel cells, coolant, medicine and machine parts':
       r.power==='vane_krupp'?'Industrial subsidy · −8% on machine parts, composites and electronics':
       r.power==='freehold'?'Compact subsidy · −8% on grain, protein and textiles':'';
+    const eta=aid?.convoy?.next;
+    const resupply=eta?(aid.convoy.aid?'Relief run ':'Freighter ')+portEscape(aid.convoy.code)+' from '+portEscape(aid.convoy.origin)+' due at '+new Date(eta).toLocaleTimeString()+'. Raiders can delay delivery.':
+      aid?.convoy?'No more deliveries this watch.':'Passive recovery in about '+aid?.units+' h if trade and production hold steady.';
     return '<p>'+clock+'</p>'+(impact?'<p>'+impact+'</p>':'')+(aid?'<p>'+causes+' · '+aid.stock+' / '+aid.target+' '+aid.name+
-      ' · '+aid.price+' Mr per unit. Passive recovery in about '+aid.units+' h if trade and production hold steady.</p>'+
+      ' · '+aid.price+' Mr per unit. '+resupply+'</p>'+
       (suppliers.length?'<div class="actions">Known exporters '+suppliers.map(x=>'<button data-economy-system="'+x.id+'">'+portEscape(x.name)+'</button>').join('')+'</div>':''):'');
   }
   function report(star){

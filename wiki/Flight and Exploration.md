@@ -15,6 +15,18 @@ The **Galaxy map** shows explored parts of [[Morrow Galaxy]]. The **Catalogue** 
 
 See [[Fuel and Heat]] before planning a long leg and [[Rings and Prospecting]] if a survey reveals rings.
 
+## Expeditions
+
+**Scanner → Data** and **Missions → Exploration** show your current trip and last completed report. The route trace plots up to 64 recent positions. Distance includes signal-site jumps and their return legs. Teleporting in debug adds no distance. A first visit is a system new to your pilot, even when another pilot found it first.
+
+Docking or landing at a base closes the trip. The appraisal counts new charts and reports collected on this trip. The archive may be worth more if you still carry data from previous trips. At a station or settlement, use **Data → Sell all data** to get paid. Destruction clears all unsold data and keeps the explored map.
+
+## Surface flights
+
+Finish a system scan and select an eligible planet or moon. Choose **Explore surface**. The scope shows three survey sites. A mission can add a fourth. Fly into a marker, slow to 32 m/s or less and stay at or below 28 m for 2.2 seconds. Terrain following keeps the hull at least 5 m up. Climb to 55 m and press **J** to return with your scans. Closing the flight early discards new samples.
+
+Geological sites pay 55 Mr, abandoned settlements 110 Mr and ruins 165 Mr when you sell their records. Each location pays only once. Try all three in **Simulator → Landing / Takeoff → Surface exploration**. See [[Discovery Chains]] for missions that add coordinates to a world.
+
 ## Stellar stages
 
 Open **Catalogue** to compare discoveries. Each star keeps its stage between visits. A previously surveyed system keeps its old primary.

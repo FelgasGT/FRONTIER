@@ -266,6 +266,7 @@ async function after(db, world, ctx, before, next, command, h) {
       ms.battle = null;
       // The jump itself moved the wingman's own counters; the XP for it is the leader's, granted below.
     }
+    h.onWingProgress?.(was,ms,party.kind==='squad'&&moved?command:{type:'share-charts'});
     // New surveys move the career counters without paying for them twice; the XP itself is the leader's gain.
     Career.award(was, ms, { type: 'debug-party-sync' }, h.wallet);
     for (const [path, amount] of Object.entries(xp)) Career.grant(ms, path, amount);

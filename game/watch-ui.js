@@ -14,6 +14,15 @@ const WatchUI=(()=>{
     ship=s.activeShip;hullId=s.hull;room=name;
     level=W.rooms(s).find(r=>r.title===name)?.floor??0;
   }
+  function duePart(s){
+    return F.modules.serviceParts.find(part=>F.modules.condition(s,part).factor<1)||s.systemFault?.part;
+  }
+  function hullAlert(s){
+    const due=duePart(s);
+    if(!due)return '';
+    return due==='bulkheads'?'Hull breach · −1 hull per jump':due==='scanner'?'Scanner interference':
+      due==='thrusters'?'Thrusters damaged · slower jump charge':due+' needs service';
+  }
   function open(drill=false,destination){
     if(drill&&(!F.debugMode(state)||practiceFit))return;
     if(state.interstice)return;
@@ -25,8 +34,8 @@ const WatchUI=(()=>{
       W.trigger(test);
     }
     const s=test||state;
-    const due=F.modules.serviceParts.find(part=>F.modules.condition(s,part).wear>50);
-    focus(s,destination||W.emergencies(s)[0]?.room||W.incident(s)?.room||W.stations(s)[s.systemFault?.part||due]?.title);
+    const due=duePart(s);
+    focus(s,destination||(due?W.stations(s)[due].title:null)||W.emergencies(s)[0]?.room||W.incident(s)?.room);
     if(shipBay.panel==='crew')shipBay.panel='fitting';
     shipBay.deck='decks';view='ship';render();window.scrollTo(0,0);
   }
@@ -34,24 +43,32 @@ const WatchUI=(()=>{
   function banner(){
     if(shipDeckMode()==='decks')return '';
     const alert=W.emergencies(state)[0];
-    if(alert)return '<div class="fleet-repair panel">'+W.risks[alert.kind].name+' · '+esc(alert.room)+' '+action('open','Damage control')+'</div>';
-    if(W.active(state))return '<div class="fleet-repair panel">Power drain · The Empty Bay '+action('open','Inspect '+W.incident(state).room)+'</div>';
-    if(F.modules.serviceParts.some(part=>F.modules.condition(state,part).wear>50))
-      return '<div class="fleet-repair panel">Components need maintenance '+action('open','Review condition')+'</div>';
+    const review=(name,title)=>'<button type="button" data-watch="room" data-room="'+esc(name)+'">'+esc(title)+'</button>';
+    if(alert)return '<div class="fleet-repair panel">'+W.risks[alert.kind].name+' · '+esc(alert.room)+' '+review(alert.room,'Damage control')+'</div>';
+    if(W.active(state))return '<div class="fleet-repair panel">Power drain · The Empty Bay '+review(W.incident(state).room,'Inspect '+W.incident(state).room)+'</div>';
+    if(hullAlert(state))
+      return '<div class="fleet-repair panel">'+esc(hullAlert(state))+' '+action('open','Review condition')+'</div>';
     return '';
   }
   function maintenance(s,title){
     const map=W.stations(s);
     return F.modules.serviceParts.filter(part=>map[part].title===title||/Workshop|Drydock/.test(title)).map(part=>{
       const {wear,patch,fault,factor}=F.modules.condition(s,part);
-      if(part==='shield'&&!F.modules.stats(s).shield&&!wear&&!fault)return '';
+      if(!wear&&!fault&&(part==='scanner'||part==='bulkheads'||part==='shield'&&!F.modules.stats(s).shield))return '';
       const fix=(op,name)=>'<button data-watch="'+op+'" data-part="'+part+'">'+name+'</button>';
-      const cost=fault?'3 plates + 1 glass':part==='thrusters'?'1 plate':'1 plate + 1 glass';
-      return '<div class="watch-part"><div><strong>'+part+'</strong> · '+Math.ceil(wear)+'% wear · '+Math.round(factor*100)+'% output</div>'+
+      const {cost:[plates,glass],jumps}=W.repairPlan(s,part);
+      const cost=[plates&&plates+' plate'+(plates>1?'s':''),glass&&glass+' optical glass'].filter(Boolean).join(' + ');
+      const penalty=Math.round(100/factor-100);
+      const effect=part==='bulkheads'?'Breach · −1 hull per jump until sealed':
+        part==='scanner'?'Interference · +'+penalty+'% scan time':
+        part==='thrusters'?'Jump charge +'+penalty+'% · thrust reduced':'';
+      const condition=part==='bulkheads'?(patch?'Sealed':'Pressure loss'):Math.ceil(wear)+'% wear · '+Math.round(factor*100)+'% output';
+      return '<div class="watch-part"><div><strong>'+part+'</strong> · '+condition+'</div>'+
+        (factor<1&&effect?'<small>'+effect+'</small>':'')+
         (patch?'<small>Temporary repair · '+patch+' jumps left</small>':'')+
         (fault?'<small>'+(s.systemFault.bypass?'Bypass active until jump':'Damage detected')+'</small>':'')+
         (test||practiceFit?'':'<div class="actions">'+
-        (fault&&!s.systemFault.bypass?fix('bypass','Bypass until jump'):!fault&&wear>50&&!patch?fix('brace','Patch for 3 jumps'):'')+
+        (fault&&!s.systemFault.bypass?fix('bypass','Bypass until jump'):!fault&&wear>50&&!patch?fix('brace','Patch for '+jumps+' jumps'):'')+
         (wear||fault?fix('service','Repair · '+cost):'')+'</div>')+'</div>';
     }).join('');
   }
@@ -285,5 +302,5 @@ const WatchUI=(()=>{
       if(view==='ship')renderShip();
     }finally{busy=false;button.disabled=false;}
   });
-  return {mount,open,reset,banner};
+  return {mount,open,reset,banner,hullAlert};
 })();

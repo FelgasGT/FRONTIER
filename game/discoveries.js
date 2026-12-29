@@ -3,7 +3,7 @@
   if(typeof module==='object')module.exports=factory;
   else globalThis.Discoveries=factory(Frontier,FrontierPorts,FrontierComet);
 })(function(F,ports,comet){
-  const names={convoy:'The Silent Convoy',garden:'The First Garden',mirror:'Through the Mirror',passenger:'The Passenger',
+  const names={postmark:'Dead Letter',escort:'Unlisted Escort',convoy:'The Silent Convoy',garden:'The First Garden',mirror:'Through the Mirror',passenger:'The Passenger',
     lighthouse:'The Lighthouse',hunger:'The Hunger Between Stars',
     berth:'The Vacant Berth',chorus:'The Relief Keeper',skin:'Recall Notice',scar:'A Seam in the Sky',
     knock:'Three knocks',wake:'Trailing jump signature',flight:'Fleeing contact'};
@@ -49,10 +49,105 @@
     s.discoveries??={};
     s.discoveries[id]={origin:s.location,body,step:0,notes:[]};
   }
+  // Story destinations are actual chartable systems within a local search radius.
+  // Never send the pilot into a hidden rogue system or an ephemeral signal site.
+  function findStop(s,surface,exclude=[]){
+    const from=F.worldPoint(F.recordAt(s.seed,s.location));
+    const dist=r=>F.distance(from,F.worldPoint(r));
+    for(const radius of [65,170,350]){
+      const list=F.visibleCatalog(s,from,radius,[],F.catalog,0,()=>true)
+        .filter(r=>r.id!==s.location&&!exclude.includes(r.id)&&r.type!=='Rogue system')
+        .sort((a,b)=>Math.abs(dist(a)-34)-Math.abs(dist(b)-34));
+      for(const row of list.slice(0,40)){
+        if(!surface)return {id:row.id};
+        const star=F.generateSystem(s.seed,row);
+        const i=star.planets.findIndex(p=>F.bodyTypes.includes(p.type)&&F.landableBody(p.type));
+        if(i!==-1&&!(s.surfaceSurveys?.[row.id+'/body-'+i]&8))return {id:row.id,key:'body-'+i,planet:star.planets[i].name};
+      }
+    }
+  }
+  function blockDock(s){
+    const q=entry(s,'escort');
+    return !!(q&&!q.done&&q.step>=2);
+  }
+  const hail='Negative, Commander. We’re reading two vessels on approach. Please identify your escort.';
+  const trail={
+    2:'Engineering · Our capacitors are charging 18% slower. The missing power leaves through the hull.',
+    3:'Scanner · A second transponder is holding station astern. It has our registration.',
+    4:'Cargo bay · Someone just knocked on the outer hatch. We’re in vacuum.'
+  };
+  function challenge(s,q){
+    q.step=5;
+    q.notes.push(hail);
+    notify(s,names.escort+' · '+hail);
+  }
+  function findLetter(s,q){
+    const site=findStop(s,true);
+    if(!site)return false;
+    q.target=site.id;q.key=site.key;q.planet=site.planet;
+    s.surfaceLead={system:site.id,body:site.key,kind:'outpost'};
+    return true;
+  }
+  function surfaceFound(s,q){
+    delete s.surfaceLead;
+    const site=findStop(s,false,[q.origin]);
+    q.source=site?.id||q.origin;
+    q.step=2;
+    const text='The school’s evacuation tape is intact. A child gives coordinates, then asks why the stars have stopped. Locate the transmitter.';
+    q.notes.push(text);
+    notify(s,names.postmark+' · '+text);
+    return text;
+  }
+  function story(before,s,cmd,result,jumped){
+    const q=entry(s,'escort'),letter=entry(s,'postmark');
+    if(letter?.step===1&&s.location===letter.target&&result.surface?.key===letter.key&&
+      result.surface.sites.some(site=>site.lead&&site.kind==='outpost')){
+      result.message+=' '+surfaceFound(s,letter);
+    }
+    if(!letter){
+      const tape=result.derelict&&!result.derelict.drill&&s.fieldReports?.length>(before.fieldReports?.length||0);
+      if(tape||result.scanned&&F.random(s.seed+'/postmark/'+s.location)<.04){
+        begin(s,'postmark');
+        const pending=entry(s,'postmark');
+        if(tape&&findLetter(s,pending)){
+          pending.step=1;
+          const note='The recorder names a school on '+F.orbitalNameAt(s,pending.target,pending.planet)+'. The last resident signed for a letter 73 years after the colony went dark.';
+          pending.notes.push(note);
+          result.derelict.report+=' '+note;
+          notify(s,'Dead Letter · '+note+' See Missions → Exploration.');
+        }else notify(s,'Dead Letter · A wreck’s recorder is still transmitting. Open Scanner → Local contacts.');
+      }
+    }
+    if(!q){
+      const remote=result.scanned&&F.distance(F.worldPoint(F.recordAt(s.seed,s.location)),F.mainBubble)-F.mainBubble.radius;
+      const returning=before.interstice?.site;
+      const outside=remote>0&&F.random(s.seed+'/escort/'+s.location)<(remote>=4000 ? .12 : .025);
+      if(outside||(returning?.kind==='ancient'&&returning.outcome&&cmd.type==='exit-interstice')){
+        begin(s,'escort');
+        notify(s,'Unlisted Escort · Unidentified object at the edge of sensor range. Check local contacts.');
+      }
+      return;
+    }
+    if(q.done||q.step===0)return;
+    if(ports.shipLost(cmd)){
+      q.done=true;q.ending='lost';q.notes.push('Rescue crews found two identical wrecks. Only one had a cockpit.');
+      return;
+    }
+    if(jumped&&q.step<5){
+      q.jumps=(q.jumps||0)+1;
+      if(q.jumps>=2&&q.jumps<=4){
+        q.step=q.jumps;
+        q.notes.push(trail[q.step]);
+        notify(s,trail[q.step]);
+      }
+    }
+    if(blockDock(s)&&q.step<5&&(s.home?.docked&&!before.home?.docked||s.clanDocked&&!before.clanDocked))challenge(s,q);
+  }
   function observe(before,s,cmd,result,roll=Math.random){
     if(result.encounter==='mirror-flare')s.mirrorMission.previous??=before.location;
     if(s.interstice)return;
     const jumped=['jump','route','exit-interstice'].includes(cmd.type)&&before.location!==s.location;
+    story(before,s,cmd,result,jumped);
     let id,body;
     const landed=s.home?.system?s.home.docked&&!before.home?.docked:s.portDock&&!before.portDock;
     if(landed){
@@ -124,6 +219,17 @@
     const landing=s.home?.system||null;
     const landingName=landing?'your homebase':'any port';
     const atDock=(text,choices,game)=>at(landing,text,choices,game,{needsDock:!(landing?s.home.docked:s.portDock)});
+    if(id==='postmark'){
+      if(step===0)return at(q.origin,'A courier is drifting with its radiators folded. The flight recorder is playing a school attendance roll. Recover its last delivery address.',{recorder:'Recover the recorder'},'wreck');
+      if(step===1)return at(q.target,'Locate '+F.orbitalNameAt(s,q.target,q.planet)+'. Survey the system, open the planet and fly to the Silent settlement on its surface. Scan the site and return to orbit.',{},'',{surface:q.key});
+      if(step===2)return at(q.source,'A transmitter repeats the roll call. Every name is followed by a date of death, except the last. Tune the return channel.',{rollcall:'Isolate the last name'},'tune');
+      return at(q.source,'It reads your name. Something turns on the lights in every empty classroom at once. The receiver is waiting for you to answer.',{present:'Answer “present” · 460 Mr at port',cut:'Cut the transmitter · 320 Mr at port'});
+    }
+    if(id==='escort'){
+      if(step===0)return at(q.origin,'Something dark is drifting behind a spent jump beacon. The only light comes from a pair of windows at exactly the height of your bridge.',{ping:'Send an identification pulse'},'tune');
+      if(step===5)return at(null,'The station sends a feed from the approach lights. Both ships turn as you move the stick. The second cockpit is dark.',{split:'Launch a decoy · 230 Mr at port',invite:'Send it to an empty berth · 395 Mr at port'},'wake');
+      return at(null,step===1?'The object has vanished. Keep flying.':'A second load is draining the capacitors. Request docking at any port or land at a base for an external scan.',{},step>=3?'wake':'');
+    }
     if(id==='berth')return [
       atDock('Land at '+landingName+' and compare both requests. The second version gives the right landing pad and a crew count one higher than yours.',{intercom:'Patch into the empty berth'},'tune'),
       atDock('The airlock camera shows your ship departing. The pad is still holding your weight. Someone on the other side asks you to leave the door open.',{seal:'Seal the inner door',admit:'Grant the second ship clearance'})
@@ -220,6 +326,16 @@
     let note='',pay=0;
     const end=(text,mr=0)=>{q.done=true;note=text;pay=mr;};
     switch(action){
+      case 'recorder':{
+        if(!findLetter(s,q))return fail('No surface fix in range.');
+        note='Delivery refused. The last resident signed for this letter 73 years after the colony went dark.';break;
+      }
+      case 'rollcall':note='All 31 children answer from the same microphone. A chair scrapes across the floor.';break;
+      case 'present':end('“Everyone’s here.” The transmitter goes cold. Your recorder is now playing the walk home from school.',460);break;
+      case 'cut':end('The lamps go out. For twelve seconds the children keep speaking through the unpowered receiver.',320);break;
+      case 'ping':q.jumps=0;note='No reply. The windows are gone.';break;
+      case 'split':end('The contact follows the decoy into the dark. Your capacitor readings recover. Traffic control clears one ship.',230);break;
+      case 'invite':end('Both ships are cleared. The extra load drops to zero. A second landing crew has clocked in, all with your name.',395);break;
       case 'intercom':note='Both arrival logs end with a different pilot saying “I’m home.”';break;
       case 'seal':end('The other ship leaves. The same voice now answers from orbit.',180);break;
       case 'admit':end('Clearance accepted. A spare key sits on the console. It is warm.',240);break;
@@ -304,5 +420,22 @@
     notify(s,names[id]+' · '+note);
     return {state:s,message:note};
   }
-  return {names,whispers,entry,begin,describe,act,observe,scarPaths,inScar};
+  // Both the demo and the live port use the same arrival message and endings.
+  function intercept(state,cmd){
+    const s=structuredClone(state);
+    if(!blockDock(s)||s.interstice||s.battle||s.scoop||s.portDock||s.discoveries.escort.step===5)return {error:'No unidentified arrival.'};
+    const here=F.generateSystem(s.seed,F.originFor(s));
+    if(!F.surveys(s).includes(s.location)||!ports.sites(s.seed,here,s.warFront).some(p=>p.id===cmd.site))return {error:'No local traffic control.'};
+    challenge(s,s.discoveries.escort);
+    return {state:s,message:hail};
+  }
+  function seed(state,cmd){
+    if(!F.debugMode(state)||!['escort','postmark'].includes(cmd.id)||state.interstice)return {error:'Discovery test unavailable.'};
+    const s=structuredClone(state);
+    if(cmd.id==='postmark')delete s.surfaceLead;
+    begin(s,cmd.id);
+    notify(s,names[cmd.id]+' · Test contact ready.');
+    return {state:s,message:s.log[0].text};
+  }
+  return {names,whispers,entry,begin,describe,act,observe,scarPaths,inScar,blockDock,hail,challenge,surfaceFound,intercept,seed};
 });

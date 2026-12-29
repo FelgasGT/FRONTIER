@@ -500,6 +500,7 @@ function nameBookmark(state,command){
 }
 async function persist(c,p,s,action,before){const stored=structuredClone(s);delete stored.warFront;if(s.home){const data=structuredClone(s.home);stored.homeDocked=!!data.docked;delete data.docked;data.owner=p.id;data.groupId=null;const planet=String(data.planetId??data.planet??'home');if(p.active_base_id){await c.query('UPDATE bases SET data=$1,revision=revision+1 WHERE id=$2 AND owner_player_id=$3',[data,p.active_base_id,p.id]);}else{p.active_base_id=uuid();try{await c.query('INSERT INTO bases(id,world_id,owner_player_id,system_id,planet_key,data) VALUES($1,$2,$3,$4,$5,$6)',[p.active_base_id,WORLD,p.id,data.system,planet,data]);}catch(e){if(e.code==='23505')throw error(409,'Another base already occupies this planet');throw e;}}}delete stored.home;delete stored.sharedSalvage;delete stored.sharedMarket;delete stored.clan;p.revision++;p.state=stored;await c.query('UPDATE players SET state=$1,revision=$2,active_base_id=$3,updated_at=now() WHERE id=$4',[stored,p.revision,p.active_base_id,p.id]);const after=balances(s);if(JSON.stringify(before)!==JSON.stringify(after))await c.query('INSERT INTO economy_ledger(world_id,player_id,action,balances_before,balances_after) VALUES($1,$2,$3,$4,$5)',[WORLD,p.id,action,before,after]);}
 const Ports=require('./game/ports.js')(F);
+const Expeditions=require('./game/expeditions.js')(F,Ports);
 const Career=require('./game/career.js')(F);
 const Crew=require('./game/crew.js')(F);
 const Life=require('./game/crew-life.js')(F,Crew);
@@ -507,7 +508,8 @@ const Derelicts=require('./game/derelicts.js')(F,Crew,require('./game/deckplans.
 const Watch=require('./game/watch.js')(F,Crew,require('./game/deckplans.js'));
 // What the crew and squadron layer needs from the server.
 const PartyHelp={hydrate,payload,persist,system,balances,wallet:s=>Ports.wallet(s),error,
- onWingJump(before,after,command){Watch.countJump(before,after,command);Radio.observe(before,after,command);}
+ onWingProgress(before,after,command){Expeditions.observe(before,after,command);},
+ onWingJump(before,after,command){Watch.travelWear(before,after,command);Discoveries.observe(before,after,command,{});Radio.observe(before,after,command);}
 };
 const Rings=require('./game/rings.js')(F);
 // Tuning the ring scanner onto a mineral peak logs that mineral for this ring: exploration data, not ore.
@@ -741,6 +743,7 @@ async function portCommand(c,p,state,command){
 }
 // ---------- Clan bases and system ownership ----------
 const Radio=require('./game/receiver.js')(F,Ports);
+const Surface=require('./game/surface.js');
 const Discoveries=require('./game/discoveries.js')(F,Ports,require('./game/comets.js'));
 const Operations=require('./game/operations.js')(F,Ports,Discoveries);
 const Colony=require('./game/homebase-v2.js')(F);
@@ -1005,8 +1008,12 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
  else if(s.sortie&&data.command.type!=='front-end')result={error:'Finish the current operation or withdraw first.'};
  else if(data.command.type==='ship-watch')result=Watch.act(s,data.command);
  else if(data.command.type==='crew-story')result=Life.act(s,data.command);
+ else if(data.command.type==='debug-discovery')result=Discoveries.seed(s,data.command);
+ else if(data.command.type==='escort-hail')result=Discoveries.intercept(s,data.command);
+ else if(data.command.type==='port-dock'&&Discoveries.blockDock(s))result={error:Discoveries.hail};
  else if(data.command.type==='derelict')result=Derelicts.act(s,data.command);
  else if(data.command.type==='receiver')result=Radio.act(s,data.command);
+ else if(data.command.type==='surface-return')result=Surface.act(s,await system(c,p,s.location),data.command,Ports);
  else if(['front-start','front-end','field-repair'].includes(data.command.type)){
   const here=await system(c,p,s.location);
   const ledger=await portLedger(c,s.location);
@@ -1100,9 +1107,9 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
   next.log=[{kind:'combat',text:loss},...(next.log||[])].slice(0,60);
  }
  if(data.command.type==='combat-resolve')Operations.damage(next,s.hullHP-next.hullHP);
- if(next.location!==s.location&&next.systemFault)delete next.systemFault.bypass;
  Discoveries.observe(s,next,data.command,result);
  Radio.observe(s,next,data.command);
+ Expeditions.observe(s,next,data.command,result);
  Crew.commission(next);
  Watch.observe(s,next,data.command,result);
  Life.observe(s,next,data.command,result);

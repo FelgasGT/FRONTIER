@@ -60,10 +60,26 @@ const FlightPractice = (() => {
     // Any surface pad can be flown on any world. Stations have no ground, and the metropolis covers its own.
     const world = byId('sim-world');
     world.append(new Option('Default',''),...FrontierLanding.worlds.map(name => new Option(name)));
-    const onGround = () => { world.disabled = ['space_station',undefined].includes(F.siteDefinitions[course.value]?.[1]); };
+    const surveyOption = new Option('Surface exploration · Three sites','survey');
+    course.append(surveyOption);
+    const onGround = () => {
+      const survey = course.value === 'survey';
+      world.disabled = !survey && ['space_station',undefined].includes(F.siteDefinitions[course.value]?.[1]);
+      for (const opt of world.options) opt.disabled = survey && !!opt.value && !FrontierSurface.eligible({type:opt.value});
+      if (world.selectedOptions[0]?.disabled) world.value = '';
+      byId('sim-land').textContent = survey ? 'Explore' : 'Land';
+      byId('sim-depart').disabled = survey;
+      if (byId('sim-patrol')) byId('sim-patrol').disabled = survey;
+    };
     course.addEventListener('change',onGround);
     onGround();
     function launch(departing) {
+      if (course.value === 'survey') {
+        const ship = pilot(), planet = {name:'Meridian I',type:world.value || 'Desert'};
+        const system = {id:'practice',name:'Meridian',planets:[planet]};
+        FrontierLanding.open(FrontierSurface.course(ship,system,'body-0'),ship);
+        return;
+      }
       const largeSettlement = course.value === 'metropolis';
       const subtype = largeSettlement ? 'core_world' : course.value;
       const [name,category] = F.siteDefinitions[subtype];

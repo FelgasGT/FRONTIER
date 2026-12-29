@@ -1292,6 +1292,11 @@ body:has(.orbital-photo) { overflow:hidden; }
 .orbit-menu-heading,.orbit-menu-empty { padding:.35rem .45rem; color:var(--pan-muted,#a6bad1); font-size:.75rem; }
 .orbit-menu-icon { display:grid; place-items:center; min-height:30px; font-size:1rem; }
 .orbit-menu-moons { color:var(--pan-muted,#a6bad1); white-space:nowrap; }
+.orbit-planet-list [data-civilian-board] { list-style:none; margin:4px 0 0; padding:0; border-top:1px solid var(--pan-trim-soft,#304355); }
+.civilian-run { display:grid; grid-template-columns:52px minmax(0,1fr); gap:6px; align-items:center; padding:4px; font-size:.78rem; }
+.civilian-run img { width:42px; height:36px; object-fit:contain; transform:rotate(48deg); justify-self:center; }
+.civilian-shortage { margin:0 0 .45rem; border-left:2px solid #ffba68; color:inherit; background:#ffb36a12; padding:.45rem .7rem; font-size:.82rem; }
+.civilian-shortage strong { color:#ffcb86; }
 .debug-catalogue { margin: .75rem 0 1.25rem; padding: .8rem; }
 .debug-catalogue summary { cursor: pointer; font-weight: 650; }
 .debug-catalogue-layout { display: grid; grid-template-columns: minmax(13rem, 17rem) minmax(0, 1fr); gap: 1rem; margin-top: .8rem; }

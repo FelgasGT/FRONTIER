@@ -1,5 +1,11 @@
 # Fleet operations
 
+## Civilian routes
+
+Use **Ports** in a Main Bubble system to see local ships, cargo and expected deliveries. Freighters travel between inhabited systems within the same chart cell. Traffic uses a shared clock, so pilots in the same system see the same flights. Watch for mining cutters at belts and militia intercepting raiders on approach.
+
+A scheduled reserve shipment can restore stock every half hour. If raiders drive the freighter away the port misses that delivery. The market and Economy show supply estimates. A locality without a trade lane still recovers through the existing economy.
+
 ## Finding a front
 
 Open Economy and use War zones or Shortages. Search includes known factions, imports, exports and system names. Select a market for live local intelligence and use Show on chart to travel. Crossed swords identify surveyed systems in conflict areas. The local briefing and Economy have the current scores.

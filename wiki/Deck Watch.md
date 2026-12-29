@@ -50,7 +50,9 @@ Wear stays on the hull when changing ships. An engineer at their normal station 
 
 Large ships and above have a Workshop where you can inspect and repair all systems. The armory tracks weapon ammunition and the brig reports prisoner transfers. Taking a prisoner contract still requires a shield and free seats.
 
-Above 50% wear, performance falls gradually to 80% at full wear. Select **Patch for 3 jumps** to restore output temporarily. Wear continues during the patch. Jump range and tank capacity stay intact.
+After one encounter, losing 15% of maximum hull damages scanner reception. At 25% drive charging also slows down. At 35% a breach costs one hull per jump until patched, down to a minimum of one. Click the cockpit **Hull** warning or open **Ship → Decks** for service.
+
+A free patch restores a worn component for three jumps. An engineer on duty extends it to five. Wear continues during the patch. Permanent scanner repairs need one optical glass and one plate, or just the glass with an engineer. Bulkhead repairs cost three plates, reduced to two with an engineer. Jump range and tank capacity stay intact.
 
 A major impact can cause an immediate fault. Output drops to 65%. A bypass restores 90% until the next jump. A full field repair costs 3 hull plates and 1 optical glass. Dockside **Repair hull & systems** clears faults and wear. Each component costs 1 Mr per four points of wear, rounded up, in addition to hull repairs and 30 Mr per fault.
 

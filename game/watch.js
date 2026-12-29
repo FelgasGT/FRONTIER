@@ -92,7 +92,8 @@
     const deck=rooms(s);
     const pick=(pattern,fallback=deck[0])=>deck.find(r=>pattern.test(r.title))||fallback;
     const engineering=pick(/^Engineering$/);
-    return {helm:deck[0],thrusters:engineering,
+    return {helm:deck[0],thrusters:engineering,bulkheads:engineering,
+      scanner:pick(posts.explorer,engineering),
       reactor:pick(/^Main Reactor$/,engineering),shield:pick(/^Tactical Ops$/,pick(/^Armory$/,engineering)),
       bay:pick(/^Expansion Bays$/,engineering)};
   }
@@ -190,6 +191,7 @@
         active(s)&&room.title===incident(s).room?['scan',s.shipWatch.echo.step?'Decoding the return current':'Tracing the unlisted power draw']:
         room.title===at.bay.title&&s.cargo?.evidence?.skin?['scan','Checking the seals on the two recovered plates']:
         room.title===at.bay.title&&s.cargo?.evidence?.scar?['scan','Monitoring the transmitter in quarantine']:
+        m.role==='engineer'&&breached(s)?['fault','Checking the emergency pressure seals']:
         m.role==='engineer'&&s.systemFault?['fault','Isolating the '+s.systemFault.part+' fault']:
         m.role==='engineer'&&s.scoop?['keys','Regulating intake heat']:
         m.role==='gunner'&&(s.battle||s.sortie)?['keys',mount?'Engaging hostiles · '+mount:'Engaging hostiles']:
@@ -285,9 +287,13 @@
     }
   }
   function damageReport(before,s,cmd,result,roll,now){
+    if(['base-repair','clan-base-repair'].includes(cmd.type)){
+      if(s.shipWatch?.wear)delete s.shipWatch.wear.bulkheads;
+      if(s.shipWatch?.patch)delete s.shipWatch.patch.bulkheads;
+    }
     if(s.shipWatch?.alerts){
       const current=emergencies(s,now);
-      if(cmd.type==='base-repair'||cmd.type==='port-maintenance'&&cmd.service==='repair'||!current.length)
+      if(cmd.type==='base-repair'||cmd.type==='clan-base-repair'||cmd.type==='port-maintenance'&&cmd.service==='repair'||!current.length)
         delete s.shipWatch.alerts;
       else s.shipWatch.alerts=current;
     }
@@ -375,6 +381,22 @@
     const destination=roster(s).find(v=>v.id===m.id).room;
     return {state:s,message:m.nick+' reporting to '+destination+'.'};
   }
+  const breached=s=>F.modules.condition(s,'bulkheads').factor<1;
+  function engineerOnDuty(s,now=Date.now()){
+    const deck=rooms(s);
+    return C.crewAboard(s).some(m=>{
+      if(m.role!=='engineer'||C.injured(m,now)?.serious)return false;
+      const custom=savedRoom(deck,s.shipWatch?.posts?.[m.id]);
+      return !custom||posts.engineer.test(custom.title);
+    });
+  }
+  function repairPlan(s,part){
+    const status=F.modules.condition(s,part),special=part==='bulkheads'||part==='scanner';
+    const staffed=special&&engineerOnDuty(s);
+    const cost=status.fault?[3,1,0]:part==='bulkheads'?[staffed?2:3,0,0]:
+      part==='scanner'?[staffed?0:1,1,0]:[1,part==='thrusters'?0:1,0];
+    return {cost,jumps:staffed?5:3};
+  }
   function maintain(s,cmd){
     const part=cmd.part;
     const workshop=rooms(s).some(r=>r.title===cmd.room&&/Workshop|Drydock/.test(r.title));
@@ -382,17 +404,17 @@
     const status=F.modules.condition(s,part);
     const w=s.shipWatch??={};
     const stock=F.logistics.components(s.cargo);
+    const {cost,jumps}=repairPlan(s,part);
     if(cmd.op==='bypass'){
       if(!status.fault||s.systemFault.bypass)return {error:'No fault to bypass.'};
       s.systemFault.bypass=true;
       report(s,'Emergency bypass · 90% output until the next jump.');
     }else if(cmd.op==='brace'){
       if(status.fault||status.patch||status.wear<=50)return {error:'No temporary repair needed.'};
-      (w.patch??={})[part]=3;
-      report(s,'Temporary repair · full output for three jumps. Wear will continue.');
+      (w.patch??={})[part]=jumps;
+      report(s,'Temporary repair · '+part+' secured for '+jumps+' jumps.');
     }else{
       if(!status.wear&&!status.fault)return {error:'Already serviced.'};
-      const cost=status.fault?[3,1,0]:[1,part==='thrusters'?0:1,0];
       if(cost.some((n,i)=>n>(stock[i]||0)))return {error:'Load the listed repair materials into this ship first.'};
       F.logistics.addCargo(s,cost.map(n=>-n));
       if(status.fault)delete s.systemFault;
@@ -403,24 +425,27 @@
     return {state:s,message:s.shipWatch.last};
   }
   function age(before,s,cmd,jump,now){
-    const combat=['combat-resolve','front-end','ring-mine'].includes(cmd.type);
-    if(!jump&&!combat)return;
+    const combat=['combat-resolve','front-end','ring-mine','squad-hull'].includes(cmd.type);
+    const stress=['port-incident','scoop-finish','scoop-cancel'].includes(cmd.type)&&s.hullHP<before.hullHP;
+    if(!jump&&!combat&&!stress)return;
     const w=s.shipWatch??={},wear=w.wear??={};
+    // Resolve stress before decrementing the patch so a three-jump seal protects all three legs.
+    if(jump&&breached(s)&&s.hullHP>1){
+      s.hullHP--;
+      if(s.battle?.hull>s.hullHP)s.battle.hull=s.hullHP;
+      report(s,'Breach · jump stress cost 1 hull. Patch bulkheads in Ship → Decks.');
+    }
+    if(jump&&s.systemFault)delete s.systemFault.bypass;
     if(jump&&w.patch)for(const part of Object.keys(w.patch)){
       if(--w.patch[part]<=0){
         delete w.patch[part];
         report(s,'Temporary repair expired · '+part+'. Check Ship → Decks.');
       }
     }
-    const loss=combat?Math.max(0,(before.hullHP||0)-(s.hullHP||0)):0;
+    const loss=combat||stress?Math.max(0,(before.hullHP||0)-(s.hullHP||0)):0;
     const fit=F.modules.stats(s);
     const load=loss?Math.ceil(25*loss/fit.hull):0;
-    const deck=rooms(s);
-    const staffed=C.crewAboard(s).some(m=>{
-      if(m.role!=='engineer'||C.injured(m,now)?.serious)return false;
-      const custom=savedRoom(deck,w.posts?.[m.id]);
-      return !custom||posts.engineer.test(custom.title);
-    });
+    const staffed=engineerOnDuty(s,now);
     const add=(part,n)=>{
       if(!n)return;
       const old=wear[part]||0;
@@ -430,6 +455,17 @@
     add('thrusters',jump?1:load);
     add('reactor',jump ? .5 : (cmd.type==='ring-mine'?3:1)+load);
     if(fit.shield&&combat)add('shield',2+load);
+    // Containment alarms expire in seconds. Structural damage remains with this hull until repaired.
+    const impact=loss/fit.hull;
+    const hit=(part,threshold,label)=>{
+      if(impact<threshold)return;
+      const old=wear[part]||0;
+      wear[part]=Math.min(100,Math.max(old,60)+Math.ceil((staffed?35:50)*impact));
+      if(old<=50&&!w.patch?.[part])report(s,label+' · Ship → Decks → '+stations(s)[part].title+'.');
+    };
+    hit('scanner',.15,'Scanner damaged · interference slows signal lock');
+    hit('thrusters',.25,'Drive damage · jump charge takes longer');
+    hit('bulkheads',.35,'Hull breach · losing 1 hull per jump');
   }
   function act(state,cmd){
     if(state.battle||state.sortie||state.interstice||state.scoop)return {error:'Finish the current flight action first.'};
@@ -495,11 +531,18 @@
     }
     return jump;
   }
+  function travelWear(before,s,cmd,now=Date.now()){
+    const previous=s.crewRadio?.jump||0;
+    const ordinary=countJump(before,s,cmd);
+    if(before.activeShip===s.activeShip)age(before,s,cmd,ordinary||(s.crewRadio?.jump||0)>previous,now);
+    return ordinary;
+  }
   function observe(before,s,cmd,result,roll=Math.random,now=Date.now()){
-    const jump=countJump(before,s,cmd);
-    if(s.interstice||before.activeShip!==s.activeShip)return;
     const last=s.shipWatch?.last;
-    age(before,s,cmd,jump,now);
+    const jump=travelWear(before,s,cmd,now);
+    if(s.interstice||before.activeShip!==s.activeShip)return;
+    if(last!==s.shipWatch?.last&&s.shipWatch?.last)
+      result.message=[result.message,s.shipWatch.last].filter(Boolean).join(' ');
     damageReport(before,s,cmd,result,roll,now);
     const loot=result.eventOutcome;
     const salvage=(['investigate','combat-resolve'].includes(cmd.type)&&['wreck','cache'].includes(loot?.kind)&&
@@ -531,5 +574,5 @@
     w.speech={id:m.id,text};
     report(s,m.nick+' · '+text);
   }
-  return {rooms,stations,roster,guests,active,incident,act,observe,countJump,trigger,risks,emergencies,ward,applyDamage,impair,tickDamage};
+  return {rooms,stations,roster,guests,active,incident,act,observe,countJump,travelWear,repairPlan,breached,trigger,risks,emergencies,ward,applyDamage,impair,tickDamage};
 });

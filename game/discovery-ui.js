@@ -30,17 +30,18 @@ const DiscoveryUI=(()=>{
     for(const [id,name] of Object.entries(D.names)){
       const t=D.describe(state,id);
       if(t&&(!t.target||t.target===state.location||id==='mirror'&&D.entry(state,id).step===1&&
-        ['Neutron star','Pulsar'].includes(F.recordAt(state.seed,state.location).type))&&Object.keys(t.choices).length)
+        ['Neutron star','Pulsar'].includes(F.recordAt(state.seed,state.location).type))&&(Object.keys(t.choices).length||id==='escort'||t.surface))
       {
         const q=D.entry(state,id),step=q.step;
-        const aboard=id==='knock'||id==='skin'&&step===0||id==='passenger'&&(step===2||step===3);
+        const aboard=id==='escort'&&step>0||id==='knock'||id==='skin'&&step===0||id==='passenger'&&(step===2||step===3);
         const port=t.needsDock!==undefined||id==='passenger'&&step===4&&q.choice!=='home';
         const base=(id==='garden'&&step===1||id==='mirror'&&step===4||port)&&state.home?.system===state.location;
-        const site=id==='garden'&&step===0?q.body:base?(state.home.planet||'Homebase'):aboard?'Aboard ship':port?'Port facilities':'Anomalous signal';
+        const site=t.surface?q.planet:id==='garden'&&step===0?q.body:base?(state.home.planet||'Homebase'):aboard?'Aboard ship':port?'Port facilities':'Anomalous signal';
         const row={id:'clue-'+id,name,kind:id,site,detail:t.text,action:'Follow lead',area:aboard||port?'ship':'space'};
         if(id==='garden'&&step===2&&FrontierComet(F,state.seed,F.originFor(state))){
           row.bodyKey=row.parentKey='comet';row.site='Passing comet';row.area='comet';
         }
+        if(id==='postmark')row.art=step===0?'wreck':'relay';
         rows.push(row);
       }
     }
@@ -74,7 +75,17 @@ const DiscoveryUI=(()=>{
   function lab(){
     test={};
     shell('<h2>Discovery lab</h2><p>Simulates travel, equipment and cargo. Your pilot stays here.</p><div class="actions"><button data-bay-drill>The Empty Bay · Deck drill</button>'+
-      Object.entries(D.names).map(([id,title])=>'<button data-test="'+id+'">'+title+'</button>').join('')+'</div>');
+      Object.entries(D.names).map(([id,title])=>'<button data-test="'+id+'">'+title+'</button>').join('')+'</div>'+
+      '<h3>Live test · updates this save</h3><p>Start or restart a chain in your current system.</p><div class="actions">'+
+      ['postmark','escort'].map(id=>'<button data-seed="'+id+'">'+D.names[id]+'</button>').join('')+'</div><p role="status"></p>');
+    dialog.querySelectorAll('[data-seed]').forEach(b=>b.onclick=async()=>{
+      if(busy)return;
+      busy=true;
+      try{
+        if(await change({type:'debug-discovery',id:b.dataset.seed}))open(b.dataset.seed);
+        else dialog.querySelector('[role=status]').textContent=$('feedback').textContent||'Finish the current flight action first.';
+      }finally{busy=false;}
+    });
     dialog.querySelector('[data-bay-drill]').onclick=()=>{dialog.close();WatchUI.open(true);};
     dialog.querySelectorAll('[data-test]').forEach(b=>b.onclick=()=>sample(b.dataset.test));
   }
@@ -94,6 +105,8 @@ const DiscoveryUI=(()=>{
     const choices=Object.entries(t?.choices||{}).filter(([a])=>!q.checked?.includes(a));
     const controls=choices.map(([a,label])=>'<button data-act="'+a+'">'+label+'</button>').join('');
     const travel=!test&&t?.target&&t.target!==s.location;
+    const showWorld=!test&&t?.surface&&!travel&&F.surveys(s).includes(s.location);
+    const stepLabel=t?.surface?'Simulate settlement scan':id==='escort'?(q.step>=4?'Simulate docking request':'Simulate next jump'):'Simulate three jumps';
     const intro=t?.text||'Record closed'+(q.reward?' · '+q.reward+' Mr':'');
     const needsDock=!test&&t?.needsDock;
     const play=!needsDock&&(!travel||id==='mirror'&&q.step===1)?t?.game:null;
@@ -104,18 +117,25 @@ const DiscoveryUI=(()=>{
       (!sortie&&play&&play!=='name'?'<canvas width="640" height="210" tabindex="0"></canvas><div data-instrument></div>':'')+
       (play==='name'?'<input maxlength="32" aria-label="Family name" placeholder="Family name">':'')+
       '<p role="status"></p><div class="actions">'+(travel?'<button data-locate>Locate system</button>':'')+
-      (!travel&&needsDock?'<small>Land at '+(s.home?.system?'your homebase':'a port')+' to continue.</small>':!travel||play?controls:'')+(test?(t&&!choices.length?'<button data-travel>Simulate three jumps</button>':'')+
+      (showWorld?'<button data-planet>Show planet</button>':'')+
+      (!travel&&needsDock?'<small>Land at '+(s.home?.system?'your homebase':'a port')+' to continue.</small>':!travel||play?controls:'')+(test?(t&&!choices.length?'<button data-travel>'+stepLabel+'</button>':'')+
         (F.debugMode(state)?'<button data-reset>Back to lab</button>':''):'')+'</div>');
     dialog.querySelector('[data-reset]')?.addEventListener('click',lab);
     dialog.querySelector('[data-travel]')?.addEventListener('click',()=>{
-      for(let i=0;i<3;i++)D.observe({location:'sim'},test,{type:'jump'},{},()=>1);
+      if(t.surface){test.location=q.target;D.surfaceFound(test,q);}
+      else if(id==='escort'&&q.step>=4)D.challenge(test,q);
+      else for(let i=0;i<(id==='escort'?1:3);i++)D.observe({location:'sim'},test,{type:'jump'},{},()=>1);
       open(id,true);
+    });
+    dialog.querySelector('[data-planet]')?.addEventListener('click',()=>{
+      dialog.close();view='chart';selected=t.target;puzzle=null;orbitalMenu=orbitalSignal=null;
+      orbitalFocus={id:selected,key:t.surface};render();
     });
     dialog.querySelector('[data-locate]')?.addEventListener('click',()=>{
       dialog.close();view='chart';selected=t.target;puzzle=null;orbitalFocus=null;orbitalMenu=null;render();
     });
     const status=dialog.querySelector('[role=status]');
-    if(!sortie&&play&&play!=='name')instrument(play,s,status);
+    if(!sortie&&play&&play!=='name')instrument(play,s,status,id);
     dialog.querySelectorAll('[data-act]').forEach(b=>b.onclick=async()=>{
       if(busy)return;
       const cmd={type:'discovery',lock:!b.disabled,id,step:q.step,action:b.dataset.act,family:dialog.querySelector('input[maxlength]')?.value||''};
@@ -135,11 +155,13 @@ const DiscoveryUI=(()=>{
         }
         if(test)test=result.state;
         else if(!await change(cmd)){status.textContent=$('feedback').textContent||'Please retry.';return;}
-        if(dialog.open&&sim===!!test)open(id,sim);
+        if(!sim&&id==='escort'&&D.entry(state,id).done&&$('port-contact-dialog').open){
+          dialog.close();FrontierPortComms.say(portContactId,D.entry(state,id).notes.at(-1)+' Request approach again when ready.');displayPortContact();
+        }else if(dialog.open&&sim===!!test)open(id,sim);
       }finally{busy=false;}
     });
   }
-  function instrument(mode,s,status){
+  function instrument(mode,s,status,id){
     const canvas=dialog.querySelector('canvas'),c=canvas.getContext('2d');
     const actions=dialog.querySelectorAll('[data-act]');
     const game=['wreck','fleet','cloud','tune'].includes(mode);
@@ -167,7 +189,7 @@ const DiscoveryUI=(()=>{
     const dot=(a,b,r,color)=>{c.fillStyle=color;c.beginPath();c.arc(a,b,r,0,Math.PI*2);c.fill();};
     const peak=215+Math.floor(F.random(s.location+'/carrier')*325);
     const pilot=new Image(),derelict=new Image();
-    if(wreck||mode==='flight'){
+    if(wreck||mode==='flight'||mode==='wake'){
       pilot.src=shipOverheadArt(s);
       derelict.src=hullSprite('bulk-hauler');
     }
@@ -183,6 +205,53 @@ const DiscoveryUI=(()=>{
         g.fillStyle=fog;g.fillRect(a-58,b-58,116,116);
       }
     }
+    // The port's tracking camera sees two copies of the pilot's actual hull.
+    function escortFeed(time){
+      const theta=.19*Math.sin(time*.7),shift=16*Math.sin(time*.85);
+      const bleed=c.createLinearGradient(0,0,640,165);
+      bleed.addColorStop(0,'#2c354944');bleed.addColorStop(.54,'#19232c80');bleed.addColorStop(1,'#b6dcea30');
+      c.fillStyle=bleed;c.fillRect(0,0,640,210);
+      for(let i=0;i<34;i++){
+        const a=i*20-time*26%20;
+        c.fillStyle='#aec9cd55';c.fillRect(a,104,10,1);
+        for(const y of [41,167]){
+          c.shadowBlur=6;c.shadowColor='#65d9ce';
+          dot(a,y,i%4?1:1.75,'#68e5e2a8');
+          c.shadowBlur=0;
+        }
+      }
+      for(const ghost of [true,false]){
+        const x=ghost?185:454,y=(ghost?85:121)+shift;
+        const color=ghost?'#edb6ff':'#8de6da';
+        c.save();c.translate(x,y);
+        c.strokeStyle=color;c.lineWidth=1;
+        for(const sign of [-1,1])for(const side of [-1,1]){
+          c.beginPath();c.moveTo(sign*61,side*27);c.lineTo(sign*61,side*37);
+          c.lineTo(sign*50,side*37);c.stroke();
+        }
+        c.rotate(theta+Math.PI/2);
+        const size=93,w=size*pilot.naturalWidth/(pilot.naturalHeight||1);
+        if(ghost){
+          c.filter='grayscale(1) brightness(.53)';
+          c.shadowColor='#ca78ff';c.shadowBlur=9;
+        }else{
+          const plume=c.createLinearGradient(0,30,0,115);
+          plume.addColorStop(0,'#6abbffec');plume.addColorStop(1,'#2086e000');
+          c.fillStyle=plume;c.beginPath();c.moveTo(-w*.26,36);c.lineTo(w*.26,36);c.lineTo(0,115);c.fill();
+        }
+        if(pilot.naturalWidth)c.drawImage(pilot,-w/2,-size/2,w,size);
+        c.restore();
+        c.font='bold 11px monospace';c.textAlign='center';c.fillStyle=color;
+        c.fillText(ghost?'02   SAME ID':'01   IDENTIFIED',x,y+(ghost?-44:51));
+      }
+      c.textAlign='left';c.fillStyle='#050910a1';c.fillRect(0,0,640,24);
+      c.fillRect(0,186,640,24);c.fillStyle='#b9dbe1';c.font='11px monospace';
+      c.fillText('TRAFFIC CONTROL   /   APPROACH FEED',14,16);
+      c.fillText('02 CONTACTS',546,16);
+      c.fillStyle='#f0bd83';c.fillText('HOLD POSITION',14,202);
+      c.fillStyle='#ffffff0a';
+      for(let y=0;y<210;y+=4)c.fillRect(0,y,640,1);
+    }
     let knock=0;
     function draw(now){
       const dt=Math.min(.25,(now-last)/1000),time=(now-start)/1000;
@@ -190,7 +259,8 @@ const DiscoveryUI=(()=>{
       c.fillStyle='#050910';c.fillRect(0,0,640,210);
       for(let i=1;i<110;i++)dot((i*179)%640,i*i*47%210,i%4*.34,'#c7e6ff99');
       let locked=false;
-      if(wreck){
+      if(mode==='wake'&&id==='escort'&&D.entry(s,id).step===5)escortFeed(time);
+      else if(wreck){
         const d=Math.hypot(tx-x,ty-y)||1,k=Math.min(1,dt*230/d);
         x+=(tx-x)*k;y+=(ty-y)*k;
         for(let i=0;i<(mode==='fleet'?7:1);i++){
@@ -242,7 +312,7 @@ const DiscoveryUI=(()=>{
         const wake=mode==='wake';
         for(let j=0;j<(wake?2:1);j++){
           const p=(time*.32+j*.08)%1,a=40+610*p*p,b=120-60*p+j*20;
-          if(!wake&&pilot.naturalWidth){c.save();c.translate(a,b);c.rotate(1.4);c.drawImage(pilot,-12,-17,24,34);c.restore();}
+          if(pilot.naturalWidth){c.save();c.translate(a,b);c.rotate(1.46);if(wake&&!j){c.globalAlpha=.4+.25*Math.sin(time*5);c.filter='grayscale(1) brightness(1.7)';}c.drawImage(pilot,-12,-17,24,34);c.restore();}
           else dot(a,b,4,'#e1fbff');
           c.fillStyle='#85ddfb55';c.fillRect(a-120*p,b,120*p,2);
         }

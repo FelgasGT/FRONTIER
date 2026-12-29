@@ -52,6 +52,11 @@ canvas.cutaway-model, .bay-model canvas.cutaway-model{display:block;width:min(99
 .watch-panel .cutaway-storage{font-size:.84rem;gap:.4rem;margin-bottom:.6rem}
 .watch-part{border-top:1px solid #8da3b62b;margin-top:8px;padding-top:8px;font-size:.84rem}
 .watch-part strong{text-transform:capitalize}
+.claude-strip-hull:has(.damage-call){--strip:#ff9164}
+.claude-strip-hull:has(.damage-call) :is(span,output),.scan-fault{color:#ffac73}
+.claude-strip-hull .damage-call{border:1px solid #ff936459;background:#ff79450c}
+.claude-strip-hull .damage-call:hover{border-color:#ffb283}
+.scan-fault{font-size:.77em;font-weight:600;letter-spacing:normal}
 .watch-part small{color:var(--amber)}
 .watch-panel .watch-part .actions:empty{display:none}
 .watch-panel .watch-call button{flex-shrink:0}

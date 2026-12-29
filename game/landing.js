@@ -519,21 +519,38 @@ const FrontierLanding = (() => {
     }
   }
   function paintField(course){
-    const ground=groundOf(course),sea=ground.sea&&!course.metro,lane=course.pad.x<width/2?width-750:750;
+    const ground=groundOf(course),sea=ground.sea&&!course.metro,lane=course.pad?.x<width/2?width-750:750;
     // A sector of open ground, with the road that runs south from the port.
     const open=(i,j)=>{
       if(course.metro)return citySector(i,j);
       const c=groundSector(course,i,j);
+      if(course.survey){
+        for(const site of course.survey.sites){
+          if(Math.floor(site.x/width)!==i||Math.floor(site.y/height)!==j)continue;
+          FrontierSurface.landmark(c.getContext('2d'),site,{facility,available:architecture.naturalWidth,seeded,hills,hash,ground,floatingDeck},site.x-i*width,site.y-j*height);
+        }
+        return c;
+      }
       if(!i&&j>0)drawRoads(c.getContext('2d'),{segments:[transitPath([[lane,-20],[lane,height+20]])]},sea);
       return c;
     };
+    const tiles=[],beyond=new Map();
+    const sector=(i,j)=>{
+      const key=i+','+j;
+      if(!beyond.has(key)){
+        if(beyond.size>11)beyond.delete(beyond.keys().next().value);
+        beyond.set(key,open(i,j));
+      }
+      return beyond.get(key);
+    };
+    // No landing pad to prepaint. Only build terrain that has entered the camera.
+    if(course.survey)return {roads:null,tiles,sector,dust:ground.dust};
     const raster=open(0,0),ctx=raster.getContext('2d');
     // The local port retains its save coordinates, surrounded by eleven approach sectors.
-    const tiles=[],beyond=new Map();
     for(let j=-1;j<=2;j++)for(let i=-1;i<=1;i++){
       if(i||j)tiles.push({c:open(i,j),x:i*width,y:j*height,w:width,h:height});
     }
-    const roads=course.metro?null:settlementRoads(course);
+    const roads=course.metro||course.survey?null:settlementRoads(course);
     if(roads)drawRoads(ctx,roads,sea);
     if(course.feature==='green'){
       const x=course.pad.x<width/2?width-220:60;
@@ -555,19 +572,12 @@ const FrontierLanding = (() => {
     north.save();north.translate(0,height);
     for(const item of course.structures)if(item.y<item.h/2){if(sea)floatingDeck(north,item,8);platform(north,item);}
     north.restore();
-    if(sea)floatingDeck(ctx,course.pad,22);
-    paintPad(ctx,course.pad,course.homebase?'HOME':course.lunar?'L 04':course.industry===false?'P 04':'M 04');
+    if(course.pad){
+      if(sea)floatingDeck(ctx,course.pad,22);
+      paintPad(ctx,course.pad,course.homebase?'HOME':course.lunar?'L 04':course.industry===false?'P 04':'M 04');
+    }
     for(const p of course.props||[])groundProp(ctx,p,ground);
     tiles.push({c:raster,x:0,y:0,w:width,h:height});
-    // Past those the ground goes on for as long as the pilot flies, painted a sector at a time.
-    const sector=(i,j)=>{
-      const key=i+','+j;
-      if(!beyond.has(key)){
-        if(beyond.size>11)beyond.delete(beyond.keys().next().value);
-        beyond.set(key,open(i,j));
-      }
-      return beyond.get(key);
-    };
     return {roads,tiles,sector,dust:course.metro?GROUNDS.rock.dust:ground.dust};
   }
   // The sun is up and to the left, as for the ship: a prop of height m throws its shadow m·(0.7, 0.45) along the ground.
@@ -1114,13 +1124,19 @@ const FrontierLanding = (() => {
     }
     const inside=Boolean(st&&interior(st,ship)),ceiling=inside?INNER_CEIL:course.ceiling;
     run.inside=inside;
-    run.altitude=clamp(run.altitude+run.verticalSpeed*dt,0,ceiling);
+    // Surface survey runs use terrain-following thrust over the rocks or water.
+    const floor=run.survey?5:0;
+    run.altitude=clamp(run.altitude+run.verticalSpeed*dt,floor,ceiling);
+    if(run.survey){
+      if(run.altitude<=floor&&run.verticalSpeed<0)run.verticalSpeed=0;
+      FrontierSurface.sample(run,dt);
+    }
     if(run.altitude>=ceiling&&run.verticalSpeed>0)run.verticalSpeed=0;
     wash(run,dt);
     const shipWidth=flight.width(ship);
-    const outbound=run.departing&&(st?ship.y>st.spineBottom+135:
+    const outbound=run.departing&&(st?ship.y>st.spineBottom+135:run.survey?run.altitude>=FrontierSurface.exit:
       run.altitude>=55||(run.altitude>0&&clearanceRemaining(ship,course.pad)<=0));
-    if(!outbound&&(ship.x<(st?0:-width)+35||ship.x>course.w-35||ship.y<(st?0:-height)+25||ship.y>course.h-28))return 'Left the approach zone';
+    if(!run.survey&&!outbound&&(ship.x<(st?0:-width)+35||ship.x>course.w-35||ship.y<(st?0:-height)+25||ship.y>course.h-28))return 'Left the approach zone';
     if(st){
       const contact=stationContact(run,shipWidth);
       if(contact)return contact;
@@ -1132,7 +1148,7 @@ const FrontierLanding = (() => {
     }
     if(run.departing){
       if(outbound){
-        if(!run.gateClear)say(run,st?'Gate clear. Press J to charge your jump.':'Settlement clear. Press J to charge your jump.');
+        if(!run.survey&&!run.gateClear)say(run,st?'Gate clear. Press J to charge your jump.':'Settlement clear. Press J to charge your jump.');
         run.gateClear=true;
         if(run.jumpAt!=null){
           run.jumpProgress=clamp((performance.now()-run.jumpAt)/2000,0,1);
@@ -1147,7 +1163,7 @@ const FrontierLanding = (() => {
         run.gateClear=false;
         run.jumpAt=null;
         run.jumpProgress=0;
-        say(run,st?'Clear the gate again before jumping.':'Climb or fly clear before jumping.');
+        if(!run.survey)say(run,st?'Clear the gate again before jumping.':'Climb or fly clear before jumping.');
       }
       if(run.altitude===0&&(inside||!st))return 'Set down before clearing the departure zone';
       return '';
@@ -1408,8 +1424,8 @@ const FrontierLanding = (() => {
     // The camera follows the ship, a little ahead of where it is going.
     const axis=(value,span,field)=>span>=field?(field-span)/2:clamp(value-span/2,0,field-span);
     const ox=st?0:width,oy=st?0:height;
-    const goalX=run.gateClear?ship.x+ship.vx*.35-VW/2:axis(ship.x+ship.vx*.35+ox,VW,course.w+ox)-ox;
-    const goalY=run.gateClear?ship.y+ship.vy*.35-VH/2:axis(ship.y+ship.vy*.35+oy,VH,course.h+oy)-oy;
+    const goalX=run.gateClear||run.survey?ship.x+ship.vx*.35-VW/2:axis(ship.x+ship.vx*.35+ox,VW,course.w+ox)-ox;
+    const goalY=run.gateClear||run.survey?ship.y+ship.vy*.35-VH/2:axis(ship.y+ship.vy*.35+oy,VH,course.h+oy)-oy;
     if(cam.snap||run.intro>0){cam.x=goalX;cam.y=goalY;cam.snap=false;}else{cam.x+=(goalX-cam.x)*.12;cam.y+=(goalY-cam.y)*.12;}
     if(run.sky){
       const sx=(run.sky.width-width)*(VW>=course.w?.5:cam.x/(course.w-VW)),sy=(run.sky.height-height)*(VH>=course.h?.5:cam.y/(course.h-VH));
@@ -1435,7 +1451,7 @@ const FrontierLanding = (() => {
     if(!st&&run.departing){
       for(let j=Math.floor(cam.y/height);j*height<cam.y+VH;j++){
         for(let i=Math.floor(cam.x/width);i*width<cam.x+VW;i++){
-          if(i>=-1&&i<=1&&j>=-1&&j<=2)continue;
+          if(!run.survey&&i>=-1&&i<=1&&j>=-1&&j<=2)continue;
           ctx.drawImage(raster.sector(i,j),i*width,j*height,width+lap,height+lap);
         }
       }
@@ -1446,7 +1462,8 @@ const FrontierLanding = (() => {
     const cleared=Boolean(pad&&pad.inside&&pad.aligned&&pad.slow&&(!st||overBay?.id===run.assigned));
     if(st)stationLights(ctx,run);else{
       if(raster.roads)surfaceTraffic(ctx,run);
-      surfaceGuidance(ctx,run);
+      if(run.survey)FrontierSurface.markers(ctx,run);
+      else surfaceGuidance(ctx,run);
     }
     if(target){
       const {x,y,w,h}=target,light=cleared?'#93ffbf':'#f3c470';
@@ -1553,11 +1570,12 @@ const FrontierLanding = (() => {
       return;
     }
     if(run.intro>0){
-      run.readouts[2].textContent=st?'Acquiring docking gate':'Acquiring landing pad';
+      run.readouts[2].textContent=st?'Acquiring docking gate':run.survey?'Acquiring terrain':'Acquiring landing pad';
       run.readouts[0].textContent=Math.round(altitude)+' m';run.readouts[1].textContent='0 m/s';
       return;
     }
     altitudeTape(ctx,run);
+    if(run.survey)FrontierSurface.hud(ctx,run,width,height);
     if(st)commsPanel(ctx,run);
     if(run.patrol)FrontierPatrols.hud(ctx,run.patrol,run);
     else if(!run.departing){
@@ -1587,7 +1605,7 @@ const FrontierLanding = (() => {
     let status;
     if(run.gateClear){
       const progress=run.jumpProgress||0;
-      status=run.jumpAt==null?(st?'Gate clear · Press J to jump':'Settlement clear · Press J to jump'):'Jump charging · '+Math.round(progress*100)+'%';
+      status=run.jumpAt==null?(st?'Gate clear · Press J to jump':run.survey?'Press J to return to orbit':'Settlement clear · Press J to jump'):'Jump charging · '+Math.round(progress*100)+'%';
       ctx.save();
       ctx.translate(width/2,height*.24);
       ctx.textAlign='center';
@@ -1597,6 +1615,7 @@ const FrontierLanding = (() => {
       box(ctx,150*(progress-1),18,300*progress,3,'#70ffdc');
       ctx.restore();
     }
+    else if(run.survey)status=FrontierSurface.guidance(run,speed);
     else if(run.sealed)status='GATE SEALED · patrol has you targeted';
     else if(run.hold)status='HOLD · '+(run.inbound?'Inbound':'Outbound')+' gate traffic';
     else if(run.departing)status=!run.lifted?(run.chargingAt==null?'Space · start engines':'Powering up'):!st?'Climb to 55 m or fly clear · '+Math.max(0,Math.ceil(clearanceRemaining(ship,course.pad)))+' m':
@@ -1699,7 +1718,7 @@ const FrontierLanding = (() => {
     const high=st&&altitude>INNER_CEIL;
     const ink=high?'#ff9679':'#8af5d5';
     ctx.save();
-    ctx.translate(st?width-156:(run.ship.x<width/2?width-156:14),st?108:115);
+    ctx.translate(st?width-156:(!run.survey&&run.ship.x<width/2?width-156:14),st?108:115);
     box(ctx,71,219,142,438,'#07131ef2','#456171');
     const text=(value,x,y,size,color='#b5ccd7',align='left')=>{
       ctx.font='bold '+size+'px monospace';ctx.textAlign=align;ctx.fillStyle=color;ctx.fillText(value,x,y);
@@ -1711,6 +1730,11 @@ const FrontierLanding = (() => {
       if(run.departing){
         box(ctx,87,yAt(55),82,2,'#83ffca');
         text('EXIT',42,yAt(55)+4,11,'#83ffca','right');
+      }
+      if(run.survey){
+        const line=yAt(FrontierSurface.ceiling);
+        box(ctx,87,line,82,2,'#ffda91');
+        text('SCAN',42,line+4,11,'#ffda91','right');
       }
       for(const obstacle of [...course.structures,...course.props]){
         if(obstacle.hull>course.ceiling)continue;
@@ -1755,8 +1779,9 @@ const FrontierLanding = (() => {
     const keys=new Set(),vertical=new Set(),scope=new AbortController(),{signal}=scope;
     const key=(name)=>bindings[name].toUpperCase();
     dialog.querySelector('h2').textContent=course.name;
-    dialog.querySelector('.landing-mode').textContent=departing?(land?'Manual departure':'Departure practice'):land?'Manual approach':'Landing practice';
-    dialog.querySelector('.landing-keys').textContent=key('thrust')+'/'+key('reverse')+' thrust · '+key('left')+'/'+key('right')+' turn · '+key('strafeLeft')+'/'+key('strafeRight')+' strafe · Space rise · Shift descend · '+key('brake')+' brake · Mouse fire';
+    dialog.querySelector('.landing-mode').textContent=course.survey?(land?'Surface survey':'Surface practice'):departing?(land?'Manual departure':'Departure practice'):land?'Manual approach':'Landing practice';
+    dialog.querySelector('.landing-keys').textContent=key('thrust')+'/'+key('reverse')+' thrust · '+key('left')+'/'+key('right')+' turn · '+key('strafeLeft')+'/'+key('strafeRight')+' strafe · Space rise · Shift descend · '+key('brake')+' brake'+
+      (course.survey?' · Scan below 28 m at ≤32 m/s · J at 55 m saves data':' · Mouse fire');
     const canvas=dialog.querySelector('canvas'),result=dialog.querySelector('.landing-result');
     const verdict=result.querySelector('strong'),finish=result.querySelector('[data-landing-finish]');
     const saved=departing?(course.homebase?state.home?.berth:state.portDock===course.site?state.portBerth:null):null;
@@ -1803,6 +1828,10 @@ const FrontierLanding = (() => {
       run.reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
       run.intro=departing||run.reduced?0:1;
       run.departing=departing;
+      if(course.survey){
+        FrontierSurface.begin(run);
+        run.departing=run.lifted=true;
+      }
       run.hold=false;
       const roll=Math.random();
       run.ships=[];run.away=[];
@@ -1822,7 +1851,7 @@ const FrontierLanding = (() => {
         run.inside=!!st;
         if(st)say(run,callsign+', cleared for departure. Lift off, reverse into the tunnel and follow the lights to the south gate.');
       }
-      run.patrol=globalThis.FrontierPatrols?.start(run,{record,callsign,state})||null;
+      run.patrol=course.survey?null:globalThis.FrontierPatrols?.start(run,{record,callsign,state})||null;
       previous=0;
       result.hidden=true;
       canvas.focus();
@@ -1864,13 +1893,14 @@ const FrontierLanding = (() => {
       clear();
       const landed=run.outcome==='landed';
       if(landed)FlightAudio.play('landing-lock');
-      verdict.textContent=run.outcome==='departed'?'Clear of '+course.name:landed?(st?'Clean touchdown in bay '+run.assigned:'Clean touchdown'):run.outcome;
+      verdict.textContent=run.survey?'Orbit reached · '+run.survey.samples.length+' sites recorded · '+run.survey.value+' Mr'+(land?'':' (practice)'):
+        run.outcome==='departed'?'Clear of '+course.name:landed?(st?'Clean touchdown in bay '+run.assigned:'Clean touchdown'):run.outcome;
       const success=landed||run.outcome==='departed';
       finish.textContent=success?(land&&landed?'Services':'Done'):'Retry approach';
       if(!success&&departing)finish.textContent='Retry departure';
       finish.hidden=false;
       result.hidden=false;
-      if(departing&&success&&land){
+      if(run.departing&&success&&land){
         finish.hidden=true;
         complete();
         return;
@@ -1913,12 +1943,12 @@ const FrontierLanding = (() => {
     close.addEventListener('click',()=>{if(!completing)dialog.close();},{signal});
     async function complete(){
       if(completing||!run.outcome)return;
-      if(run.outcome!==(departing?'departed':'landed')){start();return;}
+      if(run.outcome!==(run.departing?'departed':'landed')){start();return;}
       if(!land){dialog.close();return;}
       completing=true;
       finish.disabled=close.disabled=true;
       try{
-        if(await land({bay:run.assigned,x:run.ship.x,y:run.ship.y,a:run.ship.a})){dialog.close();return;}
+        if(await land(run.survey?{samples:run.survey.samples}:{bay:run.assigned,x:run.ship.x,y:run.ship.y,a:run.ship.a})){dialog.close();return;}
         verdict.textContent='Port unavailable. Please retry.';
       }catch(error){verdict.textContent=error.message||'Port unavailable. Please retry.';}
       finally{completing=false;finish.disabled=close.disabled=false;}

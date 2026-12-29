@@ -305,6 +305,23 @@ function portContactSystem(){
   const record=F.originFor(state);
   return worldStore.surveyed(state.seed,record);
 }
+function exploreSurface(key){
+  if(selected!==state.location||flight||FrontierSurface.blocked(state))return;
+  const system=portContactSystem();
+  const course=FrontierSurface.course(state,system,key);
+  if(!course)return;
+  course.name=orbitalName(system,course.bodyName);
+  FrontierLanding.open(course,state,{land:async ({samples})=>{
+    if(!samples.length)return true;
+    const deadline=performance.now()+6000;
+    while((refreshing||commandBusy)&&performance.now()<deadline)
+      await new Promise(resolve=>setTimeout(resolve,50));
+    if(!serverReady||refreshing||commandBusy)throw new Error('Waiting for telemetry. Please retry.');
+    const accepted=await change({type:'surface-return',system:system.id,body:key,samples});
+    if(!accepted)throw new Error($('feedback').textContent||'Could not archive this survey.');
+    return true;
+  }});
+}
 function displayPortContact(speak=false){
   const dialog=$('port-contact-dialog');
   const star=portContactSystem();
@@ -374,7 +391,7 @@ function displayPortContact(speak=false){
   }
   if(portTab==='trading'){
     rows=FrontierPorts.market(state,star,site,state.portMarket,Date.now());
-    panel='<div class="port-market-tools"><label>Find commodity<input id="port-market-search" type="search" value="'+portEscape(portMarketQuery)+'" placeholder="Search market"></label>'+
+    panel=TrafficView.notice(rows)+'<div class="port-market-tools"><label>Find commodity<input id="port-market-search" type="search" value="'+portEscape(portMarketQuery)+'" placeholder="Search market"></label>'+
       '<label>Quantity<input id="port-quantity" type="number" min="1" max="'+FrontierPorts.TRADE_MAX+'" step="1" value="'+portEscape(portMarketQuantity)+'"></label></div>'+
       '<p id="port-quote">Focus or hover over a price for a quote.</p>'+
       '<div class="port-market-scroll"><table><thead><tr><th>Commodity</th><th>Stock</th><th>Demand</th><th>Aboard</th><th>Volume</th><th>Buy</th><th>Sell</th></tr></thead><tbody>'+
@@ -411,6 +428,7 @@ function displayPortContact(speak=false){
         (service==='refuel'?'Refuel':service==='rearm'?'Restock ammo':'Repair hull & systems')+' · '+formatMorrows(quote.cost)+'</button>';
     }
   }
+  if(portTab==='service'&&docked)panel+=ExpeditionUI.arrival();
   if(portTab==='crew')panel=CrewRoster.hiring(state,star,site,docked);
   const scroll=content.querySelector('.port-market-scroll')?.scrollTop;
   content.innerHTML=nav+'<section class="port-workspace" aria-label="'+tabs[portTab]+'">'+panel+'</section>';
@@ -535,6 +553,16 @@ $('port-contact-dialog').addEventListener('click',async event=>{
       const system=portContactSystem();
       const site=FrontierPorts.sites(state.seed,system,state.warFront).find(item=>item.id===command.site);
       if(!site||state.battle||state.scoop||state.interstice||state.home?.docked||docking&&(state.portDock||FrontierPorts.standing(state,site)<=-25||FrontierPorts.wanted?.(state,site)))return;
+      if(docking&&Discoveries.blockDock(state)){
+        portRequest=true;
+        try{
+          if(state.discoveries.escort.step!==5&&!await change({type:'escort-hail',site:site.id}))return;
+          FrontierPortComms.say(site.id,Discoveries.hail);
+          FrontierPortComms.render(site);
+          DiscoveryUI.open('escort');
+        }finally{portRequest=false;}
+        return;
+      }
       FrontierPortComms.say(command.site,!docking?'Departure approved. You have the controls.':'Clearance granted for a manual approach. I’ll be here when you’re on the pad.');
       FrontierPortComms.render(site);
       FrontierLanding.open(FrontierLanding.courseAt(site,system),state,{departing:!docking,land:berth=>{
@@ -766,7 +794,7 @@ function jumpTiming(ly, drive) {
   const distance=jumpDistanceFactor(ly);
   const approach=Math.round(820+240*distance);
   const arrival=440;
-  const charge=180+Math.round((760+410*distance)/Math.sqrt(driveSpeed));
+  const charge=Math.round((180+(760+410*distance)/Math.sqrt(driveSpeed))/F.modules.condition(state,'thrusters').factor);
   const shortTransit=1200;
   const transit=Math.round(shortTransit+(5000-shortTransit)*distance);
   return {approach,charge,arrival,transit};
@@ -961,8 +989,10 @@ async function change(command,retryConflict=true,stopJob=null) {
   const collection=state.scoop;
   const lastSpeech=state.shipWatch?.saidAt,hadRuinMission=!!state.ruinMission;
   const beforeArrival={location:state.location,interstice:state.interstice,sighting:state.mirrorSighting};
+  const returningHome=state.expedition&&['base-dock','clan-base-land','base-found'].includes(command.type);
   const oldDiscoveries=state.discoveries,oldStories=state.radio?.stories;
   acceptServer(result);
+  if(returningHome)ExpeditionUI.homecoming();
   DiscoveryUI.arrive(oldDiscoveries);
   ReceiverUI.arrive(oldStories);
   if(command.type==='scoop-start'){
@@ -1004,7 +1034,10 @@ async function change(command,retryConflict=true,stopJob=null) {
     ],{duration:900,iterations:2});
   }
   if(!mirrorArrival&&!result.encounter&&!state.interstice){
-    if(!oldDiscoveries?.scar&&state.discoveries?.scar?.origin===state.location)
+    const escortStage=state.discoveries?.escort?.step;
+    if(isJump&&escortStage>=2&&escortStage<=4&&!state.discoveries.escort.done&&oldDiscoveries?.escort?.step!==escortStage)
+      CrewComms.say(state,'escort'+escortStage);
+    else if(!oldDiscoveries?.scar&&state.discoveries?.scar?.origin===state.location)
       CrewComms.say(state,'scar');
     else if(!hadRuinMission&&result.scanned&&state.ruinMission?.system===result.scanned.id)
       CrewComms.say(state,'ruins');
@@ -2283,6 +2316,7 @@ const stripIcon=key=>stripIconPaths[key]?'<svg class="strip-icon" viewBox="0 0 1
 function claudeStripsMarkup(){
   const r=claudeStripReadings();
   const strips=panoramicStrips;
+  const damage=WatchUI.hullAlert(state);
   const balance=FrontierPorts.wallet(state);
   const wallet='<button type="button" class="pan-wallet" data-view="economy" title="Open Economy · '+formatMorrows(balance)+'">'+
     '<span>'+stripIcon('morrows')+'Morrows</span><strong data-balance="'+balance+'">'+cockpitMorrows(balance)+'</strong></button>';
@@ -2290,6 +2324,8 @@ function claudeStripsMarkup(){
     '<div class="claude-strip claude-strip-'+key+'" data-strip="'+key+'"'+(key==='fuel'&&fuelRising(r.fuel[0])?' data-filling':'')+(key==='crew'?' title="Crew aboard including you / crew capacity"':'')+'><span>'+stripIcon(key)+label+'</span>'+
     '<b role="meter" aria-label="'+label+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.round(100*Math.min(1,r[key][0]))+'">'+
     '<i style="width:'+Math.min(100,100*r[key][0])+'%"></i></b><output>'+r[key][1]+'</output>'+
+    (key==='hull'&&damage&&!flight&&!state.interstice&&!state.battle&&!state.sortie&&!state.scoop&&!puzzle?
+      '<button type="button" class="claude-strip-edit damage-call" data-watch="open" aria-label="'+damage+' · Review damage" title="'+damage+' · Review damage"></button>':'')+
     (key==='power'?'<button type="button" class="claude-strip-edit" data-route-power aria-label="Power routing" title="Power routing · installed load / supply"></button>':'')+
     (key==='crew'&&!state.interstice?'<button type="button" class="claude-strip-edit" data-chart-decks aria-controls="chart-decks" aria-label="Toggle ship decks" title="Crew aboard · Open ship decks"></button>':'')+
     (key==='hold'?'<button type="button" class="claude-strip-edit" data-inventory aria-label="Open inventory" title="Inventory · occupied slots"></button>':'')+
@@ -2932,6 +2968,8 @@ function orbitalMenusMarkup(star,sites,signals,groups){
       icon+'<span><strong title="'+portEscape(site.name)+'">'+
       portEscape(site.name)+'</strong><small>'+(site.largeSettlement?'Large settlement · ':'')+portEscape(label)+'</small></span></button></li>';
   }).join('');
+  const runs=TrafficView.board(star,sites);
+  const ports=siteRows+(runs?'<li><ul data-civilian-board>'+runs+'</ul></li>':'');
   const eventRows=rows=>rows.map(row=>'<li class="orbit-scan-row'+(row.bodyKey?' attached':'')+'">'+
     '<button type="button" data-orbital-contact="'+portEscape(row.id)+'">'+
     (row.bodyKey&&row.area!=='field'&&row.source==='local'?'<img class="orbit-planet-thumb" src="'+catalogueSignalPhoto(row)+'" alt="">':contactThumb(row))+
@@ -2950,11 +2988,11 @@ function orbitalMenusMarkup(star,sites,signals,groups){
       eventRows(SystemContacts.forBody(signals,key));
   };
   const heading=(name,contents)=>contents?'<li class="orbit-menu-heading">'+name+'</li>'+contents:'';
-  if(lunar)return panel('orbit','Moons',heading('On this planet',eventRows(signals.filter(r=>r.bodyKey===orbitalFocus.key)))+satellites.map(bodyRow).join(''))+panel('ports','Ports',siteRows);
+  if(lunar)return panel('orbit','Moons',heading('On this planet',eventRows(signals.filter(r=>r.bodyKey===orbitalFocus.key)))+satellites.map(bodyRow).join(''))+panel('ports','Ports',ports);
   const bodies=groups.map(([label,indices])=>heading(label,indices.map(i=>bodyRow(star.planets[i],i)).join(''))).join('');
   return panel('orbit','Orbit',bodies+heading('In space',eventRows(signals.filter(r=>r.area==='space'||r.area==='comet')))+
     heading('On board',eventRows(signals.filter(r=>r.area==='ship')))+heading('Stations and settlements',siteRows))+
-    panel('ports','Ports',siteRows);
+    panel('ports','Ports',ports);
 }
 
 // Model shaders and wreck art arrive after the first paint. Redraw their still pictures.
@@ -4368,6 +4406,8 @@ function systemArt(star, surveyed) {
     band:binary?.contacts,centralRadius:solitary?bodies[0].radius:0,
     framing,scale:orbitalScale,zoom:camera.scale,x,y,photo,lines:showOrbitLines,speed:orbitalSpeed}):null;
   if(traffic&&stellarMotionPreference.matches)refreshContactTextures(ctx.canvas,star,contacts);
+  const civilians=surveyed&&local&&!approach?TrafficView.prepare(star,{bodies,stations,x,y,planeAngle,
+    scale:orbitalScale,zoom:camera.scale,diskRadius,outerOrbit,photo,still:stellarMotionPreference.matches}):null;
   const paintOrbitalLayer = (foreground,time=0,guidesOnly=false) => {
     ctx.save();
     ctx.translate(x,y);
@@ -4483,6 +4523,7 @@ function systemArt(star, surveyed) {
           const host=components?.[0];
           const sx=(parent?.px??host?.x??0)+Math.cos(phase)*radius;
           const sy=(parent?.py??host?.y??0)+Math.sin(phase)*radius*.68;
+          object.flightX=sx;object.flightY=sy;
           FrontierOddities.station(ctx,sx,sy,StellarPlasma.enabled&&!StellarPlasma.failed?2.1:1.6,object.site.subtype,time);
           mark(object.key,sx,sy,4);
         }else{
@@ -4493,6 +4534,7 @@ function systemArt(star, surveyed) {
         ctx.restore();
       }
     }
+    if(foreground&&civilians)civilians(ctx);
     if(foreground&&!photo&&!approach){
       updateOrbitLabels(time??0);
     }
@@ -4871,7 +4913,7 @@ function spectrumPanel(star, mode) {
   }).join('<span class="sweeper-sep" aria-hidden="true"> · </span>');
   return '<div class="scan-console spectrum-drag spectrum-track spectrum-sweeper" data-scan-mode="' + mode + '">' +
     '<div class="scan-head">' +
-      '<h3>' + spectrumLabels[mode] + '</h3>' +
+      '<h3>' + spectrumLabels[mode] + interferenceLabel() + '</h3>' +
       '<strong id="coherence">' + resolvedCount + '/' + total + ' bands · ' + progress + '%</strong>' +
       debugSkip +
       (mode==='faint'?'<button type="button" class="spectrum-debug-skip" data-action="puzzle-close" aria-label="Close faint-signal tuning">×</button>':'')+
@@ -4909,8 +4951,9 @@ function wireSpectrum(star) {
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // Steady hands and survey arrays widen the passband window and speed cluster lock.
-  const passbandHalf = 3.2 + scan.width * .32;
-  const lockSeconds = .68 + (difficulty - 1) * .12;
+  const response=F.modules.condition(state,'scanner').factor;
+  const passbandHalf = (3.2 + scan.width * .32)*Math.sqrt(response);
+  const lockSeconds = (.68 + (difficulty - 1) * .12)/response;
   const drainSeconds = 1.9;
 
   let last = null, sound = 0, engaged = false, dragging = false, hoverU = null;
@@ -5096,6 +5139,7 @@ function wireSpectrum(star) {
     for (let i = 0; i <= bins; i++) {
       const f = (i / bins) * 100;
       let val = .04 + (reducedMotion ? 0 : .018 * Math.sin(f * 1.9 + now * 6.5) + .012 * Math.cos(f * 3.7 - now * 9.2));
+      if(response<1)val+=(1-response)*(.32+.27*Math.sin(i*17.53+(reducedMotion?0:now*5))+.14*Math.cos(i*3.23));
       for (const n of sig.noisePeaks) {
         const d = (f - n.center) / n.width;
         val += n.height * Math.exp(-d * d * 1.4) * (.85 + .15 * Math.sin(now * 2.1 + n.phase));
@@ -5427,7 +5471,7 @@ function deepPanel() {
     : '';
   return '<div class="scan-console spectral-instrument spectral-tracker spectrum-drag">' +
     '<div class="spectral-heading">' +
-      '<h3>Spectral Survey</h3>' +
+      '<h3>Spectral Survey' + interferenceLabel() + '</h3>' +
       '<output id="spectral-strength" class="spectral-strength">Tracking · 0%</output>' +
       debugSkip +
       button('×', 'puzzle-close', '', '', 'class="spectral-text-control" aria-label="Close spectral survey"') +
@@ -5445,6 +5489,10 @@ function deepPanel() {
     '<p id="puzzle-status" class="scan-status" role="status"></p></div>';
 }
 
+function interferenceLabel(){
+  const response=F.modules.condition(state,'scanner').factor;
+  return response<1?' <small class="scan-fault">Interference · +'+Math.round(100/response-100)+'% lock time</small>':'';
+}
 function wireRemoteSurvey(star) {
   const slider = $('spectral-frequency');
   const canvas = $('remote-spectrum');
@@ -5466,7 +5514,8 @@ function wireRemoteSurvey(star) {
   // Wide forgiving corridor + tight inner core that engages up to 2x Center-Lock Boost.
   const tolerance = 11.5 + steady * 2.5;
   const coreTolerance = tolerance * .44;
-  const baseFillSeconds = 4.4 - steady * .45; // ~2.2s when holding Center-Lock Boost
+  const response=F.modules.condition(state,'scanner').factor;
+  const baseFillSeconds = (4.4 - steady * .45)/response;
   const drainSeconds = 2.6;
   const lookahead = 2.4; // seconds of upcoming beam shown above the "now" line
 
@@ -5678,7 +5727,7 @@ function wireRemoteSurvey(star) {
     context.restore();
 
     // 4. Live spectral emission beam with organic signal-to-noise waveform jitter
-    const jitterAmp = reducedMotion ? 0 : (inside ? (boosting ? .45 : 1.1) : 2.1) * ratio;
+    const jitterAmp = reducedMotion ? 0 : ((inside ? (boosting ? .45 : 1.1) : 2.1)+(1-response)*13)*ratio;
     context.save();
     context.beginPath();
     for (let i = 0; i <= steps; i++) {
@@ -6166,7 +6215,7 @@ function wireContactPuzzle(star) {
     const ECHO_PERSIST = 2.35;
     const CONTACT_RING = .68;
     const LOCK_TOLERANCE_DEG = 16;
-    const SCAN_HOLD_SECONDS = 1.45;
+    const SCAN_HOLD_SECONDS = 1.45/F.modules.condition(state,'scanner').factor;
 
     const stage = (puzzle?.locks ?? []).length;
     if (puzzle.angleDeg === undefined) puzzle.angleDeg = (puzzle.bearing ?? 0) * 45;
@@ -6982,7 +7031,12 @@ function planetSheet(body,bands,star,typeLabel,events=[]){
     '">'+icon('orbit')+'<span>'+portEscape(orbitalName(star,body.parent))+'</span>'+arrow+'</button>':'';
   const scans=events.map(row=>'<button type="button" class="planet-site scan-link" data-orbital-contact="'+portEscape(row.id)+'">'+
     icon('telescope')+'<span>'+portEscape(row.name)+'</span>'+arrow+'</button>').join('');
-  const links=scans+ringLink+satellites+contacts+parent;
+  const terrain=local&&!flight&&FrontierSurface.course(state,star,body.key);
+  const block=terrain&&FrontierSurface.blocked(state);
+  const surface=terrain?'<button type="button" class="planet-site scan-link" data-action="explore-surface" data-value="'+body.key+
+    '" title="'+(block||'Fly low to record sites. Jump back into orbit to keep the data.')+'"'+(block?' disabled':'')+'>'+
+    icon('telescope')+'<span>Explore surface · '+terrain.survey.sites.filter(s=>s.logged).length+'/'+terrain.survey.sites.length+'</span>'+arrow+'</button>':'';
+  const links=surface+scans+ringLink+satellites+contacts+parent;
   return '<div class="planet-sheet"><div class="planet-physical"><div class="planet-title"><h3 tabindex="-1">'+
     portEscape(orbitalName(star,body.name))+'</h3><span>'+typeLabel+'</span></div>'+orbitalBodyMeasurements(body,[],star)+'</div>'+
     (links?'<div class="planet-links">'+links+'</div>':'')+'</div>';
@@ -8862,7 +8916,7 @@ function renderMissions() {
       '<p class="mission-status">'+status+'</p><div class="mission-total"><progress max="'+campaign.length+'" value="'+doneCount+'" aria-label="Campaign progress"></progress></div>'+campaignBody),
     contracts:()=>group('Local work','Contracts','Pick up contracts at homebase. Claim general rewards here or collect delivery and rescue rewards at the turn-in.',board),
     exploration:()=>group('Far reaches','Exploration','Long-range goals and anomalies you have logged.',
-      '<h3 class="mission-theme-title">Goals</h3><div class="mission-grid">'+coreGoal+'</div>'+
+      ExpeditionUI.log()+'<h3 class="mission-theme-title">Goals</h3><div class="mission-grid">'+coreGoal+'</div>'+
       '<h3 class="mission-theme-title">Anomalies</h3>'+(anomalies?'<div class="mission-grid">'+discoveryGoals+eaterGoal+ruinsGoal+'</div>':
         '<p class="subtle">No anomaly investigations logged yet. Strange readings will appear here.</p>')),
     story:()=>'<section class="mission-group">'+FrontierDossiers.render(state,F.surveys(state).map(id=>worldStore.surveyed(state.seed,F.recordAt(state.seed,id))))+'</section>',
@@ -9409,6 +9463,7 @@ document.addEventListener('click', async event => {
     renderChart();
     return;
   }
+  if(action==='explore-surface'){exploreSurface(value);return;}
   if(action==='port-contact'){if(!state.battle&&selected===state.location)contactPort(Number(value));return;}
   if(action==='combat-open'){openCockpitCombat();return;}
   if(flight&&action==='jump')return;

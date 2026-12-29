@@ -11,7 +11,10 @@
 
 New system scans can uncover the convoy, a green ocean layer or a lifeboat. A Mirror-Flare begins its own investigation. Ordinary jumps have a 3.5% chance of an unused short encounter. Carry evidence and passengers on the same ship until handoff.
 
-In debug mode open **Pilot and settings → Discovery lab**. Pick a signal, play through the instruments and use **Back to lab** to restart. Travel, fittings and transfers are simulated on a copy. Nothing is saved.
+In debug mode open **Pilot and settings → Discovery lab**. The ordinary simulations use a copy of the pilot. The separately labelled **Live test** buttons start or restart a chain in your current system and update the pilot’s save.
+
+- **Dead Letter** can begin during system tuning or after you retrieve a derelict recorder. Locate the destination in the record. Survey the world, select **Explore surface**, scan the purple **Silent settlement** return and jump back into orbit. Follow the coordinates from the school tape. Your final decision creates a report worth 320 or 460 Mr.
+- **Unlisted Escort** can appear on a scan outside the Main Bubble, with higher odds beyond 4,000 ly from its boundary. Extracting the relic from the Empty Orrery also reveals it on return. Ping the contact, then keep flying. After two jumps capacitor recharge falls by 18%. After three check the scanner. After four listen to the crew. Request docking or land at a base to identify the second vessel. Both endings restore power. Station traffic control needs a fresh docking request afterward.
 
 - [x] The Lighthouse follows a transmission through a pulsar to the keeper’s wreck.
 - [x] The Hunger Between Stars can follow the convoy or begin on a remote scan. Follow the missing light and decide whether to feed it.

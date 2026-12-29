@@ -409,12 +409,12 @@
       return {message:'Power routed · '+r.join(' / ')};
     }
     // Wear never reduces drive range, tank capacity or the power available for fitting.
-    const serviceParts=['thrusters','reactor','shield'];
+    const serviceParts=['bulkheads','scanner','thrusters','reactor','shield'];
     function condition(subject,part){
       const wear=Math.min(100,Math.max(0,subject.shipWatch?.wear?.[part]||0));
       const patch=subject.shipWatch?.patch?.[part]||0;
       const fault=subject.systemFault?.part===part;
-      const factor=fault?(subject.systemFault.bypass ? .9 : .65):patch?1:1-Math.max(0,wear-50)*.004;
+      const factor=fault?(subject.systemFault.bypass ? .9 : .65):patch?1:1-Math.max(0,wear-50)*(part==='scanner' ? .007 : .004);
       return {wear,patch,fault,factor,price:Math.ceil(wear/4)};
     }
     function serviceCost(subject){
@@ -454,7 +454,9 @@
       // Pilot career perks apply to the flown ship (the state carries the career; garage ships do not).
       const perk=id=>!!F.career?.has(subject,id);
       const driveFactor=condition(subject,'thrusters').factor,shieldFactor=condition(subject,'shield').factor;
-      const generator=condition(subject,'reactor').factor*(subject.shipWatch?.echo?.active ? .88 : 1);
+      const escort=subject.discoveries?.escort;
+      const generator=condition(subject,'reactor').factor*(subject.shipWatch?.echo?.active ? .88 : 1)*
+        (escort?.step>=2&&!escort.done ? .82 : 1);
       const [engines,capacitors,shields,utility]=routingOf(subject);
       const thrust=Number((shape.thrust*driveFactor*powerScale(engines)).toFixed(4));
       const output=supply+(perk('forge-master')?3:0);

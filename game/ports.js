@@ -15,6 +15,7 @@
     Research:[[1,16,22,24,27,28],[2,4,5,11,14,25,26,28,29]]
   };
   const labels={tourism:'Tourism charter',prisoners:'Prisoner transfer',transport:'Passenger transport'};
+  const traffic=(typeof module==='object'?require('./civilian.js'):globalThis.FrontierTraffic)(F,{sites,profile,focuses,situation,goods});
   const day=86400000;
   const roll=(star,key)=>F.random(star.id+'/port-economy/'+key);
   function region(star){return F.regionName(F.worldPoint(star));}
@@ -166,7 +167,7 @@
     const shortage=items.filter(g=>g.target>0&&g.stock<Math.ceil(g.target*.6))
       .sort((a,b)=>a.stock/a.target-b.stock/b.target)[0];
     const relief=shortage?{name:shortage.name,id:shortage.id,units:Math.ceil(shortage.target*.6)-shortage.stock,
-      stock:shortage.stock,target:shortage.target,price:shortage.sell}:null;
+      stock:shortage.stock,target:shortage.target,price:shortage.sell,convoy:shortage.convoy}:null;
     return {...info,scores,winner,relief};
   }
   function market(state,star,site,ledger,now,overrides=state.marketPrices){
@@ -184,7 +185,12 @@
       const start=event.epoch*frontCycle;
       const starting=shock&&(!entry||entry.at<start)?Math.floor(target*.12):entry?.stock??target;
       const hours=shock&&(!entry||entry.at<start)?Math.floor((now-start)/3600000):elapsed;
-      const stock=starting+Math.min(hours,Math.abs(target-starting))*Math.sign(target-starting);
+      // A scheduled relief run replaces passive replenishment on a disrupted lane.
+      // Start after the most recent trade or production write, so nothing is credited twice.
+      const convoy=starting<target&&(shock||demand)?traffic.relief(state,star,now,
+        shock?Math.max(start,entry?.at??0):entry?.at??now,g.id):null;
+      const recovered=convoy?.deliveries??hours;
+      const stock=starting+Math.min(recovered,Math.abs(target-starting))*Math.sign(target-starting);
       const scarcity=stock<target*.6?Math.min(.55,(target*.6-stock)/Math.max(1,target)):0;
       const pressure=(target-stock)/Math.max(8,target);
       const goodsId=Number(g.id);
@@ -196,7 +202,7 @@
       const haggle=F.career?.has(state,'haggler')?.03:0;
       const buy=Math.ceil(price*(1.12-discount-haggle)),sell=Math.max(1,Math.floor(price*(.88+discount+haggle)));
       const held=state.cargo?.goods?.[g.id]??0;
-      return {...g,stock,target,buy,sell,demand,supply,held,
+      return {...g,stock,target,buy,sell,demand,supply,held,...(convoy?{convoy}:{}),
         demandUnits:Math.max(0,(demand?target+24:target+8)-stock),
         affordableUnits:Math.floor(budget/sell)};
     });
@@ -313,23 +319,27 @@
     (s.fieldReports??=[]).push(entry);
     return entry;
   }
+  function chartValue(record){
+    return ['Quasar','Accreting black hole','Supermassive black hole','Magnetar','Binary black hole','Thorne–Żytkow object'].includes(record.type)?35:record.depot?6:15;
+  }
   function surveySale(state){
     const sold=new Set([...(state.soldSurveyData??[]),...(state.lostSurveyData??[])]);
     const offers=F.surveys(state).filter(id=>!sold.has(id)).flatMap(id=>{
       const record=F.recordAt(state.seed,id);
       if(!record)return [];
-      const rare=['Quasar','Accreting black hole','Supermassive black hole','Magnetar','Binary black hole','Thorne–Żytkow object'].includes(record.type);
-      return [{id,reward:rare?35:record.depot?6:15}];
+      return [{id,reward:chartValue(record)}];
     });
     const reports=state.fieldReports??[];
     const charts=offers.reduce((sum,item)=>sum+item.reward,0);
     return {offers,reports,charts,total:charts+reports.reduce((sum,item)=>sum+item.value,0)};
   }
-  function loseData(state,command){
+  function shipLost(command){
     // Losing a campaign objective with the pilot still alive is not a ship loss.
-    const destroyed=(['combat-resolve','ring-mine'].includes(command.type)&&command.outcome==='defeat')||
+    return (['combat-resolve','ring-mine'].includes(command.type)&&command.outcome==='defeat')||
       (command.type==='front-end'&&command.down===true)||(command.type==='squad-hull'&&Number.isInteger(command.hull)&&command.hull<=0);
-    if(!destroyed)return '';
+  }
+  function loseData(state,command){
+    if(!shipLost(command))return '';
     const sale=surveySale(state);
     if(!sale.total)return '';
     if(sale.offers.length)(state.lostSurveyData??=[]).push(...sale.offers.map(o=>o.id));
@@ -479,5 +489,5 @@
     next.log=[{text:message,kind:'trade'},...(next.log??[])].slice(0,60);
     return {state:next,message,ledger};
   }
-  return {applyBattle,situation,report,district,TRADE_MAX,oreOffers,oreHeld,goods,sites,profile,standing,wanted,wallet,priceBook,fuelCharge,refitLabor,serviceQuote,shipyardFees,contactProfile,fileReport,loseData,surveySale,mergeTradeMaterials,changeGoods,freightLimit,freightUsed,marketBudget,changeBudget,market,produce,offers,act};
+  return {traffic,chartValue,shipLost,applyBattle,situation,report,district,TRADE_MAX,oreOffers,oreHeld,goods,sites,profile,standing,wanted,wallet,priceBook,fuelCharge,refitLabor,serviceQuote,shipyardFees,contactProfile,fileReport,loseData,surveySale,mergeTradeMaterials,changeGoods,freightLimit,freightUsed,marketBudget,changeBudget,market,produce,offers,act};
 });

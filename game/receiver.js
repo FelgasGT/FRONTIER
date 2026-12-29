@@ -234,7 +234,7 @@
     const [label,pay]=jobs[kind],{value}=ports.contactProfile({kind});
     return label+(value?' · '+value+' Mr at port':pay?' · +'+pay+' Mr':'');
   }
-  const timeFor=s=>duration-(s.radio?.cultivated?1000:0);
+  const timeFor=s=>Math.ceil((duration-(s.radio?.cultivated?1000:0))/F.modules.condition(s,'scanner').factor);
   const dist=['184','93','31','4.2','0'];
   const notes={
     returning:['A second carrier repeats your last transmission.','It answers before you finish the call.','Engineering hears a voice in an empty conduit.','The recorder is whispering your approach clearance.','The call is coming from aboard this ship. Land at home to trace it.'],

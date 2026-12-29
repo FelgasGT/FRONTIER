@@ -12,6 +12,8 @@ const ContactArt=(()=>{
   const foil=['#5889c4','#205797','#5286cb','#18385c','#294681','#15233c'];
   function key(s){
     if(s.id==='observer')return 'observer';
+    if(s.id==='clue-escort')return 'observer';
+    if(s.id==='clue-postmark')return s.art==='relay'?'relay':'wreck';
     if(s.id?.startsWith?.('clue-'))return s.id.slice(5);
     const k=String(s.kind||s.id||'signal');
     if(k==='patrol'||s.id==='patrol')return /alien/i.test(s.encounter||s.name)?'alien':'pirate';

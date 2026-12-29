@@ -27,6 +27,18 @@ const ReceiverUI=(()=>{
       c.stroke();c.setLineDash([]);
       for(const p of probe.map){c.strokeRect(x(p)-3,y(p)-3,6,6);}
     }
+    const escort=s.discoveries?.escort;
+    if(escort?.step>=3&&!escort.done&&!s.interstice){
+      const p=F.worldPoint(F.originFor(s)),a=Math.max(0,F.compass.indexOf(s.heading))*Math.PI/4;
+      const px=x(p),py=y(p),d=Math.max(27,Math.min(70,scale*7));
+      const bx=px-d*Math.cos(a),by=py-d*Math.sin(a);
+      c.save();
+      c.setLineDash([1,4]);c.strokeStyle='#e6acff99';c.beginPath();c.moveTo(px,py);c.lineTo(bx,by);c.stroke();
+      c.translate(bx,by);c.rotate(a);c.setLineDash([]);c.fillStyle='#ffceff';
+      c.shadowColor='#bc82ff';c.shadowBlur=9;
+      c.beginPath();c.moveTo(6,0);c.lineTo(-5,-4);c.lineTo(-2,0);c.lineTo(-5,4);c.fill();
+      c.restore();
+    }
     if(!R.sameChart(s,t)||!t.readings.length){c.restore();return;}
     const size=scale*R.array(s).range;
     function wedge(v){
@@ -310,6 +322,7 @@ const ReceiverUI=(()=>{
       '<p>'+trip.ly.toFixed(1)+' ly · '+trip.fuel+' fuel each way</p>'+
       btn('launch','Jump to signal','',main+(trip.error?' disabled':'')):'';
     if(trip)help=trip.error||'Temporary destination. Once you jump out, you cannot return.';
+    else if(Frontier.modules.condition(s,'scanner').factor<1)help+=' Scanner interference · allow '+(R.timeFor(s)/1000).toFixed(1)+'s per reading.';
     const route=near.length&&(!trip||trip.ly>F.range(s))?
       '<div class="rx-dest"><small>'+(lab?'Test jump':'Select on star chart')+'</small>'+
       near.map((v,i)=>btn('jump','<b>'+'ABC'[i]+'</b> '+esc(v.name)+' <em>'+(v.transit?'Transit · ':'')+v.ly.toFixed(1)+' ly</em>',v.id)).join('')+'</div>':'';
@@ -478,7 +491,9 @@ const ReceiverUI=(()=>{
     if(F.debugMode(state))panels.lab='Signal lab';
     const active=page==='parallax'?'scope':page;
     const tabs=page==='visit'?'':Object.entries(panels).map(([key,title])=>btn('tab',title,key,'aria-pressed="'+(active===key)+'"')).join('');
-    const content=page==='local'?radioHint(s)+sweepHint(s,true)+LocalScan.screen():page==='parallax'?sweepScreen(s):
+    const trail=s.discoveries?.escort;
+    const echo=trail?.step>=2&&!trail.done?btn('escort','⚠ '+(trail.step>=3?'Duplicate transponder · 7 ly astern':'Unaccounted load · Capacitor recharge −18%')+'  →'):'';
+    const content=page==='local'?echo+radioHint(s)+sweepHint(s,true)+LocalScan.screen():page==='parallax'?sweepScreen(s):
       page==='lab'?labPage():page==='archive'?dataArchive():page==='log'?journal(s):page==='gear'?equipment(s):page==='visit'?visit(s):sweepHint(s,false)+scope(s);
     dialog.innerHTML='<header><div><small>'+(lab?'Simulation · ':'')+esc(lab?name(s):systemName(F.originFor(s)))+'</small><h2>Scanner</h2></div>'+
       '<div class="rx-hardware">'+gear.name+'<small>'+gear.range+' ly · ±'+gear.error+'°</small></div>'+
@@ -610,6 +625,7 @@ const ReceiverUI=(()=>{
       FlightAudio.play('lock');
     }
     if(op==='mark')return submit('parallax',{target:sweep.source.id,source:sweep.source.source,effect:sweep.source.effect,from:sweep.from});
+    if(op==='escort'){dialog.close();DiscoveryUI.open('escort');return;}
     if(op==='data-port'&&state.portDock){
       const sites=FrontierPorts.sites(state.seed,portContactSystem(),state.warFront);
       const index=sites.findIndex(site=>site.id===state.portDock);

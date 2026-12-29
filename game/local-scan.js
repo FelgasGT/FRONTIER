@@ -9,14 +9,15 @@ function contactYield(row){
 // this list atomically on sale. Exploration progress is a separate record.
 function dataArchive(atPort=false,docked=false){
   const {offers,reports,charts,total}=FrontierPorts.surveySale(state);
-  if(!total)return '<section class="data-archive"><h3>No unsold data</h3><p>Survey a system, decode a transmission or investigate a research contact to collect data.</p></section>';
+  const log=ExpeditionUI.log();
+  if(!total)return log+'<section class="data-archive"><h3>No unsold data</h3><p>Survey a system, decode a transmission or investigate a research contact to collect data.</p></section>';
   const list=[...reports].reverse().map(report=>{
     const location=F.recordAt(state.seed,report.source);
     return '<li><span>'+portEscape(report.title)+'</span><span>'+portEscape(systemName(location))+'</span><b>'+formatMorrows(report.value)+'</b></li>';
   }).join('');
   const sell=atPort?'<button class="primary" data-port-command="port-survey-sale"'+(docked?'':' disabled')+'>'+(docked?'Sell all data':'Dock to sell')+'</button>':
     state.portDock?'<button class="rx-main" data-rx="data-port">Open port services →</button>':'';
-  return '<section class="data-archive"><header><div><small>Unsold data</small><h3>'+formatMorrows(total)+'</h3></div>'+sell+'</header>'+
+  return log+'<section class="data-archive"><header><div><small>Unsold data</small><h3>'+formatMorrows(total)+'</h3></div>'+sell+'</header>'+
     '<p>'+(atPort?(docked?'Transfer the records below to receive payment.':'Dock here to sell these records.'):
       'Sell at a station or settlement under Data.')+' Unsold records are lost if your ship is destroyed.</p>'+
     '<ul>'+(offers.length?'<li><span>System charts</span><span>'+offers.length+' surveyed</span><b>'+formatMorrows(charts)+'</b></li>':'')+list+'</ul></section>';
