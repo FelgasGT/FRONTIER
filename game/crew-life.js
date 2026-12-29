@@ -128,7 +128,7 @@
     const fight=cmd.type==='combat-resolve'&&cmd.outcome==='victory'||
       cmd.type==='front-end'&&cmd.outcome==='win'&&s.credits>(before.credits??250);
     const dock=(!before.portDock&&s.portDock)||(!before.home?.docked&&s.home?.docked);
-    const anomaly=result.encounter==='mirror-flare'||(!before.interstice&&s.interstice);
+    const anomaly=result.encounter==='mirror-flare'||(!before.interstice&&s.interstice&&!s.interstice.site);
     const scan=['deep','scan'].includes(cmd.type);
     const trade=cmd.type==='port-trade'&&cmd.side==='sell';
     const damage=s.hullHP<before.hullHP&&['combat-resolve','front-end','ring-mine'].includes(cmd.type);

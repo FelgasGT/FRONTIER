@@ -49,7 +49,7 @@ function seats(state) {
 const crewRoom = state => Math.min(CREW_MAX, seats(state));
 function busy(state) {
   if (state.battle) return 'is in a fight';
-  if (state.interstice) return 'is in In-Between';
+  if (state.interstice) return state.interstice.site?'is at a temporary signal site':'is in In-Between';
   if (state.scoop) return 'is collecting fuel';
   return '';
 }

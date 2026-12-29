@@ -47,6 +47,7 @@ ALTER TABLE worlds ADD COLUMN IF NOT EXISTS earthlike_catalog_preserved text[] N
 
 -- NULL until filled once with the systems a world knew before rogue systems joined generation.
 ALTER TABLE worlds ADD COLUMN IF NOT EXISTS rogue_catalog_preserved text[];
+ALTER TABLE worlds ADD COLUMN IF NOT EXISTS rogue_worlds_preserved text[];
 ALTER TABLE worlds ADD COLUMN IF NOT EXISTS variety_catalog_preserved text[];
 ALTER TABLE worlds ADD COLUMN IF NOT EXISTS nebula_catalog_preserved text[];
 ALTER TABLE worlds ADD COLUMN IF NOT EXISTS nebula_finds_preserved text[];

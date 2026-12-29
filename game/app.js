@@ -610,6 +610,7 @@ function acceptServer(data) {
   F.preserveAmmoniaCatalog(data.world?.preservedAmmoniaSystems ?? []);
   F.preserveEarthlikeCatalog(data.world?.preservedEarthlikeSystems ?? []);
   F.preserveRogueCatalog(data.world?.preservedRogueSystems ?? []);
+  F.preserveRogueWorlds(data.world?.preservedRogueWorlds ?? []);
   F.preserveVarietyCatalog(data.world?.preservedVarietySystems ?? []);
   F.preserveNebulaCatalog(data.world?.preservedNebulaSystems ?? []);
   F.preserveNebulaFinds(data.world?.preservedNebulaFindSystems ?? []);
@@ -872,29 +873,35 @@ async function change(command,retryConflict=true,stopJob=null) {
   }
   if(!serverReady||commandBusy||refreshing)return false;
   command=clanCommandFor(command);
-  const isJump = ['jump','route','debug-teleport','exit-interstice'].includes(command.type);
+  const signalJump=command.type==='receiver'&&command.op==='launch';
+  const siteExit=command.type==='exit-interstice'&&state.interstice?.site;
+  const isJump = signalJump||['jump','route','debug-teleport','exit-interstice'].includes(command.type);
   if (isJump && flight) return false;
   if(isJump)CrewComms.hideChart();
-  const quote = command.type === 'jump' ? F.jumpQuote(state,command.target) :
+  const quote = signalJump?Radio.approach(state,state.radio?.track):siteExit?F.intersticeQuote(state,command.target):
+    command.type === 'jump' ? F.jumpQuote(state,command.target) :
     command.type === 'route' ? F.route(state,command.direction) : null;
   const drive = F.modules.stats(state).drive;
   const timing = quote && !quote.error ? jumpTiming(quote.ly,drive) : null;
   commandBusy = true;
   if (timing) {
-    const animateDeparture=command.type==='jump'&&view==='chart'&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const animateDeparture=(command.type==='jump'||signalJump||siteExit)&&view==='chart'&&!stellarMotionPreference.matches;
     const leadIn=animateDeparture?timing.approach:0;
     $('save-status').textContent = 'Charging ' + F.drives[drive].name + ' · ' + quote.ly.toFixed(1) + ' LY';
     FlightAudio.play('jump-charge',(leadIn+timing.charge)/1000);
     if(animateDeparture){
-      const target = F.recordAt(state.seed,command.target);
-      const from = F.worldPoint(F.originFor(state));
-      const to = F.worldPoint(target);
+      // The flight camera can aim between catalogue stars without registering a new star.
+      const signal=signalJump?state.radio.track:null;
+      const target = signal?F.originFor(state):F.recordAt(state.seed,command.target);
+      const from = navPosition();
+      const to = signal?signal.locked:F.worldPoint(target);
+      if(signal)ContactArt.ready(signal);
       const surveyed = surveyedAt(target.id);
       const system = worldStore.surveyed(state.seed,target);
       selected=target.id;
       orbitalFocus=null;
       const departureTime=timing.approach;
-      flight={from,to,system,surveyed,ly:quote.ly,startScale:orbitalScaleFor(target.id),distantScale:jumpPreviewScale(quote.ly,!surveyed&&classifiedAt(target.id)),arrivalDuration:timing.arrival,
+      flight={from,to,system,signal,surveyed,ly:quote.ly,startScale:orbitalScaleFor(target.id),distantScale:jumpPreviewScale(quote.ly,!surveyed&&classifiedAt(target.id)),arrivalDuration:timing.arrival,
         travelZoom:Math.max(MIN_CHART_ZOOM,mapZoom*(.72-.14*jumpDistanceFactor(quote.ly))),approachFrom:mapCenter||from,phase:'approach',start:performance.now(),duration:departureTime,
         center:mapCenter||from,zoom:mapZoom,progress:0};
       $('chart').classList.add('jump-orbital-preview');
@@ -946,7 +953,7 @@ async function change(command,retryConflict=true,stopJob=null) {
     if (flight && view==='chart') {
       flight.transitZoom=flight.zoom;
       flight.phase='transit';
-      flight.interstice=result.state.interstice??null;
+      flight.interstice=signalJump?null:result.state.interstice??null;
       flight.start=performance.now();
       flight.duration=timing.transit;
       flight.transitDuration=timing.transit;
@@ -1003,7 +1010,7 @@ async function change(command,retryConflict=true,stopJob=null) {
       CrewComms.say(state,result.eventOutcome.kind);
     else if(isJump&&state.shipWatch?.speech&&state.shipWatch.saidAt!==lastSpeech)
       CrewComms.say(state,'jump',state.shipWatch.speech);
-    else if(command.type==='scan'||command.type==='deep'||command.type==='receiver'&&command.op==='parallax')CrewComms.say(state,'mapped');
+    else if(command.type==='scan'||command.type==='deep'||command.type==='receiver'&&command.op==='parallax'&&!command.effect)CrewComms.say(state,'mapped');
   }
   if(command.type==='scoop-start'&&state.scoop){
     const mode=state.scoop.thermal?.mode;
@@ -1038,7 +1045,7 @@ function ringDropBands(object){
 function ringDropBlocked(){
   if(state.battle)return 'Finish the engagement first.';
   if(state.scoop)return 'Finish or cancel fuel collection first.';
-  if(state.interstice)return 'Leave In-Between first.';
+  if(state.interstice)return 'Jump out first.';
   if(state.home?.docked||state.portDock)return 'Undock before dropping into the ring.';
   return '';
 }
@@ -2046,11 +2053,13 @@ function renderMap(){
     if(!chartIntersticePin){
       const pin=document.createElement('span');
       pin.className='interstice-map-pin';
-      pin.setAttribute('aria-label','Current position: In-Between');
-      pin.innerHTML='◇<small>In-Between</small>';
+      pin.innerHTML='◇<small></small>';
       nodes.append(pin);
       chartIntersticePin=pin;
     }
+    const name=intersticeName(midpoint);
+    chartIntersticePin.setAttribute('aria-label','Current position: '+name);
+    chartIntersticePin.querySelector('small').textContent=name;
     chartIntersticePin.style.left=x(midpoint)+'px';
     chartIntersticePin.style.top=y(midpoint)+'px';
   }else if(chartIntersticePin){
@@ -2326,6 +2335,8 @@ const claudeProxies={
   home:{label:'Home',find:()=>document.querySelector('#chart [data-action="plan-mode"][data-value="home"]:not(:disabled)')},
 };
 function claudeButtonsMarkup(menus,count){
+  if(state.interstice?.site&&!flight)return '<div class="claude-buttons site-controls">'+
+    '<button type="button" class="claude-key ready" data-action="select" data-value="'+state.interstice.target+'"><i aria-hidden="true"></i>Return vector</button></div>';
   // Keep the key matrix stable even before a system is scanned. Unavailable
   // keys stay focusable so keyboard pilots can read the reason.
   const controls=['orbit','ports'].map(kind=>menus?orbitalMenuButton(menus,kind):
@@ -2335,7 +2346,10 @@ function claudeButtonsMarkup(menus,count){
     controls.push('<button type="button" class="claude-key" aria-disabled="true" data-claude-proxy="'+key+'"><i aria-hidden="true"></i>'+label+'</button>');
   }
   const locked=Boolean(flight||state.scoop||state.interstice||state.sortie||practiceFit);
-  if(!locked&&!state.battle&&Radio.parallax(state))count=(count||0)+1;
+  if(!locked&&!state.battle){
+    if(Radio.parallax(state,'rogue'))count=(count||0)+1;
+    if(Radio.parallax(state,'effect'))count=(count||0)+1;
+  }
   controls.push('<button type="button" class="claude-key receiver-trigger'+(locked?'':' ready')+'" data-receiver="local" aria-disabled="'+locked+'"'+(locked?' disabled':'')+'><i aria-hidden="true"></i>Scanner'+
     (count?'<b class="scanner-count">'+count+'</b>':'')+'</button>');
   controls.push('<button type="button" class="claude-key ready inventory-trigger" data-inventory><i aria-hidden="true"></i>Inventory</button>');
@@ -2343,7 +2357,7 @@ function claudeButtonsMarkup(menus,count){
 }
 function flightKeyHint(key,control){
   if(key.hasAttribute('data-chart-decks'))return 'View your ship’s decks and crew.';
-  if(key.hasAttribute('data-receiver'))return Radio.parallax(state)?'Unresolved cold source · Compare exposures in the parallax sweep.':'Inspect local contacts, tune faint signals and triangulate distant transmissions.';
+  if(key.hasAttribute('data-receiver'))return Radio.parallax(state)?'Unresolved parallax reading · Compare the exposures.':'Inspect local contacts, tune faint signals and triangulate distant transmissions.';
   if(key.hasAttribute('data-inventory'))return 'Inspect your cargo and free space.';
   if(key.dataset.orbitalMenuToggle==='ports')return 'Browse stations and settlements.';
   if(key.dataset.orbitalMenuToggle==='orbit')return 'Browse orbital bodies and local contacts.';
@@ -2739,7 +2753,7 @@ function dockShortcut(){
 
 function locationPlate(system,controls,status,region){
   const dock=dockLocation(),remote=controls.remote;
-  const here=state.interstice?'In-Between':portEscape(systemName(F.originFor(state)));
+  const here=state.interstice?portEscape(intersticeName(state.interstice)):portEscape(systemName(F.originFor(state)));
   const place=dock?portEscape(dock.site.name):'';
   const label=dock?(dock.station?'Docked at':'Landed at'):'Current system';
   const hint=dock?'Open services · '+place:'Focus '+here;
@@ -2998,7 +3012,8 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
   const cockpitContext={remote:star.id!==state.location,contactCount:signals.length,region,status,fuelCost:quote?.fuel,fitted:true};
   if(flight?.system.id===star.id){
     const readout='<h3 id="jump-cockpit-phase">'+jumpCockpitPhase(flight.phase)+'</h3>'+
-      (quote?.ly!=null?'<small>'+quote.ly.toFixed(1)+' ly</small>':'');
+      (flight.signal?'<strong>'+Radio.kinds[flight.signal.kind][1]+' · </strong>':'')+
+      '<small>'+flight.ly.toFixed(1)+' ly</small>';
     return '<div class="system-art"><canvas id="system-art" role="img" aria-label="View from the cockpit during jump"></canvas>'+
       cockpitConsole(systemName(star),readout,cockpitContext)+'</div>';
   }
@@ -3018,7 +3033,8 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
   const legacyDonor=star.mass===star.primaryMass&&!star.donorMass&&F.novaDonor(star);
   const systemReadout=(nav=false)=>cockpitConsole(systemName(star),orbitalStats([
     '<div class="system-owner-row" hidden><dt><span aria-hidden="true">⌂</span> Owned by</dt><dd id="system-owners" data-system="'+star.id+'"></dd></div>',
-    orbitalStat('◈','System mass',mass(legacyDonor?{mass:star.mass+legacyDonor.mass}:star)+' M☉'),
+    orbitalStat('◈','System mass',star.type==='Rogue system'?(star.mass*332946).toLocaleString('en-US',{maximumSignificantDigits:4})+' M⊕':mass(legacyDonor?{mass:star.mass+legacyDonor.mass}:star)+' M☉'),
+    surveyed&&star.rogueKind&&orbitalStat('◇','Free-floating body',({frozen:'Frozen world',wandering_giant:'Wandering gas giant',geothermal:'Geothermal world'})[star.rogueKind]),
     surveyed&&star.planets&&FleetOps.intel(star),
     surveyed&&orbitalStat('✦','Primary',stellarDisplayType(star.type)+(StellarGroups.name(star)?' · '+StellarGroups.name(star):'')),
     surveyed&&star.lightEcho&&orbitalStat('∿','Transient','Light echo'),
@@ -4013,6 +4029,7 @@ function orbitalJumpScale(approach) {
 function orbitalFrameCanvas(star,cachedScene) {
   const element=$('system-art');
   const paint=(ctx,width,height)=>{
+    if(cachedScene?.signal)return signalSky(ctx,width,height,cachedScene.signal);
     orbitalBackdrop(ctx,width,height,star);
   };
   if(!cachedScene){
@@ -4050,6 +4067,12 @@ function systemArt(star, surveyed) {
   const frameTime=stellarMotionPreference.matches?0:(performance.now()-stellarMotionEpoch)/1000;
   const art=zooming?{...frame,frameTime}:frame;
   const { ctx, width, height }=art;
+  if(approach?.signal){
+    const scale=approach.phase==='arrival'?1:approach.phase==='transit'?
+      .025+.975*easeJump(approach.progress)**3:.025;
+    paintSignalSite(ctx,width,height,approach.signal,frameTime,scale);
+    return;
+  }
   if((approach?.mirror||approach?.interstice)&&approach.phase==='arrival'){
     ctx.fillStyle='#020307';ctx.fillRect(0,0,width,height);
     return;
@@ -4201,7 +4224,8 @@ function systemArt(star, surveyed) {
   // A zoom frame is already rebuilt each tick. Only steady views need cached layers.
   const orbitMotion=(surveyed||!!approach||star.id===state.location)&&!stellarMotionPreference.matches;
   const planeAngle=systemOrbitalAngle(star);
-  const binary=BinaryOrbits.layout(star,planeAngle);
+  const binary=BinaryOrbits.layout(star,planeAngle,false,WorldMotion.planetFlatten);
+  const solitary=!!star.rogueKind&&star.planets.length===1;
   const dustDisk=star.diskRadiusAu&&!star.jetProtostar;
   const contacts=surveyed&&!approach&&local?systemScan(star).filter(row=>row.area==='space'):[];
   const movingOrbits=orbitMotion&&!zooming&&(!!binary||star.planets.length>0||stations.length>0||!!comet||!!dustDisk||contacts.length>0);
@@ -4271,7 +4295,7 @@ function systemArt(star, surveyed) {
   const referenceDiameter=compactMode?Math.max(1391410,star.diameterKm??0):(star.diameterKm??1391410);
   const bodies = star.planets.map((planet, i) => {
     const path=binary?.paths[i];
-    const orbit = path?path.orbit:diskRadius ? diskRadius*cradleOrbit(planet,star,i) : orbitStart + i * orbitStep;
+    const orbit = solitary?0:path?path.orbit:diskRadius ? diskRadius*cradleOrbit(planet,star,i) : orbitStart + i * orbitStep;
     const normalRadius=F.giantBody(planet.type)?5:3.4;
     const hostRadius=path?.host===1?binary.radii[1]:referenceRadius;
     const hostDiameter=path?.host===1?star.companions[0].diameterKm:referenceDiameter;
@@ -4280,7 +4304,7 @@ function systemArt(star, surveyed) {
     const displayRatio=ratio<=1?Math.max(.1,ratio):1+Math.log10(ratio);
     const isFragment=planet.type==='Debris field'||planet.type==='Asteroid / Proto-belt';
     const radius=isFragment ? Math.min(20/framing,orbit*.25)
-      : star.type==='Rogue system' ? normalRadius
+      : star.type==='Rogue system' ? normalRadius*(solitary?3:1)
       : neutronFamily ? Math.min(orbit*.22,Math.max(3.5,Math.min(14,8*Math.sqrt((planet.diameterKm??12742)/12742)))/framing)
       : binary?Math.min(hostRadius*displayRatio,orbit*.22,hostRadius*1.1)
       : Math.min(Math.max(referenceRadius,orbitStart*.65),referenceRadius*displayRatio);
@@ -4317,7 +4341,7 @@ function systemArt(star, surveyed) {
   const guideArcs=foreground=>{
     if(!showOrbitLines||photo||(!bodies.length&&!track))return null;
     const arcs=new Path2D();
-    if(!binary)for(const {orbit} of bodies){
+    if(!binary&&!solitary)for(const {orbit} of bodies){
       arcs.moveTo(foreground?orbit:-orbit,0);
       arcs.ellipse(0,0,orbit,orbit*WorldMotion.planetFlatten,0,foreground?0:Math.PI,foreground?Math.PI:Math.PI*2);
     }
@@ -4335,6 +4359,7 @@ function systemArt(star, surveyed) {
   };
   const farGuides=guideArcs(false),nearGuides=guideArcs(true);
   const traffic=contacts.length?ContactView.orbits(art,contacts,{id:star.id,plane:planeAngle,
+    band:binary?.contacts,centralRadius:solitary?bodies[0].radius:0,
     framing,scale:orbitalScale,zoom:camera.scale,x,y,photo,lines:showOrbitLines,speed:orbitalSpeed}):null;
   if(traffic&&stellarMotionPreference.matches)refreshContactTextures(ctx.canvas,star,contacts);
   const paintOrbitalLayer = (foreground,time=0,guidesOnly=false) => {
@@ -4364,7 +4389,8 @@ function systemArt(star, surveyed) {
       }
       ctx.lineWidth=width;ctx.stroke(arcs);
     }
-    if(traffic&&(foreground||!movingOrbits||guidesOnly||pairLens||dustDisk))traffic.guides(foreground);
+    // Both halves of a binary's contact path must follow the live host.
+    if(traffic&&(binary?!guidesOnly:foreground||!movingOrbits||guidesOnly||pairLens||dustDisk))traffic.guides(foreground,components);
     if(guidesOnly){ctx.restore();return;}
     if(binary&&showOrbitLines&&!photo){
       // These paths move with their parent and cannot be cached with the sky.
@@ -4378,7 +4404,7 @@ function systemArt(star, surveyed) {
       ctx.lineWidth=Math.min(1,1/orbitalScale);
       ctx.stroke();
     }
-    traffic?.draw(foreground,time??0);
+    traffic?.draw(foreground,time??0,components);
     // Read the live scan even if tuning began after the first frame.
     const scan=!surveyed&&puzzle?.mode==='scan'&&puzzle.system===star.id?puzzle:null;
     const bodyReveal=surveyed?1:scan?.bodyReveal??0;
@@ -7283,6 +7309,33 @@ function debugTeleportButton(star){
     ? button('Teleport to','debug-teleport',star.id,F.jumpQuote(state,star.id,true).error)
     : '';
 }
+function intersticeName(position){
+  return position.site?Radio.kinds[position.site.kind][1]:'In-Between';
+}
+function signalSky(ctx,width,height,site){
+  backdrop(ctx,width,height,site.kind==='ancient'?95:450,'signal/'+site.id,site.kind==='ancient'?.29:.12);
+}
+function paintSignalSite(ctx,width,height,site,time,scale=1){
+  const radius=Math.min(width*.34,height*.32)*scale;
+  const x=width*.5,y=height*.4;
+  ctx.save();
+  ctx.translate(x,y);
+  if(site.kind==='ancient'){
+    // Ghost tracks and empty sockets around the orrery. No central star.
+    ctx.save();ctx.rotate(-.16);
+    for(let i=0;i<4;i++){
+      const a=time*.115/(1+i*.7)+i*2.7;
+      const r=radius*(1.16+i*.38);
+      ctx.strokeStyle='rgba(232,185,118,'+(.25*scale)+')';
+      ctx.lineWidth=.85;
+      ctx.beginPath();ctx.ellipse(0,0,r,r*.49,0,0,Math.PI*2);ctx.stroke();
+      ctx.beginPath();ctx.arc(Math.cos(a)*r,Math.sin(a)*r*.49,radius*.031,0,Math.PI*2);ctx.stroke();
+    }
+    ctx.restore();
+  }
+  if(!ContactArt.drawClose(ctx,site,0,0,radius*1.72,time))glow(ctx,0,0,Math.min(radius,9),'#88bed5');
+  ctx.restore();
+}
 function paintIntersticeArt(){
   const target=$('interstice-art');
   if(!target||!state.interstice||flight)return;
@@ -7291,6 +7344,14 @@ function paintIntersticeArt(){
   const art=canvas(target);
   if(!art)return;
   const {ctx,width,height}=art;
+  const site=state.interstice.site;
+  if(site){
+    signalSky(ctx,width,height,site);
+    const draw=time=>paintSignalSite(ctx,width,height,site,time);
+    if(stellarMotionPreference.matches)ContactArt.ready(site).then(()=>{if(target.isConnected)draw(0);});
+    else animateOrbitalLayer(art,draw);
+    return;
+  }
   backdrop(ctx,width,height,480,'in-between',.34);
   const draw=time=>paintLightEater(ctx,width*.5,height*.45,Math.min(width,height)*.23,time);
   if(stellarMotionPreference.matches)draw(0);
@@ -7301,6 +7362,7 @@ function syncIntersticeMap(){
   const scene=document.querySelector('.interstice-scene');
   if(!scene)return;
   const wide=cockpitMapMedia.matches;
+  $('chart').classList.toggle('cockpit-map-layout',wide);
   const frame=scene.querySelector('.orbit-cockpit');
   const nav=frame.querySelector('.cockpit-nav-unit');
   nav.hidden=!wide;
@@ -7319,25 +7381,42 @@ function updateIntersticeDestination(){
   const original=state.interstice.target;
   const destination=F.recordAt(state.seed,selected);
   const quote=destination&&F.intersticeQuote(state,destination.id);
-  $('interstice-destination').textContent=destination?systemName(destination):'Select a system on the nav chart';
-  $('interstice-vector').textContent=quote?(quote.error||(destination.id===original?'0 fuel · prepaid jump':quote.ly.toFixed(1)+' ly · '+quote.fuel+' fuel')):'';
+  const site=state.interstice.site;
+  if(!site){
+    $('interstice-destination').textContent=destination?systemName(destination):'Select a system on the nav chart';
+    $('interstice-vector').textContent=quote?(quote.error||(destination.id===original?'0 fuel · prepaid jump':quote.ly.toFixed(1)+' ly · '+quote.fuel+' fuel')):'';
+  }
   const route=scene.querySelector('.interstice-route');
-  if(route)route.innerHTML=destination?'<strong>'+portEscape(systemName(destination))+'</strong>'+routeFuelMarkup(quote?.fuel):'Select a system on the map';
+  if(route)route.innerHTML=destination?'<strong>'+portEscape(systemName(destination))+'</strong>'+
+    (site?'<small>'+portEscape(quote.error||quote.ly.toFixed(1)+' ly · '+quote.fuel+' fuel')+'</small>':routeFuelMarkup(quote?.fuel)):'Select a system on the map';
   exit.hidden=!destination;
   exit.disabled=!destination||Boolean(quote?.error)||exit.hasAttribute('data-leaving');
 }
 
+function signalSiteReadout(site){
+  const [title,name,,text]=Radio.kinds[site.kind],[job,pay]=Radio.jobs[site.kind];
+  return '<section class="site-reading"><small>'+title+' · '+site.freq.toFixed(1)+' MHz</small>'+
+    '<h3>'+name+'</h3><p role="status">'+portEscape(site.outcome||text)+'</p>'+
+    (site.outcome?'':'<button type="button" id="site-recover">'+job+(pay?' · +'+pay+' Mr':'')+'</button>')+
+    '<small>Jumping out permanently closes this site.</small></section>';
+}
 function renderInterstice(){
   ChartDecks.suspend();
-  if(document.querySelector('.interstice-scene[open]'))return;
+  const site=state.interstice.site,name=intersticeName(state.interstice);
+  const active=document.querySelector('.interstice-scene[open]');
+  if(active&&active.dataset.position===(site?.id||'between')){
+    if(site&&site.outcome&&$('site-recover'))active.querySelector('.cockpit-readout').innerHTML=signalSiteReadout(site);
+    updateClaudeStrips();
+    return;
+  }
   restoreChartPanel();
-  $('chart').classList.remove('cockpit-map-layout','cockpit-map-stowed');
+  $('chart').classList.remove('cockpit-map-stowed');
   orbitalFocus=null;
   orbitalPhoto=null;
-  selected=null;
+  selected=site?state.interstice.target:null;
   mapCenter=state.interstice;
-  $('inspect').innerHTML='<dialog class="interstice-scene cockpit-map-layout" aria-label="In-Between"><canvas id="interstice-art" role="img" aria-label="The Light-Eater"></canvas>'+
-    cockpitConsole('In-Between','<h3>The Light-Eater</h3><small>Inverted Void Star</small><p class="interstice-readout-label">Exit vector</p>'+
+  $('inspect').innerHTML='<dialog class="interstice-scene cockpit-map-layout'+(site?' signal-site':'')+'" aria-label="'+name+'"><canvas id="interstice-art" role="img" aria-label="'+(site?name:'The Light-Eater')+'"></canvas>'+
+    cockpitConsole(name,site?signalSiteReadout(site):'<h3>The Light-Eater</h3><small>Inverted Void Star</small><p class="interstice-readout-label">Exit vector</p>'+
       '<strong id="interstice-destination"></strong><small id="interstice-vector"></small>',{fitted:cockpitMapMedia.matches,nav:true,
         jump:'<button type="button" class="cockpit-jump" id="interstice-jump" hidden>Jump</button>'})+
     '<details class="interstice-mobile-chart"><summary>Nav chart</summary><div class="interstice-map-slot"></div></details>'+
@@ -7346,8 +7425,21 @@ function renderInterstice(){
   const scene=document.querySelector('.interstice-scene');
   const exit=$('interstice-jump');
   const status=scene.querySelector('.interstice-exit p');
+  scene.dataset.position=site?.id||'between';
   scene.showModal();
-  CrewComms.encounter('between',scene);
+  if(!site)CrewComms.encounter('between',scene);
+  const recover=$('site-recover');
+  if(recover)recover.onclick=async event=>{
+    event.stopPropagation();
+    if(commandBusy||exit.hasAttribute('data-leaving'))return;
+    recover.disabled=true;
+    status.hidden=true;
+    const ok=await change({type:'receiver',op:'resolve',id:site.id});
+    if(!ok&&recover.isConnected){
+      status.textContent=$('feedback').textContent||'Could not confirm contact. Try again.';
+      status.hidden=false;recover.disabled=false;
+    }
+  };
   scene.oncancel=event=>event.preventDefault();
   scene.querySelector('.interstice-mobile-chart').ontoggle=()=>renderMap();
 
@@ -7355,6 +7447,7 @@ function renderInterstice(){
   updateIntersticeDestination();
   exit.onclick=async event=>{
     event.stopPropagation();
+    if(commandBusy)return;
     exit.disabled=true;
     exit.setAttribute('data-leaving','');
     const destination=selected;
@@ -8558,7 +8651,7 @@ function renderLibrary() {
       ['Binary black hole','Inspiral pair · Special charts and exceptionally rare random systems'],
       ['Close binary','Rare contact pair with a shared stellar envelope'],
       ['Compact binaries','Rare neutron star pairs with a black hole, another neutron star, or a white dwarf'],
-      ['Rogue system','Starless group with a gas giant and two frozen worlds. Only a parallax sweep can chart an unknown group.'],
+      ['Rogue system','Use a parallax sweep to find starless worlds. Most are solitary and frozen. Some giants retain their moons, and rare worlds still glow with internal heat.'],
     ]);
   const planets = entries('Orbital bodies and deposits', 'Survey a system to see what is actually available.', Object.entries(F.planetTypes).map(([name, weights]) =>
       [name, planetNotes[name], weights.map((weight, i) => weight ? F.resources[i] : '').filter(Boolean).join(' · ') +

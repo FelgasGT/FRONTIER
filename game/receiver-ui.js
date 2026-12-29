@@ -141,60 +141,115 @@ const ReceiverUI=(()=>{
   }
   const levels=new Map();
   // Cold sources share the receiver with radio bearings, but never replace a tracked carrier.
-  let sweep=null,blink=0;
+  let sweep=null,blink=0,sweepFilter='';
   const positions=[[14,35],[41,22],[69,29],[85,54],[49,53],[24,73],[71,74]];
   function sweepHint(s,local){
-    const source=R.parallax(s);
-    if(!source){
+    const readings=[R.parallax(s,'rogue'),R.parallax(s,'effect')].filter(Boolean);
+    if(!readings.length){
       if(local||lab)return '';
       return '<div class="rx-ir-idle"><small>Parallax · '+R.parallaxRange(s)+' ly</small>'+
         (R.previous(s)?'No unresolved cold sources in range.':'Jump to a different system to capture a second exposure.')+'</div>';
     }
-    return btn('parallax','<span class="rx-ir-icon" aria-hidden="true"></span>'+
-      '<span>Unresolved cold source<small>Long range · '+source.baseline.toFixed(1)+' ly between exposures</small></span>'+
-      '<strong>Parallax sweep →</strong>','','class="rx-ir-open"');
+    return readings.map(source=>btn('parallax','<span class="rx-ir-icon" aria-hidden="true"></span>'+
+      '<span>'+(R.sweepKinds[source.effect]?.hint||'Unresolved cold source')+'<small>Long range · '+source.baseline.toFixed(1)+' ly between exposures</small></span>'+
+      '<strong>Parallax sweep →</strong>',source.effect?'effect':'rogue','class="rx-ir-open"')).join('');
+  }
+  function sweepReadout(s,source){
+    const range=source.ly.toFixed(1)+' ly';
+    const closing=source.effect==='closing',lens=source.effect==='lens';
+    const icon=closing?'<div class="rx-ghost"><img src="'+esc(shipOverheadArt(s))+'" alt="A reflected image of your own hull"></div>':
+      '<canvas id="rx-world" aria-hidden="true"></canvas>';
+    const summary=lens?'One star split into two images. The mass in front of it emits no light.':
+      closing?'The return matches our hull. Its running lights blink a second before ours.':
+      source.rogueKind==='geothermal'?'No host star · Internal heat detected':
+      source.rogueKind==='wandering_giant'?'No host star · '+source.moons+' moons':
+      'No host star · '+source.bodies+' '+(source.bodies===1?'body':'bodies');
+    return icon+'<div><small>'+(lens?'Microlensing':closing?'Range decreasing':'Position locked')+'</small><h3>'+esc(source.name)+'</h3>'+
+      '<p>'+(lens?'Dark mass':closing?'Hull match':esc(source.type))+' · '+range+'</p><p>'+summary+'</p></div>';
   }
   function sweepScreen(s){
-    const source=R.parallax(s);
-    if(!source)return '<p>This cold source is no longer available.</p>'+btn('tab','Back to long range','scope');
+    const source=R.parallax(s,sweepFilter);
+    if(!source)return '<p>This reading is no longer available.</p>'+btn('tab','Back to long range','scope');
     if(!sweep||sweep.source.seed!==source.seed||sweep.source.id!==source.id||sweep.lab!==!!lab){
       sweep={source,lab:!!lab,from:R.previous(s),mode:matchMedia('(prefers-reduced-motion: reduce)').matches?'A':'Auto',
         misses:new Set(),locked:false};
     }
     const {locked}=sweep;
+    const instruction=source.effect==='lens'?'Select the star whose light bends and splits.':'Select the point that shifts between exposures.';
+    const action=source.effect==='lens'?'Submit observation · +'+R.sweepKinds.lens.pay+' Mr':
+      source.effect==='closing'?'Track the signal':lab?'Mark on test chart':'Mark on chart';
     const sky='<canvas id="rx-sky" aria-hidden="true"></canvas>';
     const controls=['Auto','A','B'].map(m=>btn('exposure',m,m,'aria-label="'+
       (m==='Auto'?'Alternate exposures automatically':m==='A'?'Previous exposure A':'Current exposure B')+'"')).join('');
     return '<div class="rx-ir"><div class="rx-line"><h3>Parallax sweep</h3>'+
       '<small>Infrared · '+source.baseline.toFixed(1)+' ly baseline</small></div>'+
       '<div class="rx-sky">'+sky+(locked?
-        '<div class="rx-ir-result"><canvas id="rx-world" aria-hidden="true"></canvas>'+
-        '<div><small>Position locked</small><h3>'+esc(source.name)+'</h3>'+
-        '<p>'+esc(source.type)+' · '+source.ly.toFixed(1)+' ly</p><p>No host star · '+source.bodies+' '+(source.bodies===1?'body':'bodies')+'</p>'+
-        '</div></div>':
+        '<div class="rx-ir-result">'+sweepReadout(s,source)+'</div>':
         '<span id="rx-frame"></span>'+positions.map((p,i)=>btn('source','',i,'style="top:'+p[1]+'%"')).join('')+
-        '<span role="status" id="rx-guide">'+(sweep.misses.size?'Fixed star. Try another point.':'Select the point that shifts between exposures.')+'</span>')+
-      '</div><div class="rx-line">'+(locked?btn('mark',lab?'Mark on test chart':'Mark on chart','',main):
+        '<span role="status" id="rx-guide">'+(sweep.misses.size?'Fixed star. Try another point.':instruction)+'</span>')+
+      '</div><div class="rx-line">'+(locked?btn('mark',action,'',main):
         '<div class="rx-exposures" role="group" aria-label="Compare exposures">'+controls+'</div>')+
       btn('tab','Back to long range','scope')+'</div></div>';
   }
-  // One background per scan. Only the nearby source changes position between frames.
+  // Two opposed images of a background star, broadened tangentially by the lens.
+  function lensArcs(c,x,y,r){
+    c.save();c.translate(x,y);c.rotate(-.63);c.lineCap='round';
+    c.globalCompositeOperation='lighter';
+    for(const dir of [1,-1]){
+      c.rotate(Math.PI);
+      const arc=dir>0?1.12:.71,rad=r*(1+dir*.1);
+      const half=rad*Math.sin(arc),ramp=c.createLinearGradient(0,-half,0,half);
+      ramp.addColorStop(0,'#487fc000');ramp.addColorStop(.27,'#4689be');
+      ramp.addColorStop(.54,'#efffff');ramp.addColorStop(.65,'#a5eaff');ramp.addColorStop(1,'#468acf00');
+      c.strokeStyle=ramp;
+      for(let i=1;i<=27;i++){
+        c.lineWidth=Math.max(.72,r*.78*(i/27)**2);
+        c.globalAlpha=(dir>0?.25:.17)/(1+(i/7)**3);
+        c.beginPath();c.arc(0,0,rad,-arc,arc);c.stroke();
+      }
+      for(let i=1;i<=145;i++){
+        const a=Math.sin(i*49)*arc*.98;
+        const scatter=Math.sin(i*89)**5*.116;
+        c.lineWidth=Math.max(.54,r*.011);
+        c.globalAlpha=.58*(1-Math.abs(a)/arc);
+        c.beginPath();c.arc(0,0,rad*(1+scatter),a-.085,a+.06);c.stroke();
+      }
+    }
+    c.restore();
+  }
+  // Reuse the same sky in two exposures. A dark lens bends the nearby field
+  // around a blank centre instead of moving a luminous point across the frame.
   function paintSweep(){
     const g=context(el('sky'));
     if(!g)return;
     const {c,w,h}=g,{source,locked}=sweep;
+    const lens=source.effect==='lens'&&sweep.current&&!locked;
+    const [px,py]=positions[source.source],cx=w*px/100,cy=h*py/100,r=Math.min(27,w*.047,h*.081);
     let seed=Math.floor(F.random(source.seed)*4294967296);
     const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
     for(let i=0;i<w*h*.014;i++){
       const x=random(),y=i%2?random():.85-.72*x+(random()+random()-1)*.23;
       c.globalAlpha=(i%2?.15+.62*random():.05+.18*random());
       c.fillStyle=i%4?'#bdd8ff':'#ffe3bd';
-      c.beginPath();c.arc(x*w,y*h,.2+random()**3,0,TAU);c.fill();
+      const size=.2+random()**3,dx=x*w-cx,dy=y*h-cy;
+      if(lens&&dx*dx+dy*dy<r*r*16){
+        const d=Math.hypot(dx,dy),a=Math.atan2(dy,dx);
+        const shift=(Math.hypot(d,2*r)-d)*.5*(1-(d/(4*r))**2)**2;
+        const width=size*(1+2*shift/r);
+        c.strokeStyle=c.fillStyle;c.lineWidth=size*1.35;
+        c.beginPath();c.arc(cx,cy,d+shift,a-width/(d+shift),a+width/(d+shift));c.stroke();
+      }else{
+        c.beginPath();c.arc(x*w,y*h,size,0,TAU);c.fill();
+      }
     }
     c.globalAlpha=1;
-    if(locked){
+    if(lens)lensArcs(c,cx,cy,r);
+    if(locked&&el('world')){
       const globe=context(el('world'));
-      if(globe)paintBody(globe.c,globe.w/2,globe.h/2,.43*Math.min(globe.w,globe.h),source.type,source.name+' I',null,true);
+      if(!globe)return;
+      const {w:gw,h:gh,c:gc}=globe;
+      if(source.effect==='lens')lensArcs(gc,gw/2,gh/2,.31*Math.min(gw,gh));
+      else paintBody(gc,gw/2,gh/2,.43*Math.min(gw,gh),source.type,source.name+' I',null,true);
     }
   }
   function expose(mode){
@@ -207,17 +262,22 @@ const ReceiverUI=(()=>{
       const frame=el('frame');
       if(!frame||!dialog.open){clearInterval(blink);return;}
       frame.textContent=current?'B  /  Current · '+name(self()):'A  /  Previous · '+source.from;
+      sweep.current=current;
+      if(source.effect==='lens')paintSweep();
       for(const button of dialog.querySelectorAll('[data-rx=source]')){
         const i=+button.dataset.key,x=positions[i][0];
-        const left=x+(i===source.source&&current?(x<50?9:-9):0);
+        const changed=i===source.source&&current,lens=changed&&source.effect==='lens';
+        const left=x+(changed&&!lens?(x<50?9:-9):0);
+        button.classList.toggle('rx-lensed',lens);
+        button.classList.toggle('rx-closing',changed&&source.effect==='closing');
         button.style.left=left+'%';
         button.disabled=misses.has(i);
-        button.setAttribute('aria-label','Source '+(i+1)+', column '+left);
+        button.setAttribute('aria-label','Source '+(i+1)+', column '+left+(lens?', split image':''));
       }
       current=!current;
     };
     flip();
-    if(!dialog.contains(document.activeElement)||document.activeElement.disabled)
+    if(!dialog.contains(document.activeElement)||document.activeElement.disabled||document.activeElement.dataset.rx==='exposure')
       dialog.querySelector('[data-rx=exposure][aria-pressed=true]').focus({preventScroll:true});
     if(mode==='Auto')blink=setInterval(flip,920);
   }
@@ -238,9 +298,9 @@ const ReceiverUI=(()=>{
       if(t.readings.length&&!t.locked&&R.reason(s,t)&&levels.get(t.id))help='Choose a different system for the next bearing.';
     }
     const trip=t?.locked?R.approach(s,t):null;
-    const go=trip?'<p>'+trip.ly.toFixed(1)+' ly · '+trip.fuel+' fuel round trip</p>'+
-      btn('launch','Fly to signal','',main+(trip.error?' disabled':'')):'';
-    if(trip)help=trip.error||'The source is between systems. Launch and return here.';
+    const go=trip?'<p>'+trip.ly.toFixed(1)+' ly · '+trip.fuel+' fuel each way</p>'+
+      btn('launch','Jump to signal','',main+(trip.error?' disabled':'')):'';
+    if(trip)help=trip.error||'Temporary destination. Once you jump out, you cannot return.';
     const route=near.length&&(!trip||trip.ly>F.range(s))?
       '<div class="rx-dest"><small>'+(lab?'Test jump':'Select on star chart')+'</small>'+
       near.map((v,i)=>btn('jump','<b>'+'ABC'[i]+'</b> '+esc(v.name)+' <em>'+(v.transit?'Transit · ':'')+v.ly.toFixed(1)+' ly</em>',v.id)).join('')+'</div>':'';
@@ -279,8 +339,10 @@ const ReceiverUI=(()=>{
     }
   }
 
+  const storyName=id=>R.sweepKinds[id]?.name||kinds[id][0];
   function storyText(s,id,q){
     if(q.done)return 'Archived';
+    if(id==='closing')return q.stage==='alongside'?'Incoming call · Outer hatch':'Keep flying · '+q.ly.toFixed(2)+' ly and closing';
     if(q.stage==='flight')return 'Keep flying · '+q.jumps+' jumps logged';
     if(q.stage==='watching')return 'Look for the observer in your home system';
     if(q.stage==='quarantine'&&R.choices(s,id,q).culture)return 'In quarantine · '+q.mass+' t';
@@ -290,7 +352,7 @@ const ReceiverUI=(()=>{
   }
   function cards(){
     return Object.entries(state.radio?.stories||{}).map(([id,q])=>
-      '<article class="panel mission-card"><small>'+storyText(state,id,q)+'</small><h3>'+kinds[id][0]+'</h3>'+
+      '<article class="panel mission-card"><small>'+storyText(state,id,q)+'</small><h3>'+storyName(id)+'</h3>'+
       '<p>'+esc(q.notes[0])+'</p><button data-receiver="log">Open signal log</button></article>').join('');
   }
   function homeNotice(s){
@@ -309,7 +371,7 @@ const ReceiverUI=(()=>{
   function arrive(old){
     const stories=state.radio?.stories;
     if(!stories)return;
-    const id=R.anomalies.find(k=>stories[k]&&!stories[k].done&&old?.[k]&&stories[k].notes.length>old[k].notes.length);
+    const id=['closing',...R.anomalies].find(k=>stories[k]&&!stories[k].done&&old?.[k]&&stories[k].notes.length>old[k].notes.length);
     if(!id)return;
     const s=state.location,text=stories[id].notes[0];
     dismiss();
@@ -319,9 +381,9 @@ const ReceiverUI=(()=>{
       if(dialog.open||document.hidden||state.battle||document.querySelector('dialog[open]'))return;
       call=document.createElement('button');
       call.type='button';call.className='rx-incoming';call.dataset.receiver='log';
-      call.innerHTML='<strong>'+kinds[id][0]+'  ↗</strong>'+esc(text);
+      call.innerHTML='<strong>'+storyName(id)+'  ↗</strong>'+esc(text);
       document.body.append(call);
-      FlightAudio.receiver(kinds[id][2],.32);
+      FlightAudio.receiver(kinds[id]?.[2]??5,.32);
       callTimer=setTimeout(dismiss,6800);
     };
     callTimer=setTimeout(show,500);
@@ -334,14 +396,15 @@ const ReceiverUI=(()=>{
     return '<div class="rx-list">'+actions+
       stories.map(([id,q])=>{
         const opts=R.choices(s,id,q);
-        return '<article><small>'+storyText(s,id,q)+'</small><h3>'+kinds[id][0]+'</h3>'+
+        return '<article><small>'+storyText(s,id,q)+'</small><h3>'+storyName(id)+'</h3>'+
           (q.map?'<p>'+q.map.map(v=>esc(v.name)).join(' → ')+'</p>':'')+
           q.notes.map((v,i)=>'<p class="'+(i?'rx-old':'')+'">'+esc(v)+'</p>').join('')+
           Object.entries(opts).map(([key,[label]])=>btn('decide',label,id+'/'+key)).join('')+'</article>';
       }).join('')+
-      (radio.journal||[]).filter(q=>!radio.stories?.[q.kind]).map(q=>'<article><small>'+q.freq.toFixed(1)+' MHz · via '+esc(q.from)+'</small><h3>'+kinds[q.kind][1]+'</h3><p>'+
+      (radio.journal||[]).filter(q=>!radio.stories?.[q.kind]).map(q=>'<article><small>'+
+        (q.kind==='lens'?'Parallax':q.freq.toFixed(1)+' MHz')+' · via '+esc(q.from)+'</small><h3>'+(R.sweepKinds[q.kind]?.name||kinds[q.kind][1])+'</h3><p>'+
         esc(q.message)+'</p></article>').join('')+
-      (!radio.journal?.length?'<p>Recovered transmissions and ongoing investigations will appear here.</p>':'')+'</div>';
+      (!radio.journal?.length&&!stories.length?'<p>Recovered transmissions and ongoing investigations will appear here.</p>':'')+'</div>';
   }
   function equipment(s){
     const level=s.radio?.tier||0;
@@ -355,16 +418,17 @@ const ReceiverUI=(()=>{
     return '<div class="rx-list"><h3>Signal lab</h3><p>Simulated flight · test jumps restore fuel. Nothing here changes your pilot.</p>'+
       '<label>Array <select id="rx-tier">'+R.arrays.map((a,i)=>'<option value="'+i+'" '+(i===testTier?'selected':'')+'>'+a.name+' · ±'+a.error+'°</option>').join('')+'</select></label>'+
       '<div class="rx-samples">'+btn('sample-ir','<small>Unresolved cold source</small><strong>Parallax sweep</strong>')+
+      Object.entries(R.sweepKinds).map(([id,q])=>btn('sample-effect','<small>Parallax · '+q.hint+'</small><strong>'+q.name+'</strong>',id)).join('')+
       Object.entries(kinds).map(([id,row])=>btn('sample','<small>'+row[1]+'</small><strong>'+row[0]+'</strong>',id)).join('')+'</div>'+
       '</div>';
   }
   function visit(s){
-    const t=s.radio.track,id=t.kind,[title,site,,text]=kinds[id],[label,pay]=R.jobs[id],trip=R.approach(s,t);
-    sceneTime=performance.now();
+    const t=s.interstice.site,id=t.kind,[title,site,,text]=kinds[id],[label,pay]=R.jobs[id];
+    sceneTime=performance.now()-(t.outcome?2100:0);
     return '<canvas id="rx-visit" aria-label="'+site+'"></canvas><div class="rx-arrived">'+
-      '<small>'+title+' · '+trip.ly.toFixed(1)+' ly from '+esc(name(s))+'</small><h3>'+site+'</h3><p>'+text+'</p>'+
-      btn('recover',label+(pay?' · +'+pay+' Mr':''),'',main)+btn('pass','Leave site')+
-      '<span>Return to '+esc(name(s))+' · '+trip.fuel+' fuel total</span></div>';
+      '<small>'+title+' · Temporary destination</small><h3>'+site+'</h3><p>'+esc(t.outcome||text)+'</p>'+
+      (t.outcome?'':btn('recover',label+(pay?' · +'+pay+' Mr':''),'',main))+
+      btn('depart','Jump to '+esc(name(s))+' · '+t.returnFuel+' fuel')+'</div>';
   }
   function encounter(canvas,t,now){
     const g=context(canvas);
@@ -394,7 +458,7 @@ const ReceiverUI=(()=>{
     if(now-last<33)return;
     last=now;
     if(page==='scope')update(now);
-    if(page==='visit')encounter(el('visit'),self().radio.track,now);
+    if(page==='visit')encounter(el('visit'),self().interstice.site,now);
   }
   function draw(){
     const s=self(),t=s.radio?.track,gear=R.array(s);
@@ -404,7 +468,7 @@ const ReceiverUI=(()=>{
     const panels={...(!lab?{local:'Local contacts'}:{}),scope:'Long range',log:'Signal log',gear:'Arrays'};
     if(F.debugMode(state))panels.lab='Signal lab';
     const active=page==='parallax'?'scope':page;
-    const tabs=Object.entries(panels).map(([key,title])=>btn('tab',title,key,'aria-pressed="'+(active===key)+'"')).join('');
+    const tabs=page==='visit'?'':Object.entries(panels).map(([key,title])=>btn('tab',title,key,'aria-pressed="'+(active===key)+'"')).join('');
     const content=page==='local'?sweepHint(s,true)+LocalScan.screen():page==='parallax'?sweepScreen(s):
       page==='lab'?labPage():page==='log'?journal(s):page==='gear'?equipment(s):page==='visit'?visit(s):sweepHint(s,false)+scope(s);
     dialog.innerHTML='<header><div><small>'+(lab?'Simulation · ':'')+esc(lab?name(s):systemName(F.originFor(s)))+'</small><h2>Scanner</h2></div>'+
@@ -440,7 +504,7 @@ const ReceiverUI=(()=>{
     dismiss();
     LocalScan.reset();
     simulatorSession=false;
-    lab=null;page=tab==='parallax'&&!R.parallax(state)?'scope':tab;note='';armed=false;recording=null;
+    lab=null;sweepFilter='';page=tab==='parallax'&&!R.parallax(state)?'scope':tab;note='';armed=false;recording=null;
     dial=state.radio?.track?.freq??50;
     dialog.showModal();draw();
   }
@@ -454,14 +518,25 @@ const ReceiverUI=(()=>{
         const result=R.act(lab,cmd);
         if(result.error)throw new Error(result.error);
         lab=result.state;
-      }else if(!await change(cmd)){
-        throw new Error($('feedback').textContent||'Receiver busy. Try again.');
+      }else{
+        if(op==='launch'){
+          dialog.close();
+          view='chart';
+          orbitalFocus=orbitalPhoto=orbitalSignal=orbitalMenu=puzzle=null;
+          selected=state.location;
+          render();
+        }
+        if(!await change(cmd)){
+          if(op==='launch'&&!state.interstice&&!dialog.open)dialog.showModal();
+          throw new Error($('feedback').textContent||'Receiver busy. Try again.');
+        }
       }
       if(!dialog.open)return;
       const s=self(),t=s.radio?.track;
       if(op==='parallax'){
         sweep=null;
-        if(lab){
+        if(args.effect)page='log';
+        else if(lab){
           lab=null;page='lab';note='Test destination charted. Your pilot has not changed.';
         }else selectDestination(args.target);
       }else if(op==='begin'){
@@ -469,8 +544,8 @@ const ReceiverUI=(()=>{
         recording={id:t.id,start:performance.now()};
       }else if(op==='record'){
         note=t.locked?'Location confirmed. Check the return fuel cost.':'Bearing saved. Move across the cone before recording again.';
-      }else if(op==='resolve'){
-        page='log';note='Returned to '+name(s)+'.';
+      }else if(op==='launch'||op==='resolve'){
+        page='visit';
       }else if(op==='drop'){
         armed=false;dial=50;
       }
@@ -508,9 +583,10 @@ const ReceiverUI=(()=>{
     const {rx:op,key:v}=key.dataset,s=self(),t=s.radio?.track;
     note='';recording=null;
     if(op==='close'){dialog.close();return;}
-    if(op==='parallax')page='parallax';
-    if(op==='sample-ir'&&F.debugMode(state)){
-      testTier=+el('tier').value;lab=R.parallaxLab(testTier);sweep=null;page='parallax';dial=50;
+    if(op==='parallax'){sweepFilter=v;page='parallax';}
+    if((op==='sample-ir'||op==='sample-effect')&&F.debugMode(state)){
+      sweepFilter=v?'effect':'rogue';
+      testTier=+el('tier').value;lab=R.parallaxLab(testTier,v);sweep=null;page='parallax';dial=50;
     }
     if(op==='exposure')return expose(v);
     if(op==='source'){
@@ -523,7 +599,7 @@ const ReceiverUI=(()=>{
       sweep.locked=true;
       FlightAudio.play('lock');
     }
-    if(op==='mark')return submit('parallax',{target:sweep.source.id,source:sweep.source.source,from:sweep.from});
+    if(op==='mark')return submit('parallax',{target:sweep.source.id,source:sweep.source.source,effect:sweep.source.effect,from:sweep.from});
     if(op==='contact'){LocalScan.show(dialog,v);return;}
     if(op==='inspect'||op==='analyze'){
       if(!systemScan().some(r=>r.id===v)){note='This contact has cleared.';draw();return;}
@@ -555,8 +631,18 @@ const ReceiverUI=(()=>{
       const dest=op==='next'?(s.location==='0:0:1'?'0:0:2':'0:0:1'):s.home.system;
       lab=R.travel(s,dest,op==='dock');note=lab.home.docked?'Landed at home':'Arrived at '+name(lab);
     }
-    if(op==='launch')page='visit';
-    if(op==='recover'||op==='pass')return submit('resolve',{id:t.id,pass:op==='pass'});
+    if(op==='launch')return submit('launch',{id:t.id});
+    if(op==='recover'&&lab)return submit('resolve',{id:s.interstice.site.id});
+    if(op==='depart'&&lab){
+      const jump={type:'exit-interstice',target:s.interstice.target};
+      const result=F.act(s,jump);
+      if(result.error)note=result.error;
+      else{
+        lab=result.state;
+        R.observe(s,lab,jump);
+        page='log';note='Returned to '+name(lab)+'.';
+      }
+    }
     if(op==='upgrade')return submit('upgrade',{tier:+v});
     if(op==='decide'){
       const [kind,action]=v.split('/');

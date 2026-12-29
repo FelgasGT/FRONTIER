@@ -7,16 +7,19 @@
   else root.ContactView=factory(root.Frontier);
 })(globalThis,function(F){
   const turn=2*Math.PI;
-  function track(system,row,extent,speed){
+  function track(system,row,extent,speed,band){
     const roll=key=>F.random(system+'/'+row.id+'/flight/'+key);
     const formation=row.kind==='patrol'||row.kind==='front';
-    const e=formation ? .035+roll('e')*.04 : .065+roll('e')*.12;
+    const eccentricity=formation ? .035+roll('e')*.04 : .065+roll('e')*.12;
     const bearing=/relief|alien/i.test(row.encounter||row.name) ? .42 : -.45;
-    const angle=(roll('plane')-.5)*.24;
-    const flat=.285+.145*roll('pitch');
-    const limit=extent(angle,flat);
-    const fraction=(formation ? .61 : .75)+roll('orbit')*.235;
-    const a=limit*fraction/(1+e),b=a*flat*Math.sqrt(1-e*e);
+    const angle=band?0:(roll('plane')-.5)*.24;
+    const flat=band?.pitch??(.285+.145*roll('pitch'));
+    const placement=roll('orbit'),fraction=(formation ? .61 : .75)+placement*.235;
+    const a=band?band.inner+(band.outer-band.inner)*(.2+.6*placement):
+      extent(angle,flat)*fraction/(1+eccentricity);
+    // Both apsides must fit inside the assigned binary's planetary zone.
+    const e=band?Math.min(eccentricity,Math.min(a-band.inner,band.outer-a)/a):eccentricity;
+    const b=a*flat*Math.sqrt(1-e*e);
     const rotation=Math.cos(angle),sine=Math.sin(angle);
     const cx=-a*e*rotation,cy=-a*e*sine;
     const phase=turn*roll('phase');
@@ -39,13 +42,13 @@
 
   function orbits(art,rows,scene){
     const {ctx,width,height}=art;
-    const {id,plane,framing,scale,zoom,x,y,photo,lines,speed}=scene;
+    const {id,plane,framing,scale,zoom,x,y,photo,lines,speed,band,centralRadius}=scene;
     const cos=Math.cos(plane),sin=Math.sin(plane);
     const extent=(angle,flat)=>Math.min(width*.43,height*.272/Math.hypot(Math.sin(angle+plane),flat*Math.cos(angle+plane)))/framing;
     const markers=new Map(Array.from(ctx.canvas.parentElement.querySelectorAll('.space-contact'),b=>[b.dataset.orbitalContact,b]));
     const targets=rows.filter(r=>r.area==='space').map(row=>{
       const marker=markers.get(row.id);
-      const path=row.id==='maw'?null:track(id,row,extent,speed);
+      const path=row.id==='maw'?null:track(id,row,extent,speed,band);
       const size=(row.id==='maw'?30:['derelict','front'].includes(row.id)?24:18)*Math.min(2.5,Math.pow(zoom,.65));
       if(marker)marker.style.setProperty('--extent',Math.max(32,size+8)+'px');
       return {row,path,size,marker};
@@ -57,20 +60,24 @@
       return arcs;
     }
     const front=guide(true),back=guide(false);
-    function guides(near){
+    function guides(near,components){
       const line=near?front:back;
       if(!line)return;
       ctx.save();
+      const origin=components?.[band?.anchor];
+      if(origin)ctx.translate(origin.x,origin.y);
       ctx.strokeStyle='#e6c69061';
       ctx.lineWidth=.9/scale;
       ctx.setLineDash([4/scale,5/scale]);
       ctx.stroke(line);
       ctx.restore();
     }
-    function draw(near,time){
+    function draw(near,time,components){
+      const origin=components?.[band?.anchor];
       for(const {row,path,size,marker} of targets){
-        const p=path?path.at(time):{x:0,y:0,near:true,heading:0};
+        const p=path?path.at(time):{x:centralRadius?-centralRadius-9-size/scale:0,y:0,near:true,heading:0};
         if(p.near!==near)continue;
+        if(origin){p.x+=origin.x;p.y+=origin.y;}
         const left=x+scale*(p.x*cos-p.y*sin),top=y+scale*(p.x*sin+p.y*cos);
         const outside=left<-size||left>width+size||top<-size||top>height+size;
         if(marker){

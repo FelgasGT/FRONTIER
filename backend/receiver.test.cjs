@@ -3,10 +3,18 @@ const assert=require('node:assert/strict');
 const F=require('../game/engine.js'),ports=require('../game/ports.js')(F);
 const R=require('../game/receiver.js')(F,ports);
 function cmd(s,op,extra={},time=1000){
-  const t=s.radio?.track;
+  const t=s.radio?.track??s.interstice?.site;
   return R.act(s,{type:'receiver',op,id:t?.id,freq:t?.freq,...extra},time);
 }
 function ok(res){assert.ok(res.state,res.error);return res.state;}
+function depart(s,target=s.interstice.target){
+  const jump={type:'exit-interstice',target};
+  const result=F.act(s,jump);
+  assert.ifError(result.error);
+  const arrived=ok(result);
+  R.observe(s,arrived,jump);
+  return arrived;
+}
 function record(s){
   const a=ok(cmd(s,'begin'));
   const early=cmd(a,'record',{},999+R.timeFor(a));
@@ -40,24 +48,44 @@ for(const kind of Object.keys(R.kinds)){
     const s=trace(kind,tier),t=s.radio.track;
     contacts.add(t.freq);
     const trip=R.approach(s,t);
-    assert.ok(cmd({...s,fuel:0},'resolve').error);
-    assert.ok(cmd({...s,portDock:'Haven'},'resolve').error);
-    const passed=ok(cmd(s,'resolve',{pass:true}));
+    assert.ok(cmd({...s,fuel:2*trip.fuel-1},'launch').error);
+    assert.ok(cmd({...s,portDock:'Haven'},'launch').error);
+    assert.ok(cmd(s,'resolve').error);
+    assert.ok(cmd(s,'launch',{id:'forged'}).error);
+    const visit=JSON.parse(JSON.stringify(ok(cmd(s,'launch',{x:0,y:0}))));
+    assert.equal(visit.interstice.site.kind,kind);
+    assert.equal(visit.interstice.target,s.location);
+    assert.equal(visit.radio.track,undefined);
+    assert.ok(F.distance(R.point(visit),t)<.00001);
+    assert.equal(visit.fuel,s.fuel-trip.fuel);
+    assert.ok(cmd(visit,'launch').error);
+    assert.ok(cmd(visit,'resolve',{id:'forged'}).error);
+    assert.ok(F.act(visit,{type:'jump',target:'0:0:1'}).error);
+    const passed=depart(visit);
     assert.equal(passed.credits,s.credits);
     assert.equal(passed.radio.stories,undefined);
-    assert.equal(passed.fuel,s.fuel-trip.fuel);
-    const next=ok(cmd(s,'resolve'));
-    assert.equal(next.fuel,s.fuel-trip.fuel);
+    assert.equal(passed.fuel,s.fuel-2*trip.fuel);
+    assert.ok(cmd(passed,'launch',{id:t.id}).error);
+    assert.ok(!R.contacts(passed).some(v=>v.id===t.id));
+    const recovered=ok(cmd(visit,'resolve'));
+    assert.ok(recovered.interstice.site.outcome);
+    assert.ok(cmd(recovered,'resolve').error);
+    const next=depart(recovered);
+    assert.equal(next.interstice,undefined);
+    assert.equal(next.fuel,s.fuel-2*trip.fuel);
+    assert.equal(next.location,s.location);
     assert.equal(next.credits,s.credits+R.jobs[kind][1]);
     assert.ok(cmd(next,'resolve',{id:t.id}).error);
     assert.ok(!R.contacts(next).some(v=>v.id===t.id));
     if(R.jobs[kind][3])assert.equal(next.cargo.goods[R.jobs[kind][3]],R.jobs[kind][4]);
+    const minimal=ok(cmd({...s,fuel:2*trip.fuel},'launch'));
+    assert.equal(depart(ok(cmd(minimal,'resolve'))).fuel,0);
   }
 }
 assert.equal(contacts.size,10);
 function follow(kind,jumps){
-  let s=ok(cmd(trace(kind,0),'resolve'));
-  for(let i=0;i<jumps;i++){
+  let s=depart(ok(cmd(ok(cmd(trace(kind,0),'launch')),'resolve')));
+  for(let i=1;i<jumps;i++){
     const before=F.modules.stats(s).cargoMass;
     s=R.travel(s,s.location==='0:0:2'?'0:0:1':'0:0:2');
     if(kind==='organism')assert.equal(F.modules.stats(s).cargoMass,before+1);

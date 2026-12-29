@@ -21,6 +21,13 @@ Starless worlds outside the main Bubble stay hidden from charts and route planne
 
 The nearest unresolved source appears first. Reopen the scanner after marking it to check for more. A sweep preserves any radio signal you are tracking.
 
+New rogue systems contain a frozen planet (65%), a wandering gas giant with two to seven moons (30%), or a geothermal planet (5%). Some geothermal vents support microbial life. Previously charted groups and Lightless Anchorage keep their three worlds.
+
+### Other parallax readings
+
+- **Distorted star field**. Look for an image that splits or bends between exposures. Record the gravitational lens for 95 Mr. Each sightline pays once.
+- **Unstable distance**. Isolate the moving reflection, then check **Signal log** after each of your next three jumps. The Approaching Signal draws closer even if you fly away. Resolve it in the log.
+
 ## Orbital objects and debris
 
 Select an object in open space to zoom in and see its available actions. Use **Orbital plane** to return. **ORBIT → Show orbit lines** adds dashed paths for free-moving contacts. A site inside a field follows the host’s orbit. The central reading in rogue systems stays at the center.
@@ -47,7 +54,9 @@ Use the **Flight approaches** filter for recovery and boarding practice. Open **
 1. Tune the slider to a peak. Its strength, sound and decoded carrier change as you tune. Select **Record bearing** and hold the frequency for 5.6 seconds.
 2. Open the map or choose one of the lettered suggestions. These select a system on the star chart. Survey and jump there normally. Travel sideways across the cone for a stronger fix.
 3. Record again at the saved frequency. The bright overlap shows where to look. A third reading away from the first two positions usually pins down the source. Keep at least 2 ly between readings.
-4. Once the diamond appears, get within drive range. **Fly to signal** shows the encounter. The interaction or **Leave site** commits the round trip, returns you to the same star and deducts the displayed fuel for both legs. Closing the preview keeps your fix. You can resolve each site only once.
+4. Once the diamond appears, get within drive range and select **Jump to signal**. Bring enough fuel for both legs. Each jump spends its own fare.
+5. At the temporary site, use the cockpit to interact with the source. Reloading keeps you there. Your departure system is preselected for the return jump. You can also choose another reachable system on the nav chart. **Return vector** selects the original system again.
+6. **Jump** to leave. The signal disappears permanently, even if you left the reward behind. Your signal log retains the outcome.
 
 You can track one source at a time. Your readings survive reloads and jumps. **Release signal** clears those readings. Contacts depend on location. Civilian transmissions are common in the Bubble. Farther away, watch for salvage, research telemetry and ancient signals.
 
@@ -77,7 +86,7 @@ Three other carriers start investigations. Reopen them under **Scanner → Signa
 
 ## Testing
 
-For rogue planets, enable Debug Mode and open **Scanner → Signal lab → Parallax sweep**. The lab starts with two exposures near Lightless Anchorage and keeps the discovery separate from your pilot save.
+For rogue planets, enable Debug Mode and open **Scanner → Signal lab → Parallax sweep**. The lab starts with two exposures near Lightless Anchorage and keeps the discovery separate from your pilot save. Choose **Gravitational lens** or **The Approaching Signal** to try the other readings.
 
 Enable Debug Mode. Use **Pilot → Signal lab** or **Scanner → Signal lab**. Choose an array and a contact. Tune manually or use **Tune test carrier**. Record each bearing, then use the lettered jump buttons to change observation points. Test jumps refill the tank. After recovery, the log can simulate additional jumps, return home and simulate landing. Closing the receiver discards this simulation. It never writes to the pilot save.
 

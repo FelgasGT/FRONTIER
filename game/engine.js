@@ -67,6 +67,12 @@
     preservedRogueCatalog.clear();
     for(const id of ids)preservedRogueCatalog.add(id);
   }
+  // Keep the original three planets and their site IDs once a rogue has been found.
+  const preservedRogueWorlds=new Set();
+  function preserveRogueWorlds(ids){
+    preservedRogueWorlds.clear();
+    for(const id of ids)preservedRogueWorlds.add(id);
+  }
   function preserveEarthlikeCatalog(ids){
     preservedEarthlikeCatalog.clear();
     for(const id of ids)preservedEarthlikeCatalog.add(id);
@@ -548,9 +554,10 @@
     }
     return companions;
   }
-  // Rogue systems: out past the bright core some dim brown-dwarf readings turn out to be a free-floating gas giant
-  // with frozen worlds in tow and no star at all. The further out, the more of them there are.
+  // Some outer brown-dwarf slots are starless. Their locations are independent
+  // of the planet roll, so the same parallax sweep still finds the same target.
   const rogueOdds = { 'Core & Inner Reach':.005, Fringes:.02, 'Deep Dark':.05, 'Outer Void':.08 };
+  const rogueBodies={frozen:'Ice world',wandering_giant:'Gas giant',geothermal:'Volcanic / Magma'};
   function rogueRoll(seed,record) {
     if(record.depot||preservedRogueCatalog.has(record.id)||preservedSystems.has(record.id))return false;
     const {galaxy,sector,cell}=address(record.id);
@@ -560,6 +567,14 @@
   }
   function classifyRogue(seed,record) {
     if(record.type!=='Brown dwarf'||!rogueRoll(seed,record))return record;
+    // Lightless Anchorage uses the named-system path and always keeps its original trio.
+    if(!preservedRogueWorlds.has(record.id)){
+      const roll=random(seed+'/'+record.id+'/rogue-world-v1');
+      const rogueKind=roll<.65?'frozen':roll<.95?'wandering_giant':'geothermal';
+      const {massEarth}=planetDimensions(seed,record.id,0,rogueBodies[rogueKind]);
+      const mass=massEarth/332946;
+      return {...record,type:'Rogue system',rogueKind,primaryMass:mass,mass,companions:[]};
+    }
     const mass=Number((primaryMasses['Rogue system']*(.8+random(seed+'/'+record.id+'/rogue-mass-v1')*.5)).toFixed(4));
     return {...record,type:'Rogue system',primaryMass:mass,mass,companions:[]};
   }
@@ -1148,17 +1163,18 @@
     const jetProtostar=type==='Protostar'&&(systemCloud?.type==='Herbig–Haro jet nursery'||
       systemCloud?.type==='Molecular cloud'&&roll('jet-protostar')<.21);
     const youngDisk=id===protoplanetaryShowcaseId;
-    const count = youngDisk ? protoplanets.length : bodyShowcase ? (expandedGasShowcase ? 14 : 4) : id===anomalyShowcaseId ? 3 : id===closeBinaryId ? 2 : showcase ? 20 : type === 'Rogue system' ? 3 :
+    const rogueBody=rogueBodies[record.rogueKind];
+    const count = rogueBody ? 1 : youngDisk ? protoplanets.length : bodyShowcase ? (expandedGasShowcase ? 14 : 4) : id===anomalyShowcaseId ? 3 : id===closeBinaryId ? 2 : showcase ? 20 : type === 'Rogue system' ? 3 :
       type === 'Brown dwarf' || fallback ? Math.max(1,rawCount) : rawCount;
     const showcaseWeights = showcase
       ? weights.map((weight,index) => bodyTypes[index]==='Asteroid / Proto-belt'||bodyTypes[index]==='Debris field' ? 0 : weight)
       : null;
     const varied=revised&&i&&!youngDisk&&!showcase&&!bodyShowcase&&id!==closeBinaryId&&type!=='Rogue system'&&!preservedVarietyCatalog.has(id);
     const planets = Array.from({ length: count }, (_, p) => {
-      let world = youngDisk ? protoplanets[p][0] : bodyShowcase ? bodyShowcase.type : id===anomalyShowcaseId ? 'Anomalous / Ruin' : id===closeBinaryId ? (p?'Gas giant':'Rocky') : type === 'Rogue system' ? (p ? 'Ice world' : 'Gas giant') :
+      let world = rogueBody || (youngDisk ? protoplanets[p][0] : bodyShowcase ? bodyShowcase.type : id===anomalyShowcaseId ? 'Anomalous / Ruin' : id===closeBinaryId ? (p?'Gas giant':'Rocky') : type === 'Rogue system' ? (p ? 'Ice world' : 'Gas giant') :
         type === 'Brown dwarf' && !p ? 'Gas giant' : fallback ? 'Debris field' :
         revised ? drawBody(showcase && p>=2 ? showcaseWeights : weights,roll('body-type-v2'+p)) :
-        ['Rocky', 'Ice world', 'Gas giant', 'Ocean world', 'Desert'][Math.floor(roll('planet' + p) * 5)];
+        ['Rocky', 'Ice world', 'Gas giant', 'Ocean world', 'Desert'][Math.floor(roll('planet' + p) * 5)]);
       if(revised&&i&&!youngDisk&&!showcase&&!bodyShowcase&&id!==closeBinaryId&&type!=='Rogue system'&&!preservedBodyCatalog.has(id)){
         const variant=roll('body-variant-v1/'+p);
         if(['Gas giant','Ice world'].includes(world)&&p>=Math.floor(count/2)&&variant<[.06,.12,.19,.24][region])world='Ice giant';
@@ -1193,9 +1209,12 @@
         reward: lifeTypes[life].reward } : signalTypes[kind]),
     });
     planets.forEach((planet, p) => {
-      if (roll('biosphere' + p) < lifeChance[planet.type]) {
+      // Vent colonies can survive on internal heat. The other sunless worlds
+      // have no surface biosphere, though their moons can have subsurface seas.
+      const chance=rogueBody?(record.rogueKind==='geothermal'?.24:0):lifeChance[planet.type];
+      if (roll('biosphere' + p) < chance) {
         const behavior = roll('behavior' + p);
-        planet.life = behavior < .55 ? 'Microbial' : behavior < .84 ? 'Complex' : 'Territorial';
+        planet.life = rogueBody||behavior < .55 ? 'Microbial' : behavior < .84 ? 'Complex' : 'Territorial';
         addSignal('bio', planet.name, 'bio' + p, planet.life);
       }
       const secret = roll('secret' + p);
@@ -1346,18 +1365,22 @@
       return {...p,type,diameterKm,massEarth,moons,dwarfSizing:1};
     });
   }
+  function planetDimensions(seed,id,index,type) {
+    const key=seed+'/'+id+'/body-dimensions/'+index;
+    const roll=salt=>random(key+'/'+salt);
+    const [min,max,density]=bodyDimensions[type];
+    const size=roll('diameter');
+    const diameterKm=Math.round(min+(max-min)*(.12*size+.88*size**1.4));
+    const massEarth=bodyMass(diameterKm,density*(.74+.52*roll('density')));
+    return {diameterKm,massEarth,roll};
+  }
   function withPlanetaryBodies(seed,id,planets,host) {
     const bodies=planets.map((planet,index)=>{
-      const dimensions=bodyDimensions[planet.type];
-      if(!dimensions||planet.diameterKm&&Array.isArray(planet.moons))return planet;
-      const key=seed+'/'+id+'/body-dimensions/'+index;
-      const roll=salt=>random(key+'/'+salt);
-      const [min,max,density]=dimensions;
-      const diameterKm=Math.round(min+(max-min)*(.12*roll('diameter')+.88*roll('diameter')**1.4));
-      const massEarth=bodyMass(diameterKm,density*(.74+.52*roll('density')));
+      if(!bodyDimensions[planet.type]||planet.diameterKm&&Array.isArray(planet.moons))return planet;
+      const {diameterKm,massEarth,roll}=planetDimensions(seed,id,index,planet.type);
       const mode=roll('moon-count');
       const giant=giantBody(planet.type);
-      const count=giant
+      const count=host?.rogueKind ? (giant?2+Math.floor(roll('moon-group')*6):0) : giant
         ? mode<.10?0:mode<.63?1+Math.floor(roll('moon-group')*3):
           mode<.95?4+Math.floor(roll('moon-group')*4):mode<.99?8+Math.floor(roll('moon-group')*2):10+Math.floor(roll('moon-group')*3)
         :mode<.73?0:mode<.95?1:mode<.998?2:3;
@@ -2156,14 +2179,15 @@
     const destination=recordAt(state.seed,target);
     if(!current||!chartable(state,destination))return {error:'The return vector is unavailable.'};
     const ly=distance(current,worldPoint(destination));
-    if(target===current.target)return {ly,fuel:0};
+    // Signal sites keep the original return fare even if the ship took on freight.
+    if(target===current.target)return {ly,fuel:current.site?.returnFuel??0};
     const addressOfTarget=address(target);
     if(!debugJumps(state)&&(addressOfTarget.galaxy!==state.galaxy||addressOfTarget.sector!==state.sector))
       return {error:'Choose a system in this chart.'};
     const fuel=jumpFuel(state,ly);
     const error=!debugJumps(state)&&!surveys(state).includes(target)&&!Object.hasOwn(state.deepScans??{},target)
       ? 'Spectral Survey required for a new exit vector.'
-      : !debugJumps(state)&&ly>range(state) ? 'Outside jump range from In-Between.'
+      : !debugJumps(state)&&ly>range(state) ? 'Outside jump range from here.'
       : state.fuel<fuel?'Insufficient fuel for this exit vector.':'';
     return {ly,fuel,error};
   }
@@ -2220,7 +2244,7 @@
 
     let message, kind = 'flight', scanned;
     const fail = error => ({ error, state });
-    if(next.interstice&&command.type!=='exit-interstice')return fail('Leave In-Between before taking another flight action.');
+    if(next.interstice&&command.type!=='exit-interstice')return fail('Jump out before taking another flight action.');
     if (next.battle && !['retreat', 'ship-rename', 'debug-mode', 'debug-fuel', 'debug-jumps', 'bookmark-add', 'bookmark-remove'].includes(command.type)) {
       return fail('Finish the engagement or disengage first.');
     }
@@ -2249,8 +2273,11 @@
     }
     if (next.home && ['mine','investigate','scoop-start','engage'].includes(command.type)) next.home.docked = false;
     function arrive(target, fuel) {
-      const recent = Array.isArray(next.recentJumps) ? next.recentJumps : [];
-      next.recentJumps = [...recent.slice(-5), { from: next.location, to: target.id }];
+      // Only record uninterrupted catalogue-to-catalogue legs for the chart and parallax.
+      if(!state.interstice?.site){
+        const recent = Array.isArray(next.recentJumps) ? next.recentJumps : [];
+        next.recentJumps = [...recent.slice(-5), { from: next.location, to: target.id }];
+      }
       next.fuel -= fuel;
       next.location = target.id;
       if (next.home) next.home.docked = false;
@@ -2286,6 +2313,9 @@
         const quote=intersticeQuote(next,target);
         if(quote.error)return fail(quote.error);
         const destination=recordAt(next.seed,target);
+        const site=next.interstice.site;
+        if(site&&!site.outcome&&next.radio?.journal?.length)
+          next.radio.journal[0].message='Left the source untouched. Its signal has gone silent.';
         delete next.interstice;
         jumpTo(destination,quote.fuel,false);
         break;
@@ -2657,7 +2687,7 @@
     stellarStages,preserveStellarStages,preserveStellarFamilies,preserveStellarVariables,preserveStellarEnvironments,novaDonor,symbioticDonorTypes,miraCycle,eclipsePeriod,
     binaryKinds,binaryExample,preserveStellarBinaries,
     jumpFuel, spectrum, signalMode, signalPuzzle, faintSignal, fieldBody, orbitalName, orbitalNameAt, systemSignals, echoWreck, approachLimits, investigationCheck, patrolSignal, deepQuote, deepPuzzle, deepScanner, deepScanRange, catalog,stateCatalog,
-    generateSystem,address,frontierSide,frontierHeight,originFor,recordAt,worldPoint,chartable,nearbyRogues,
+    generateSystem,address,frontierSide,frontierHeight,originFor,recordAt,worldPoint,chartable,nearbyRogues,preserveRogueWorlds,
     compass,jumpHeading,navigationDistance,exploredOrigins,visibleCatalog,revealRange,primaryGalaxy,isMorrow,mainBubble,regionName,galacticStructure,
     activityZone,activityEncounter,withStellarDiameters,withPlanetaryBodies,dwarfPlanets,
     catalogCandidates,preserveCatalogSystems,catalogVersion,preserveHumanSignals,filterHumanSignals,

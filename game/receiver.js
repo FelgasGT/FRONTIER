@@ -1,5 +1,5 @@
 'use strict';
-// A source lives off the stellar grid. Its last leg is a round trip from a real system.
+// Each triangulated source is a one-use destination outside the stellar catalogue.
 (function(factory){
   if(typeof module==='object')module.exports=factory;
   else globalThis.Radio=factory(Frontier,FrontierPorts);
@@ -22,7 +22,7 @@
   };
   const anomalies=['returning','cartographer','organism'];
   const tau=Math.PI*2;
-  const point=s=>F.worldPoint(F.originFor(s));
+  const point=s=>s.interstice??F.worldPoint(F.originFor(s));
   const array=s=>arrays[s.radio?.tier??0];
   const zone=s=>s.galaxy+'/'+s.sector;
   const angle=(a,b)=>Math.atan2(b.y-a.y,b.x-a.x);
@@ -38,9 +38,28 @@
     return origin.galaxy===s.galaxy&&origin.sector===s.sector?leg.from:null;
   }
   const parallaxRange=s=>array(s)?.infrared??arrays[0].infrared;
+  const sweepKinds={
+    lens:{name:'Gravitational lens',hint:'Distorted star field',pay:95},
+    closing:{name:'The Approaching Signal',hint:'Unstable distance',pay:160}
+  };
+  // A lens is a local sightline, not a new star to navigate to. Revisiting from
+  // another direction changes the exposure but never rerolls the sightline.
+  function sweepEffect(s,field,from){
+    if(field.effect===undefined){
+      const key=s.seed+'/parallax-effects/'+s.location,roll=F.random(key);
+      if(roll>=.032){field.effect=null;return null;}
+      const effect=roll<.006?'closing':'lens',id=effect+'/'+s.location,seed=key+'/'+from;
+      field.effect=Object.freeze({id,effect,name:sweepKinds[effect].name,seed,
+        ly:12+F.random(key+'/range')*34,baseline:field.baseline,from:field.from,
+        source:Math.floor(F.random(seed+'/point')*7)});
+    }
+    const fix=field.effect;
+    if(!fix||(fix.effect==='closing'?s.radio?.stories?.closing:s.radio?.lenses?.includes(s.location)))return null;
+    return fix;
+  }
   // Cache only geometry. Two pilots at the same position can have different discoveries.
   const fields=new Map();
-  function parallax(s){
+  function parallax(s,filter=''){
     const from=previous(s);
     if(!from||!F.isMorrow(s.galaxy,s.sector))return null;
     const radius=parallaxRange(s),key=[s.seed,from,s.location,radius].join('|');
@@ -57,13 +76,15 @@
       if(fields.size>=32)fields.delete(fields.keys().next().value);
       fields.set(key,field);
     }
+    if(filter==='effect')return sweepEffect(s,field,from);
     const pick=field.candidates.find(({star})=>!F.chartable(s,star));
-    if(!pick)return null;
+    if(!pick)return filter==='rogue'?null:sweepEffect(s,field,from);
     if(!pick.fix){
       const {star,ly}=pick,planets=F.generateSystem(s.seed,star).planets;
       const seed=[s.seed,'parallax',from,s.location,star.id].join('/');
       pick.fix=Object.freeze({id:star.id,name:star.name,ly,seed,baseline:field.baseline,from:field.from,
-        source:Math.floor(F.random(seed+'/point')*7),type:planets[0].type,bodies:planets.length});
+        source:Math.floor(F.random(seed+'/point')*7),type:planets[0].type,bodies:planets.length,
+        rogueKind:star.rogueKind??null,moons:planets[0].moons?.length??0});
     }
     return pick.fix;
   }
@@ -115,6 +136,7 @@
     return list;
   }
   function contacts(s){
+    if(s.interstice)return [];
     const active=s.radio?.track,rows=active?[active]:[];
     const tier=s.radio?.tier??0,origin=point(s);
     for(const t of candidates(s)){
@@ -160,11 +182,12 @@
     t.locked={x:(x*yy-y*xy)/det,y:(y*xx-x*xy)/det};
   }
   function approach(s,t){
-    const ly=F.distance(point(s),t.locked),fuel=2*F.jumpFuel(s,ly);
+    if(!t?.locked||s.interstice||s.radio?.resolved?.includes(t.id))return {error:'No confirmed location.'};
+    const ly=F.distance(point(s),t.locked),fuel=F.jumpFuel(s,ly);
     const error=!sameChart(s,t)?'Return to the source chart.':
       ly>F.range(s)?'Move closer to the source.':
-      s.portDock||s.clanDocked||F.logistics.docked(s)?'Take off before launching.':
-      s.fuel<fuel?'Refuel for the return leg.':'';
+      s.portDock||s.clanDocked||F.logistics.docked(s)?'Take off before jumping.':
+      s.fuel<2*fuel?'Refuel first. Keep '+fuel+' fuel for the return jump.':'';
     return {ly,fuel,error};
   }
   function suggestions(s,t){
@@ -222,7 +245,34 @@
   };
   function entry(s,id,q,text){
     q.notes.unshift(text);
-    s.log=[{text:kinds[id][0]+' · '+text,kind:'discovery'},...(s.log||[])].slice(0,60);
+    s.log=[{text:(sweepKinds[id]?.name||kinds[id][0])+' · '+text,kind:'discovery'},...(s.log||[])].slice(0,60);
+  }
+  function recordEffect(s,fix){
+    const r=s.radio,range=fix.ly.toFixed(1)+' ly';
+    if(fix.effect==='lens'){
+      const pay=sweepKinds.lens.pay;
+      (r.lenses??=[]).push(s.location);
+      reward(s,pay);
+      const message='Two images of one star. No light from the mass between us. Lens at '+range+' · +'+pay+' Mr';
+      r.journal=[{kind:'lens',from:F.originFor(s).name,message},...(r.journal||[])].slice(0,24);
+      return log(s,message);
+    }
+    const q=(r.stories??={}).closing={stage:'approach',jumps:0,ly:fix.ly,notes:[]};
+    entry(s,'closing',q,'Range '+range+' from '+F.originFor(s).name+'. The second exposure caught our running lights from behind. Keep flying and watch the range.');
+    return {state:s,message:q.notes[0]};
+  }
+  function advanceApproach(s,q){
+    if(q.stage!=='approach'||q.done)return;
+    q.jumps++;
+    if(q.jumps===3){
+      q.stage='alongside';q.ly=0;
+      entry(s,'closing',q,'Range 17 m. A voice on the airlock intercom says, “You left me at the last star.” Open the signal log.');
+    }else{
+      q.ly*=q.jumps===1?.22:.04;
+      entry(s,'closing',q,'Range '+q.ly.toFixed(2)+' ly at '+F.originFor(s).name+'. '+
+        (q.jumps===1?'It followed our jump. The image shows the scorch marks on our hull.':
+          'Our airlock is open in the reflection. The ship reports it sealed.'));
+    }
   }
   function home(s){return s.home?.system||'0:0:0';}
   function storage(s){return atHome(s)||(!s.home&&s.location===home(s)&&s.portDock);}
@@ -238,11 +288,13 @@
     q.map.push({...F.worldPoint(next),id:next.id,name:next.name});
   }
   function observe(before,s,cmd){
-    const moved=before.location!==s.location&&!s.interstice;
-    if(moved&&parallax(s))log(s,'Unresolved cold source · Open Scanner → Parallax sweep.');
+    const moved=(before.location!==s.location||!!before.interstice?.site)&&!s.interstice;
+    const fix=moved&&!before.interstice?.site&&parallax(s);
+    if(fix)log(s,(sweepKinds[fix.effect]?.hint||'Unresolved cold source')+' · Open Scanner → Parallax sweep.');
     const r=s.radio;
     if(!r)return;
     if(moved||s.interstice)delete r.start;
+    if(moved&&r.stories?.closing)advanceApproach(s,r.stories.closing);
     for(const [id,q] of Object.entries(r.stories||{})){
       if(q.done||!anomalies.includes(id))continue;
       if(moved&&q.jumps<notes[id].length&&q.stage==='flight'){
@@ -280,6 +332,9 @@
   }
   function choices(s,id,q){
     if(q.done)return {};
+    if(id==='closing'&&q.stage==='alongside')return {
+      listen:['Record the reply · +'+sweepKinds.closing.pay+' Mr','The observatory pays for the recording. It contains two copies of your voice, one still outside the ship.'],
+      silence:['Cut the intercom','The knocking moves from the outer hatch to the inner one. After the third knock, the image vanishes.']};
     if(id==='organism'){
       if(q.stage==='quarantine')return storage(s)?{
         contain:['Keep in containment','A permanent quarantine vault hums quietly under the hangar.'],
@@ -296,12 +351,15 @@
     return {};
   }
   function act(state,cmd,now=Date.now()){
-    if(state.battle||state.sortie||state.scoop||state.interstice)return fail('Finish your current flight activity first.');
+    if(state.battle||state.sortie||state.scoop||(state.interstice&&!(state.interstice.site&&cmd.op==='resolve')))
+      return fail('Finish your current flight activity first.');
     const s=structuredClone(state),r=s.radio??={},op=cmd.op,t=r.track;
     if(op==='parallax'){
-      const fix=parallax(state);
-      if(!fix||cmd.from!==previous(state)||cmd.target!==fix.id)return fail('Exposures changed. Start another parallax sweep.');
+      const fix=parallax(state,cmd.effect?'effect':'rogue');
+      if(!fix||cmd.from!==previous(state)||cmd.target!==fix.id||cmd.effect!==fix.effect)
+        return fail('Exposures changed. Start another parallax sweep.');
       if(cmd.source!==fix.source)return fail('Fixed background source. Compare the exposures again.');
+      if(fix.effect)return recordEffect(s,fix);
       (s.deepScans??={})[fix.id]='Rogue system';
       return log(s,'Parallax fix · '+fix.name+' charted at '+fix.ly.toFixed(1)+' ly.');
     }
@@ -315,11 +373,12 @@
     }
     if(op==='decide'){
       const id=cmd.kind,q=r.stories?.[id];
-      if(!anomalies.includes(id)||!q)return fail('No such investigation.');
+      if((!anomalies.includes(id)&&id!=='closing')||!q)return fail('No such investigation.');
       const options=choices(s,id,q);
       if(!Object.hasOwn(options,cmd.action))return fail('Check the current investigation objective.');
       if(cmd.action==='vent')delete s.cargo.evidence.organism;
       if(cmd.action==='culture')r.cultivated=true;
+      if(id==='closing'&&cmd.action==='listen')reward(s,sweepKinds.closing.pay);
       q.done=true;q.stage='closed';
       entry(s,id,q,options[cmd.action][1]);
       return {state:s,message:q.notes[0]};
@@ -340,48 +399,61 @@
       delete r.start;
       return log(s,t.locked?'Source localized · '+kinds[t.kind][1]:'Signal '+serial(t)+' · bearing '+Math.round(bearing(t.readings.at(-1).angle))%360+'° recorded.');
     }
+    if(op==='resolve')return recover(s,cmd);
     if(!t||t.id!==cmd.id)return fail('Track a carrier first.');
     if(op==='drop'){
       delete r.track;delete r.start;
       return {state:s,message:'Signal released.'};
     }
-    if(op!=='resolve'||!t.locked||r.resolved?.includes(t.id))return fail('No confirmed location.');
+    if(op!=='launch')return fail('No confirmed location.');
     const trip=approach(s,t);
     if(trip.error)return fail(trip.error);
-    const id=t.kind,[,pay,summary,good,n]=jobs[id];
-    if(!cmd.pass){
-      if(n&&!freight(s,good,n))return fail('Free one cargo slot or leave the site untouched.');
-      if(anomalies.includes(id)){
-        r.stories??={};
-        if(r.stories[id])return fail('Already investigated.');
-        if(id==='organism'){
-          if(!F.logistics.roomFor(s,'eorganism'))return fail('Free one cargo slot for the sample.');
-          (s.cargo.evidence??={}).organism=1;
-        }
-        const q=r.stories[id]={stage:'flight',jumps:0,notes:[summary]};
-        if(id==='cartographer')q.map=[{...point(s),id:s.location,name:F.originFor(s).name}];
-      }
-      if(pay)reward(s,pay);
-    }
-    // Charge both legs and commit the outcome together. No temporary system can strand a pilot.
+    // The carrier id identifies its seed host, never a jumpable catalogue address.
+    // Consume it on arrival, so abandoning the site also removes it from future sweeps.
+    const site={id:t.id,kind:t.kind,freq:t.freq,returnFuel:trip.fuel};
+    s.heading=F.jumpHeading(point(s),t.locked,s.heading);
+    s.interstice={x:t.locked.x,y:t.locked.y,target:s.location,site};
     s.fuel-=trip.fuel;
-    const message=cmd.pass?'The site goes silent as you leave.':summary+(pay?'  +'+pay+' Mr':'');
-    r.journal=[{kind:id,freq:t.freq,from:F.originFor(s).name,message},...(r.journal||[])].slice(0,24);
     (r.resolved??=[]).push(t.id);
     delete r.track;delete r.start;
-    return log(s,message);
+    r.journal=[{kind:t.kind,freq:t.freq,from:F.originFor(s).name,message:'Reached the source. Coordinates expire on departure.'},
+      ...(r.journal||[])].slice(0,24);
+    return log(s,'Arrived at '+kinds[t.kind][1]+'. The fix will be lost on departure.');
+  }
+  function recover(s,cmd){
+    const site=s.interstice?.site,r=s.radio;
+    if(!site||site.id!==cmd.id||site.outcome||cmd.pass)return fail('No active signal at this position.');
+    const id=site.kind,[,pay,summary,good,n]=jobs[id];
+    if(n&&!freight(s,good,n))return fail('Not enough cargo space. You can still jump out.');
+    if(anomalies.includes(id)){
+      r.stories??={};
+      if(r.stories[id])return fail('Already investigated.');
+      if(id==='organism'){
+        if(!F.logistics.roomFor(s,'eorganism'))return fail('The hold is full. You can still jump out.');
+        (s.cargo.evidence??={}).organism=1;
+      }
+      const q=r.stories[id]={stage:'flight',jumps:0,notes:[summary]};
+      if(id==='cartographer')q.map=[{x:s.interstice.x,y:s.interstice.y,name:kinds[id][1]}];
+    }
+    if(pay)reward(s,pay);
+    site.outcome=summary+(pay?'  +'+pay+' Mr':'');
+    r.journal[0].message=site.outcome;
+    return log(s,site.outcome);
   }
   // An isolated sandbox with real star coordinates. Never passed to the live command handler.
-  function parallaxLab(tier=0){
-    const s=F.create(),from='0:0:9008300:5',to='0:0:9002300:3';
+  function parallaxLab(tier=0,effect=''){
+    const s=F.create();
+    const [from,to]=effect==='lens'?['0:0:9002551:4','0:0:9002551:0']:
+      effect==='closing'?['0:0:9003261:1','0:0:9003261:0']:['0:0:9008300:5','0:0:9002300:3'];
     F.logistics.init(s);F.modules.sync(s);
     Object.assign(s,{cell:F.address(to).cell,location:to,visited:[from,to],recentJumps:[{from,to}],radio:{tier}});
+    s.home={system:to,docked:false,buildings:{},stock:{}};
     return s;
   }
   function lab(kind,tier=0){
     const s=F.create();
     F.logistics.init(s);F.modules.sync(s);
-    s.home={system:s.location,docked:false,buildings:{},stock:{}};
+    s.home={system:s.location,docked:false,buildings:{},stock:{},routes:[],jobs:{}};
     const index=Object.keys(kinds).indexOf(kind);
     // Give each test its own heading and channel while keeping Haven within range.
     const host=F.recordAt(s.seed,'0:0:'+(index%4+1));
@@ -400,6 +472,6 @@
     return next;
   }
   return {act,observe,lab,travel,arrays,array,kinds,anomalies,label,jobs,serial,contacts,reason,approach,
-    previous,parallaxRange,parallax,parallaxLab,
+    previous,parallaxRange,parallax,parallaxLab,sweepKinds,
     suggestions,timeFor,choices,bearing,angle,point,home,sameChart};
 });

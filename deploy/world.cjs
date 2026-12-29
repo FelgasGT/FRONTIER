@@ -19,7 +19,7 @@ function configure(F,world){
     preserveNebulaFinds:'nebula_finds_preserved',preserveStellarStages:'stellar_stages_preserved',
     preserveStellarFamilies:'stellar_families_preserved',preserveStellarVariables:'stellar_variables_preserved',
     preserveStellarEnvironments:'stellar_environments_preserved',
-    preserveStellarBinaries:'stellar_binaries_preserved',
+    preserveStellarBinaries:'stellar_binaries_preserved',preserveRogueWorlds:'rogue_worlds_preserved',
   };
   for(const [method,column] of Object.entries(preserved))F[method]?.(world[column]??[]);
 }
@@ -104,6 +104,18 @@ async function run(){
         EXCEPT SELECT unnest(w.stellar_environments_preserved) ORDER BY x
       ) WHERE w.id='frontier-main' AND w.stellar_binaries_preserved IS NULL RETURNING cardinality(stellar_binaries_preserved) AS n`);
       if(filled.rowCount)console.log('Kept '+filled.rows[0].n+' additional systems with their original companions');
+      ({rows:[world]}=await c.query("SELECT * FROM worlds WHERE id='frontier-main' FOR UPDATE"));
+    }
+    // Keep previously encountered rogue layouts, including remote parallax fixes.
+    if(mode==='migrate'&&typeof require(game+'/engine.js').preserveRogueWorlds==='function'){
+      await c.query('ALTER TABLE worlds ADD COLUMN IF NOT EXISTS rogue_worlds_preserved text[]');
+      const filled=await c.query(`UPDATE worlds w SET rogue_worlds_preserved=ARRAY(
+        SELECT system_id AS x FROM systems WHERE world_id=w.id AND data->>'type'='Rogue system'
+        UNION SELECT scan.key FROM players p CROSS JOIN LATERAL
+          jsonb_each_text(CASE WHEN jsonb_typeof(p.state->'deepScans')='object' THEN p.state->'deepScans' ELSE '{}'::jsonb END) scan
+          WHERE p.world_id=w.id AND scan.value='Rogue system' ORDER BY x
+      ) WHERE w.id='frontier-main' AND w.rogue_worlds_preserved IS NULL RETURNING cardinality(rogue_worlds_preserved) AS n`);
+      if(filled.rowCount)console.log('Kept '+filled.rows[0].n+' previously detected rogue systems with their original planets');
       ({rows:[world]}=await c.query("SELECT * FROM worlds WHERE id='frontier-main' FOR UPDATE"));
     }
     const from=mode==='rollback'?nextHash:oldHash,to=mode==='rollback'?oldHash:nextHash;
