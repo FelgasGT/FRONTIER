@@ -551,12 +551,15 @@
   // Rogue systems: out past the bright core some dim brown-dwarf readings turn out to be a free-floating gas giant
   // with frozen worlds in tow and no star at all. The further out, the more of them there are.
   const rogueOdds = { 'Core & Inner Reach':.005, Fringes:.02, 'Deep Dark':.05, 'Outer Void':.08 };
-  function classifyRogue(seed,record) {
-    if(record.type!=='Brown dwarf'||record.depot||preservedRogueCatalog.has(record.id)||preservedSystems.has(record.id))return record;
+  function rogueRoll(seed,record) {
+    if(record.depot||preservedRogueCatalog.has(record.id)||preservedSystems.has(record.id))return false;
     const {galaxy,sector,cell}=address(record.id);
-    if(!isMorrow(galaxy,sector)||legacyMorrowTiles.has(cell))return record;
+    if(!isMorrow(galaxy,sector)||legacyMorrowTiles.has(cell))return false;
     const odds=rogueOdds[regionName(worldPoint(record))]??0;
-    if(!odds||random(seed+'/'+record.id+'/rogue-system-v1')>=odds)return record;
+    return odds>0&&random(seed+'/'+record.id+'/rogue-system-v1')<odds;
+  }
+  function classifyRogue(seed,record) {
+    if(record.type!=='Brown dwarf'||!rogueRoll(seed,record))return record;
     const mass=Number((primaryMasses['Rogue system']*(.8+random(seed+'/'+record.id+'/rogue-mass-v1')*.5)).toFixed(4));
     return {...record,type:'Rogue system',primaryMass:mass,mass,companions:[]};
   }
@@ -860,7 +863,7 @@
     if(cloud)records.push(nebulaHost(seed,galaxy,sector,cell,cloud,records));
     return records;
   }
-  function baseCatalog(seed, galaxy, sector, cell=0) {
+  function baseCatalog(seed, galaxy, sector, cell=0, roguesOnly=false) {
     if(cell) {
       const roll=(index,tag)=>random([seed,'frontier-v1',galaxy,sector,cell,index,tag].join('/'));
       const columns=['K','M','N','V','Z'];
@@ -869,6 +872,10 @@
         const [baseX,baseY] = anchors[index];
         const x = index ? (baseX+(roll(index,'x')-.5)*5)*density[sector] : 0;
         const y = index ? (baseY+(roll(index,'y')-.5)*5)*density[sector] : 0;
+        const revised = isMorrow(galaxy,sector) && !legacyMorrowTiles.has(cell);
+        const special = revised && index === 11 ? specialCharts[cell] : null;
+        // Check rare candidate slots before generating all stellar families and nebulae.
+        if(roguesOnly && special?.[0]!=='Rogue system' && (!index||!rogueRoll(seed,{id,x,y})))return null;
         if(id===galacticCoreId){
           const mass=40_000_000_000;
           return {id,name:'Anchorage 520',type:'Supermassive black hole',x,y,primaryMass:mass,
@@ -882,8 +889,6 @@
           const record={id,name,type,x,y,primaryMass:mass,mass:totalMass,companions,depot:false};
           return type==='Nova star'&&!preservedStellarFamilies.has(id)?withNovaDonor(record):record;
         }
-        const revised = isMorrow(galaxy,sector) && !legacyMorrowTiles.has(cell);
-        const special = revised && index === 11 ? specialCharts[cell] : null;
         const type = index === 0 ? 'Yellow dwarf' : special ? special[0] :
           revised ? regionalPrimary(seed,{id,x,y},roll(index,'regional-class')) :
           roll(index,'rare') < .09 ? rare[Math.floor(roll(index,'rareType')*rare.length)] :
@@ -971,7 +976,12 @@
       return random(seed+'/spiral-population-v2/'+star.id) < galacticStructure(worldPoint(star)).population;
     });
   }
-  const stateCatalog=state=>catalog(state.seed,state.galaxy,state.sector,state.cell||0);
+  // Discovery belongs to the pilot. Never remove hidden bodies from the shared universe.
+  function chartable(state,star){
+    return !!star&&(star.type!=='Rogue system'||star.id===state.location||Object.hasOwn(state.deepScans??{},star.id)||
+      state.visited?.includes(star.id)===true||state.surveyed?.includes(star.id)===true);
+  }
+  const stateCatalog=state=>catalog(state.seed,state.galaxy,state.sector,state.cell||0).filter(star=>chartable(state,star));
   const originFor=state=>stateCatalog(state).find(star=>star.id===state.location);
   const chartSpacing = 42, revealRange = 100;
   const startingColumn = 2480, startingRow = 2500;
@@ -1081,7 +1091,7 @@
       return record?[worldPoint(record)]:[];
     });
   }
-  function visibleCatalog(state,center,radius,origins=exploredOrigins(state),readCatalog=catalog,reach=revealRange,keep=null){
+  function withinRadius(state,center,radius,readCatalog,include){
     const primary = isMorrow(state.galaxy, state.sector);
     const padding = 32;
     const tileAt = (position, count) => primary ? galacticTile(position, count) : Math.ceil(position / chartSpacing);
@@ -1095,10 +1105,22 @@
       const row = primary ? (y - startingRow + frontierHeight) % frontierHeight : y;
       for (const star of readCatalog(state.seed, state.galaxy, state.sector, row * frontierSide + column)) {
         const point=worldPoint(star);
-        if(distance(center,point)<=radius&&(origins.some(origin=>distance(origin,point)<=reach)||keep?.(star)))visible.push(star);
+        if(distance(center,point)<=radius&&include(star,point))visible.push(star);
       }
     }
     return visible;
+  }
+  function visibleCatalog(state,center,radius,origins=exploredOrigins(state),readCatalog=catalog,reach=revealRange,keep=null){
+    return withinRadius(state,center,radius,readCatalog,(star,point)=>
+      chartable(state,star)&&(origins.some(origin=>distance(origin,point)<=reach)||keep?.(star)));
+  }
+  function nearbyRogues(state,center,radius){
+    if(!isMorrow(state.galaxy,state.sector)||distance(center,mainBubble)+radius<=mainBubble.radius)return [];
+    return withinRadius(state,center,radius,(seed,galaxy,sector,cell)=>{
+      if(!cell||!baseCatalog(seed,galaxy,sector,cell,true).some(r=>r?.type==='Rogue system'))return [];
+      // The final catalogue also applies spiral-arm density and preservation rules.
+      return catalog(seed,galaxy,sector,cell).filter(r=>r.type==='Rogue system');
+    },()=>true);
   }
   function generateSystem(seed, record) {
     const { id, name } = record;
@@ -1644,7 +1666,7 @@
   }
   function rescueLead(state, group) {
     if (random(state.seed+'/'+group.id+'/rescue-lead') >= 1-Math.pow(.94,group.people)) return null;
-    const charts = Object.keys(specialCharts);
+    const charts = Object.keys(specialCharts).filter(cell=>specialCharts[cell][0]!=='Rogue system');
     const cell = charts[Math.floor(random(state.seed+'/'+group.id+'/lead-location')*charts.length)];
     const record = recordAt(state.seed,'0:0:'+cell+':11');
     const point = worldPoint(record);
@@ -2041,7 +2063,7 @@
   function deepQuote(state, target) {
     const here = originFor(state);
     const next = recordAt(state.seed,target);
-    if (!next || next.id === here.id) return 'Choose a nearby system.';
+    if (!chartable(state,next) || next.id === here.id) return 'Choose a nearby system.';
     if (surveys(state).includes(target) || state.deepScans?.[target]) return 'Primary already identified.';
     if (debugMode(state)) return '';
     const targetAddress=address(next.id);
@@ -2117,7 +2139,7 @@
     if (teleport && !debugJumps(state)) return {error:'Enable Debug jumps before teleporting.'};
     const current = originFor(state);
     const next = recordAt(state.seed,target);
-    if (!next || current.id === target) return { error: 'Choose another system.' };
+    if (!chartable(state,next) || current.id === target) return { error: 'Choose another system.' };
     const targetAddress=address(next.id);
     if(!teleport&&(targetAddress.galaxy!==state.galaxy||targetAddress.sector!==state.sector))return {error:'Use a regional jump link.'};
     const ly = navigationDistance(current, next);
@@ -2132,7 +2154,7 @@
   function intersticeQuote(state,target=state.interstice?.target) {
     const current=state.interstice;
     const destination=recordAt(state.seed,target);
-    if(!current||!destination)return {error:'The return vector is unavailable.'};
+    if(!current||!chartable(state,destination))return {error:'The return vector is unavailable.'};
     const ly=distance(current,worldPoint(destination));
     if(target===current.target)return {ly,fuel:0};
     const addressOfTarget=address(target);
@@ -2351,7 +2373,7 @@
       case 'bookmark-add':
       case 'bookmark-remove': {
         const target = recordAt(state.seed,command.target);
-        if (!target) return fail('Choose a system to bookmark.');
+        if (!target||command.type==='bookmark-add'&&!chartable(state,target)) return fail('Choose a system to bookmark.');
         const saved = bookmarks(next).filter(id=>id!==target.id);
         const adding = command.type==='bookmark-add';
         next.bookmarks = adding ? [...saved,target.id] : saved;
@@ -2635,7 +2657,7 @@
     stellarStages,preserveStellarStages,preserveStellarFamilies,preserveStellarVariables,preserveStellarEnvironments,novaDonor,symbioticDonorTypes,miraCycle,eclipsePeriod,
     binaryKinds,binaryExample,preserveStellarBinaries,
     jumpFuel, spectrum, signalMode, signalPuzzle, faintSignal, fieldBody, orbitalName, orbitalNameAt, systemSignals, echoWreck, approachLimits, investigationCheck, patrolSignal, deepQuote, deepPuzzle, deepScanner, deepScanRange, catalog,stateCatalog,
-    generateSystem,address,frontierSide,frontierHeight,originFor,recordAt,worldPoint,
+    generateSystem,address,frontierSide,frontierHeight,originFor,recordAt,worldPoint,chartable,nearbyRogues,
     compass,jumpHeading,navigationDistance,exploredOrigins,visibleCatalog,revealRange,primaryGalaxy,isMorrow,mainBubble,regionName,galacticStructure,
     activityZone,activityEncounter,withStellarDiameters,withPlanetaryBodies,dwarfPlanets,
     catalogCandidates,preserveCatalogSystems,catalogVersion,preserveHumanSignals,filterHumanSignals,

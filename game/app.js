@@ -622,6 +622,7 @@ function acceptServer(data) {
   if (serverReady) announceRescue(state, data.state);
   const wasActive=serverPollingActive(state);
   state=data.state;serverRevision=data.revision;
+  if(itinerary?.mode==='target'&&!F.chartable(state,F.recordAt(state.seed,itinerary.target)))saveItinerary(null);
   globalThis.FrontierParty?.accept(data);
   if(serverReady&&wasActive!==serverPollingActive(state))scheduleServerPoll();
   if (passengerLock && !passengerNavigation(state).some(stop=>stop.id===passengerLock)) {
@@ -1002,7 +1003,7 @@ async function change(command,retryConflict=true,stopJob=null) {
       CrewComms.say(state,result.eventOutcome.kind);
     else if(isJump&&state.shipWatch?.speech&&state.shipWatch.saidAt!==lastSpeech)
       CrewComms.say(state,'jump',state.shipWatch.speech);
-    else if(command.type==='scan'||command.type==='deep')CrewComms.say(state,'mapped');
+    else if(command.type==='scan'||command.type==='deep'||command.type==='receiver'&&command.op==='parallax')CrewComms.say(state,'mapped');
   }
   if(command.type==='scoop-start'&&state.scoop){
     const mode=state.scoop.thermal?.mode;
@@ -2110,7 +2111,7 @@ function paintBookmarkStars(){
 
 function renderBookmarks(){
   const results=$('system-results');
-  const stars=orderedBookmarkIds().map(id=>F.recordAt(state.seed,id)).filter(Boolean);
+  const stars=orderedBookmarkIds().map(id=>F.recordAt(state.seed,id)).filter(star=>F.chartable(state,star));
   if (!stars.length) {
     results.innerHTML='<p class="subtle">No bookmarks yet. Use the add-bookmark icon beside a system name.</p>';
     return;
@@ -2334,6 +2335,7 @@ function claudeButtonsMarkup(menus,count){
     controls.push('<button type="button" class="claude-key" aria-disabled="true" data-claude-proxy="'+key+'"><i aria-hidden="true"></i>'+label+'</button>');
   }
   const locked=Boolean(flight||state.scoop||state.interstice||state.sortie||practiceFit);
+  if(!locked&&!state.battle&&Radio.parallax(state))count=(count||0)+1;
   controls.push('<button type="button" class="claude-key receiver-trigger'+(locked?'':' ready')+'" data-receiver="local" aria-disabled="'+locked+'"'+(locked?' disabled':'')+'><i aria-hidden="true"></i>Scanner'+
     (count?'<b class="scanner-count">'+count+'</b>':'')+'</button>');
   controls.push('<button type="button" class="claude-key ready inventory-trigger" data-inventory><i aria-hidden="true"></i>Inventory</button>');
@@ -2341,7 +2343,7 @@ function claudeButtonsMarkup(menus,count){
 }
 function flightKeyHint(key,control){
   if(key.hasAttribute('data-chart-decks'))return 'View your ship’s decks and crew.';
-  if(key.hasAttribute('data-receiver'))return 'Inspect local contacts, tune faint signals and triangulate distant transmissions.';
+  if(key.hasAttribute('data-receiver'))return Radio.parallax(state)?'Unresolved cold source · Compare exposures in the parallax sweep.':'Inspect local contacts, tune faint signals and triangulate distant transmissions.';
   if(key.hasAttribute('data-inventory'))return 'Inspect your cargo and free space.';
   if(key.dataset.orbitalMenuToggle==='ports')return 'Browse stations and settlements.';
   if(key.dataset.orbitalMenuToggle==='orbit')return 'Browse orbital bodies and local contacts.';
@@ -7482,7 +7484,9 @@ function renderChart() {
   if(puzzle||state.scoop||orbitalSignal)CrewComms.interruptCasual();
   if(state.interstice&&!flight){renderInterstice();return;}
   const here=F.originFor(state);
-  const record=F.recordAt(state.seed,selected)||here;
+  const target=F.recordAt(state.seed,selected);
+  if(!F.chartable(state,target))selected=here.id;
+  const record=selected===here.id?here:target;
   const surveyed = surveyedAt(record.id);
   const star = surveyed ? worldStore.surveyed(state.seed,record) : record;
   const pan=orbitalPanFrom(star);
@@ -8554,7 +8558,7 @@ function renderLibrary() {
       ['Binary black hole','Inspiral pair · Special charts and exceptionally rare random systems'],
       ['Close binary','Rare contact pair with a shared stellar envelope'],
       ['Compact binaries','Rare neutron star pairs with a black hole, another neutron star, or a white dwarf'],
-      ['Rogue system','Starless system with one gas giant for skimming and two frozen worlds'],
+      ['Rogue system','Starless group with a gas giant and two frozen worlds. Only a parallax sweep can chart an unknown group.'],
     ]);
   const planets = entries('Orbital bodies and deposits', 'Survey a system to see what is actually available.', Object.entries(F.planetTypes).map(([name, weights]) =>
       [name, planetNotes[name], weights.map((weight, i) => weight ? F.resources[i] : '').filter(Boolean).join(' · ') +
@@ -8593,6 +8597,7 @@ function renderLibrary() {
       ['Spectrum tuning', 'Sweep the multi-band signature analyzer across Signals, Rocky, Giants, and Stellar peaks to illuminate each planetary group in real time. Used for system surveys and faint contacts.'],
       ['Local contacts', 'Inspect a signal on its planet or moon, approach a drifting object, or start the investigation directly. Isolate faint interference to reveal its source.'],
       ['Long range', 'Record bearings from different systems to triangulate a distant transmission. Return to the signal log to follow its clues.'],
+      ['Parallax sweep', 'After a jump, look for a cold source in Scanner → Long range. Select the point that shifts between the two exposures, then mark the rogue system on your chart. Jump there to tune its full spectrum.'],
       ['Probe triangulation', 'Tap the scope or press Space when each beam crosses the bright arc. Three locked bearings reveal the contact. A miss keeps your earlier bearings.'],
       ['Light echoes', 'Open a luminous blue variable or hypergiant with a light echo. If a wreck catches the light, select Trace echo. Its position stays in ORBIT and the scanner after the flash fades. Approach the wreck to recover salvage.'],
       ['Echo tracking', 'Watch the automatic sonar pings reveal the echo bounce, slide the compass beam onto it, and hold steady to scan two bearings.'],
@@ -8630,11 +8635,14 @@ function renderLibrary() {
     ['Pirate activity','A smaller Iron Reaver pocket overlaps the eastern edge of the Main Bubble. Survey nearby systems to identify pirate patrols.'],
     ['Hidden Mini-Bubble','An off-grid Meridian Drift sanctuary south of the galactic center, marked on the galaxy atlas.'],
   ]);
-  const leads = entries('Rescue intelligence', 'Coordinates are relative to Morrow’s galactic center.',
-    (state.rescueIntel || []).map(lead=>[F.recordAt(state.seed,lead.system)?.name || 'Unknown signal','X '+Number(lead.x)+' LY · Y '+Number(lead.y)+' LY']));
+  const intel=(state.rescueIntel||[]).flatMap(lead=>{
+    const star=F.recordAt(state.seed,lead.system);
+    return F.chartable(state,star)?[[systemName(star),'X '+Number(lead.x)+' LY · Y '+Number(lead.y)+' LY']]:[];
+  });
+  const leads = entries('Rescue intelligence', 'Coordinates are relative to Morrow’s galactic center.',intel);
 
   library.innerHTML = '<div class="library-sections">' +
-    section('exploration', 'Exploration', territories + stars + planets + bodyOdds + nebulae + rings + sites + ((state.rescueIntel||[]).length ? leads : '')) +
+    section('exploration', 'Exploration', territories + stars + planets + bodyOdds + nebulae + rings + sites + (intel.length ? leads : '')) +
     section('factions', 'Factions', standing + FrontierDossiers.library()) +
     section('scanning', 'Scanning and signals', scanners + signals + life) +
     section('fuel', 'Fuel and harvesting', fuel) +
@@ -9028,7 +9036,7 @@ debugNameJump.addEventListener('submit', event => {
   for(const entry of systemNames.values()){
     if(entry.name.toLowerCase()===name)matchesById.set(entry.id,F.recordAt(state.seed,entry.id));
   }
-  const matches=[...matchesById.values()].filter(Boolean);
+  const matches=[...matchesById.values()].filter(star=>F.chartable(state,star));
   if (!matches.length) {
     $('feedback').textContent = 'No system found. Enter the full system name.';
     return;

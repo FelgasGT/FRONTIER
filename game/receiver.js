@@ -5,9 +5,9 @@
   else globalThis.Radio=factory(Frontier,FrontierPorts);
 })(function(F,ports){
   const arrays=[
-    ['Basic receiver',25,50,0],['Signal array I',15,150,180],['Signal array II',8,350,480],
-    ['Signal array III',4,700,1100],['Experimental array',2,1500,2400]
-  ].map(([name,error,range,cost])=>({name,error,range,cost}));
+    ['Basic receiver',25,50,0,50],['Signal array I',15,150,180,80],['Signal array II',8,350,480,110],
+    ['Signal array III',4,700,1100,150],['Experimental array',2,1500,2400,200]
+  ].map(([name,error,range,cost,infrared])=>({name,error,range,cost,infrared}));
   const kinds={
     civilian:['Civilian traffic','Packet relay',0,'“…holding at marker six. Tell the night shift we still have their coffee.”'],
     distress:['Distress beacon','Drifting lifeboat',1,'“Our glass is frosting over. We can see your running lights.”'],
@@ -29,6 +29,44 @@
   const bearing=a=>((a*180/Math.PI+450)%360);
   const sameChart=(s,t)=>t?.zone===zone(s);
   const systems=(s,p,d)=>F.visibleCatalog(s,p,d,[],F.catalog,0,()=>true);
+  // An ordinary jump already records both observing positions, including on old saves.
+  // The infrared comparison is independent of the receiver's tracked radio frequency.
+  function previous(s){
+    const leg=s.recentJumps?.at(-1);
+    if(s.interstice||typeof leg?.from!=='string'||leg.to!==s.location||leg.from===leg.to)return null;
+    const origin=F.address(leg.from);
+    return origin.galaxy===s.galaxy&&origin.sector===s.sector?leg.from:null;
+  }
+  const parallaxRange=s=>array(s)?.infrared??arrays[0].infrared;
+  // Cache only geometry. Two pilots at the same position can have different discoveries.
+  const fields=new Map();
+  function parallax(s){
+    const from=previous(s);
+    if(!from||!F.isMorrow(s.galaxy,s.sector))return null;
+    const radius=parallaxRange(s),key=[s.seed,from,s.location,radius].join('|');
+    let field=fields.get(key);
+    if(!field){
+      const a=F.recordAt(s.seed,from),b=F.originFor(s);
+      if(!a||!b)return null;
+      const baseline=F.navigationDistance(a,b);
+      if(!baseline)return null;
+      const candidates=F.nearbyRogues(s,F.worldPoint(b),radius)
+        .map(star=>({star,ly:F.navigationDistance(b,star)}))
+        .sort((a,b)=>a.ly-b.ly);
+      field={baseline,from:a.name,candidates};
+      if(fields.size>=32)fields.delete(fields.keys().next().value);
+      fields.set(key,field);
+    }
+    const pick=field.candidates.find(({star})=>!F.chartable(s,star));
+    if(!pick)return null;
+    if(!pick.fix){
+      const {star,ly}=pick,planets=F.generateSystem(s.seed,star).planets;
+      const seed=[s.seed,'parallax',from,s.location,star.id].join('/');
+      pick.fix=Object.freeze({id:star.id,name:star.name,ly,seed,baseline:field.baseline,from:field.from,
+        source:Math.floor(F.random(seed+'/point')*7),type:planets[0].type,bodies:planets.length});
+    }
+    return pick.fix;
+  }
   const isLocked=t=>!!t?.locked;
   const serial=t=>Math.round(t.freq*10).toString().padStart(4,'0');
   const label=t=>anomalies.includes(t.kind)&&!isLocked(t)?'Unidentified carrier':kinds[t.kind][0];
@@ -58,7 +96,7 @@
     if(cache.has(key))return cache.get(key);
     const origin=point(s),pool=new Map();
     function patch(center,r,lo,hi,n){
-      const picks=systems(s,center,r).map(host=>source(s,host)).filter(t=>{
+      const picks=systems(s,center,r).filter(host=>host.type!=='Rogue system').map(host=>source(s,host)).filter(t=>{
         const d=F.distance(origin,t);
         return d>=lo&&d<=hi&&!pool.has(t.id);
       }).sort((a,b)=>F.random(a.id+'/pick')-F.random(b.id+'/pick'));
@@ -200,9 +238,10 @@
     q.map.push({...F.worldPoint(next),id:next.id,name:next.name});
   }
   function observe(before,s,cmd){
+    const moved=before.location!==s.location&&!s.interstice;
+    if(moved&&parallax(s))log(s,'Unresolved cold source · Open Scanner → Parallax sweep.');
     const r=s.radio;
     if(!r)return;
-    const moved=before.location!==s.location&&!s.interstice;
     if(moved||s.interstice)delete r.start;
     for(const [id,q] of Object.entries(r.stories||{})){
       if(q.done||!anomalies.includes(id))continue;
@@ -259,6 +298,13 @@
   function act(state,cmd,now=Date.now()){
     if(state.battle||state.sortie||state.scoop||state.interstice)return fail('Finish your current flight activity first.');
     const s=structuredClone(state),r=s.radio??={},op=cmd.op,t=r.track;
+    if(op==='parallax'){
+      const fix=parallax(state);
+      if(!fix||cmd.from!==previous(state)||cmd.target!==fix.id)return fail('Exposures changed. Start another parallax sweep.');
+      if(cmd.source!==fix.source)return fail('Fixed background source. Compare the exposures again.');
+      (s.deepScans??={})[fix.id]='Rogue system';
+      return log(s,'Parallax fix · '+fix.name+' charted at '+fix.ly.toFixed(1)+' ly.');
+    }
     if(op==='upgrade'){
       const tier=(r.tier||0)+1,a=arrays[tier];
       if(!a||cmd.tier!==tier)return fail('Check the next available array.');
@@ -326,6 +372,12 @@
     return log(s,message);
   }
   // An isolated sandbox with real star coordinates. Never passed to the live command handler.
+  function parallaxLab(tier=0){
+    const s=F.create(),from='0:0:9008300:5',to='0:0:9002300:3';
+    F.logistics.init(s);F.modules.sync(s);
+    Object.assign(s,{cell:F.address(to).cell,location:to,visited:[from,to],recentJumps:[{from,to}],radio:{tier}});
+    return s;
+  }
   function lab(kind,tier=0){
     const s=F.create();
     F.logistics.init(s);F.modules.sync(s);
@@ -348,5 +400,6 @@
     return next;
   }
   return {act,observe,lab,travel,arrays,array,kinds,anomalies,label,jobs,serial,contacts,reason,approach,
+    previous,parallaxRange,parallax,parallaxLab,
     suggestions,timeFor,choices,bearing,angle,point,home,sameChart};
 });

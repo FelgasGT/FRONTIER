@@ -82,6 +82,68 @@ dialog.rx {
 .rx .rx-samples{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:15px 0}
 .rx .rx-samples button{text-align:left;min-height:72px;padding:11px 14px}
 .rx .rx-samples strong{display:block;margin-top:4px;font-size:15px}
+
+/* Differentiate passive infrared returns from the active radio carrier. */
+.rx button.rx-ir-open,.rx .rx-ir-idle{
+  display:flex;align-items:center;gap:12px;width:100%;margin-bottom:12px;text-align:left;
+  padding:10px 15px;border-radius:6px;border:1px solid var(--rx-line);
+  background:linear-gradient(110deg,#8ecbf613,transparent 75%),#04090e77;
+}
+.rx .rx-ir-idle{font-size:13px;color:var(--rx-dim);flex-wrap:wrap;gap:4px 12px;padding:7px 12px}
+.rx .rx-ir-open strong{margin-left:auto;color:var(--rx-accent);white-space:nowrap}
+.rx .rx-ir-open small{font-weight:500;letter-spacing:.04em;color:var(--rx-dim);margin-top:3px}
+.rx .rx-ir-icon{
+  flex:none;position:relative;width:32px;height:32px;border:1px dashed #85c9f693;
+  border-radius:50%;background:radial-gradient(#4378aa66,transparent);
+}
+.rx .rx-ir-icon::before,.rx .rx-ir-icon::after{
+  content:"";position:absolute;top:15px;left:6px;width:5px;height:5px;border-radius:50%;
+  background:#baddff;box-shadow:0 0 7px 2px #8acbff99;
+}
+.rx .rx-ir-icon::after{top:10px;left:18px}
+.rx .rx-ir .rx-line{justify-content:space-between}
+.rx .rx-sky{
+  position:relative;overflow:hidden;height:clamp(265px,47dvh,475px);margin:7px 0 14px;
+  background:linear-gradient(#96c3ea10 1px,transparent 1px) center/64px 64px,
+    linear-gradient(90deg,#96c3ea10 1px,transparent 1px) center/64px 64px,
+    radial-gradient(ellipse at 87% 35%,#241f36bb,transparent 60%),
+    radial-gradient(ellipse at 16% 68%,#102939,transparent 70%),#03060a;
+  border-radius:8px;border:1px solid var(--rx-line);
+}
+.rx #rx-sky{height:100%;width:100%;position:absolute;inset:0;pointer-events:none}
+.rx #rx-frame,.rx #rx-guide{
+  position:absolute;inset:12px auto auto 15px;color:#c2dcec;font:600 12px/1.35 monospace;
+  letter-spacing:.05em;text-shadow:0 1px 5px #000;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:calc(100% - 30px)
+}
+.rx #rx-guide{top:auto;bottom:12px;color:var(--rx-accent);font:600 13px/1.3 system-ui;letter-spacing:normal;white-space:normal}
+.rx .rx-sky [data-rx=source]{
+  position:absolute;transform:translate(-50%,-50%);width:44px;height:44px;
+  padding:0;border:0;border-radius:50%;background:none;box-shadow:none;cursor:crosshair;touch-action:manipulation;
+}
+.rx .rx-sky [data-rx=source]::before,.rx .rx-sky [data-rx=source]::after{
+  content:"";position:absolute;border-radius:50%;inset:6px;border:1px solid var(--rx-accent);opacity:.46;
+}
+.rx .rx-sky [data-rx=source]::after{
+  inset:19px;border:0;background:#fff;box-shadow:0 0 6px 2px #c5e1ff,0 0 13px 4px #76b8ff99;opacity:1;
+}
+.rx .rx-sky [data-rx=source]:disabled{opacity:.22;cursor:default}
+.rx .rx-sky [data-rx=source]:is(:focus-visible,:hover):enabled::before{opacity:1;transform:scale(1.13)}
+.rx .rx-exposures{display:flex;gap:5px}
+.rx .rx-exposures button{min-width:44px;min-height:40px}
+.rx .rx-exposures [aria-pressed=true]{color:#090c0e;background:var(--rx-accent)}
+.rx .rx-ir-result{position:absolute;inset:8% 5%;display:flex;justify-content:center;align-items:center;gap:4%;color:#e6f4ff}
+.rx .rx-ir-result small{color:#8bf4d5}
+.rx .rx-ir-result h3{font-size:clamp(20px,3vw,31px);line-height:1.15;overflow-wrap:anywhere;margin:8px 0 14px}
+.rx .rx-ir-result p{margin:4px 0;color:#d4e5f3}
+.rx #rx-world{width:46%;height:100%;flex:none;filter:drop-shadow(0 0 12px #a0cde632)}
+@media(max-width:520px){
+  .rx button.rx-ir-open{display:grid;grid-template-columns:32px 1fr;padding:9px;gap:4px 10px}
+  .rx .rx-ir-open .rx-ir-icon{grid-row:span 2}
+  .rx .rx-ir-open strong{margin-left:0}
+  .rx .rx-ir-result{inset:5% 2%;gap:1%}
+  .rx .rx-ir-result p{font-size:13px}
+  .rx #rx-guide{font-size:12px;bottom:8px}
+}
 .rx #rx-visit{height:clamp(220px,40vh,460px)}
 .rx .rx-arrived{visibility:hidden;opacity:0;transition:opacity .55s;margin-top:15px}
 .rx .rx-arrived.visible{visibility:visible;opacity:1}

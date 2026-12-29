@@ -10,7 +10,7 @@
     function localTarget(state,id) {
       if(!state.home)return null;
       const {galaxy,sector,cell}=F.address(state.home.system);
-      const stars=F.catalog(state.seed,galaxy,sector,cell);
+      const stars=F.catalog(state.seed,galaxy,sector,cell).filter(star=>F.chartable(state,star));
       if(id==='rescue')return stars.find(star=>[1,4].includes(F.address(star.id).index)&&
         !state.investigated?.includes(star.id+'/rescue')&&F.generateSystem(state.seed,star).signals.some(signal=>signal.kind==='rescue'));
       const home=stars.find(star=>star.id===state.home.system);

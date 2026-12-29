@@ -11,6 +11,16 @@ Open **Scanner** beside **Inventory**. It listens from your current system, even
 
 Use **Scanner → Long range** to track a transmission beyond this system.
 
+## Finding rogue planets
+
+Starless worlds outside the main Bubble stay hidden from charts and route planners until you find them by parallax. Previously surveyed or visited systems stay on your chart.
+
+1. Make a jump. Your receiver saves infrared exposures from your departure and arrival systems.
+2. Open **Scanner → Long range → Unresolved cold source**. Compare the exposures with **A** and **B**, or let **Auto** alternate between them. Select the point that moves against the background.
+3. Choose **Mark on chart** to survey and select the system for free. Jump there using the normal fuel and range rules, then tune the spectrum on arrival.
+
+The nearest unresolved source appears first. Reopen the scanner after marking it to check for more. A sweep preserves any radio signal you are tracking.
+
 ## Orbital objects and debris
 
 Select an object in open space to zoom in and see its available actions. Use **Orbital plane** to return. **ORBIT → Show orbit lines** adds dashed paths for free-moving contacts. A site inside a field follows the host’s orbit. The central reading in rogue systems stays at the center.
@@ -45,13 +55,13 @@ You can track one source at a time. Your readings survive reloads and jumps. **R
 
 The basic receiver is standard on every hull. Dock at a port or land at home to install successive upgrades in **Scanner → Arrays**. Installed upgrades follow your pilot.
 
-| Equipment | Range | Cone half-angle | Cost |
-| --- | ---: | ---: | ---: |
-| Basic receiver | 50 ly | 25° | Included |
-| Signal array I | 150 ly | 15° | 180 Mr |
-| Signal array II | 350 ly | 8° | 480 Mr |
-| Signal array III | 700 ly | 4° | 1,100 Mr |
-| Experimental array | 1,500 ly | 2° | 2,400 Mr |
+| Equipment | Radio range | Parallax range | Cone half-angle | Cost |
+| --- | ---: | ---: | ---: | ---: |
+| Basic receiver | 50 ly | 50 ly | 25° | Included |
+| Signal array I | 150 ly | 80 ly | 15° | 180 Mr |
+| Signal array II | 350 ly | 110 ly | 8° | 480 Mr |
+| Signal array III | 700 ly | 150 ly | 4° | 1,100 Mr |
+| Experimental array | 1,500 ly | 200 ly | 2° | 2,400 Mr |
 
 Two readings with Array III or better can resolve a source when they cross at 30° to 150°.
 
@@ -66,6 +76,8 @@ Three other carriers start investigations. Reopen them under **Scanner → Signa
 - **The Organism** gains actual hold mass aboard the ship carrying it. Destroy the sample or bring it home and choose containment, sterilization or cultivation. Cultivation reduces the time per reading by one second.
 
 ## Testing
+
+For rogue planets, enable Debug Mode and open **Scanner → Signal lab → Parallax sweep**. The lab starts with two exposures near Lightless Anchorage and keeps the discovery separate from your pilot save.
 
 Enable Debug Mode. Use **Pilot → Signal lab** or **Scanner → Signal lab**. Choose an array and a contact. Tune manually or use **Tune test carrier**. Record each bearing, then use the lettered jump buttons to change observation points. Test jumps refill the tank. After recovery, the log can simulate additional jumps, return home and simulate landing. Closing the receiver discards this simulation. It never writes to the pilot save.
 

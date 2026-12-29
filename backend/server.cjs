@@ -892,7 +892,9 @@ async function payload(c,p,s,user){
  s={...s,marketPrices:await marketPrices(c),portMarket:local?Ports.produce(s,record,local,rawMarket,Date.now()):rawMarket,clan:await clanView(c,s,user)};
  const records=await c.query('SELECT system_id,data FROM systems WHERE world_id=$1 AND system_id=ANY($2::text[])',[WORLD,F.surveys(s)]);
  const first=await c.query('SELECT system_id FROM systems WHERE world_id=$1 AND first_discovered_by=$2',[WORLD,p.id]);
- const names=await c.query('SELECT system_id AS id,custom_name AS name,COALESCE(named_by_base=$2,false) AS "namedByYou" FROM systems WHERE world_id=$1 AND custom_name IS NOT NULL ORDER BY system_id',[WORLD,p.active_base_id]);
+ const names=await c.query(`SELECT system_id AS id,custom_name AS name,COALESCE(named_by_base=$2,false) AS "namedByYou",data->>'type' AS type
+   FROM systems WHERE world_id=$1 AND custom_name IS NOT NULL ORDER BY system_id`,[WORLD,p.active_base_id]);
+ names.rows=names.rows.filter(row=>F.chartable(s,row)).map(({id,name,namedByYou})=>({id,name,namedByYou}));
  const firstDiscoveries=first.rows.map(row=>row.system_id);
  const systems=records.rows.map(({data})=>({...F.withStellarDiameters(data),
   planets:F.withPlanetaryBodies(SEED,data.id,data.planets,F.withStellarDiameters(data)),
@@ -964,7 +966,12 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
  if(path==='/api/catalogue'&&req.method==='GET')return send(res,200,{hulls:F.logistics.hulls.map((hull,index)=>({...hull,index})).filter(Boolean),modules:F.modules.blueprints,gridColumns:4});
  if(path==='/api/system-discovery'&&req.method==='GET'){
   const id=url.searchParams.get('id');
-  if(!F.recordAt(SEED,id))throw error(404,'System not found');
+  const star=F.recordAt(SEED,id);
+  if(!star)throw error(404,'System not found');
+  if(star.type==='Rogue system'){
+   const {rows:[pilot]}=await pool.query('SELECT state FROM players WHERE user_id=$1 AND world_id=$2',[user.id,WORLD]);
+   if(!pilot||!F.chartable(pilot.state,star))throw error(404,'System not found');
+  }
   const result=await pool.query(`SELECT u.username,p.state->'career'->'xp'->>'exploration' AS xp FROM systems s JOIN players p ON p.id=s.first_discovered_by JOIN users u ON u.id=p.user_id WHERE s.world_id=$1 AND s.system_id=$2`,[WORLD,id]);
   const owners=await pool.query(`SELECT DISTINCT u.username FROM bases b JOIN players p ON p.id=b.owner_player_id
     JOIN users u ON u.id=p.user_id WHERE b.world_id=$1 AND b.system_id=$2 AND b.clan_id IS NULL ORDER BY u.username`,[WORLD,id]);
