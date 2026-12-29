@@ -169,7 +169,7 @@ dialog.rx {
 .rx .rx-sky [data-rx=source]:is(:focus-visible,:hover):enabled::before{opacity:1;transform:scale(1.13)}
 .rx .rx-exposures{display:flex;gap:5px}
 .rx .rx-exposures button{min-width:44px;min-height:40px}
-.rx .rx-exposures [aria-pressed=true]{color:#090c0e;background:var(--rx-accent)}
+.rx .rx-exposures button[aria-pressed=true]:enabled{color:#090c0e;background:var(--rx-accent)}
 .rx .rx-ir-result{position:absolute;inset:8% 5%;display:flex;justify-content:center;align-items:center;gap:4%;color:#e6f4ff}
 .rx .rx-ir-result small{color:#8bf4d5}
 .rx .rx-ir-result h3{font-size:clamp(20px,3vw,31px);line-height:1.15;overflow-wrap:anywhere;margin:8px 0 14px}
