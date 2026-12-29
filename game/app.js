@@ -617,6 +617,7 @@ function acceptServer(data) {
   F.preserveStellarFamilies(data.world?.preservedStellarFamilies ?? []);
   F.preserveStellarVariables(data.world?.preservedStellarVariables ?? []);
   F.preserveStellarEnvironments(data.world?.preservedStellarEnvironments ?? []);
+  F.preserveStellarBinaries(data.world?.preservedStellarBinaries ?? []);
   systemNames=new Map((data.systemNames||[]).map(entry=>[entry.id,entry]));
   if (serverReady) announceRescue(state, data.state);
   const wasActive=serverPollingActive(state);
@@ -2921,7 +2922,8 @@ function orbitalMenusMarkup(star,sites,signals,groups){
     const name=orbitalName(star,planet.name);
     const moons=planet.moons?.length??0;
     return '<li><button type="button" data-orbital="'+key+'"><canvas class="orbit-planet-thumb" width="72" height="56" aria-hidden="true" data-planet-thumb="'+index+'"'+(lunar?' data-parent-index="'+focused[1]+'"':'')+'></canvas>'+
-      '<span><strong title="'+portEscape(name)+'">'+portEscape(name)+'</strong><small>'+portEscape(oceanDisplayType(planet.type,planet.name))+'</small></span>'+
+      '<span><strong title="'+portEscape(name)+'">'+portEscape(name)+'</strong><small>'+portEscape(oceanDisplayType(planet.type,planet.name))+
+        (planet.hostIndex!=null?' · '+BinaryOrbits.hostName(planet):'')+'</small></span>'+
       (moons?'<span class="orbit-menu-moons" aria-label="'+moons+(moons===1?' moon':' moons')+'"><span aria-hidden="true">☾</span> '+moons+'</span>':'')+'</button></li>'+
       eventRows(SystemContacts.forBody(signals,key));
   };
@@ -3096,6 +3098,7 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
     const stellarMeasurements=body=>orbitalStats([
       classification&&orbitalStat('✧','Classification',starCodes.map((code,i)=>
         i===selectedCode&&starCodes.length>1?'<strong>'+portEscape(code)+'</strong>':portEscape(code)).join(' + ')),
+      F.binaryKinds[star.systemKind]&&orbitalStat('⟳',selectedCode===2?'AB–C orbit':'A–B orbit',BinaryOrbits.elements(star,selectedCode===2)),
       star.systemKind==='eclipsing_binary'&&orbitalStat('∿','Orbit',F.eclipsePeriod(star)+' s · <span data-stellar-light>100% light</span>'),
       body.lightEcho&&orbitalStat('∿','Light echo',echoRecovered?'Wreck salvaged':echoMarked?'Wreck marked in orbit':'Tracking scattered light'),
       donor&&orbitalStat('◌','Gas donor',donor.type+' · '+F.stellarClassification(donor)+' · '+donor.mass+' M☉'),
@@ -3120,7 +3123,7 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
       '<canvas id="comet-spectrum" style="display:block;width:100%;height:34px"></canvas><p id="comet-result" aria-live="polite"></p>'+
       (star.id===state.location&&!state.cometSamples?.includes(star.id)?'<button id="sample-comet" type="button" disabled>Collect sample</button>':''):'';
     const planetaryDetails=!isStar&&object.key!=='disk'&&!object.note;
-    const audioControl=['Pulsar','Neutron star'].includes(object.type)||compactMotionType(object.type)==='disk'
+    const audioControl=['Pulsar','Neutron star'].includes(readoutStar.type)||compactMotionType(readoutStar.type)==='disk'
       ? '<button type="button" id="orbital-mute" aria-pressed="'+orbitalAudioMuted+'"'+
         (FlightAudio.enabled?'':' disabled')+'>'+(orbitalAudioMuted?'Unmute':'Mute')+'</button>' : '';
     const parent=object.parent?'body-'+object.key.split('-')[1]:null;
@@ -3664,7 +3667,7 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
   const isPlanet=object.key?.startsWith('body-');
   const panel=ctx.canvas.parentElement;
   const windPair=object.type==='Symbiotic binary';
-  const framed=(isPlanet||windPair||object.key?.startsWith('moon-'))&&ctx.canvas.id==='system-art'&&!orbitalPhoto;
+  const framed=(isPlanet||windPair||F.binaryKinds[star.systemKind]||object.key?.startsWith('moon-'))&&ctx.canvas.id==='system-art'&&!orbitalPhoto;
   const top=framed?(panel.querySelector('.claude-rail')?.offsetHeight||height*.06):0;
   const bottom=framed?height-(panel.querySelector('.claude-dash')?.offsetHeight||height*.26):height;
   const x=width/2,y=framed?(top+bottom)/2:height*(panoramic?.40:.48);
@@ -3712,6 +3715,40 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
   if(fuelCallouts){
     fuelCallouts.style.left=x+'px';
     fuelCallouts.style.top=Math.max(height*.19,y-(wideDisk?diskRadius*.09:r)-8)+'px';
+  }
+  if(object.key==='primary'&&F.binaryKinds[star.systemKind]){
+    const layout=BinaryOrbits.layout(star,tilt,true);
+    const scale=Math.min(width*.43/layout.halfWidth,(bottom-top)*.422/layout.halfHeight);
+    const radii=layout.radii.map(radius=>radius*scale);
+    const members=StellarGroups.drawBinary(star,radii);
+    const draw=(time=0)=>{
+      const phaseTime=object.previewOrbit==='Closest approach'?layout.periastron:
+        object.previewOrbit==='Farthest apart'?layout.periastron+layout.period/2:
+        object.previewOrbit==='Fast orbit'?time*Math.max(1,(layout.outerPeriod??layout.period)/18):time;
+      const local=layout.at(phaseTime);
+      const points=layout.screen(local,x,y,scale);
+      if(object.previewOrbit==='Fast orbit'||(!object.previewOrbit&&showOrbitLines&&!orbitalPhoto)){
+        ctx.save();
+        ctx.translate(x,y);
+        ctx.rotate(tilt);
+        ctx.scale(scale,scale);
+        ctx.beginPath();
+        layout.guides(ctx,local);
+        ctx.strokeStyle='#94abd953';
+        ctx.lineWidth=1/scale;
+        ctx.stroke();
+        ctx.restore();
+      }
+      members(ctx,time,points);
+      if(fuelCallouts){
+        const index=points[cockpitStarIndex]?cockpitStarIndex:0;
+        fuelCallouts.style.left=points[index].x+'px';
+        fuelCallouts.style.top=Math.max(top+40,points[index].y-radii[index]-10)+'px';
+      }
+    };
+    if(stellarMotionPreference.matches)draw(0);
+    else animate(art,draw);
+    return;
   }
   if(object.key==='primary'&&StellarGroups.name(star)){
     const pair=star.systemKind==='eclipsing_binary';
@@ -4135,9 +4172,11 @@ function systemArt(star, surveyed) {
   }
   // Unscanned records have no planet list until the preview is generated.
   const camera=surveyed&&!approach?orbitalCameraFor(star.id):{scale:1,x:0,y:0};
-  const x=width/2+camera.x*width,y=height*.44+camera.y*height;
+  const x=width/2+camera.x*width;
   const local = star.id===state.location;
   const classified=classifiedAt(star.id);
+  const centerY=F.binaryKinds[star.systemKind]&&!photo?.39:.44;
+  const y=height*(centerY+camera.y);
   const size = approach
     ? orbitalJumpScale(approach)
     : surveyed||local||photo?1:jumpPreviewScale(F.navigationDistance(F.originFor(state),star),classified);
@@ -4159,14 +4198,16 @@ function systemArt(star, surveyed) {
   const track=comet&&cometTrack(comet,star.id);
   // A zoom frame is already rebuilt each tick. Only steady views need cached layers.
   const orbitMotion=(surveyed||!!approach||star.id===state.location)&&!stellarMotionPreference.matches;
+  const planeAngle=systemOrbitalAngle(star);
+  const binary=BinaryOrbits.layout(star,planeAngle);
   const dustDisk=star.diskRadiusAu&&!star.jetProtostar;
   const contacts=surveyed&&!approach&&local?systemScan(star).filter(row=>row.area==='space'):[];
-  const movingOrbits=orbitMotion&&!zooming&&(star.planets.length>0||stations.length>0||!!comet||!!dustDisk||contacts.length>0);
+  const movingOrbits=orbitMotion&&!zooming&&(!!binary||star.planets.length>0||stations.length>0||!!comet||!!dustDisk||contacts.length>0);
   const binaryHole=star.type==='Binary black hole';
   const eclipsing=star.systemKind==='eclipsing_binary',nursery=star.systemKind==='stellar_nursery';
-  const movingPair=binaryHole||eclipsing||star.systemKind==='double_neutron_star';
+  const movingPair=!!binary||binaryHole||eclipsing||star.systemKind==='double_neutron_star';
   const movingTargets=movingOrbits||(movingPair&&surveyed&&!approach&&!stellarMotionPreference.matches);
-  const movesWithOrbit=key=>key==='comet'||(movingPair&&(key==='primary'||key==='companion-0'))||key?.startsWith('body-')||key?.startsWith('moon-')||key?.startsWith('station-');
+  const movesWithOrbit=key=>key==='comet'||(movingPair&&(key==='primary'||key?.startsWith('companion-')))||key?.startsWith('body-')||key?.startsWith('moon-')||key?.startsWith('station-');
   const hits=new Map();
   const mark=(key,x,y,r,transform=ctx.getTransform())=>{
     if(!surveyed||(hits.has(key)&&!(movingTargets&&movesWithOrbit(key))))return;
@@ -4176,23 +4217,23 @@ function systemArt(star, surveyed) {
   const color = F.classes[star.type];
   const solarDiameters=(star.diameterKm??1391410)/1391410;
   const diskRadius=star.diskRadiusAu?156:0;
-  const starRadius = diskRadius ? 10 : star.primaryRadiusSolar ? 38 : Math.max(12,Math.min(31,17*solarDiameters**.12));
+  const starRadius = binary?binary.radii[0]:diskRadius ? 10 : star.primaryRadiusSolar ? 38 : Math.max(12,Math.min(31,17*solarDiameters**.12));
   const orbitStart = Math.max(38,starRadius+12);
   const orbitStep = 20;
-  const planeAngle=systemOrbitalAngle(star);
   const projectedHeight = Math.hypot(Math.sin(planeAngle), WorldMotion.planetFlatten*Math.cos(planeAngle));
-  const outerOrbit = diskRadius || (star.planets.length ? orbitStart+(star.planets.length-1)*orbitStep+10 : 0);
+  const outerOrbit = binary?.halfWidth || diskRadius || (star.planets.length ? orbitStart+(star.planets.length-1)*orbitStep+10 : 0);
   const companionOffset = nursery?Math.max(3.9*starRadius,outerOrbit*1.1):Math.max(26,outerOrbit*.46,starRadius+12);
   const companionRise = Math.max(30,outerOrbit*projectedHeight+26);
   const aphelion=comet?Math.max(outerOrbit*.96,starRadius*1.12*track.distanceRatio):0;
   // Reserve the projected height of both lobes, including their tilt.
   const reflecting=star.type==='Post-AGB star',bipolar=star.type==='Luminous blue variable';
   const outerWind=reflecting?13.5:bipolar?5.4:star.lightEcho?4.7:star.type==='Be star'?3.8:star.type==='Hypergiant'&&star.disk?3.15:1.9;
-  const halfWidth=Math.max(aphelion,outerOrbit,starRadius*outerWind,nursery?companionOffset+starRadius*1.9:star.companions.length&&!eclipsing?companionOffset+12:0);
-  const halfHeight=Math.max(aphelion*(Math.abs(Math.sin(planeAngle))+.22),outerOrbit*projectedHeight,
+  const halfWidth=binary?Math.max(aphelion,binary.halfWidth):Math.max(aphelion,outerOrbit,starRadius*outerWind,nursery?companionOffset+starRadius*1.9:star.companions.length&&!eclipsing?companionOffset+12:0);
+  const halfHeight=binary?Math.max(aphelion*(Math.abs(Math.sin(planeAngle))+.22),binary.halfHeight):
+    Math.max(aphelion*(Math.abs(Math.sin(planeAngle))+.22),outerOrbit*projectedHeight,
     starRadius*(reflecting?8.7:bipolar?4.25:star.lightEcho?3.8:1.9),nursery?companionRise+starRadius*1.35:
     star.companions.length&&star.systemKind!=='close_binary'&&!eclipsing?companionRise+18:0);
-  const framing = Math.min(5,width*.44/halfWidth,height*.37/halfHeight);
+  const framing = Math.min(5,width*.44/halfWidth,height*(binary&&!photo?.315:.37)/halfHeight);
   const visualSize=size*camera.scale;
   const orbitalScale = framing*visualSize;
   const compactMode=compactMotionType(star.type);
@@ -4227,18 +4268,22 @@ function systemArt(star, surveyed) {
   const neutronFamily=compactMode==='polar'||compactMode==='magnetar'||compactMode==='nova';
   const referenceDiameter=compactMode?Math.max(1391410,star.diameterKm??0):(star.diameterKm??1391410);
   const bodies = star.planets.map((planet, i) => {
-    const orbit = diskRadius ? diskRadius*cradleOrbit(planet,star,i) : orbitStart + i * orbitStep;
+    const path=binary?.paths[i];
+    const orbit = path?path.orbit:diskRadius ? diskRadius*cradleOrbit(planet,star,i) : orbitStart + i * orbitStep;
     const normalRadius=F.giantBody(planet.type)?5:3.4;
-    const ratio=(planet.diameterKm??12742)/referenceDiameter;
+    const hostRadius=path?.host===1?binary.radii[1]:referenceRadius;
+    const hostDiameter=path?.host===1?star.companions[0].diameterKm:referenceDiameter;
+    const ratio=(planet.diameterKm??12742)/hostDiameter;
     // Compress bodies larger than their primary where necessary to leave room for their orbit.
     const displayRatio=ratio<=1?Math.max(.1,ratio):1+Math.log10(ratio);
     const isFragment=planet.type==='Debris field'||planet.type==='Asteroid / Proto-belt';
     const radius=isFragment ? Math.min(20/framing,orbit*.25)
       : star.type==='Rogue system' ? normalRadius
       : neutronFamily ? Math.min(orbit*.22,Math.max(3.5,Math.min(14,8*Math.sqrt((planet.diameterKm??12742)/12742)))/framing)
+      : binary?Math.min(hostRadius*displayRatio,orbit*.22,hostRadius*1.1)
       : Math.min(Math.max(referenceRadius,orbitStart*.65),referenceRadius*displayRatio);
     const surface=objects?.bodies.find(body=>body.key==='body-'+i);
-    return {planet,surface,index:i,orbit,radius,...WorldMotion.track(planet,i),
+    return {planet,surface,index:i,orbit,radius,path,...WorldMotion.track(planet,i),
       rotation:bodyLighting(star,planet,'body-'+i),px:0,py:0};
   });
   // Bind to stable body references before depth sorting changes the array order.
@@ -4250,13 +4295,19 @@ function systemArt(star, surveyed) {
     const radius=parent?Math.max(14,(parent.radius+5)/.68):Math.max(32,starRadius*1.7);
     return [key,{parent,radius,phase,rate:orbitalSpeed*2*Math.PI/period}];
   }));
+  let components;
   const positionBodies=time=>{
+    components=binary?.at(time);
     for(const body of bodies){
       const angle=body.phase+time*body.rate;
-      body.px=Math.cos(angle)*body.orbit;
-      body.py=Math.sin(angle)*body.orbit*WorldMotion.planetFlatten;
+      const origin=components?.[body.path?.host]??components?.center;
+      body.ox=origin?.x??0;
+      body.oy=origin?.y??0;
+      body.depth=Math.sin(angle)*body.orbit*WorldMotion.planetFlatten;
+      body.px=body.ox+Math.cos(angle)*body.orbit;
+      body.py=body.oy+body.depth;
     }
-    bodies.sort((a,b)=>a.py-b.py);
+    bodies.sort((a,b)=>a.depth-b.depth);
   };
   positionBodies(frameTime);
   const updateOrbitLabels=orbitalLabelTracker(art,hits,star,surveyed&&!photo&&!approach);
@@ -4264,7 +4315,7 @@ function systemArt(star, surveyed) {
   const guideArcs=foreground=>{
     if(!showOrbitLines||photo||(!bodies.length&&!track))return null;
     const arcs=new Path2D();
-    for(const {orbit} of bodies){
+    if(!binary)for(const {orbit} of bodies){
       arcs.moveTo(foreground?orbit:-orbit,0);
       arcs.ellipse(0,0,orbit,orbit*WorldMotion.planetFlatten,0,foreground?0:Math.PI,foreground?Math.PI:Math.PI*2);
     }
@@ -4313,13 +4364,25 @@ function systemArt(star, surveyed) {
     }
     if(traffic&&(foreground||!movingOrbits||guidesOnly||pairLens||dustDisk))traffic.guides(foreground);
     if(guidesOnly){ctx.restore();return;}
+    if(binary&&showOrbitLines&&!photo){
+      // These paths move with their parent and cannot be cached with the sky.
+      ctx.beginPath();
+      if(!foreground)binary.guides(ctx,components);
+      for(const {orbit,ox,oy} of bodies){
+        ctx.moveTo(ox+(foreground?orbit:-orbit),oy);
+        ctx.ellipse(ox,oy,orbit,orbit*WorldMotion.planetFlatten,0,foreground?0:Math.PI,foreground?Math.PI:Math.PI*2);
+      }
+      ctx.strokeStyle='#94abd953';
+      ctx.lineWidth=Math.min(1,1/orbitalScale);
+      ctx.stroke();
+    }
     traffic?.draw(foreground,time??0);
     // Read the live scan even if tuning began after the first frame.
     const scan=!surveyed&&puzzle?.mode==='scan'&&puzzle.system===star.id?puzzle:null;
     const bodyReveal=surveyed?1:scan?.bodyReveal??0;
     const bodyReveals=scan?.bodyReveals;
-    for (const {planet,surface,rotation,index,px,py,radius} of bodies) {
-      if ((py>=0)!==foreground) continue;
+    for (const {planet,surface,rotation,index,px,py,depth,radius} of bodies) {
+      if ((depth>=0)!==foreground) continue;
       const reveal=Math.max(bodyReveal,bodyReveals?.[index]??0);
       // Crossfade a softly lit silhouette without filtering every draw on the system canvas.
       if(reveal<1){
@@ -4383,8 +4446,9 @@ function systemArt(star, surveyed) {
           const track=stationTracks.get(object.key);
           const {parent,radius}=track;
           const phase=track.phase+(orbitMotion?time:0)*track.rate;
-          const sx=(parent?.px??0)+Math.cos(phase)*radius;
-          const sy=(parent?.py??0)+Math.sin(phase)*radius*.68;
+          const host=components?.[0];
+          const sx=(parent?.px??host?.x??0)+Math.cos(phase)*radius;
+          const sy=(parent?.py??host?.y??0)+Math.sin(phase)*radius*.68;
           FrontierOddities.station(ctx,sx,sy,StellarPlasma.enabled&&!StellarPlasma.failed?2.1:1.6,object.site.subtype,time);
           mark(object.key,sx,sy,4);
         }else{
@@ -4424,6 +4488,17 @@ function systemArt(star, surveyed) {
     positionBodies(time??0);
     paintOrbitalLayer(false,time);
   };
+  if(binary){
+    const members=StellarGroups.drawBinary(star,binary.radii.map(radius=>radius*orbitalScale),mark);
+    const draw=time=>{
+      paintOrbitBackground(time);
+      members(ctx,time,binary.screen(components,x,y,orbitalScale));
+      paintOrbitalLayer(true,time);
+    };
+    if(stellarMotionPreference.matches)draw(0);
+    else animateOrbitalLayer(art,draw);
+    return;
+  }
   if(eclipsing||nursery){
     const members=eclipsing?StellarGroups.pair(star,x,y,eclipseSpan*orbitalScale,planeAngle,mark):
       StellarGroups.nursery(star,x,y,starRadius*orbitalScale,companionOffset*orbitalScale,companionRise*orbitalScale,mark);
@@ -6834,7 +6909,8 @@ function orbitalBodyMeasurements(body,bands,star) {
     rotation&&measure('↻','Rotation',rotation.locked?
       'Tidally locked to '+(rotation.moon?'planet':'star'):direction+' · '+Math.round(2*Math.PI/Math.abs(rotation.rate))+' s/turn'),
     body.orbitKm&&measure('⟳','Orbital radius',km(body.orbitKm)),
-    body.orbitAu&&measure('⟳','Orbital radius',body.orbitAu+' AU'),
+    body.orbitAu&&measure('⟳',body.hostIndex==null?'Orbital radius':'Around '+BinaryOrbits.hostName(body),
+      body.orbitAu+' AU'+(body.orbitPeriodDays?' · '+BinaryOrbits.duration(body.orbitPeriodDays):'')),
     ...bands.map(band=>measure('⊚',band.material+' ring',body.diameterKm?
       km(body.diameterKm*(band.radius+band.width/2))+' across':'Diameter unknown')),
   ]);
@@ -7667,7 +7743,8 @@ function renderChart() {
   const tapping=scoopScene(star.id);
   const soundSource=tapping&&compactMotionType(tapping.type)==='disk'
     ? {type:tapping.type,key:tapping.sourceId??'primary'}
-    : objects?.stars.find(object=>object.key===orbitalFocus?.key);
+    : F.binaryKinds[star.systemKind]&&orbitalFocus?.key==='primary'?objects?.stars[cockpitStarIndex]:
+      objects?.stars.find(object=>object.key===orbitalFocus?.key);
   syncOrbitalAudio(star,orbitalPhoto?null:soundSource);
   systemArt(star, surveyed);
   syncSkimAudio();

@@ -10,7 +10,10 @@ const sample={type:'White star',id:'example222'};
 assert.equal(F.stellarTemperatureValue(sample),7910);
 assert.equal(F.systemClassification(sample),'A6 V');
 assert.equal(F.systemClassification(system('283:7')),'A3 V');
+assert.equal(F.systemClassification(system('2015:4')),'A1 V + F6 V + F6 V');
+F.preserveStellarBinaries(['0:0:2015:4']);
 assert.equal(F.systemClassification(system('2015:4')),'A1 V + M6 V + M6 V');
+F.preserveStellarBinaries([]);
 assert.equal(F.systemClassification(system('53320:11')),'PSR + NS');
 assert.equal(F.systemClassification(system('520:0')),'SMBH + NS');
 assert.equal(F.systemClassification({type:'Binary black hole',companions:[]}),'BH + BH');
@@ -89,6 +92,8 @@ for(const [type,rate] of Object.entries(rates))assert.ok(Math.abs(counts[type]/2
 // A later snapshot protects the earlier stages themselves, as well as the
 // original donor masses, companions and the unmodified Stolen Fire record.
 const keys=new Set([...stars,...donors,['9000612:11'],['9000088:3']].map(([key])=>key));
+// Compare the two family catalogues before the later companion migration.
+F.preserveStellarBinaries([...keys].map(key=>'0:0:'+key));
 const fresh=new Map([...keys].map(key=>[key,system(key)]));
 assert.equal(fresh.get('9000612:11').companions[0].type,'Orange dwarf');
 F.preserveStellarFamilies([...fresh.values()].map(s=>s.id));
@@ -111,4 +116,5 @@ assert.equal(system('9000612:11').companions[0].type,'Yellow dwarf');
 assert.deepEqual(system('9000088:3'),fresh.get('9000088:3'));
 F.preserveStellarFamilies([]);
 for(const [key,star] of fresh)assert.deepEqual(system(key),star);
+F.preserveStellarBinaries([]);
 console.log('Stellar families, nebula hosts, donors and saved system records passed');

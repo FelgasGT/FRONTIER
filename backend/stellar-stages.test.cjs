@@ -56,13 +56,18 @@ for(const star of examples){
 }
 
 // Saving an existing discovery restores the previous primary without shifting the system.
-F.preserveStellarStages(examples.map(star=>star.id));
-for(const star of examples){
+// Compare both sides of this migration before new binary orbits were added.
+const ids=examples.map(star=>star.id);
+F.preserveStellarBinaries(ids);
+const staged=ids.map(id=>F.generateSystem(seed,F.recordAt(seed,id)));
+F.preserveStellarStages(ids);
+for(const star of staged){
   const previous=F.generateSystem(seed,F.recordAt(seed,star.id));
   assert.equal(previous.type,F.stellarStages[star.type].base);
   for(const key of ['name','x','y','planets','signals'])assert.deepEqual(previous[key],star[key],star.id+' '+key);
 }
 F.preserveStellarStages([]);
+F.preserveStellarBinaries([]);
 for(const star of examples)assert.deepEqual(F.generateSystem(seed,F.recordAt(seed,star.id)),star);
 
 // A Cepheid completes one full cycle in 24 s, including the asymmetric second harmonic.

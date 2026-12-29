@@ -12,6 +12,8 @@ Morrow is a procedural spiral galaxy spanning roughly 252,000 × 210,000 light-y
 
 ## Rarer stars, planets and moons
 
+See [[Primary Star Probabilities]] for the regional odds, nebula hosts, binary pairings and fixed systems.
+
 These types appear only in systems nobody had charted before December 2026. Every system that was already known, including stars seen through a deep scan, keeps what it had.
 
 | Type | Where to look | What it offers |

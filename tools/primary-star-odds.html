@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Primary star probabilities · Frontier</title>
+<style>
+:root{color-scheme:dark;--gold:#ffcc7b;--cyan:#91e2d3;--dim:#a4b7ca;--edge:#28394c;--panel:#111e2c}
+*{box-sizing:border-box}
+body{margin:0;color:#e5edf6;background:radial-gradient(ellipse at 86% 0%,#17273e 0%,transparent 34rem),#09121e;font:15px/1.53 system-ui,sans-serif}
+main{width:min(1200px,94%);margin:0 auto 54px}
+header{padding-top:32px}
+.brand,small{font-size:11px;letter-spacing:2px;text-transform:uppercase;font-weight:700;color:var(--gold)}
+h1{font-size:clamp(28px,4vw,48px);line-height:1.15;letter-spacing:-.04em;margin:12px 0}
+h2{font-size:24px;letter-spacing:-.03em}
+p{margin:8px 0 16px;max-width:90ch;color:var(--dim)}
+nav,.toolbar,.controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+nav{gap:20px;margin:17px 0 28px}
+a{color:var(--cyan);text-underline-offset:4px;text-decoration-color:#467770}
+button,input,select{font:inherit;color:inherit;background:#101d2d;border:1px solid #3b5064;border-radius:6px;padding:8px 13px}
+button,summary,select{cursor:pointer}
+button:hover,select:hover{border-color:var(--gold)}
+button[aria-pressed=true]{background:var(--gold);color:#281c13;border-color:var(--gold);font-weight:600}
+.controls{margin-left:auto}
+input{width:205px}
+#caption{display:flex;gap:10px;justify-content:space-between;font-size:13px;color:var(--dim);margin:14px 0}
+#count{white-space:nowrap;color:var(--cyan)}
+.frame{overflow:auto;border:1px solid var(--edge);background:#0d1826;border-radius:10px}
+#mainTable{max-height:68vh}
+table{width:100%;border-spacing:0;font-size:14px;font-variant-numeric:tabular-nums}
+th{text-align:left;background:#1a293a;color:#c4d2e3;font-weight:600}
+th,td{padding:10px 14px;border-bottom:1px solid var(--edge)}
+tbody tr:last-child td{border-bottom:0}
+thead th{position:sticky;top:0;z-index:2}
+tbody tr:hover{background:#1b2b3c}
+#odds{white-space:nowrap;min-width:950px;table-layout:fixed}
+#odds th,#odds td{text-align:right}
+#odds th{padding:0}
+#odds th:first-child,#odds td:first-child{width:235px;text-align:left;position:sticky;left:0;background:#111f2e}
+#odds th:first-child{background:#1a293a;z-index:3}
+#odds th button{padding:12px 14px;width:100%;border:0;border-radius:0;text-align:inherit;background:transparent}
+#odds th button:hover,#odds [aria-sort] button{color:var(--gold)}
+#odds td:not(:first-child){color:#e4ecf7;font-family:ui-monospace,Consolas,monospace;background:linear-gradient(90deg,rgba(91,207,189,.16) var(--bar),transparent 0)}
+#odds td.zero{color:#597086}
+.star{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:12px;background:var(--color);box-shadow:0 0 9px color-mix(in srgb,var(--color),transparent 40%)}
+#ref{margin-top:24px}
+details{border-top:1px solid var(--edge);padding:16px 0;scroll-margin-top:12px}
+summary{font-size:18px;font-weight:600;letter-spacing:-.015em}
+summary::marker{color:var(--gold)}
+details[open] summary{margin-bottom:18px;color:var(--gold)}
+details td:first-child{color:var(--cyan)}
+details td{min-width:115px;vertical-align:top}
+.foot{font-size:13px;margin:14px 0 25px;color:var(--dim)}
+@media(max-width:940px){.controls{margin:0}.toolbar{align-items:flex-start;flex-direction:column}#odds th:first-child,#odds td:first-child{width:194px}#odds{font-size:13px;min-width:877px}nav{gap:12px}button,input,select{font-size:13px;padding:8px}input{width:155px}#odds td{padding:9px 10px}.star{margin-right:7px}}
+@media print{body{background:white;color:black}main{width:100%}#mainTable{max-height:unset}.frame{overflow:visible}#odds{min-width:0}#odds th:first-child,#odds td:first-child{width:24%}table,#odds,#odds th button{font-size:9px}#odds th,#odds td,#odds th button{padding:4px 2px}*{color:black!important;background:white!important}.toolbar,nav{display:none}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div class="brand">✦ &nbsp; Frontier &nbsp; / &nbsp; Morrow galaxy</div>
+<h1>Primary star probabilities</h1>
+<p>What leads a newly generated system? Compare ordinary systems by region below. Each column totals 100% before rounding. Anchorages, fixed stars and dedicated nebula hosts have separate rules.</p>
+<nav aria-label="Reference sections">
+<a href="#ref1">Nebula hosts</a><a href="#ref4">Binary systems</a><a href="#ref6">Fixed systems</a><a href="#ref3">Stage changes</a><a href="#ref7">Older charts</a>
+</nav>
+</header>
+<div class="toolbar">
+<div id="sky" class="controls" style="margin-left:0" role="group" aria-label="Local environment"></div>
+<div class="controls">
+<input type="search" placeholder="Find a primary…" aria-label="Filter primary types">
+<select aria-label="Units"><option>Percentage</option><option>Per million</option><option>One in…</option></select>
+</div>
+</div>
+<div id="caption"><span id="scope"></span><span id="count" aria-live="polite"></span></div>
+<div class="frame" id="mainTable">
+<table id="odds" aria-label="Ordinary primary probabilities by region"><thead><tr></tr></thead><tbody></tbody></table>
+</div>
+<div class="foot">Select a heading to sort. Bars scale linearly to 25%. A dash means zero in this pool. Hover over any value for the unabridged percentage.</div>
+<div id="ref"></div>
+<a href="#">↑ Back to the probability table</a>
+</main>
+<script>
+const data = /* DATA */;
+const $ = s => document.querySelector(s);
+function make(parent,tag,text) {
+  const node=document.createElement(tag);
+  if(text!==undefined) node.textContent=text;
+  parent.append(node);
+  return node;
+}
+let sky=0,column=1,ascending=false;
+const fmt=(n,d=5)=>n.toLocaleString('en-US',{maximumFractionDigits:d});
+function draw(){
+  const unit=$('select').selectedIndex, query=$('input').value.trim().toLowerCase();
+  const rows=data.fields[sky].filter(row=>row[0].toLowerCase().includes(query));
+  rows.sort((a,b)=>(ascending?1:-1)*(column?a[column]-b[column]:a[0].localeCompare(b[0])));
+  $('#scope').textContent=data.descriptions[sky];
+  $('#count').textContent=rows.length+' / '+data.fields[sky].length+' types';
+  [...$('#sky').children].forEach((el,i)=>el.setAttribute('aria-pressed',sky===i));
+  [...$('#odds thead tr').children].forEach((th,i)=>{
+    th.firstChild.textContent=data.headers[i]+(i===column?ascending?' ↑':' ↓':'');
+    if(i===column)th.setAttribute('aria-sort',ascending?'ascending':'descending');
+    else th.removeAttribute('aria-sort');
+  });
+  const body=$('#odds tbody');
+  body.replaceChildren();
+  for(const [type,...values] of rows){
+    const tr=make(body,'tr'),td=make(tr,'td');
+    const icon=make(td,'i');icon.className='star';icon.style.setProperty('--color',data.colors[type]);
+    td.append(type);
+    for(const p of values){
+      const label=unit===2?'1 in '+fmt(1/p,p>.02?1:0):unit===1?fmt(p*1e6,4):fmt(p*100,p<.00001?9:5)+'%';
+      const cell=make(tr,'td',p?label:'—');
+      cell.style.setProperty('--bar',Math.min(p*400,100)+'%');
+      cell.title=fmt(p*100,12)+'%';
+      if(!p)cell.className='zero';
+    }
+  }
+  if(!rows.length)make(make(body,'tr'),'td','No matching primary').colSpan=6;
+  $('#mainTable').scrollTop=0;
+}
+data.skies.forEach((s,i)=>make($('#sky'),'button',s).onclick=()=>{sky=i;draw()});
+data.headers.forEach((h,i)=>make(make($('#odds thead tr'),'th'),'button',h).onclick=()=>{
+  ascending=column===i?!ascending:i===0;column=i;draw();
+});
+$('input').oninput=draw;$('select').onchange=draw;
+data.sections.forEach(([title,paragraphs,headings,rows],i)=>{
+  const panel=make($('#ref'),'details');panel.id='ref'+i;
+  make(panel,'summary',title);
+  for(const p of paragraphs)make(panel,'p',p);
+  if(!rows)return;
+  const frame=make(panel,'div');frame.className='frame';
+  const table=make(frame,'table'),head=make(make(table,'thead'),'tr'),body=make(table,'tbody');
+  for(const h of headings)make(head,'th',h);
+  for(const row of rows){const tr=make(body,'tr');for(const text of row)make(tr,'td',text)}
+});
+document.querySelectorAll('nav a').forEach(a=>a.onclick=()=>{$(a.hash).open=true});
+if(/^#ref[0-7]$/.test(location.hash))$(location.hash).open=true;
+draw();
+</script>
+</body>
+</html>

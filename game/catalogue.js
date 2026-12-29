@@ -235,6 +235,13 @@ function cataloguePreview(element,entry){
   const framing=entry.kind==='star'?SpaceWorlds.starFraming(object.type,1,object.lightEcho):1;
   const x=width/2,y=height/2,r=Math.min(width,height)*(object.type==='Wolf–Rayet'?.20:['Debris field','Asteroid / Proto-belt'].includes(object.type)&&object.key!=='disk'?.44:.29*framing);
   backdrop(ctx,width,height,40,star.id+'/'+entry.type);
+  if(entry.kind==='star'&&F.binaryKinds[star.systemKind]&&object.key==='primary'){
+    const layout=BinaryOrbits.layout(star,.2,true);
+    const scale=Math.min(x*.94/layout.halfWidth,y*.94/layout.halfHeight);
+    const draw=StellarGroups.drawBinary(star,layout.radii.map(radius=>radius*scale));
+    draw(ctx,0,layout.screen(layout.at(0),x,y,scale));
+    return;
+  }
   if(object.key==='comet'){
     paintComet(ctx,x*.78,y,r*.54,object,star.id,-.28,0);
   }else if(entry.kind==='nebula'){
@@ -393,7 +400,7 @@ function debugCatalogue(catalogue,records){
   const choices=panel.querySelector('.debug-catalogue-properties');
   const meter=panel.querySelector('.preview-fps');
   const eclipseTypes=['Yellow dwarf','Orange dwarf','Red dwarf','Yellow-white dwarf','White star'];
-  const starTypes=[...Object.keys(catalogueStarReference).filter(type=>type!=='Rogue system'),'Close binary','Eclipsing binary','Stellar nursery','Light echo','Jetting protostar','Binary neutron stars','Light-Eater','Mirror-Flare Pulsar'];
+  const starTypes=[...Object.keys(catalogueStarReference).filter(type=>type!=='Rogue system'),'Close binary','Eclipsing binary','Stellar nursery','Light echo','Jetting protostar','Binary neutron stars',...Object.values(F.binaryKinds),'Light-Eater','Mirror-Flare Pulsar'];
   // Show only clouds the selected object can host. A nursery and a
   // born-again giant are already embedded in their respective clouds.
   const stageHosts={
@@ -426,6 +433,12 @@ function debugCatalogue(catalogue,records){
   function configureProperties(){
     const type=field('type').value;
     choices.replaceChildren();
+    if(Object.values(F.binaryKinds).includes(type)){
+      property('playback','Orbit',['Live','Fast orbit','Closest approach','Farthest apart'],false);
+      field('playback').onchange=generate;
+      generate();
+      return;
+    }
     if(field('group').value==='body'&&!['Debris field','Asteroid / Proto-belt'].includes(type)){
       property('rings','Ring width',['No rings','Narrow','Broad']);
       property('material','Innermost ring material',Object.keys(ringMaterials));
@@ -496,6 +509,7 @@ function debugCatalogue(catalogue,records){
   function generate(){
     if(!form.reportValidity())return;
     const type=field('type').value,group=field('group').value,seed=Number(field('seed').value);
+    const binaryKind=Object.keys(F.binaryKinds).find(k=>F.binaryKinds[k]===type);
     const selected=name=>field(name)?.disabled||field(name)?.value==='Random'?null:field(name)?.value;
     const choice=Object.fromEntries(['rings','material','eye','gas','ice','ocean','clouds','ammonia','ruin','diskColor','disk'].map(name=>[name,selected(name)]));
     const gasIndex=choice.gas?[...field('gas').options].findIndex(option=>option.value===choice.gas)-1:null;
@@ -518,7 +532,7 @@ function debugCatalogue(catalogue,records){
         ?choice.disk?choice.disk==='Present':FrontierRings.hypergiantRing({id,type})
         :choice.disk==='Dusty debris disk'||(!choice.disk&&field('disk')&&F.random(id+'/disk')<.12);
       const disk=ringed?'debris':null;
-      const star={id,type:type==='Close binary'?'Blue supergiant':type,planets:[],companions:[],disk};
+      const star=binaryKind?F.binaryExample(binaryKind,id):{id,type:type==='Close binary'?'Blue supergiant':type,planets:[],companions:[],disk};
       if(type==='Nova star'&&selected('donorType'))star.donorType=selected('donorType');
       if(type==='Symbiotic binary'){
         const donors=F.symbioticDonorTypes;
@@ -566,11 +580,14 @@ function debugCatalogue(catalogue,records){
       }
       const object=group==='star'?{...star,key:'primary'}:{name,type,rings};
       sample={star,object,palette:accretionDiskPalettes[choice.diskColor]};
+      if(binaryKind)sample.object.previewOrbit=selected('playback');
       const materials=group==='body'?ringComposition(visiblePlanetRings(rings,name,type),name,type):[];
       const readings=[];
       if(group==='star'){
         const donor=F.novaDonor(star),temperature=F.stellarTemperatureValue(star);
         readings.push(F.systemClassification(star));
+        if(binaryKind)readings.push(BinaryOrbits.elements(star));
+        if(star.outerPeriodDays)readings.push('Outer '+BinaryOrbits.elements(star,true));
         if(type==='Hypergiant'&&star.disk)readings.push('Dusty ejecta rings');
         if(star.lightEcho)readings.push(type==='Light echo'?star.type:'Light echo');
         if(star.previewWreck)readings.push('Hidden wreck');

@@ -19,6 +19,7 @@ function configure(F,world){
     preserveNebulaFinds:'nebula_finds_preserved',preserveStellarStages:'stellar_stages_preserved',
     preserveStellarFamilies:'stellar_families_preserved',preserveStellarVariables:'stellar_variables_preserved',
     preserveStellarEnvironments:'stellar_environments_preserved',
+    preserveStellarBinaries:'stellar_binaries_preserved',
   };
   for(const [method,column] of Object.entries(preserved))F[method]?.(world[column]??[]);
 }
@@ -91,6 +92,18 @@ async function run(){
         EXCEPT SELECT unnest(w.stellar_variables_preserved) ORDER BY x
       ) WHERE w.id='frontier-main' AND w.stellar_environments_preserved IS NULL RETURNING cardinality(stellar_environments_preserved) AS n`);
       if(filled.rowCount)console.log('Kept '+filled.rows[0].n+' additional systems with their original stellar environments');
+      ({rows:[world]}=await c.query("SELECT * FROM worlds WHERE id='frontier-main' FOR UPDATE"));
+    }
+    if(mode==='migrate'&&typeof require(game+'/engine.js').preserveStellarBinaries==='function'){
+      await c.query('ALTER TABLE worlds ADD COLUMN IF NOT EXISTS stellar_binaries_preserved text[]');
+      const filled=await c.query(`UPDATE worlds w SET stellar_binaries_preserved=ARRAY(
+        SELECT system_id AS x FROM systems WHERE world_id=w.id
+        UNION SELECT unnest(w.catalog_preserved)
+        UNION SELECT jsonb_object_keys(p.state->'deepScans') FROM players p WHERE p.world_id=w.id AND jsonb_typeof(p.state->'deepScans')='object'
+        EXCEPT SELECT unnest(w.stellar_variables_preserved)
+        EXCEPT SELECT unnest(w.stellar_environments_preserved) ORDER BY x
+      ) WHERE w.id='frontier-main' AND w.stellar_binaries_preserved IS NULL RETURNING cardinality(stellar_binaries_preserved) AS n`);
+      if(filled.rowCount)console.log('Kept '+filled.rows[0].n+' additional systems with their original companions');
       ({rows:[world]}=await c.query("SELECT * FROM worlds WHERE id='frontier-main' FOR UPDATE"));
     }
     const from=mode==='rollback'?nextHash:oldHash,to=mode==='rollback'?oldHash:nextHash;

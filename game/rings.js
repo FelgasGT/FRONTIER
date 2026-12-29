@@ -96,6 +96,8 @@ function hypergiantRing(star){
 }
 
 function withRareStellarDisk(star) {
+  // A correctly tilted stream or Be disk is already part of the paired renderer.
+  if(F.binaryKinds?.[star.systemKind])return star;
   if(!star.disk&&hypergiantRing(star))return {...star,disk:'debris'};
   const ageFactor={Protostar:.20,'Blue giant':.075,'Yellow dwarf':.035,'Orange giant':.025,'Red dwarf':.025,'White dwarf':.01,'White star':.075}[star.type]??0;
   if(star.diskRadiusAu)return star;

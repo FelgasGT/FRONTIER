@@ -9,7 +9,12 @@
   const planetFlatten=.31, moonFlatten=.69;
   const depth=Math.sqrt(1-planetFlatten**2);
   function track(planet,index,moonIndex){
-    if(moonIndex==null)return {phase:planet.phase??0,rate:turn*speed/(260+index*35)};
+    if(moonIndex==null){
+      // Binary worlds are interleaved by host in the catalogue. Their periods
+      // give the local order, even when the next ID belongs to another star.
+      const period=planet.orbitPeriodDays?158+51*Math.log10(1+planet.orbitPeriodDays):260+index*35;
+      return {phase:planet.phase??0,rate:turn*speed/period};
+    }
     const moon=planet.moons[moonIndex];
     const distance=moon.orbitKm&&planet.diameterKm?moon.orbitKm/planet.diameterKm:3.5+moonIndex*2;
     return {phase:moonIndex*2.39996323+F.random(planet.name+'/moon-view')*turn,
@@ -25,7 +30,8 @@
     let chance=0;
     if(orbit&&moon)chance=.90/(1+(orbit.distance/16)**1.65);
     else if(orbit&&star&&!ringPlane&&!giant&&star.type!=='Rogue system'&&star.type!=='Protostar'){
-      const host=F.stellarStages[star.type]?.base??star.type;
+      const type=body.hostIndex===1?star.companions[0].type:star.type;
+      const host=F.stellarStages[type]?.base??type;
       const inner=host==='Brown dwarf'?.76:host==='Red dwarf'?.62:host==='Yellow dwarf'?.27:.14;
       chance=inner*(body.orbitAu!=null?Math.exp(-body.orbitAu*6):.32**index);
     }

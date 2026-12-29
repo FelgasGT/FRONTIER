@@ -308,6 +308,11 @@
     preservedStellarEnvironments.clear();
     for(const id of ids)preservedStellarEnvironments.add(id);
   }
+  const preservedStellarBinaries=new Set();
+  function preserveStellarBinaries(ids){
+    preservedStellarBinaries.clear();
+    for(const id of ids)preservedStellarBinaries.add(id);
+  }
   // The new snapshot contains only IDs added since the variable-star migration.
   const originalEnvironment=id=>preservedStellarVariables.has(id)||preservedStellarEnvironments.has(id);
   // An unrelated field star can share a cloud's sky. Embedded protostars
@@ -599,6 +604,108 @@
     const radii=stellarDiameterKm(type,primaryMass,id)+stellarDiameterKm(companion.type,companion.mass,id+'/companion/0');
     return {...record,systemKind:'close_binary',binarySeparationAu:Number((radii*.46/149597870.7).toPrecision(3))};
   }
+  // Secondary rolls come after the primary, remnant, contact and variable
+  // passes. These are conditional game weights for a single free companion.
+  const binaryKinds=Object.freeze({
+    wide_binary:'Wide binary',circumbinary:'Circumbinary system',hierarchical_triple:'Hierarchical triple',
+    wr_o_binary:'Wolf–Rayet + O star',be_neutron_binary:'Be + neutron star',
+    double_white_dwarf:'Double white dwarf',blue_black_hole:'Blue supergiant + black hole',
+    red_neutron_binary:'Red giant + neutron star',
+  });
+  const specialPairs={
+    'Wolf–Rayet':{kind:'wr_o_binary',chance:.32,type:'Blue main-sequence star',mass:[16,48],au:[.4,9],ecc:.55},
+    'Be star':{kind:'be_neutron_binary',chance:.25,type:'Neutron star',mass:[1.2,2.1],au:[.3,2],minEcc:.34,ecc:.55},
+    'White dwarf':{kind:'double_white_dwarf',chance:.10,type:'White dwarf',mass:[.35,1.08],au:[.0015,.08],ecc:.025},
+    'Blue supergiant':{kind:'blue_black_hole',chance:.10,type:'Accreting black hole',mass:[5,23],au:[.4,1.4],ecc:.08},
+    'Red giant':{kind:'red_neutron_binary',chance:.06,type:'Neutron star',mass:[1.2,2.1],au:[2,7],ecc:.25},
+  };
+  function classifyStellarBinary(seed,record){
+    const {id,companions,type}=record;
+    if(!companions.length||record.systemKind||record.depot||record.coolRemnant||record.lightEcho||
+       ['Protostar','Neutron star','Pulsar','Magnetar','Thorne–Żytkow object','Black hole',
+         'Accreting black hole','Supermassive black hole','Quasar'].includes(type)||stellarDisk(seed,record)||
+       originalEnvironment(id)||preservedStellarBinaries.has(id)||preservedStellarSystems.has(id)||
+       preservedStellarFamilies.has(id)||preservedSystems.has(id)||preservedVarietyCatalog.has(id)||
+       preservedNebulaCatalog.has(id))return record;
+    if(companions.length===2)return buildStellarBinary(seed,record,'hierarchical_triple');
+    const special=specialPairs[type];
+    const kind=special&&random(seed+'/'+id+'/special-pair-v1')<special.chance?special.kind:
+      random(seed+'/'+id+'/shared-orbit-v1')<.28?'circumbinary':'wide_binary';
+    return buildStellarBinary(seed,record,kind);
+  }
+  const significant=value=>Number(value.toPrecision(5));
+  const periodDays=(au,mass)=>significant(365.25*Math.sqrt(au**3/mass));
+  function ordinaryCompanion(primary,limit,roll){
+    // Mature remnants get a surviving low-mass partner. A substellar
+    // primary never gets a heavier stellar B.
+    const max=Math.min(limit,['White dwarf','R Coronae Borealis','Post-AGB star','Born-again giant'].includes(primary) ? .88 : 15.99);
+    const mass=Number(Math.max(.013,max*(.32+.66*roll)).toFixed(3));
+    const type=mass<.075?'Brown dwarf':mass<.58?'Red dwarf':
+      mass<.88?'Orange dwarf':mass<1.05?'Yellow dwarf':mass<1.55?'Yellow-white dwarf':
+      mass<2.2?'White star':'Blue-white dwarf';
+    return {type,mass};
+  }
+  function buildStellarBinary(seed,record,systemKind){
+    const {id,type,primaryMass}=record;
+    const roll=key=>random(seed+'/'+id+'/architecture-v1/'+key);
+    const sample=([min,max],key)=>min+(max-min)*roll(key);
+    const triple=systemKind==='hierarchical_triple',wide=systemKind==='wide_binary';
+    const pair=specialPairs[type],special=pair?.kind===systemKind?pair:null;
+    const secondary=special?{type:special.type,mass:Number(sample(special.mass,'mass').toFixed(2))}:
+      ordinaryCompanion(type,primaryMass,roll('mass'));
+    const companions=[secondary];
+    if(triple)companions.push(ordinaryCompanion(type,secondary.mass,roll('outer-mass')));
+    const innerMass=primaryMass+secondary.mass;
+    const mass=Number((innerMass+(companions[1]?.mass??0)).toFixed(3));
+    const binaryEccentricity=Number(sample([special?.minEcc??0,special?.ecc??(wide ? .55 : .23)],'eccentricity').toFixed(3));
+    // Keep even the largest expanded giants clear at closest approach.
+    const radii=(stellarDiameterKm(type,primaryMass,id)+
+      stellarDiameterKm(secondary.type,secondary.mass,id+'/companion/0'))/(2*149597870.7);
+    const binarySeparationAu=significant(Math.max(radii*(wide?160:2.7)/(1-binaryEccentricity),
+      sample(special?.au??(wide?[85,580]:[.06,.62]),'separation')));
+    const result={...record,systemKind,companions,mass,binaryEccentricity,binarySeparationAu,
+      binaryPeriodDays:periodDays(binarySeparationAu,innerMass)};
+    if(triple){
+      const outerEccentricity=Number((roll('outer-eccentricity')*.4).toFixed(3));
+      const outerSeparationAu=significant(Math.max(100,200*binarySeparationAu)*sample([1,3],'outer-separation'));
+      Object.assign(result,{outerEccentricity,outerSeparationAu,outerPeriodDays:periodDays(outerSeparationAu,mass)});
+    }
+    return result;
+  }
+  function binaryPlanetOrbits(seed,host,bodies){
+    if(!Object.hasOwn(binaryKinds,host.systemKind))return bodies;
+    const {id,primaryMass,binarySeparationAu:a,binaryEccentricity:e,companions:[secondary]}=host;
+    const wide=host.systemKind==='wide_binary';
+    // Keep both wells populated when possible. A negative index means
+    // the inner barycentre, never the outer member of a triple.
+    const hosts=bodies.map((_,i)=>wide?(i<2?i:Number(random(seed+'/'+id+'/planet-host-v1/'+i)<.34)):-1);
+    const orbitCounts=new Map(),placed=new Map();
+    for(const i of hosts)orbitCounts.set(i,(orbitCounts.get(i)??0)+1);
+    return bodies.map((body,i)=>{
+      const hostIndex=hosts[i],slot=placed.get(hostIndex)??0;
+      placed.set(hostIndex,slot+1);
+      const star=hostIndex===1?secondary:host;
+      const mass=wide?(hostIndex===1?secondary.mass:primaryMass):primaryMass+secondary.mass;
+      // A conservative stability band. Wide orbits stay inside a fraction
+      // of periastron. Shared orbits start beyond four times apastron.
+      const inner=wide?Math.max(.06,star.diameterKm*1.5/149597870.7):Math.max(.08,4*a*(1+e));
+      const outer=wide ? .12*a*(1-e) : host.outerSeparationAu ? .12*host.outerSeparationAu*(1-host.outerEccentricity) : inner*50;
+      const spacing=Math.min(1.75,(outer/inner)**(1/Math.max(1,orbitCounts.get(hostIndex)-1)));
+      const orbitAu=significant(inner*spacing**slot);
+      return {...body,hostIndex,orbitAu,orbitPeriodDays:periodDays(orbitAu,mass)};
+    });
+  }
+  function binaryExample(kind,id='binary-preview'){
+    if(!Object.hasOwn(binaryKinds,kind))throw new RangeError('Unknown binary kind');
+    const type=Object.keys(specialPairs).find(key=>specialPairs[key].kind===kind)??'Yellow dwarf';
+    const record={id,name:binaryKinds[kind],type,primaryMass:primaryMasses[type]??9,x:0,y:0,depot:false};
+    const seed='binary-preview';
+    const star=withStellarDiameters(buildStellarBinary(seed,record,kind));
+    const bodies=['Rocky','Ice world','Gas giant'].map((type,i)=>({
+      type,name:record.name+' '+ordinalNames[i],phase:i*2.4,rings:null,moons:[],diameterKm:[9970,7100,89700][i],
+    }));
+    return {...star,planets:binaryPlanetOrbits(seed,star,bodies),disk:null};
+  }
   const donorMasses={
     'Red dwarf':[.10,.57],'Orange dwarf':stellarFamilies['Orange dwarf'].mass,
     Subgiant:stellarStages.Subgiant.mass,'Red giant':[1.5,2.6],'Brown dwarf':[.03,.074],
@@ -817,7 +924,8 @@
         }
         if(special)return record;
         const primary=classifyBinary(seed,classifyVariety(seed,classifyRogue(seed,classifyCoolRemnant(record))));
-        return revised?classifyStage(seed,primary):primary;
+        if(!revised)return primary;
+        return classifyStellarBinary(seed,classifyStage(seed,primary));
       });
     }
     return anchors.slice(0, sector === 3 ? 14 : 12).map(([x, y, name, type], i) => {
@@ -1116,7 +1224,7 @@
       ? (sector === 1 || (sector === 3 && i % 2 === 0) ? 'Pirate' : 'Alien') : null;
     const encounter = activityEncounter(seed,record) ?? legacyEncounter;
     const host=withStellarDiameters(record);
-    const bodies=withPlanetaryBodies(seed,id,planets,host);
+    const bodies=binaryPlanetOrbits(seed,host,withPlanetaryBodies(seed,id,planets,host));
     // Seas under a moon's ice, or under open sky, can hold life of their own.
     bodies.forEach((planet,p)=>(planet.moons??[]).forEach((moon,m)=>{
       const odds={'Living moon':.86,'Ocean moon':.30}[moon.type];
@@ -2525,6 +2633,7 @@
   });
   const api = { drives, tanks, weapons, opponents, planetTypes, bodyTypes, moonTypes, carbonStar, bodyFamilies, bodyRegionWeights, bodyWeights, giantBody, landableBody, preserveBodyCatalog, preserveAmmoniaCatalog, preserveEarthlikeCatalog, preserveRogueCatalog, preserveVarietyCatalog, preserveNebulaCatalog, preserveNebulaFinds, lifeChance, lifeTypes, signalTypes, nebulaTypes, nebulaEffects, nebulaEdge, regionalStarTypes, regionalStarOdds, surveys,missions,tutorial,campaignComplete,
     stellarStages,preserveStellarStages,preserveStellarFamilies,preserveStellarVariables,preserveStellarEnvironments,novaDonor,symbioticDonorTypes,miraCycle,eclipsePeriod,
+    binaryKinds,binaryExample,preserveStellarBinaries,
     jumpFuel, spectrum, signalMode, signalPuzzle, faintSignal, fieldBody, orbitalName, orbitalNameAt, systemSignals, echoWreck, approachLimits, investigationCheck, patrolSignal, deepQuote, deepPuzzle, deepScanner, deepScanRange, catalog,stateCatalog,
     generateSystem,address,frontierSide,frontierHeight,originFor,recordAt,worldPoint,
     compass,jumpHeading,navigationDistance,exploredOrigins,visibleCatalog,revealRange,primaryGalaxy,isMorrow,mainBubble,regionName,galacticStructure,
