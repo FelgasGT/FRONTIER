@@ -3,9 +3,9 @@
 // disconnect or a ship change cannot strand a crewmate on another vessel.
 (function(factory){
   if(typeof module==='object')module.exports=factory;
-  else globalThis.FrontierDerelicts=factory(Frontier,FrontierCrew,DeckPlans);
-})(function(F,C,D){
-  const limit=3;
+  else globalThis.FrontierDerelicts=factory(Frontier,FrontierCrew,DeckPlans,FrontierPorts);
+})(function(F,C,D,ports){
+  const limit=3,recorderValue=160;
   const wrecks=[
     [2,'Small Hours','A loaded freighter with a cut tow cable. The holds are still pressurized.'],
     [3,'Orison','Escort running lights, no reactor. Someone is opening the blast doors from inside.'],
@@ -108,12 +108,16 @@
       const sites=store.sites??={};
       (sites[state.location]??={log:[]}).log.push(entry);
       F.logistics.addCargo(next,room.loot);
+      if(room.bridge){
+        ports.fileReport(next,site.name+' · Flight recorder',recorderValue);
+        entry.report+=' Recording saved · '+recorderValue+' Mr at port.';
+      }
       if(victim)victim.injury={what:'suit puncture',serious:false,until:Math.max(victim.injury?.until||0,now+3600000)};
-      next.log=[{kind:'discovery',text:site.name+' · '+room.title+' · '+format(room.loot)+' · '+report},...(next.log||[])].slice(0,60);
+      next.log=[{kind:'discovery',text:site.name+' · '+room.title+' · '+format(room.loot)+' · '+entry.report},...(next.log||[])].slice(0,60);
     }
     return {state:next,message:(site.drill?'Drill · ':'Recovered ')+format(room.loot)+(victim?' · '+victim.nick+' hurt':''),
       derelict:{drill:site.drill,team:cmd.team,room:room.title,injured:victim?.id||null,frightened:fright?voice.id:null,
-        complete,loot:room.loot,report}};
+        complete,loot:room.loot,report:entry.report}};
   }
-  return {limit,inspect,contact,hands,rooms,preview,format,act};
+  return {limit,recorderValue,inspect,contact,hands,rooms,preview,format,act};
 });

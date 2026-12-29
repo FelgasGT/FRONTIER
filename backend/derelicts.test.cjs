@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 const F=require('../game/engine'),C=require('../game/crew')(F);
-const D=require('../game/derelicts')(F,C,require('../game/deckplans'));
+const D=require('../game/derelicts')(F,C,require('../game/deckplans'),require('../game/ports')(F));
 const now=Date.now();
 const s=F.logistics.init(F.create());
 Object.assign(s,F.logistics.newShip('demo',0),{activeShip:'demo'});
@@ -43,6 +43,8 @@ for(const original of all.values()){
     hold=hold.map((n,i)=>n+room.loot[i]);
     current=JSON.parse(JSON.stringify(result.state));
     assert.deepEqual(F.logistics.components(current.cargo),hold);
+    assert.equal(current.fieldReports?.length??0,room.bridge?1:0);
+    if(room.bridge)assert.equal(current.fieldReports[0].value,D.recorderValue);
     if(result.derelict.injured){
       injuries++;
       assert.ok(C.injured(D.hands(current,now).find(m=>m.id===result.derelict.injured),now));
@@ -65,6 +67,7 @@ assert.equal(result.derelict.drill,true);
 assert.deepEqual(result.state.cargo,s.cargo);
 assert.deepEqual(result.state.shipWatch,s.shipWatch);
 assert.ok(!result.state.derelicts.sites);
+assert.ok(!result.state.fieldReports);
 practice=D.act(result.state,{op:'debug'},now).state;
 assert.ok(D.act(practice,search,now).error);
 assert.equal(D.inspect(practice,true).log.length,0);

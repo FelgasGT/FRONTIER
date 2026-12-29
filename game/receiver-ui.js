@@ -143,6 +143,11 @@ const ReceiverUI=(()=>{
   // Cold sources share the receiver with radio bearings, but never replace a tracked carrier.
   let sweep=null,blink=0,sweepFilter='';
   const positions=[[14,35],[41,22],[69,29],[85,54],[49,53],[24,73],[71,74]];
+  function radioHint(s){
+    if(!R.hasDetection(s))return '';
+    return btn('tab','<span>Transmission detected<small>Record a bearing before leaving this system.</small></span>'+
+      '<strong>Long range →</strong>','scope','class="rx-ir-open"');
+  }
   function sweepHint(s,local){
     const readings=[R.parallax(s,'rogue'),R.parallax(s,'effect')].filter(Boolean);
     if(!readings.length){
@@ -176,7 +181,7 @@ const ReceiverUI=(()=>{
     }
     const {locked}=sweep;
     const instruction=source.effect==='lens'?'Select the star whose light bends and splits.':'Select the point that shifts between exposures.';
-    const action=source.effect==='lens'?'Submit observation · +'+R.sweepKinds.lens.pay+' Mr':
+    const action=source.effect==='lens'?'Record lens · '+R.sweepKinds.lens.pay+' Mr at port':
       source.effect==='closing'?'Track the signal':lab?'Mark on test chart':'Mark on chart';
     const sky='<canvas id="rx-sky" aria-hidden="true"></canvas>';
     const controls=['Auto','A','B'].map(m=>btn('exposure',m,m,'aria-label="'+
@@ -285,20 +290,24 @@ const ReceiverUI=(()=>{
     const t=s.radio?.track;
     rows=lab?(t?[t]:[]):R.contacts(s);
     levels.clear();
+    if(!rows.length)return '<div class="rx-band"><div class="rx-line"><strong>Radio watch</strong>'+
+      '<span id="rx-lock">Listening</span></div><canvas id="rx-wave" aria-label="Quiet radio spectrum"></canvas>'+
+      '<p>No transmission here. The receiver checks each system on arrival and alerts you when it picks up a signal.</p></div>';
     for(const v of rows){
       const power=strength(s,v);
       levels.set(v.id,power?.42+.005*power:0);
     }
     near=R.suggestions(s,t);
     const bearings=(t?.readings||[]).map((v,i)=>'<span class="rx-v'+i+'">'+(i+1)+' · '+unit(v.angle)+' ±'+v.error+'°</span>').join('');
-    let title='Find a carrier',help='Tune to a peak and record its bearing. Two more readings from different systems will locate the source.';
+    let title='Transmission detected',help='Tune to the peak and record a bearing before you leave. Take one or two more readings in nearby systems to locate the source.';
     if(t){
       title=R.label(t)+' · '+t.freq.toFixed(1)+' MHz';
       help=R.reason(s,t)||'Ready to record from '+name(s)+'.';
       if(t.readings.length&&!t.locked&&R.reason(s,t)&&levels.get(t.id))help='Choose a different system for the next bearing.';
     }
     const trip=t?.locked?R.approach(s,t):null;
-    const go=trip?'<p>'+trip.ly.toFixed(1)+' ly · '+trip.fuel+' fuel each way</p>'+
+    const go=trip?'<div class="scan-reward">'+esc(FrontierPorts.contactProfile(t).group)+' · '+esc(contactYield(t))+'</div>'+
+      '<p>'+trip.ly.toFixed(1)+' ly · '+trip.fuel+' fuel each way</p>'+
       btn('launch','Jump to signal','',main+(trip.error?' disabled':'')):'';
     if(trip)help=trip.error||'Temporary destination. Once you jump out, you cannot return.';
     const route=near.length&&(!trip||trip.ly>F.range(s))?
@@ -423,11 +432,11 @@ const ReceiverUI=(()=>{
       '</div>';
   }
   function visit(s){
-    const t=s.interstice.site,id=t.kind,[title,site,,text]=kinds[id],[label,pay]=R.jobs[id];
+    const t=s.interstice.site,id=t.kind,[title,site,,text]=kinds[id];
     sceneTime=performance.now()-(t.outcome?2100:0);
     return '<canvas id="rx-visit" aria-label="'+site+'"></canvas><div class="rx-arrived">'+
-      '<small>'+title+' · Temporary destination</small><h3>'+site+'</h3><p>'+esc(t.outcome||text)+'</p>'+
-      (t.outcome?'':btn('recover',label+(pay?' · +'+pay+' Mr':''),'',main))+
+      '<small>'+FrontierPorts.contactProfile(t).group+' · '+title+' · Temporary destination</small><h3>'+site+'</h3><p>'+esc(t.outcome||text)+'</p>'+
+      (t.outcome?'':btn('recover',R.jobLabel(id),'',main))+
       btn('depart','Jump to '+esc(name(s))+' · '+t.returnFuel+' fuel')+'</div>';
   }
   function encounter(canvas,t,now){
@@ -465,12 +474,12 @@ const ReceiverUI=(()=>{
     FlightAudio.receiver();
     cancelAnimationFrame(frame);
     clearInterval(blink);
-    const panels={...(!lab?{local:'Local contacts'}:{}),scope:'Long range',log:'Signal log',gear:'Arrays'};
+    const panels={...(!lab?{local:'Local contacts'}:{}),scope:R.hasDetection(s)?'Long range · 1':'Long range',log:'Signal log',...(!lab?{archive:'Data'+(s.fieldReports?.length?' · '+s.fieldReports.length:'')}:{}),gear:'Arrays'};
     if(F.debugMode(state))panels.lab='Signal lab';
     const active=page==='parallax'?'scope':page;
     const tabs=page==='visit'?'':Object.entries(panels).map(([key,title])=>btn('tab',title,key,'aria-pressed="'+(active===key)+'"')).join('');
-    const content=page==='local'?sweepHint(s,true)+LocalScan.screen():page==='parallax'?sweepScreen(s):
-      page==='lab'?labPage():page==='log'?journal(s):page==='gear'?equipment(s):page==='visit'?visit(s):sweepHint(s,false)+scope(s);
+    const content=page==='local'?radioHint(s)+sweepHint(s,true)+LocalScan.screen():page==='parallax'?sweepScreen(s):
+      page==='lab'?labPage():page==='archive'?dataArchive():page==='log'?journal(s):page==='gear'?equipment(s):page==='visit'?visit(s):sweepHint(s,false)+scope(s);
     dialog.innerHTML='<header><div><small>'+(lab?'Simulation · ':'')+esc(lab?name(s):systemName(F.originFor(s)))+'</small><h2>Scanner</h2></div>'+
       '<div class="rx-hardware">'+gear.name+'<small>'+gear.range+' ly · ±'+gear.error+'°</small></div>'+
       btn('close','×','','aria-label="Close scanner"')+'</header><nav>'+tabs+
@@ -483,6 +492,7 @@ const ReceiverUI=(()=>{
       else expose(sweep.mode);
     }
     if(page==='scope'){
+      if(!rows.length){wave(el('wave'),performance.now());return;}
       el('dial').oninput=e=>{dial=+e.target.value;armed=false;update(performance.now());};
       plot(el('map'),s,t);
       update(performance.now());
@@ -496,13 +506,13 @@ const ReceiverUI=(()=>{
     testTier=0;lab=R.lab(kind);page='scope';dial=50;note='';armed=false;recording=null;
     dialog.showModal();draw();
   }
-  function open(tab){
+  function open(tab,resolved=[]){
     if(tab==='lab'&&!F.debugMode(state))return;
     if(flight||restricted(state)||practiceFit){
       $('feedback').textContent='Finish your current flight activity before using the scanner.';return;
     }
     dismiss();
-    LocalScan.reset();
+    LocalScan.reset(resolved);
     simulatorSession=false;
     lab=null;sweepFilter='';page=tab==='parallax'&&!R.parallax(state)?'scope':tab;note='';armed=false;recording=null;
     dial=state.radio?.track?.freq??50;
@@ -600,6 +610,12 @@ const ReceiverUI=(()=>{
       FlightAudio.play('lock');
     }
     if(op==='mark')return submit('parallax',{target:sweep.source.id,source:sweep.source.source,effect:sweep.source.effect,from:sweep.from});
+    if(op==='data-port'&&state.portDock){
+      const sites=FrontierPorts.sites(state.seed,portContactSystem(),state.warFront);
+      const index=sites.findIndex(site=>site.id===state.portDock);
+      if(index>=0){dialog.close();contactPort(index,'archive');}
+      return;
+    }
     if(op==='contact'){LocalScan.show(dialog,v);return;}
     if(op==='inspect'||op==='analyze'){
       if(!systemScan().some(r=>r.id===v)){note='This contact has cleared.';draw();return;}
@@ -652,6 +668,7 @@ const ReceiverUI=(()=>{
   });
   new ResizeObserver(()=>{
     if(dialog.open&&page==='scope'&&el('map'))plot(el('map'),self(),self().radio?.track);
+    if(dialog.open&&page==='scope'&&!rows.length&&el('wave'))wave(el('wave'),performance.now());
     if(dialog.open&&page==='parallax'&&el('sky'))paintSweep();
   }).observe(dialog);
   return {open,sample,cards,overlay,arrive,homeNotice};

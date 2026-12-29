@@ -312,7 +312,7 @@ function displayPortContact(speak=false){
   if(!site){if(dialog.open)dialog.close();return;}
   const profile=FrontierPorts.profile(star,site);
   const docked=state.portDock===site.id;
-  const tabs={missions:'Missions',bounties:'Bounties',trading:'Market',freight:'Freight',service:'Fuel & maintenance',crew:'Crew & mercs'};
+  const tabs={missions:'Missions',bounties:'Bounties',trading:'Market',archive:'Data',freight:'Freight',service:'Fuel & maintenance',crew:'Crew & mercs'};
   $('port-contact-heading').textContent=site.name;
   const approach=$('port-approach');
   approach.dataset.portCommand=docked?'port-undock':'port-dock';
@@ -364,12 +364,8 @@ function displayPortContact(speak=false){
             '<button data-port-course="'+portEscape(order.star)+'">Set destination</button>')+
           '<button data-port-command="port-ore-abandon" data-offer="'+portEscape(order.id)+'">Drop</button></div>';
       }).join('');
-    if(site.services.includes('market')){
-      const sale=FrontierPorts.surveySale(state);
-      if(sale.offers.length)panel+='<div class="port-list"><span>Survey archive · '+sale.offers.length+' systems</span>'+
-        '<button data-port-command="port-survey-sale"'+(docked?'':' disabled title="Dock first"')+'>Sell data · '+formatMorrows(sale.total)+'</button></div>';
-    }
   }
+  if(portTab==='archive')panel=dataArchive(true,docked);
   if(portTab==='bounties'){
     const target=F.recordAt(state.seed,state.portBounty);
     panel=target?'<p>Patrol bounty · '+portEscape(target.name)+' <button data-port-course="'+portEscape(target.id)+'">Set destination</button></p>':'<p>Local patrol bounty · 95 Mr</p>';
@@ -995,7 +991,13 @@ async function change(command,retryConflict=true,stopJob=null) {
   if (command.type === 'clan-base-found'){discoveryCredits.delete(state.location);view='homebase';baseView='clan';}
   saveFlight();
   render();
-  if((command.type==='scan'||command.type==='faint')&&view==='chart'&&!stellarMotionPreference.matches){
+  if(command.type==='faint'&&view==='chart'&&state.faintScans?.includes(state.location)){
+    // The tuning console was tracking an unidentified carrier. Put the actual
+    // sources in front of the pilot immediately, even when several share it.
+    const sources=systemScan().filter(r=>r.source==='local'&&F.faintSignal(r));
+    ReceiverUI.open('local',sources.map(r=>r.id));
+  }
+  if(command.type==='scan'&&view==='chart'&&!stellarMotionPreference.matches){
     const scanner=document.querySelector('#chart [data-receiver="local"]');
     if(scanner?.querySelector('.scanner-count'))scanner.animate([
       {boxShadow:'0 0 0 1px var(--pan-accent,#ffd18c)'},{boxShadow:'0 0 16px 5px transparent'}
@@ -1008,6 +1010,9 @@ async function change(command,retryConflict=true,stopJob=null) {
       CrewComms.say(state,'ruins');
     else if(command.type==='investigate'&&result.eventOutcome?.signalId===command.target&&['echo','dust'].includes(result.eventOutcome?.kind))
       CrewComms.say(state,result.eventOutcome.kind);
+    else if(command.type==='faint')CrewComms.say(state,'isolated');
+    else if(command.type==='investigate'&&result.eventOutcome)CrewComms.say(state,result.eventOutcome.report?'data':'investigated');
+    else if(command.type==='port-dock'||command.type==='port-undock')CrewComms.say(state,command.type.slice(5));
     else if(isJump&&state.shipWatch?.speech&&state.shipWatch.saidAt!==lastSpeech)
       CrewComms.say(state,'jump',state.shipWatch.speech);
     else if(command.type==='scan'||command.type==='deep'||command.type==='receiver'&&command.op==='parallax'&&!command.effect)CrewComms.say(state,'mapped');
@@ -2347,6 +2352,7 @@ function claudeButtonsMarkup(menus,count){
   }
   const locked=Boolean(flight||state.scoop||state.interstice||state.sortie||practiceFit);
   if(!locked&&!state.battle){
+    if(Radio.hasDetection(state))count=(count||0)+1;
     if(Radio.parallax(state,'rogue'))count=(count||0)+1;
     if(Radio.parallax(state,'effect'))count=(count||0)+1;
   }
@@ -2357,7 +2363,7 @@ function claudeButtonsMarkup(menus,count){
 }
 function flightKeyHint(key,control){
   if(key.hasAttribute('data-chart-decks'))return 'View your ship’s decks and crew.';
-  if(key.hasAttribute('data-receiver'))return Radio.parallax(state)?'Unresolved parallax reading · Compare the exposures.':'Inspect local contacts, tune faint signals and triangulate distant transmissions.';
+  if(key.hasAttribute('data-receiver'))return Radio.hasDetection(state)?'New transmission · Open Long range.':Radio.parallax(state)?'Unresolved parallax reading · Compare the exposures.':'Inspect local contacts, tune faint signals and triangulate distant transmissions.';
   if(key.hasAttribute('data-inventory'))return 'Inspect your cargo and free space.';
   if(key.dataset.orbitalMenuToggle==='ports')return 'Browse stations and settlements.';
   if(key.dataset.orbitalMenuToggle==='orbit')return 'Browse orbital bodies and local contacts.';
@@ -2929,7 +2935,7 @@ function orbitalMenusMarkup(star,sites,signals,groups){
   const eventRows=rows=>rows.map(row=>'<li class="orbit-scan-row'+(row.bodyKey?' attached':'')+'">'+
     '<button type="button" data-orbital-contact="'+portEscape(row.id)+'">'+
     (row.bodyKey&&row.area!=='field'&&row.source==='local'?'<img class="orbit-planet-thumb" src="'+catalogueSignalPhoto(row)+'" alt="">':contactThumb(row))+
-    '<span><strong>'+portEscape(row.name)+'</strong><small>'+portEscape(row.displaySite)+'</small></span></button></li>').join('');
+    '<span><strong>'+portEscape(row.name)+'</strong><small>'+portEscape(FrontierPorts.contactProfile(row).group+' · '+row.displaySite)+'</small></span></button></li>').join('');
   const focused=orbitalFocus?.id===star.id&&/^body-(\d+)$/.exec(orbitalFocus.key);
   const satellites=focused&&star.planets[focused[1]]?.moons;
   const lunar=Boolean(satellites?.length);
@@ -5864,7 +5870,7 @@ function reconTargetFor(seed, signalId) {
 
 function eventCompletePanel(outcome) {
   if (!outcome) return '';
-  const photo = outcome.photo || signalPhotoSrc({ kind: outcome.kind });
+  const photo = ['bio','ruins'].includes(outcome.kind)?catalogueSignalPhoto(outcome):null;
   const site=orbitalName(outcome.systemId,outcome.site);
   const modeLabel = puzzleLabels[outcome.mode] || 'Field investigation';
   const manifest = [];
@@ -5878,6 +5884,9 @@ function eventCompletePanel(outcome) {
       });
     }
   });
+  if(outcome.report){
+    manifest.push({label:outcome.report.title,value:formatMorrows(outcome.report.value),note:'Unsold · data aboard'});
+  }
   if (outcome.credits > 0) {
     manifest.push({ label: 'Credits', value: '+' + outcome.credits + ' Mr', note: 'Wallet' });
   }
@@ -5922,21 +5931,24 @@ function eventCompletePanel(outcome) {
       button('Engage patrol', 'engage', '', engageErr, 'class="primary"') +
       button('Continue', 'event-complete-close', '');
   } else {
-    actionsHtml = button('Continue', 'event-complete-close', '', '', 'class="primary"');
+    actionsHtml = (outcome.report?button('View data','event-data',''):'')+
+      (systemScan().length?button('Other contacts','event-contacts',''):'')+
+      button('Continue', 'event-complete-close', '', '', 'class="primary"');
   }
 
   return '<div class="contact-minigame-takeover event-complete-takeover" role="dialog" aria-modal="true" aria-label="Event completed · ' + portEscape(outcome.title) + '">' +
     '<div class="scan-console contact-takeover-shell event-complete-shell">' +
       '<header class="scan-head contact-takeover-head event-complete-head">' +
         '<div class="contact-takeover-title">' +
-          '<p class="event-complete-kicker">Event Completed · ' + portEscape(modeLabel) + '</p>' +
+          '<p class="event-complete-kicker">' + portEscape(FrontierPorts.contactProfile(outcome).group+' · '+modeLabel) + '</p>' +
           '<h3>' + portEscape(outcome.title) + '</h3>' +
         '</div>' +
         '<button type="button" class="contact-takeover-close" data-action="event-complete-close" data-value="" aria-label="Close summary" title="Close (Esc)">×</button>' +
       '</header>' +
       '<div class="event-complete-body">' +
         '<figure class="event-complete-media">' +
-          '<img class="event-complete-photo" src="' + photo + '" alt="' + portEscape(outcome.signalName + ' · ' + site) + '" referrerpolicy="no-referrer" onerror="this.hidden=true">' +
+          (photo?'<img class="event-complete-photo" src="'+photo+'" alt="">':
+            '<canvas class="event-complete-photo report-plate" aria-hidden="true"></canvas>')+
           '<figcaption class="event-complete-caption">' +
             '<strong>' + portEscape(outcome.signalName) + '</strong>' +
             '<span>' + portEscape(site) + '</span>' +
@@ -5945,6 +5957,7 @@ function eventCompletePanel(outcome) {
         '<div class="event-complete-info">' +
           '<div class="event-complete-scroll">' +
             '<p class="event-complete-desc">' + portEscape(outcome.description) + '</p>' +
+            (outcome.report?'<p class="scan-reward">Dock at a station or settlement and select Data to sell. Ship destruction erases unsold data.</p>':'')+
             (manifest.length
               ? '<div class="event-complete-manifest" aria-label="Recovered items">' +
                   manifest.map(item =>
@@ -6860,7 +6873,8 @@ function wireEventComplete() {
   const overlay = document.querySelector('.event-complete-takeover');
   if (!overlay || overlay.dataset.wired) return;
   overlay.dataset.wired = '1';
-  const primary = overlay.querySelector('.event-complete-actions button:not(:disabled)');
+  ContactArt.reportPlate(overlay.querySelector('.report-plate'),completedEvent);
+  const primary = overlay.querySelector('.event-complete-actions .primary:not(:disabled)')||overlay.querySelector('.event-complete-actions button:not(:disabled)');
   primary?.focus({ preventScroll: true });
   const onKey = event => {
     if (!overlay.isConnected) { window.removeEventListener('keydown', onKey); return; }
@@ -7394,10 +7408,10 @@ function updateIntersticeDestination(){
 }
 
 function signalSiteReadout(site){
-  const [title,name,,text]=Radio.kinds[site.kind],[job,pay]=Radio.jobs[site.kind];
-  return '<section class="site-reading"><small>'+title+' · '+site.freq.toFixed(1)+' MHz</small>'+
+  const [title,name,,text]=Radio.kinds[site.kind];
+  return '<section class="site-reading"><small>'+FrontierPorts.contactProfile(site).group+' · '+title+' · '+site.freq.toFixed(1)+' MHz</small>'+
     '<h3>'+name+'</h3><p role="status">'+portEscape(site.outcome||text)+'</p>'+
-    (site.outcome?'':'<button type="button" id="site-recover">'+job+(pay?' · +'+pay+' Mr':'')+'</button>')+
+    (site.outcome?'':'<button type="button" id="site-recover">'+Radio.jobLabel(site.kind)+'</button>')+
     '<small>Jumping out permanently closes this site.</small></section>';
 }
 function renderInterstice(){
@@ -7542,7 +7556,8 @@ function openSystemContact(id,analyze=false){
   if(id==='faint')puzzle={mode:'faint'};
   else if(analyze&&row.source==='local'&&!row.pending&&!signalActionError(row))puzzle={mode:'contact',id};
   renderChart();
-  if(!inSpace&&id.startsWith('clue-'))return followContact(row);
+  if(analyze&&row.id==='patrol'&&!row.tracked&&!state.battle)return puzzleAction('puzzle-open','patrol');
+  if((analyze||!inSpace)&&row.id.startsWith('clue-')||analyze&&['front','derelict','observer'].includes(id))return followContact(row);
   const next=id==='faint'?$('spectrum-drag'):document.querySelector('.orbital-signal-card .signal-row button, .orbital-signal-card .actions button');
   next?.focus({preventScroll:true});
 }
@@ -7559,7 +7574,8 @@ function paintContactArt(scope,rows){
     const paint=time=>{
       if(!canvas.isConnected)return;
       c.clearRect(0,0,canvas.width,canvas.height);
-      return ContactArt.draw(c,contact,canvas.width/2,canvas.height/2,Math.min(canvas.width,canvas.height)*.82,time);
+      const detail=canvas.width>200;
+      return (detail?ContactArt.drawClose:ContactArt.draw)(c,contact,canvas.width/2,canvas.height/2,Math.min(canvas.width,canvas.height)*(detail?.93:.82),time);
     };
     if(!paint(0))ContactArt.ready(contact).then(()=>paint(0));
   }
@@ -7684,8 +7700,8 @@ function renderChart() {
         '<img class="contact-photo" src="' + photo + '" alt="' + portEscape(signal.name + ' · ' + setting) + '" referrerpolicy="no-referrer" onerror="this.hidden=true;this.nextElementSibling.hidden=false">' +
         '<canvas id="signal-art-' + index + '" hidden role="img" aria-label="' + portEscape(signal.name + ' · ' + setting) + '"></canvas>' +
         '<figcaption>' + portEscape(setting) + '</figcaption></figure><div class="signal-row"><div><strong>' +
-        portEscape(signal.name) + '</strong><p>' + (offer?'Survivors aboard capsule':EncounterFlight.supports(signal)?puzzleLabels.approach:puzzleLabels[F.signalMode(signal)]) +
-        (remote ? ' · Aggressive' : '') + '</p><p>'+portEscape(contactDescription(signal))+'</p></div>' +
+        portEscape(signal.name) + '</strong><p>' + FrontierPorts.contactProfile(signal).group+' · '+ (offer?'Survivors aboard capsule':EncounterFlight.supports(signal)?puzzleLabels.approach:puzzleLabels[F.signalMode(signal)]) +
+        (remote ? ' · Aggressive' : '') + '</p><p>'+portEscape(contactDescription(signal))+'</p><p class="scan-reward">'+portEscape(contactYield(signal))+'</p></div>' +
         (!state.battle && !offer ? button(contactAction(signal), 'signal-open', signal.id,
           signalActionError(signal), 'class="primary"') : '') + '</div>' +
         (offer ? rescueDecision(offer) : '') + '</article>';
@@ -7701,7 +7717,7 @@ function renderChart() {
       button('Launch into combat','combat-open',star.id,'','class="primary"')+button('Disengage','retreat','')+'</div></div>';
   } else if (reading && contactId==='maw') {
     signalCard='<article class="contact-card"><figure class="contact-figure"><img class="contact-photo maw-reading" src="fauna-world-maw.webp" alt="A vast shape in the dark"><figcaption>System center · '+portEscape(systemName(star))+'</figcaption></figure>'+
-      '<div class="signal-row"><div><strong>Odd biological reading</strong><p>Something vast and warm is drifting between the free-floating worlds. It reads as alive, and it is slowly turning.</p></div>'+
+      '<div class="signal-row"><div><strong>Odd biological reading</strong><p>Security · Combat</p><p>Something vast and warm is drifting between the free-floating worlds. It reads as alive, and it is slowly turning.</p></div>'+
       button('Investigate','maw-investigate',star.id,state.scoop?'Fuel collection in progress.':'','class="primary"')+'</div></article>';
   } else if (patrol && (contactId==='patrol'||atTarget&&puzzle?.mode==='patrol')) {
     const enemy=F.opponents[star.encounter];
@@ -7714,7 +7730,7 @@ function renderChart() {
       ? button('Engage patrol','engage','',state.scoop?'Fuel collection in progress.':state.weapon===null?'Install a weapon first.':'')
       : button('Track patrol','puzzle-open','patrol');
     signalCard='<article class="contact-card"><figure class="contact-figure"><img class="contact-photo" src="'+photo+'" alt="'+star.encounter+' patrol"></figure>'+
-      '<div class="signal-row"><div><strong>'+star.encounter+' patrol</strong><p>Weak to '+enemy.weak+' · resists '+enemy.resist+'</p><p>'+
+      '<div class="signal-row"><div><strong>'+star.encounter+' patrol</strong><p>Security · '+contactYield({kind:'patrol',tracked})+'</p><p>Weak to '+enemy.weak+' · resists '+enemy.resist+'</p><p>'+
       (star.encounter==='Alien'?'Bioship · its plating regrows, so keep hitting one side.':'Shielded raider · drop its shield, then work on its weakest plating.')+
       '</p></div>'+patrolAction+'</div></article>';
   }
@@ -7722,7 +7738,7 @@ function renderChart() {
   if(focusedContact&&!signalCard&&!contactTakeover&&focusedContact.id!=='faint'&&focusedContact.source!=='local'){
     const row=focusedContact,block=signalActionError(row);
     signalCard='<article class="contact-card"><div class="signal-row"><div><strong>'+portEscape(row.name)+
-      '</strong><p>'+portEscape(row.displaySite)+'</p><p>'+portEscape(contactDescription(row))+
+      '</strong><p>'+portEscape(FrontierPorts.contactProfile(row).group+' · '+row.displaySite)+'</p><p>'+portEscape(contactDescription(row))+'</p><p class="scan-reward">'+portEscape(contactYield(row))+
       '</p></div><button type="button" class="primary" data-follow-contact'+(block?' disabled title="'+portEscape(block)+'"':'')+'>'+portEscape(contactAction(row)||'Investigate')+'</button></div></article>';
   }
   const completeOverlay = !contactTakeover && atTarget && !state.battle && completedEvent && completedEvent.systemId === star.id
@@ -8683,13 +8699,14 @@ function renderLibrary() {
     entries('Bodies per system', 'Empty rolls have a 90% chance to produce a debris field.', F.bodyFamilies.map(family =>
       [family.name, family.count.join('–') + ' bodies before fallback']));
   const life = entries('Life and biosignatures', 'Biological research yields flux coils. Territorial life requires a remote probe.', Object.entries(F.lifeTypes)
-      .map(([name, info]) => [name, info.description, materials(info.reward)]));
-  const signals = entries('Signals and secrets', 'After tuning, open Scanner → Local contacts or select the signal on its world or in orbit.', Object.values(F.signalTypes)
-      .map(info => [info.name, info.action, materials(info.reward)]));
+      .map(([name, info]) => [name, info.description, contactYield({kind:'bio',life:name})]));
+  const signals = entries('Signals and secrets', 'After tuning, open Scanner → Local contacts or select the signal on its world or in orbit.', Object.entries(F.signalTypes)
+      .map(([kind,info]) => [info.name, info.action, contactYield({kind})]));
   const scanners = entries('Scanner modes', 'Routine surveys and contact investigations use the same console.', [
       ['Spectrum tuning', 'Sweep the multi-band signature analyzer across Signals, Rocky, Giants, and Stellar peaks to illuminate each planetary group in real time. Used for system surveys and faint contacts.'],
+      ['Data', 'Review unsold reports in Scanner → Data. Dock at a station or settlement and sell them under Data. Destruction erases unsold records, but your star chart stays mapped.'],
       ['Local contacts', 'Inspect a signal on its planet or moon, approach a drifting object, or start the investigation directly. Isolate faint interference to reveal its source.'],
-      ['Long range', 'Record bearings from different systems to triangulate a distant transmission. Return to the signal log to follow its clues.'],
+      ['Long range', 'A discovery notification tells you when a new transmission arrives. Record bearings from different systems to triangulate a distant transmission. Return to the signal log to follow its clues.'],
       ['Parallax sweep', 'After a jump, look for a cold source in Scanner → Long range. Select the point that shifts between the two exposures, then mark the rogue system on your chart. Jump there to tune its full spectrum.'],
       ['Probe triangulation', 'Tap the scope or press Space when each beam crosses the bright arc. Three locked bearings reveal the contact. A miss keeps your earlier bearings.'],
       ['Light echoes', 'Open a luminous blue variable or hypergiant with a light echo. If a wreck catches the light, select Trace echo. Its position stays in ORBIT and the scanner after the flash fades. Approach the wreck to recover salvage.'],
@@ -9027,6 +9044,12 @@ function renderActiveView(){
 }
 
 async function puzzleAction(action, value) {
+  if(action==='event-data'||action==='event-contacts'){
+    completedEvent=null;
+    renderChart();
+    ReceiverUI.open(action==='event-data'?'archive':'local');
+    return true;
+  }
   if (action === 'event-complete-close') {
     completedEvent = null;
     renderChart();

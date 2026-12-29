@@ -49,6 +49,7 @@ const FrontierPortComms = (() => {
         offers?offers+' passenger '+(offers===1?'job is':'jobs are')+' on the board. Check the destination and cabin requirement before you commit.':
         'The passenger board is quiet right now. I can still check an active manifest.',
       bounties:'I can put a marked patrol on your chart. Bring back confirmation and I’ll release the bounty.',
+      archive:docked?'I can authenticate the records aboard your ship. Review the appraisal before you sell.':'I can quote a price over comms. Bring your ship in to complete the transfer.',
       trading:'These are our current prices in Morrows. Stock is what we can spare. Demand is what we’ll take off your hands.',
       freight:'If you’re running ships out of your homebase here, I can file a freight manifest. Set your buy ceiling and sell floor before dispatch.',
       crew:'One signing fee for ship’s crew. Mercenaries bring their own ship and charge by the week.',
@@ -65,7 +66,7 @@ const FrontierPortComms = (() => {
     'port-passenger-complete':'Everyone is accounted for. The payout has cleared.',
     'port-bounty':'I’ve updated the patrol board.',
     'port-freight-dispatch':'Manifest filed with dispatch.',
-    'port-survey-sale':'Survey archive received. Your account has been credited.',
+    'port-survey-sale':'Records verified. The Morrows are in your account.',
     'port-maintenance':'The service crew has signed off the job.',
     'port-dock':'Contact confirmed. Welcome aboard.',
     'crew-hire':'Contract stamped. They are on their way to your airlock.',

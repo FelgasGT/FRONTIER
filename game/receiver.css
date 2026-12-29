@@ -229,7 +229,7 @@ dialog.rx {
 .rx .scan-sources h4::after{content:'';flex:1;height:1px;background:var(--rx-line);opacity:.68}
 .rx .scan-sources h4 span{color:var(--rx-accent)}
 .rx .scan-sources button{
-  display:grid;align-items:center;grid-template-columns:54px minmax(0,1fr) 12px;gap:12px;width:100%;
+  display:grid;align-items:center;grid-template-columns:54px minmax(0,1fr) auto;gap:12px;width:100%;
   margin:2px 0;padding:7px 10px 7px 7px;text-align:left;background:none;border-color:transparent;
 }
 .rx .scan-sources button:is(:hover,[aria-pressed=true]){
@@ -241,6 +241,18 @@ dialog.rx {
 .rx .scan-sources strong{font-size:14px}
 .rx .scan-sources span span{margin-top:3px;color:var(--rx-dim);font-size:12px;font-weight:450}
 .rx .scan-sources i{font:400 20px/1 system-ui;opacity:.5}
+.rx .scan-new{font:750 10px system-ui;letter-spacing:.08em;color:var(--rx-accent)}
+.rx .scan-resolved{margin:0 0 15px;padding:10px 12px;background:color-mix(in srgb,var(--rx-accent) 7%,transparent);border-left:2px solid var(--rx-accent);font-size:13px}
+.rx .scan-resolved strong{margin-right:12px;color:var(--rx-accent)}
+.rx .scan-reward,.scan-reward,#chart .orbital-signal-card .signal-row .scan-reward{margin:10px 0;padding-top:9px;border-top:1px solid #ffffff20;color:var(--rx-accent,var(--pan-accent,#ffd18c));font-size:13px;font-weight:600;line-height:1.45}
+.data-archive{font-variant-numeric:tabular-nums}
+.data-archive>header,.rx .data-archive>header{display:flex;align-items:center;justify-content:space-between;gap:12px;background:none;border:0;padding:12px 0}
+.data-archive h3,.rx .data-archive h3{margin:0;color:var(--rx-accent,var(--pan-accent,#ffd18c));font-size:23px}
+.data-archive p,.rx .data-archive p{margin:0 0 14px;opacity:.82;font-size:13px}
+.data-archive ul{padding:0;margin:0;list-style:none}
+.data-archive li{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto;align-items:baseline;gap:12px;padding:12px 4px;border-top:1px solid #ffffff1e}
+.data-archive li span+span{font-size:13px;opacity:.74}
+.data-archive li b{font-size:14px;color:var(--rx-accent,var(--pan-accent,#ffd18c))}
 .rx .scan-target{display:flex;flex-direction:column;border-radius:7px;overflow:hidden;background:#05090c69;border:1px solid var(--rx-line)}
 .rx .scan-target-copy{padding:18px 20px 4px;flex:1}
 .rx .scan-target h3{margin-top:5px;font-size:23px;line-height:1.2;letter-spacing:-.02em}

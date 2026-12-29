@@ -8,7 +8,7 @@
 })(globalThis,function(F){
   const turn=2*Math.PI;
   function track(system,row,extent,speed,band){
-    const roll=key=>F.random(system+'/'+row.id+'/flight/'+key);
+    const roll=key=>F.random(system+'/'+(row.orbitKey??row.id)+'/flight/'+key);
     const formation=row.kind==='patrol'||row.kind==='front';
     const eccentricity=formation ? .035+roll('e')*.04 : .065+roll('e')*.12;
     const bearing=/relief|alien/i.test(row.encounter||row.name) ? .42 : -.45;
@@ -23,7 +23,9 @@
     const rotation=Math.cos(angle),sine=Math.sin(angle);
     const cx=-a*e*rotation,cy=-a*e*sine;
     const phase=turn*roll('phase');
-    const rate=turn*speed/(215*Math.pow(fraction,1.5));
+    // Drift at the pace of other outer-system contacts. Limit the speed
+    // spread so a compact track doesn't lap its neighbours during a scan.
+    const rate=turn*speed/(280+70*placement);
     function at(t){
       const mean=(phase+t*rate)%turn;
       let E=mean;

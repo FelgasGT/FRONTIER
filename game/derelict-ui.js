@@ -81,7 +81,7 @@ const DerelictUI=(()=>{
       <select aria-label="Compartment" data-room>${rooms.map(r=>`<option value="${r.key}" ${r.key===selected.key?'selected':''}>${number(r.floor+1)} / ${esc(r.title)}${r.searched?' ✓':r.locked?' · Locked':''}</option>`).join('')}</select>
       <div class="wreck-risk"><strong>${esc(selected.hazard)}</strong><span>${risk}% injury risk</span></div>
       <p>Send ${selected.role==='engineer'||selected.role==='explorer'?'an':'a'} ${C.ROLES[selected.role].name.toLowerCase()} to reduce risk. A medic can help.</p>
-      <div class="wreck-yield">${selected.searched?'Recovered':'Salvage'} · ${esc(D.format(selected.loot))}</div>
+      <div class="wreck-yield">${selected.searched?'Recovered':'Salvage'} · ${esc(D.format(selected.loot))}${selected.bridge&&!site.drill?' · Flight recorder · '+D.recorderValue+' Mr at port':''}</div>
       <button class="primary" type="button" data-sweep ${error?'disabled':''}>${selected.bridge?'Retrieve recorder':'Send boarding party'}</button>
       <div role="status">${esc(error)}</div>`;
   }

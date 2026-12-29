@@ -77,6 +77,11 @@ function fixture(id){
   assert.ok(!revealed.some(r=>r.id==='faint'));
   assert.equal(forBody(revealed,'body-0')[0].id,beacon.id);
   assert.equal(revealed.find(r=>r.id===extra.id).area,'space');
+  const {track}=require('../game/contact-view')(F);
+  const orbit=row=>track(star.id,row,()=>300,.5);
+  const covered=orbit(masked.find(r=>r.id==='faint')),resolved=orbit(revealed.find(r=>r.id===extra.id));
+  assert.deepEqual(covered.at(80),resolved.at(80));
+  assert.ok(2*Math.PI/covered.rate>=560);
   assert.ok(revealed.find(r=>r.id===rescue.id).pending);
   const rogue={...star,type:'Rogue system',encounter:'Raiders'};
   assert.ok(collect(s,rogue).some(r=>r.id==='maw'));
@@ -147,6 +152,19 @@ function investigate(s,signal){
   const rows=collect(s,star).filter(r=>r.area==='field');
   assert.ok(rows.some(t=>t.kind==='dust'));
   assert.deepEqual(F.filterHumanSignals(s.seed,star,rows),rows);
+}
+
+// K179975-6 originally dropped the pilot back into orbit with no clear next action.
+{
+  const {s,star}=fixture('0:0:179975:5');
+  assert.equal(collect(s,star).filter(r=>r.kind==='faint').length,1);
+  const scan=F.act(s,{type:'faint',frequency:F.spectrum(s,s.location,'faint').center});
+  assert.ifError(scan.error);
+  const found=collect(scan.state,star).filter(F.faintSignal);
+  assert.equal(found.length,1);
+  assert.equal(found[0].kind,'beacon');
+  assert.equal(F.orbitalName(star,found[0].site),'K179975-6 AB-1');
+  assert.equal(found[0].action,'Decode beacon');
 }
 
 // After isolation every generated site has exactly one contact, on its own host.

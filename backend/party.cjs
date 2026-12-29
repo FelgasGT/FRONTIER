@@ -261,6 +261,7 @@ async function after(db, world, ctx, before, next, command, h) {
       if (result.error) throw h.error(409, m.pilot + ' cannot follow: ' + result.error);
       if (result.state.location !== next.location || result.state.interstice) throw h.error(409, m.pilot + ' cannot follow on that route.');
       ms = result.state;
+      h.onWingJump?.(was,ms,command);
       // The fight the squadron meets lives on the leader's ship; everyone joins it from there.
       ms.battle = null;
       // The jump itself moved the wingman's own counters; the XP for it is the leader's, granted below.

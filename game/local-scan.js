@@ -1,5 +1,27 @@
 'use strict';
 
+function contactYield(row){
+  const {reward,value}=FrontierPorts.contactProfile(row);
+  return reward+(value?' · '+formatMorrows(value)+' at port':'');
+}
+
+// Port and receiver consult the same appraisal. The server prices and clears
+// this list atomically on sale. Exploration progress is a separate record.
+function dataArchive(atPort=false,docked=false){
+  const {offers,reports,charts,total}=FrontierPorts.surveySale(state);
+  if(!total)return '<section class="data-archive"><h3>No unsold data</h3><p>Survey a system, decode a transmission or investigate a research contact to collect data.</p></section>';
+  const list=[...reports].reverse().map(report=>{
+    const location=F.recordAt(state.seed,report.source);
+    return '<li><span>'+portEscape(report.title)+'</span><span>'+portEscape(systemName(location))+'</span><b>'+formatMorrows(report.value)+'</b></li>';
+  }).join('');
+  const sell=atPort?'<button class="primary" data-port-command="port-survey-sale"'+(docked?'':' disabled')+'>'+(docked?'Sell all data':'Dock to sell')+'</button>':
+    state.portDock?'<button class="rx-main" data-rx="data-port">Open port services →</button>':'';
+  return '<section class="data-archive"><header><div><small>Unsold data</small><h3>'+formatMorrows(total)+'</h3></div>'+sell+'</header>'+
+    '<p>'+(atPort?(docked?'Transfer the records below to receive payment.':'Dock here to sell these records.'):
+      'Sell at a station or settlement under Data.')+' Unsold records are lost if your ship is destroyed.</p>'+
+    '<ul>'+(offers.length?'<li><span>System charts</span><span>'+offers.length+' surveyed</span><b>'+formatMorrows(charts)+'</b></li>':'')+list+'</ul></section>';
+}
+
 function contactLocation(row){
   const site=row.displaySite??row.site;
   if(row.area==='field')return site+' · '+(row.bodyType==='Debris field'?'Debris field':'Asteroid belt');
@@ -9,6 +31,7 @@ function contactLocation(row){
 }
 
 function contactAction(row){
+  if(row.id==='patrol'&&!row.tracked&&!state.battle)return 'Track patrol';
   if(EncounterFlight.supports(row))return {rescue:'Approach capsule',wreck:'Approach wreck',derelict:'Approach derelict'}[row.kind];
   return row.action;
 }
@@ -56,14 +79,17 @@ function contactDescription(row){
     maw:'The scanner keeps finding a heartbeat at the empty center of the system.',
     front:'Open the operations briefing to see who controls this sector and how to get involved.',
     cartographer:'An unlit vessel has followed your route home. Check the latest entry in the signal log.',
-    faint:'Several frequencies overlap here. Tune the receiver to separate any hidden contacts.'
+    faint:'A weak carrier is buried in the background noise. Tune both peaks to identify the source, then investigate the contacts that appear here.'
   })[row.kind]||'Follow this return to investigate its source.';
 }
 
 const LocalScan=(()=>{
-  let selectedId=null;
+  let selectedId=null,resolved=[];
+  const profile=FrontierPorts.contactProfile;
   const esc=v=>portEscape(String(v));
-  function reset(){
+  function reset(ids=[]){
+    resolved=ids;
+    if(ids.length){selectedId=ids[0];return;}
     const focus=orbitalFocus?.id===state.location?orbitalFocus.key:null;
     selectedId=orbitalSignal?.id||systemScan().find(row=>focus&&row.bodyKey===focus)?.id;
   }
@@ -72,7 +98,9 @@ const LocalScan=(()=>{
     const image=row.bodyKey&&row.area!=='field'&&row.source==='local';
     const action=row.id==='faint'||row.id.startsWith('clue-')&&row.area!=='space'
       ?row.action:row.pending?'Answer rescue call':row.area==='field'?'Inspect in field':row.area==='moon'?'Inspect on moon':row.bodyKey?'Inspect on planet':'Inspect contact';
-    const analyze=(row.source==='local'&&!row.pending)||EncounterFlight.supports(row);
+    const analyze=(row.source==='local'&&!row.pending)||EncounterFlight.supports(row)||
+      row.id==='patrol'&&!row.tracked&&!state.battle||['front','derelict','observer'].includes(row.id)||
+      row.id.startsWith('clue-')&&row.area==='space';
     const block=analyze&&signalActionError(row);
     const buttons='<button data-rx="inspect" data-key="'+esc(row.id)+'"'+(analyze?'':' class="rx-main"')+'>'+esc(action)+
       ' <span aria-hidden="true">→</span></button>'+(analyze?'<button class="rx-main" data-rx="analyze" data-key="'+esc(row.id)+'"'+
@@ -80,8 +108,10 @@ const LocalScan=(()=>{
     const frame=image?'<img src="'+catalogueSignalPhoto(row)+'" alt="">':
       '<canvas width="640" height="340" data-contact-art="'+esc(row.id)+'" aria-hidden="true"></canvas>';
     return '<div class="scan-plate'+(image?' surface':'')+'">'+frame+'<span aria-hidden="true"></span></div>'+
-      '<div class="scan-target-copy"><small>'+esc(location)+'</small><h3>'+esc(row.name)+'</h3>'+
-      '<p>'+esc(contactDescription(row))+'</p></div>'+
+      '<div class="scan-target-copy"><small>'+esc(profile(row).group)+' · '+esc(location)+'</small><h3>'+esc(row.name)+'</h3>'+
+      '<p>'+esc(contactDescription(row))+'</p>'+
+      (row.id==='faint'?'':'<div class="scan-reward">'+esc(contactYield(row))+'</div>')+
+      (block?'<p role="status">'+esc(block)+'</p>':'')+'</div>'+
       '<div class="scan-target-actions">'+buttons+'</div>';
   }
   function show(dialog,id){
@@ -106,15 +136,20 @@ const LocalScan=(()=>{
       '<p>'+(scanned?'Listen for transmissions beyond this system.':'Tune the local spectrum to reveal planets, moons and nearby objects.')+'</p>'+
       (scanned?'<button class="rx-main" data-rx="tab" data-key="scope">Listen at long range →</button>':
         '<button class="rx-main" data-rx="tune-local">Tune system spectrum →</button>')+'</div></section>';
-    const groups=[['Worlds',rows.filter(r=>r.bodyKey&&r.area!=='field')],['Debris fields',rows.filter(r=>r.area==='field')],['Open space',rows.filter(r=>r.area==='space')],['On board',rows.filter(r=>r.area==='ship')]];
+    const groups=['Unresolved','Rescue','Salvage','Signals','Research','Security','Investigations'].map(group=>
+      [group,rows.filter(r=>profile(r).group===group)]);
+    const found=rows.filter(r=>resolved.includes(r.id));
+    const result=found.length?'<div role="status" class="scan-resolved"><strong>Signal resolved</strong> '+found.length+
+      (found.length===1?' source identified':' sources identified')+' · Select a contact to investigate.</div>':'';
     const selectedRow=rows.find(row=>row.id===selectedId)||rows.find(r=>r.pending)||groups.find(([,items])=>items.length)[1][0];
     const list=groups.map(([group,items])=>items.length?
       '<h4>'+group+'<span>'+items.length+'</span></h4>'+items.map(row=>{
         const art=row.bodyKey&&row.area!=='field'&&row.source==='local'?'<img alt="" src="'+catalogueSignalPhoto(row)+'">':contactThumb(row);
         return '<button data-rx="contact" data-key="'+esc(row.id)+'" aria-pressed="'+(selectedRow===row)+'">'+art+
-          '<span><strong>'+esc(row.name)+'</strong><span>'+esc(row.displaySite??row.site)+'</span></span><i aria-hidden="true">›</i></button>';
+          '<span><strong>'+esc(row.name)+'</strong><span>'+esc(contactLocation(row))+'</span></span>'+
+          (resolved.includes(row.id)?'<b class="scan-new">NEW</b>':'<i aria-hidden="true">›</i>')+'</button>';
       }).join(''):'').join('');
-    return start+'<div class="scan-split"><div class="scan-sources">'+list+'</div><div class="scan-target" aria-live="polite">'+
+    return start+result+'<div class="scan-split"><div class="scan-sources">'+list+'</div><div class="scan-target" aria-live="polite">'+
       preview(selectedRow)+'</div></div></section>';
   }
   function paint(dialog){

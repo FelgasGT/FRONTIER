@@ -13,24 +13,80 @@
     tactician:/Tactical|EW Ops|Sensor|Flight Control/,flight_chief:/Flight Control|Hangar|Launch|Drydock|Landing Pad|Crane Control/
   };
   const roles={
-    pilot:['Checking the departure vector','Holding course','“No traffic on our vector. I’ve left the drive warm.”'],
-    engineer:['Running a pressure test','Balancing reactor loads','“I got that vibration out of the coolant line. Should be quieter back there.”'],
-    medic:['Restocking trauma packs','Checking crew vitals','“Everyone’s awake. One of us needs to go to sleep.”'],
-    gunner:['Servicing the turret feeds','Tracking contacts','“Mounts are tracking cleanly. Keeping them cold.”'],
-    quartermaster:['Checking the shipping seals','Securing the freight','“That’s the last of the loose cargo strapped down.”'],
-    tactician:['Updating threat charts','Comparing jump wakes','“Two wakes crossed ours. Neither turned to follow.”'],
-    explorer:['Labelling samples','Filtering background signals','“I’ve saved a clean spectrum. We can use it to subtract the engine noise.”'],
-    flight_chief:['Inspecting launch rails','Monitoring the flight deck','“Deck lights are green. The approach lane is clear.”']
+    pilot:['Checking the departure vector','Holding course'],
+    engineer:['Running a pressure test','Balancing reactor loads'],
+    medic:['Restocking trauma packs','Checking crew vitals'],
+    gunner:['Servicing the turret feeds','Tracking contacts'],
+    quartermaster:['Checking the shipping seals','Securing the freight'],
+    tactician:['Updating threat charts','Comparing jump wakes'],
+    explorer:['Labelling samples','Filtering background signals'],
+    flight_chief:['Inspecting launch rails','Monitoring the flight deck']
   };
   const chatter={
-    pilot:'“Trim’s holding. I could land her with two fingers today.”',
-    engineer:'“I shut down pump two. Listen. That was the rattle.”',
-    medic:'“Next watch gets fresh sheets. I’ve hidden the good coffee in the infirmary.”',
-    gunner:'“There’s a scratch on the sight glass that looks exactly like a contact.”',
-    quartermaster:'“I found where the missing clamps went. Check your pockets.”',
-    tactician:'“Nearest ship changed course when we did. Keeping an eye on it.”',
-    explorer:'“Look aft when you get a second. I’ve never seen a sky like that.”',
-    flight_chief:'“Launch rails clear. I got the starboard latch to stop sticking.”'
+    pilot:[
+      'I’ve left the drive warm for the next leg.',
+      'Trim’s holding. I could land her with two fingers today.',
+      'There’s the horizon again. Took my stomach a second to catch up.',
+      'Right on the mark. I’m keeping that one for my log.',
+      'I always flinch a little when the stars come back.',
+      'I’ll hold our heading till you pick the next leg.'
+    ],
+    engineer:[
+      'I got that vibration out of the coolant line. Should be quieter back there.',
+      'I shut down pump two. Listen. That was the rattle.',
+      'Feel that little kick at the end? That’s the coils letting go.',
+      'I’d love five minutes with whoever put the bleed valve behind that pipe.',
+      'The drive’s still singing. You can hear it through the handrails.',
+      'Give me a second. I need to fish my wrench out of the bilge again.',
+      'There goes the kettle. I really thought that strap would hold.',
+      'Pressure’s settled. I’ll put the covers back on.',
+      'Best part of the jump is that second when every fan cuts out.'
+    ],
+    medic:[
+      'Everyone’s awake. One of us needs to go to sleep.',
+      'Next watch gets fresh sheets. I’ve hidden the good coffee in the infirmary.',
+      'Anyone still seeing trails? Blink a few times. Call me if they stay.',
+      'Nobody try standing up until the room agrees which way is down.',
+      'Whoever left the ginger sweets by the jump seats, thank you.'
+    ],
+    gunner:[
+      'Mounts are tracking cleanly. Keeping them cold.',
+      'There’s a scratch on the sight glass that looks exactly like a contact.',
+      'Safety’s on. Bringing the sights back up.',
+      'I get the whole sky to myself out here for about half a second.',
+      'I’ll watch our wake while you get your bearings.',
+      'Nobody warned me how cold a turret gets between stars.',
+      'Had my eyes shut for that one. Still saw the flash.'
+    ],
+    quartermaster:[
+      'That’s the last of the loose gear strapped down.',
+      'I found where the missing clamps went. Check your pockets.',
+      'I can tell who packed the lockers by the sound they make on arrival.',
+      'Everyone’s bags stayed put. I’ll count that as a win.',
+      'I’ll check the hatch seals before I let anyone into the hold.'
+    ],
+    tactician:[
+      'Tracking the wake till it fades. We’ve got a good view from here.',
+      'Plot’s back up. Give me a moment to clear our own wake.',
+      'I’ll take the blind side. Let me know if you change course.',
+      'It takes the rear scope a couple of seconds to stop seeing double.',
+      'Matching the clocks again. They always disagree after a jump.'
+    ],
+    explorer:[
+      'I’ve saved a clean spectrum. We can use it to subtract the engine noise.',
+      'Look aft when you get a second. I’ve never seen a sky like that.',
+      'I’ve got a window full of stars and one good pencil.',
+      'Hold that view. I want a picture before we turn.',
+      'The detector’s still cooling. I can make out the bright stuff already.',
+      'Remember how easy it was to pick out home from the last place? Try it now.'
+    ],
+    flight_chief:[
+      'Deck lights are green. The approach lane is clear.',
+      'Launch rails clear. I got the starboard latch to stop sticking.',
+      'Bringing the deck lights back up. Mind your eyes.',
+      'All hands accounted for on the flight deck.',
+      'Someone left a glove on the gantry. If it’s yours, come get it.'
+    ]
   };
   function stations(s){
     const deck=rooms(s);
@@ -425,9 +481,23 @@
     }
     return {state:s,message:s.shipWatch.last};
   }
-  function observe(before,s,cmd,result,roll=Math.random,now=Date.now()){
-    if(s.interstice||before.activeShip!==s.activeShip)return;
+  function countJump(before,s,cmd){
+    // Radio memory follows the pilot across hulls. A temporary site keeps
+    // the same catalogue location on both legs, but both are real jumps.
+    const entered=!before.interstice&&s.interstice&&
+      (['jump','route'].includes(cmd.type)||cmd.type==='receiver'&&cmd.op==='launch');
+    const exited=before.interstice&&!s.interstice&&cmd.type==='exit-interstice';
     const jump=['jump','route','exit-interstice'].includes(cmd.type)&&before.location!==s.location;
+    if(jump||entered||exited){
+      const radio=s.crewRadio??={jump:0,heard:{}};
+      radio.jump++;
+      for(const line in radio.heard)if(radio.jump-radio.heard[line]>=20)delete radio.heard[line];
+    }
+    return jump;
+  }
+  function observe(before,s,cmd,result,roll=Math.random,now=Date.now()){
+    const jump=countJump(before,s,cmd);
+    if(s.interstice||before.activeShip!==s.activeShip)return;
     const last=s.shipWatch?.last;
     age(before,s,cmd,jump,now);
     damageReport(before,s,cmd,result,roll,now);
@@ -445,18 +515,21 @@
       if(!result.encounter)result.message=s.shipWatch.last;
       return;
     }
-    const available=C.crewAboard(s).filter(m=>!C.injured(m,now)?.serious&&roles[m.role]);
+    const radio=s.crewRadio;
+    const fresh=(role,i)=>!radio.heard[role+i];
+    const available=C.crewAboard(s).filter(m=>!C.injured(m,now)?.serious&&chatter[m.role]?.some((_,i)=>fresh(m.role,i)));
     if(!available.length||active(s)||result.encounter||s.log?.[0]?.kind==='discovery'||s.shipWatch?.last!==last||
        now-(s.shipWatch?.saidAt||0)<120000||roll()>.2)return;
     const m=available[Math.floor(roll()*available.length)];
     const w=s.shipWatch??={};
-    const lines=[roles[m.role][2],chatter[m.role]];
-    const previous=w.lines?.[m.role];
-    const index=previous===undefined?Math.floor(roll()*lines.length):1-previous;
-    (w.lines??={})[m.role]=index;
+    const lines=chatter[m.role];
+    const candidates=[...lines.keys()].filter(i=>fresh(m.role,i));
+    const index=candidates[Math.floor(roll()*candidates.length)];
+    const text='“'+lines[index]+'”';
+    radio.heard[m.role+index]=radio.jump;
     w.saidAt=now;
-    w.speech={id:m.id,text:lines[index]};
-    report(s,m.nick+' · '+lines[index]);
+    w.speech={id:m.id,text};
+    report(s,m.nick+' · '+text);
   }
-  return {rooms,stations,roster,guests,active,incident,act,observe,trigger,risks,emergencies,ward,applyDamage,impair,tickDamage};
+  return {rooms,stations,roster,guests,active,incident,act,observe,countJump,trigger,risks,emergencies,ward,applyDamage,impair,tickDamage};
 });

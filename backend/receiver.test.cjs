@@ -74,7 +74,9 @@ for(const kind of Object.keys(R.kinds)){
     assert.equal(next.interstice,undefined);
     assert.equal(next.fuel,s.fuel-2*trip.fuel);
     assert.equal(next.location,s.location);
-    assert.equal(next.credits,s.credits+R.jobs[kind][1]);
+    const archived=['civilian','military','science'].includes(kind);
+    assert.equal(next.credits,s.credits+(archived?0:R.jobs[kind][1]));
+    if(archived)assert.equal(next.fieldReports.at(-1).value,R.jobs[kind][1]);
     assert.ok(cmd(next,'resolve',{id:t.id}).error);
     assert.ok(!R.contacts(next).some(v=>v.id===t.id));
     if(R.jobs[kind][3])assert.equal(next.cargo.goods[R.jobs[kind][3]],R.jobs[kind][4]);
@@ -115,20 +117,47 @@ assert.equal(s.radio.stories.cartographer.map.at(-1).id,s.home.system);
 s=R.travel(s,s.home.system);
 assert.equal(s.radio.stories.cartographer.stage,'watching');
 assert.ok(ok(decide(s,'cartographer','watch')).radio.stories.cartographer.done);
-// Natural contacts, two-stage server clock, real travel, upgrades, no client-provided source.
+// Passive radio watch. A detection comes from travel, never a scanner refresh.
 s=F.create();F.logistics.init(s);F.modules.sync(s);
+assert.deepEqual(R.contacts(s),[]);
+function arrive(from,target){
+  const command={type:'jump',target};
+  const state=ok(F.act({...from,surveyed:[...F.surveys(from),target]},command,Date.now(),false));
+  R.observe(from,state,command);
+  return JSON.parse(JSON.stringify(state));
+}
+const quiet=arrive(s,'0:0:1');
+assert.equal(R.hasDetection(quiet),false);
+assert.deepEqual(R.contacts(quiet),[]);
+assert.equal(R.hasDetection(arrive(arrive(quiet,'0:0:0'),'0:0:1')),false);
+s=arrive(s,'0:0:3');
+assert.equal(R.hasDetection(s),true);
+assert.match(s.log[0].text,/Kestrel.*Scanner.*Long range/);
+assert.equal(R.contacts(s).length,1);
 const a=R.contacts(s)[0];
+const back=arrive(arrive(s,'0:0:0'),'0:0:3');
+assert.deepEqual(R.contacts(back),[a]);
+assert.equal(back.log.filter(v=>v.text.includes('Transmission detected at Kestrel')).length,1);
+back.radio.tier=4;
+assert.deepEqual(R.contacts(back),[a]);
+back.radio.resolved=[a.id];
+assert.deepEqual(R.contacts(back),[]);
+assert.ok(cmd(back,'begin',{id:a.id,freq:a.freq}).error);
+assert.ok(cmd(quiet,'begin',{id:a.id,freq:a.freq}).error);
+// Two-stage server clock, real travel, upgrades, no client-provided source.
 assert.ok(cmd(s,'begin',{id:'forged',freq:10}).error);
 assert.ok(cmd(s,'upgrade',{tier:1}).error);
 const started=ok(cmd(s,'begin',{id:a.id,freq:a.freq,kind:'organism',locked:true}));
 assert.equal(started.radio.track.kind,a.kind);
 assert.ok(!started.radio.track.locked);
-assert.equal(s.radio,undefined);
+assert.equal(s.radio.track,undefined);
+assert.equal(R.hasDetection(started),false);
 s=ok(cmd(started,'record',{},6600));
 const dest=R.suggestions(s,s.radio.track)[0],jump={type:'jump',target:dest.id};
 s.surveyed=[...F.surveys(s),dest.id];
 const next=ok(F.act(s,jump,Date.now(),false));
 R.observe(s,next,jump);
+assert.deepEqual(R.contacts(next),[s.radio.track]);
 assert.equal(next.radio.track.readings.length,1);
 assert.equal(record(next).radio.track.readings.length,2);
 assert.equal(ok(cmd(s,'drop')).radio.track,undefined);

@@ -281,15 +281,60 @@
     });
   }
   const oreHeld=(state,order)=>state.cargo?.goods?.[order.goods]??0;
+  // A lead is not a payout. The scanner, investigation outcome and port all
+  // quote the same value. Only a completed investigation creates a report.
+  const contacts={
+    faint:['Unresolved','Tune the band to identify its sources.'],
+    wreck:['Salvage','Hull salvage · possible flight recorder'],
+    cache:['Salvage','Supplies and cargo'],
+    relay:['Salvage','Electronics · possible routing log'],
+    wr_collector:['Salvage','Siphon hardware and rare materials'],
+    derelict:['Salvage','Board and search compartments'],
+    salvage:['Salvage','Machine parts'],mining:['Salvage','Iron–nickel ore'],ancient:['Salvage','Fold relic'],
+    rescue:['Rescue','Survivor transport or pod salvage'],distress:['Rescue','Rescue bounty'],
+    beacon:['Signals','Navigation archive',95],plerion_relay:['Signals','Pulsar transmission',210],
+    ruins:['Research','Observatory archive',180],hh_probe:['Research','Outflow telemetry',190],
+    bio:['Research','Biosphere survey',85],dust:['Research','Particle spectrum',90],
+    echo:['Research','Gravitational trace',145],fossil:['Research','Stellar isotope record',205],
+    lens:['Research','Lens observation',95],closing:['Signals','Anomalous recording',160],
+    civilian:['Signals','Civilian packet',45],military:['Signals','Patrol cipher',205],
+    science:['Research','Observatory time series',240],
+    patrol:['Security','Patrol intelligence',90],maw:['Security','Hostile organism · combat'],
+    front:['Security','Operation bounty']
+  };
+  function contactProfile(row){
+    if(row.kind==='patrol'&&row.tracked)return {group:'Security',reward:'Patrol tracked · combat bounty',value:0};
+    const [group,reward,value]=contacts[row.kind]||['Investigations','Follow the lead in your log'];
+    return {group,reward,value:row.kind==='bio'?({Complex:125,Territorial:185}[row.life]||value):value||0};
+  }
+  function fileReport(s,title,value,source=s.location){
+    if(!Number.isSafeInteger(value)||value<1)throw new Error('Invalid report value');
+    const entry={title,value,source};
+    (s.fieldReports??=[]).push(entry);
+    return entry;
+  }
   function surveySale(state){
-    const sold=new Set(state.soldSurveyData??[]);
+    const sold=new Set([...(state.soldSurveyData??[]),...(state.lostSurveyData??[])]);
     const offers=F.surveys(state).filter(id=>!sold.has(id)).flatMap(id=>{
       const record=F.recordAt(state.seed,id);
       if(!record)return [];
       const rare=['Quasar','Accreting black hole','Supermassive black hole','Magnetar','Binary black hole','Thorne–Żytkow object'].includes(record.type);
       return [{id,reward:rare?35:record.depot?6:15}];
     });
-    return {offers,total:offers.reduce((sum,item)=>sum+item.reward,0)};
+    const reports=state.fieldReports??[];
+    const charts=offers.reduce((sum,item)=>sum+item.reward,0);
+    return {offers,reports,charts,total:charts+reports.reduce((sum,item)=>sum+item.value,0)};
+  }
+  function loseData(state,command){
+    // Losing a campaign objective with the pilot still alive is not a ship loss.
+    const destroyed=(['combat-resolve','ring-mine'].includes(command.type)&&command.outcome==='defeat')||
+      (command.type==='front-end'&&command.down===true)||(command.type==='squad-hull'&&Number.isInteger(command.hull)&&command.hull<=0);
+    if(!destroyed)return '';
+    const sale=surveySale(state);
+    if(!sale.total)return '';
+    if(sale.offers.length)(state.lostSurveyData??=[]).push(...sale.offers.map(o=>o.id));
+    delete state.fieldReports;
+    return 'Ship lost. Unsold data worth '+sale.total+' Mr destroyed.';
   }
   function validSite(state,star,id){
     if(!F.surveys(state).includes(star.id))return null;
@@ -344,12 +389,15 @@
         if(next.shipWatch){delete next.shipWatch.wear;delete next.shipWatch.patch;}}
       message=(service==='refuel'?'Fuel tank filled':service==='rearm'?'Magazines restocked':'Hull and systems serviced')+' for '+quote.cost+' Mr.';
     }else if(command.type==='port-survey-sale'){
-      if(next.portDock!==site.id||!site.services.includes('market'))return failure('Dock at a market to sell survey data.');
+      if(next.portDock!==site.id)return failure('Dock at this station or settlement to sell data.');
       const sale=surveySale(next);
-      if(!sale.offers.length)return failure('You have no unsold survey data.');
+      if(!sale.total)return failure('You have no unsold data.');
       next.credits=wallet(next)+sale.total;
       next.soldSurveyData=[...(next.soldSurveyData??[]),...sale.offers.map(item=>item.id)];
-      message='Sold survey data for '+sale.offers.length+' systems · '+sale.total+' Mr.';
+      delete next.fieldReports;
+      const sold=[sale.offers.length&&sale.offers.length+' system chart'+(sale.offers.length===1?'':'s'),
+        sale.reports.length&&sale.reports.length+' field report'+(sale.reports.length===1?'':'s')].filter(Boolean);
+      message='Sold '+sold.join(' and ')+' · +'+sale.total+' Mr.';
     }else if(command.type==='port-trade'){
       const quantity=command.quantity;
       if(!Number.isInteger(quantity)||quantity<1||quantity>TRADE_MAX)return failure('Choose a quantity between 1 and '+TRADE_MAX+'.');
@@ -431,5 +479,5 @@
     next.log=[{text:message,kind:'trade'},...(next.log??[])].slice(0,60);
     return {state:next,message,ledger};
   }
-  return {applyBattle,situation,report,district,TRADE_MAX,oreOffers,oreHeld,goods,sites,profile,standing,wanted,wallet,priceBook,fuelCharge,refitLabor,serviceQuote,shipyardFees,surveySale,mergeTradeMaterials,changeGoods,freightLimit,freightUsed,marketBudget,changeBudget,market,produce,offers,act};
+  return {applyBattle,situation,report,district,TRADE_MAX,oreOffers,oreHeld,goods,sites,profile,standing,wanted,wallet,priceBook,fuelCharge,refitLabor,serviceQuote,shipyardFees,contactProfile,fileReport,loseData,surveySale,mergeTradeMaterials,changeGoods,freightLimit,freightUsed,marketBudget,changeBudget,market,produce,offers,act};
 });

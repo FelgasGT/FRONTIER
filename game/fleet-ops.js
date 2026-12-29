@@ -163,7 +163,7 @@ const FleetOps=(()=>{
     dialog.close();
     ShipCombat.open({state,operation:op,scene:combatScene(),practice:sim,onEnd:async result=>{
       const won=result.outcome==='victory';
-      if(!sim&&!await change({type:'front-end',hp:result.hull,ammo:result.ammo,outcome:won?'win':result.outcome}))return;
+      if(!sim&&!await change({type:'front-end',down:result.down,hp:result.hull,ammo:result.ammo,outcome:won?'win':result.outcome}))return;
       if(done)done(won);
       else if(op.side==='convoy')DiscoveryUI.open('convoy');
       else if(sim)briefing(true);

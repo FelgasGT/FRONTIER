@@ -23,19 +23,19 @@
 <script src="/stellar-plasma.js?v=24" defer></script>
 <script src="/space-models.js?v=5" defer></script>
 <script src="/comets.js?v=1" defer></script>
-<script src="/ports.js?v=21" defer></script>
-<script src="/receiver.js?v=3" defer></script>
-<script src="/discoveries.js?v=6" defer></script>
+<script src="/ports.js?v=22" defer></script>
+<script src="/receiver.js?v=4" defer></script>
+<script src="/discoveries.js?v=7" defer></script>
 <script src="/deckplans.js?v=7" defer></script>
 <script src="/crew.js?v=9" defer></script>
-<script src="/derelicts.js?v=1" defer></script>
-<script src="/derelict-ui.js?v=1" defer></script>
+<script src="/derelicts.js?v=2" defer></script>
+<script src="/derelict-ui.js?v=2" defer></script>
 <link rel="stylesheet" href="/derelicts.css?v=1">
-<script src="/contact-art.js?v=4" defer></script>
+<script src="/contact-art.js?v=5" defer></script>
 <script src="/probe-triangulation.js?v=1" defer></script>
 <script src="/contact-simulator.js?v=2" defer></script>
 <script src="/oddities.js?v=12" defer></script>
-<script src="/port-comms.js?v=5" defer></script>
+<script src="/port-comms.js?v=6" defer></script>
 <script src="/landing.js?v=26" defer></script>
 <script src="/patrols.js?v=5" defer></script>
 <script src="practice.js?v=9" defer></script>
@@ -633,6 +633,7 @@ window.addEventListener('DOMContentLoaded', () => {
     (outcome.materials || [0, 0, 0]).forEach((amount, idx) => {
       if (amount > 0) manifest.push({ label: F.resources[idx], value: '+' + amount, note: 'Cargo hold' });
     });
+    if (outcome.report) manifest.push({ label: outcome.report.title, value: outcome.report.value+' Mr', note: 'Unsold · dock to sell' });
     if (outcome.credits > 0) manifest.push({ label: 'Credits', value: '+' + outcome.credits + ' Mr', note: 'Wallet' });
     if (outcome.good) manifest.push({ label: outcome.good.name, value: '+' + (outcome.good.qty || 1), note: 'Freight bay' });
     if (outcome.fuel > 0) manifest.push({ label: 'Fuel', value: '+' + outcome.fuel, note: 'Main tank' });
@@ -670,7 +671,7 @@ window.addEventListener('DOMContentLoaded', () => {
         '</header>' +
         '<div class="event-complete-body">' +
           '<figure class="event-complete-media">' +
-            '<img class="event-complete-photo" src="' + esc(outcome.photo) + '" alt="' + esc(outcome.signalName) + '" referrerpolicy="no-referrer">' +
+            '<canvas class="event-complete-photo report-plate" aria-hidden="true"></canvas>' +
             '<figcaption class="event-complete-caption">' +
               '<strong>' + esc(outcome.signalName) + '</strong>' +
               '<span>' + esc(outcome.site) + '</span>' +
@@ -717,6 +718,7 @@ window.addEventListener('DOMContentLoaded', () => {
     }
     if (simView === 'complete' && simOutcome) {
       stage.innerHTML = renderCompletedHTML(simOutcome);
+      ContactArt.reportPlate(stage.querySelector('.report-plate'),simOutcome);
       return;
     }
 

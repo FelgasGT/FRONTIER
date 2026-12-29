@@ -101,7 +101,7 @@ function ambushSpoils(next,ambush){
  const siteName=F.orbitalName(here,signal.site);
  next.investigated??=[];next.investigated.push(signal.id);
  const variant=pickOne(EVENT_OUTCOME_TABLES[signal.kind]||EVENT_OUTCOME_TABLES.dust);
- const rewards=applyRandomOutcomeRewards(next,here.id,variant);
+ const rewards=applyRandomOutcomeRewards(next,here.id,variant,signal);
  return {summary:signal.name+' at '+siteName+' · '+variant.title+(rewards.summary?' ('+rewards.summary+')':'')+(rewards.overflow?' · Excess salvage cached in orbit.':'.'),
   eventOutcome:{kind:signal.kind,mode:ambush.approached?'approach':F.signalMode(signal),signalId:signal.id,signalName:signal.name,site:signal.site,photo:SIGNAL_EVENT_PHOTOS[signal.kind]||'events/cosmic-anomaly.jpg',
    title:variant.title,description:'With the ambush broken, your crew went over the site. '+variant.describe(siteName),...rewards}};
@@ -239,19 +239,19 @@ const pickOne=list=>list[crypto.randomInt(list.length)];
 const EVENT_OUTCOME_TABLES={
  wreck:[
   {title:'Intact Reactor Bulkhead',describe:site=>'Cutting torches breached the aft engineering bay at '+site+'. Your crew stripped reinforced hull plates and intact containment crystals, using spare armor to reinforce your own plating.',materials:()=>[randRange(4,10),randRange(2,6),0],hull:()=>randRange(3,7)},
-  {title:'Recovered Flight Recorder',describe:site=>'A hardened black-box transponder was still pinging inside the fractured bridge at '+site+'. The insurer telemetry payout cleared immediately alongside stripped structural salvage.',materials:()=>[randRange(3,7),randRange(1,5),0],credits:()=>randRange(70,155)},
+  {title:'Recovered Flight Recorder',recording:true,describe:site=>'A hardened black-box transponder was still pinging inside the fractured bridge at '+site+'. The final flight is intact. A port can authenticate the recorder.',materials:()=>[randRange(3,7),randRange(1,5),0],credits:()=>randRange(70,155)},
   {title:'Pressurized Cargo Bay',describe:site=>'One sealed freight locker survived decompression intact at '+site+'. Alongside hull scrap, your grappling arm hauled aboard crates of serviceable trade hardware.',materials:()=>[randRange(3,8),randRange(2,5),0],goods:['Machine parts','Electronics','Habitat composites']},
   {title:'Residual Drive Core',describe:site=>'The wreck at '+site+' carried an experimental magnetic injector. Your siphon drained unburned propellant and extracted trace exotic residue from the cooling manifold.',materials:()=>[randRange(4,9),randRange(2,6),randRange(1,2)],fuel:()=>randRange(2,5)},
  ],
  cache:[
-  {title:'Sealed Prospector Vault',describe:site=>'Subsurface ground-penetrating sweeps uncovered a survey team’s buried drop box at '+site+'. Inside sat refined mineral ingots and an unredeemed assay voucher.',materials:()=>[randRange(3,7),randRange(2,6),0],credits:()=>randRange(50,120)},
+  {title:'Sealed Prospector Vault',describe:site=>'Subsurface ground-penetrating sweeps uncovered a survey team’s buried drop box at '+site+'. Inside sat refined mineral ingots and a pouch of Morrows.',materials:()=>[randRange(3,7),randRange(2,6),0],credits:()=>randRange(50,120)},
   {title:'Smuggler’s Dead Drop',describe:site=>'Hidden beneath radar-absorbent regolith at '+site+', a pressurized smuggling canister yielded encrypted bearer credits and a compact crate of high-margin cargo.',materials:()=>[randRange(2,5),randRange(1,4),0],credits:()=>randRange(60,135),goods:['Electronics','Medical supplies','Fuel cells']},
   {title:'Emergency Waystation Locker',describe:site=>'An old frontier expedition cache at '+site+' still held reserve propellant canisters and composite hull patch kits alongside stockpiled repair materials.',materials:()=>[randRange(3,6),randRange(1,4),0],fuel:()=>randRange(3,7),hull:()=>randRange(3,6)},
   {title:'Deep-Core Mineral Cylinder',describe:site=>'Your probe recovered a reinforced geological core case left behind at '+site+', packed with dense crystal lenses and an unexpected vial of exotic particulates.',materials:()=>[randRange(2,5),randRange(3,7),randRange(1,2)]},
  ],
  relay:[
   {title:'High-Gain Array Transponders',describe:site=>'The derelict communications spine at '+site+' yielded heavy structural struts, precision focusing crystals, and intact exotic wave-guide filaments.',materials:()=>[randRange(6,13),randRange(3,8),randRange(1,4)]},
-  {title:'Encrypted Routing Ledger',describe:site=>'Bypassing the relay’s dead telemetry buffer at '+site+' unlocked archived trade routing keys worth a crisp brokerage payout, plus substantial hull salvage.',materials:()=>[randRange(5,10),randRange(3,7),randRange(1,3)],credits:()=>randRange(100,220)},
+  {title:'Encrypted Routing Ledger',recording:true,describe:site=>'Bypassing the relay’s dead telemetry buffer at '+site+' unlocked archived trade routing keys worth a crisp brokerage payout, plus substantial hull salvage.',materials:()=>[randRange(5,10),randRange(3,7),randRange(1,3)],credits:()=>randRange(100,220)},
   {title:'Intact Quantum Repeater',describe:site=>'The relay’s core optics survived micrometeorite erosion at '+site+'. Your crew detached a complete high-value hardware assembly alongside raw salvage.',materials:()=>[randRange(5,11),randRange(4,8),randRange(2,4)],goods:['Survey drones','Electronics','Fusion catalysts']},
   {title:'Auxiliary Capacitor & Fuel Tank',describe:site=>'Station-keeping tanks on the derelict relay at '+site+' were still half full. Your rig transferred clean reaction mass while stripping the antenna truss.',materials:()=>[randRange(6,12),randRange(3,6),randRange(1,3)],fuel:()=>randRange(4,8)},
  ],
@@ -263,7 +263,7 @@ const EVENT_OUTCOME_TABLES={
  ],
  hh_probe:[
   {title:'Complete Jet Telemetry',describe:site=>'The probe at '+site+' had watched the jets for decades. Its log came across clean, along with the crystal plates it was stored on.',materials:()=>[randRange(2,5),randRange(11,17),randRange(3,6)]},
-  {title:'Shock-Front Survey',describe:site=>'Telemetry from '+site+' shows the outflow ploughing into the cloud hour by hour. A research institute paid for it before the download had finished.',materials:()=>[randRange(2,5),randRange(8,13),randRange(2,5)],credits:()=>randRange(130,260)},
+  {title:'Shock-Front Survey',describe:site=>'Telemetry from '+site+' shows the outflow ploughing into the cloud hour by hour. The complete time series is now aboard.',materials:()=>[randRange(2,5),randRange(8,13),randRange(2,5)],credits:()=>randRange(130,260)},
   {title:'Folded Sensor Boom',describe:site=>'One of the probe’s booms at '+site+' was still tracking the infant star. Your crew unbolted it, sensors and all.',materials:()=>[randRange(3,6),randRange(8,13),randRange(2,5)],goods:['Survey drones','Electronics']},
   {title:'Outflow Crystal Growth',describe:site=>'On the side of the probe that faced the jet at '+site+', crystal had grown thick enough to come off in sheets.',materials:()=>[randRange(1,4),randRange(12,18),randRange(3,6)]},
  ],
@@ -290,11 +290,11 @@ const EVENT_OUTCOME_TABLES={
  ],
  rescueEmpty:[
   {title:'Empty Pod — Intact Supply Locker',describe:site=>'The distress capsule at '+site+' was already evacuated, its seats unlatched. Your crew salvaged the untouched emergency alloy frame, crystal cells, and reserve propellant.',materials:()=>[randRange(2,6),randRange(3,8),randRange(1,2)],fuel:()=>randRange(3,6)},
-  {title:'Adrift Black Box & Life-Support Core',describe:site=>'No crew remained aboard the pod at '+site+', but its intact departure log verified a clean transfer. Salvage recovery and maritime filing fees cleared immediately.',materials:()=>[randRange(3,7),randRange(4,8),randRange(1,3)],credits:()=>randRange(75,165)},
+  {title:'Adrift Black Box & Life-Support Core',recording:true,describe:site=>'No crew remained aboard the pod at '+site+', but its intact departure log verified a clean transfer. The black box still holds a readable departure log.',materials:()=>[randRange(3,7),randRange(4,8),randRange(1,3)],credits:()=>randRange(75,165)},
   {title:'Evacuated Crew Stash',describe:site=>'Whoever left the capsule at '+site+' departed in haste, leaving behind sealed emergency crates and intact telemetry hardware.',materials:()=>[randRange(2,6),randRange(3,7),randRange(1,2)],goods:['Medical supplies','Fuel cells']},
  ],
  beacon:[
-  {title:'Navigational Drift Cipher',describe:site=>'Reconstructing the silent beacon at '+site+' unlocked decades of stellar drift corrections, yielding calibrated optical crystals and a cartography bounty.',materials:()=>[0,randRange(2,5),randRange(1,3)],credits:()=>randRange(55,130)},
+  {title:'Navigational Drift Cipher',describe:site=>'Reconstructing the silent beacon at '+site+' unlocked decades of stellar drift corrections, yielding calibrated optical crystals and a new navigation archive.',materials:()=>[0,randRange(2,5),randRange(1,3)],credits:()=>randRange(55,130)},
   {title:'Pre-Frontier Telemetry Archive',describe:site=>'The phase-locked packet from '+site+' contained an intact survey ledger and directed your scoop to a companion hardware canister drifting nearby.',materials:()=>[0,randRange(2,5),randRange(1,3)],goods:['Electronics','Survey drones']},
   {title:'Encrypted Survey Cache Key',describe:site=>'Decoding the beacon carrier at '+site+' opened its dormant maintenance compartment, yielding alloy shielding, crystal storage, and spare station-keeping fuel.',materials:()=>[randRange(1,3),randRange(2,5),randRange(1,3)],fuel:()=>randRange(2,5)},
   {title:'Coherent Deep-Space Repeater Log',describe:site=>'Locking the carrier waveform at '+site+' extracted a pristine burst of deep-void telemetry highly valued by Frontier relay operators.',materials:()=>[0,randRange(3,6),randRange(1,3)],credits:()=>randRange(45,110)},
@@ -321,24 +321,33 @@ const EVENT_OUTCOME_TABLES={
   {title:'Pre-Collapse Degenerate Core Shard',describe:site=>'Phase-locking the stellar fossil at '+site+' let your tractor rig carve away hyper-dense crystalline matter laced with rare exotic nucleosynthesis veins.',materials:()=>[0,randRange(3,7),randRange(4,8)]},
   {title:'Magnetized Pulsar Remnant',describe:site=>'Your spectrometer decoded ancient magnetic field strata inside the fossil at '+site+', logging prized astrophysical data and exotic condensates.',materials:()=>[0,randRange(3,6),randRange(4,7)],credits:()=>randRange(130,275)},
   {title:'Crystallized Supernova Lattice',describe:site=>'Within the fractured core at '+site+' lay forged heavy alloys, flawless crystal lattices, exotic dust, and a recoverable high-value core assembly.',materials:()=>[randRange(2,4),randRange(3,7),randRange(4,8)],goods:['Quantum cores','Fold relics','Fusion catalysts']},
-  {title:'Ancient Isotopic Decay Record',describe:site=>'Complete harmonic reconstruction of the remnant at '+site+' yielded extraordinary exotic yields and a deep-science academy payout.',materials:()=>[0,randRange(4,7),randRange(4,8)],credits:()=>randRange(95,215)},
+  {title:'Ancient Isotopic Decay Record',describe:site=>'Complete harmonic reconstruction of the remnant at '+site+' yielded rare isotopes and an intact decay record.',materials:()=>[0,randRange(4,7),randRange(4,8)],credits:()=>randRange(95,215)},
  ],
  'patrol:Pirate':[
-  {title:'Raider Transponder Decrypted',describe:site=>'Your dual-bearing sonar lock isolated the pirate corvette’s hidden drive signature near '+site+'. Intercepted comm bursts yielded an active sector bounty payout.',materials:()=>[0,0,0],credits:()=>randRange(50,125)},
+  {title:'Raider Transponder Decrypted',describe:site=>'Your dual-bearing sonar lock isolated the pirate corvette’s hidden drive signature near '+site+'. Intercepted comm bursts revealed the patrol’s entire route.',materials:()=>[0,0,0],credits:()=>randRange(50,125)},
   {title:'Jettisoned Skimmer Buoy Recovered',describe:site=>'Tracking the pirate patrol’s wake around '+site+' led you past a hastily dumped contraband buoy containing spare hull alloy and crystal cells.',materials:()=>[randRange(2,4),randRange(1,2),0],credits:()=>randRange(25,65)},
   {title:'Shield Harmonic Weakness Mapped',describe:site=>'Holding sonar lock on the raider at '+site+' exposed its shield emitter cycle—weak to Disruption weapons, resistant to Energy—and logged a scout intel bonus.',materials:()=>[randRange(1,3),0,0],credits:()=>randRange(45,110)},
  ],
  'patrol:Alien':[
   {title:'Bioship Harmonics Logged',describe:site=>'Your sonar lock pinned the alien patrol’s silent trajectory near '+site+'. Spectral wake analysis captured trace exotic readings and a xenotech research bonus.',materials:()=>[0,0,randRange(1,2)],credits:()=>randRange(55,135)},
   {title:'Shed Chitin Plating Collected',describe:site=>'Following the bioship’s acoustic trail at '+site+', your collector scooped regrown hull fragments rich in exotic organic crystal.',materials:()=>[0,randRange(1,2),randRange(1,2)]},
-  {title:'Bio-Plating Vulnerability Profiled',describe:site=>'Acoustic return echoes off the alien hull at '+site+' confirmed weak resistance to Kinetic rounds and high Disruption absorption. Telemetry uploaded for bounty credit.',materials:()=>[0,0,1],credits:()=>randRange(65,145)},
+  {title:'Bio-Plating Vulnerability Profiled',describe:site=>'Acoustic return echoes off the alien hull at '+site+' confirmed weak resistance to Kinetic rounds and high Disruption absorption. Telemetry saved for port intelligence.',materials:()=>[0,0,1],credits:()=>randRange(65,145)},
  ],
 };
-function applyRandomOutcomeRewards(next,hereId,variant,opts={}){
+// Salvage keeps physical proceeds. Telemetry and logbooks travel aboard
+// until sold. Practice quotes the same manifest without touching a save.
+function outcomePayment(signal,variant){
+ const profile=Ports.contactProfile(signal);
+ const archive=profile.value||variant.recording;
+ const value=profile.value||variant.credits?.()||0;
+ return archive?{credits:0,report:{title:profile.value?profile.reward:variant.title,value}}:{credits:value,report:null};
+}
+function applyRandomOutcomeRewards(next,hereId,variant,signal,opts={}){
  const richVeins=Career.has(next,'rich-veins');
  const rawMat=variant.materials?variant.materials():[0,0,0];
  const materials=richVeins?rawMat.map(n=>n>0?Math.ceil(n*1.15):0):rawMat;
- let credits=variant.credits?variant.credits():0;
+ const {credits,report}=outcomePayment(signal,variant);
+ if(report)Ports.fileReport(next,report.title,report.value,hereId);
  let fuelGained=0,hullGained=0,goodAwarded=null,overflow=false;
  if(materials.some(n=>n>0)){
   const cargoIssue=F.logistics.cargoError(next,materials);
@@ -359,27 +368,26 @@ function applyRandomOutcomeRewards(next,hereId,variant,opts={}){
     next.cargo.goods??={};
     next.cargo.goods[commodity.id]=(next.cargo.goods[commodity.id]??0)+1;
     goodAwarded={id:commodity.id,name:commodity.name,qty:1};
-   }else credits+=Math.max(30,Math.round(commodity.base*0.65));
+   }
   }
  }
  if(variant.fuel){
   const want=variant.fuel(),cap=F.capacity(next),room=Math.max(0,cap-next.fuel);
   fuelGained=Math.min(room,want);next.fuel+=fuelGained;
-  if(fuelGained<want)credits+=(want-fuelGained)*12;
  }
  if(variant.hull){
   const want=variant.hull(),maxHull=F.modules.stats(next).hull,room=Math.max(0,maxHull-next.hullHP);
   hullGained=Math.min(room,want);next.hullHP+=hullGained;
-  if(hullGained<want)credits+=(want-hullGained)*10;
  }
  if(credits>0)next.credits=Ports.wallet(next)+credits;
  const rewardParts=[];
+ if(report)rewardParts.push(report.title+' · '+report.value+' Mr at port');
  materials.forEach((amount,i)=>{if(amount>0)rewardParts.push('+'+amount+' '+F.resources[i]);});
  if(credits>0)rewardParts.push('+'+credits+' Mr');
  if(goodAwarded)rewardParts.push('+1 '+goodAwarded.name);
  if(fuelGained>0)rewardParts.push('+'+fuelGained+' Fuel');
  if(hullGained>0)rewardParts.push('+'+hullGained+' Hull');
- return {materials,credits,fuel:fuelGained,hull:hullGained,good:goodAwarded,overflow,probeCost:opts.probeCost||0,summary:rewardParts.join(', ')};
+ return {materials,credits,report,fuel:fuelGained,hull:hullGained,good:goodAwarded,overflow,probeCost:opts.probeCost||0,summary:rewardParts.join(', ')};
 }
 function investigateWithRandomRewards(state,command,now){
  const {signal,here,mode,error}=F.investigationCheck(state,command);
@@ -412,7 +420,7 @@ function investigateWithRandomRewards(state,command,now){
   if(next.home)next.home.docked=false;
   next.investigated??=[];next.investigated.push(signal.id);
   const variant=pickOne(EVENT_OUTCOME_TABLES.rescueEmpty);
-  const rewards=applyRandomOutcomeRewards(next,here.id,variant);
+  const rewards=applyRandomOutcomeRewards(next,here.id,variant,signal);
   const message='Distress capsule at '+siteName+' · '+variant.title+(rewards.summary?' ('+rewards.summary+').':'.');
   next.log=[{text:message,kind:'discovery'},...(next.log||[])].slice(0,60);
   return {state:next,message,eventOutcome:{kind:signal.kind,mode,signalId:signal.id,signalName:signal.name,site:signal.site,photo,title:variant.title,description:variant.describe(siteName),...rewards}};
@@ -429,7 +437,7 @@ function investigateWithRandomRewards(state,command,now){
  next.investigated??=[];next.investigated.push(signal.id);
  const tableKey=signal.kind==='bio'?'bio:'+(signal.life||'Microbial'):signal.kind;
  const variant=pickOne(EVENT_OUTCOME_TABLES[tableKey]||EVENT_OUTCOME_TABLES.dust);
- const rewards=applyRandomOutcomeRewards(next,here.id,variant,{probeCost});
+ const rewards=applyRandomOutcomeRewards(next,here.id,variant,signal,{probeCost});
  const logKind=signal.kind==='wreck'||signal.kind==='cache'?'salvage':'discovery';
  const message=signal.name+' at '+siteName+' · '+variant.title+(rewards.summary?' ('+rewards.summary+')':'')+(rewards.overflow?' · Excess salvage cached in orbit.':'.');
  next.log=[{text:message,kind:logKind},...(next.log||[])].slice(0,60);
@@ -443,7 +451,7 @@ function trackWithRandomRewards(state,command,now){
  const enemyStats=F.opponents[enemyType];
  const photo=enemyType==='Alien'?SIGNAL_EVENT_PHOTOS['patrol-alien']:SIGNAL_EVENT_PHOTOS['patrol-pirate'];
  const variant=pickOne(EVENT_OUTCOME_TABLES['patrol:'+enemyType]);
- const rewards=applyRandomOutcomeRewards(next,here.id,variant);
+ const rewards=applyRandomOutcomeRewards(next,here.id,variant,{kind:'patrol'});
  const message='Tracked '+enemyType.toLowerCase()+' patrol at '+here.name+' · '+variant.title+(rewards.summary?' ('+rewards.summary+').':'.');
  if(Array.isArray(next.log)&&next.log.length)next.log[0]={text:message,kind:'combat'};
  else next.log=[{text:message,kind:'combat'}];
@@ -495,10 +503,12 @@ const Ports=require('./game/ports.js')(F);
 const Career=require('./game/career.js')(F);
 const Crew=require('./game/crew.js')(F);
 const Life=require('./game/crew-life.js')(F,Crew);
-const Derelicts=require('./game/derelicts.js')(F,Crew,require('./game/deckplans.js'));
+const Derelicts=require('./game/derelicts.js')(F,Crew,require('./game/deckplans.js'),Ports);
 const Watch=require('./game/watch.js')(F,Crew,require('./game/deckplans.js'));
 // What the crew and squadron layer needs from the server.
-const PartyHelp={hydrate,payload,persist,system,balances,wallet:s=>Ports.wallet(s),error};
+const PartyHelp={hydrate,payload,persist,system,balances,wallet:s=>Ports.wallet(s),error,
+ onWingJump(before,after,command){Watch.countJump(before,after,command);Radio.observe(before,after,command);}
+};
 const Rings=require('./game/rings.js')(F);
 // Tuning the ring scanner onto a mineral peak logs that mineral for this ring: exploration data, not ore.
 const RING_SCAN_CAP=4000;
@@ -876,8 +886,12 @@ function surveyRuin(state,star){
   return {error:'Visit and survey your first anomalous world to archive the reading.'};
  const planet=star.planets.find(body=>body.name===mission.planet&&body.type==='Anomalous / Ruin');
  if(!planet)return {error:'The original survey target could not be found.'};
- const message='Archived the anomaly survey at '+planet.name+'. Its origin is unknown.';
- return {state:{...state,ruinMission:{...mission,logged:true},log:[{text:message,kind:'discovery'},...state.log].slice(0,60)},message};
+ const message='Anomaly survey · '+F.orbitalName(star,planet.name)+' · 180 Mr at port. Its origin is unknown.';
+ const next=structuredClone(state);
+ next.ruinMission.logged=true;
+ Ports.fileReport(next,'Anomalous world survey',180);
+ next.log=[{text:message,kind:'discovery'},...state.log].slice(0,60);
+ return {state:next,message};
 }
 async function payload(c,p,s,user){
  const rawMarket=await portLedger(c,s.location);
@@ -927,9 +941,9 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
    const enemyStats=F.opponents[enemyType];
    const variant=pickOne(EVENT_OUTCOME_TABLES['patrol:'+enemyType]);
    const materials=variant.materials?variant.materials():[0,0,0];
-   const credits=variant.credits?variant.credits():0;
+   const {credits,report}=outcomePayment({kind},variant);
    const photo=enemyType==='Alien'?SIGNAL_EVENT_PHOTOS['patrol-alien']:SIGNAL_EVENT_PHOTOS['patrol-pirate'];
-   return send(res,200,{kind:'patrol',enemyType,mode:'echo',signalName:enemyType+' patrol',site,photo,title:variant.title,description:variant.describe(site)+(enemyStats?' Tactical profile: weak to '+enemyStats.weak+', resists '+enemyStats.resist+'.':''),materials,credits,fuel:0,hull:0,good:null,overflow:false,patrolReady:true});
+   return send(res,200,{kind:'patrol',enemyType,mode:'echo',signalName:enemyType+' patrol',site,photo,title:variant.title,description:variant.describe(site)+(enemyStats?' Tactical profile: weak to '+enemyStats.weak+', resists '+enemyStats.resist+'.':''),materials,credits,report,fuel:0,hull:0,good:null,overflow:false,patrolReady:true});
   }
   if(kind==='rescue'&&survivors){
    const people=randRange(1,3);
@@ -938,7 +952,7 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
   const tableKey=kind==='bio'?'bio:'+(life||'Microbial'):kind==='rescue'?'rescueEmpty':kind;
   const variant=pickOne(EVENT_OUTCOME_TABLES[tableKey]||EVENT_OUTCOME_TABLES.wreck);
   const materials=variant.materials?variant.materials():[0,0,0];
-  const credits=variant.credits?variant.credits():0;
+  const {credits,report}=outcomePayment({kind,life},variant);
   const fuel=variant.fuel?variant.fuel():0;
   const hull=variant.hull?variant.hull():0;
   const goodName=variant.goods?.length?pickOne(variant.goods):null;
@@ -946,7 +960,7 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
   const sigInfo=F.signalTypes[kind];
   const signalName=kind==='bio'?(life||'Microbial')+' life':sigInfo?.name||'Deep-space contact';
   const mode=F.signalMode({kind});
-  return send(res,200,{kind,life:life||null,mode,signalName,site,photo:SIGNAL_EVENT_PHOTOS[kind]||'events/cosmic-anomaly.jpg',title:variant.title,description:variant.describe(site),materials,credits,fuel,hull,good,overflow:false,probeCost:life==='Territorial'?1:0});
+  return send(res,200,{kind,life:life||null,mode,signalName,site,photo:SIGNAL_EVENT_PHOTOS[kind]||'events/cosmic-anomaly.jpg',title:variant.title,description:variant.describe(site),materials,credits,report,fuel,hull,good,overflow:false,probeCost:life==='Territorial'?1:0});
  }
  if(['/api/auth/register','/api/auth/login'].includes(path)&&req.method==='POST')return login(req,res,await body(req),path.endsWith('register'));
  const user=await auth(req);
@@ -1070,6 +1084,20 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
    next.log=[{kind:'discovery',text:'Mirror-Flare sighting at '+destination.name+'. Investigation logged.'},...next.log].slice(0,60);
    result.message='Mirror-Flare sighting · Investigation added to Missions.';
   }
+ }
+ if(data.command.type==='faint'&&next.faintScans?.includes(next.location)){
+  const here=F.generateSystem(next.seed,F.originFor(next));
+  const sources=F.systemSignals(next.seed,here).filter(r=>F.faintSignal(r)&&!next.investigated?.includes(r.id));
+  const message=sources.map(r=>r.name+' · '+F.orbitalName(here,r.site)).join(' / ');
+  if(message){
+   result.message=message+' · Open Scanner → Local contacts.';
+   next.log[0]={text:result.message,kind:'discovery'};
+  }
+ }
+ const loss=Ports.loseData(next,data.command);
+ if(loss){
+  result.message=[result.message,loss].filter(Boolean).join(' ');
+  next.log=[{kind:'combat',text:loss},...(next.log||[])].slice(0,60);
  }
  if(data.command.type==='combat-resolve')Operations.damage(next,s.hullHP-next.hullHP);
  if(next.location!==s.location&&next.systemFault)delete next.systemFault.bypass;

@@ -106,4 +106,83 @@ assert.equal(heard.size,10);
 const interrupt=ready();
 assert.ok(interrupt(s,'casual',{},0));
 assert.ok(interrupt(s,'damage',{critical:true},100).urgent);
+// A common call can run out of fresh lines, even for multiple crew of
+// the same role. Material names and speaker changes don't reset it.
+{
+  const solo={...s,crew:{members:[explorer]},crewRadio:{jump:0}};
+  const run=ready();
+  const first=run(solo,'rockScan',{material:'Iron'},0);
+  const second=run(solo,'rockScan',{material:'Ice'},65000);
+  assert.notEqual(first.text.replace('Iron','Ice'),second.text);
+  solo.crewRadio.jump=19;
+  assert.equal(run(solo,'rockScan',{material:'Tin'},130000),undefined);
+  solo.crewRadio.jump=20;
+  assert.equal(run(solo,'rockScan',{material:'Tin'},195000).text,first.text.replace('Iron','Tin'));
+  for(const key of ['scan','survey','mapped','faint','isolated','data','investigated','dock','undock']){
+    const calls=ready(),heard=new Set();
+    for(let i=0;i<20;i++){
+      const call=calls(s,key,{},i*65000);
+      if(!call)continue;
+      assert.ok(!heard.has(call.text),key+' repeated');
+      heard.add(call.text);
+    }
+    assert.ok(heard.size>=4,key+' has alternatives on a small ship');
+  }
+}
+// Reloading preserves a pilot's recent calls. Debug previews cycle separately.
+{
+  const saved=new Map(),storage=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    getItem:key=>saved.get(key),setItem:(key,lines)=>saved.set(key,lines)
+  }});
+  try{
+    const listen=id=>channel(()=>0,id);
+    const first=listen('one')(s,'casual');
+    const other=listen('two')(s,'casual');
+    assert.equal(first.text,other.text);
+    const preview=listen('one')(s,'casual',{preview:true});
+    assert.equal(first.text,preview.text);
+    const second=listen('one')(s,'casual');
+    assert.notEqual(first.text,second.text);
+    assert.notEqual(reply(s,first).text,reply(s,second).text);
+    const keyed=listen('one')(s,'mirror');
+    assert.notEqual(listen('one')(s,'mirror').text,keyed.text);
+    localStorage.setItem=()=>{throw new Error('Storage unavailable');};
+    const privateRadio=listen('private');
+    const scan=privateRadio(s,'scan',{},0);
+    assert.notEqual(privateRadio(s,'scan',{},61000).text,scan.text);
+  }finally{
+    if(storage)Object.defineProperty(globalThis,'localStorage',storage);
+    else delete globalThis.localStorage;
+  }
+}
+// Jump reports go into the server log. Switching hulls must not restart
+// the rotation, and a quiet jump still counts toward the twenty.
+{
+  const pilot=F.create();
+  F.logistics.init(pilot);
+  pilot.crew={members:[eng]};
+  const heard=new Set();
+  for(let i=1;i<=21;i++){
+    pilot.shipWatch={};
+    W.observe({...pilot,location:'different'},pilot,{type:'jump'},{},()=>0,i*125000);
+    assert.equal(pilot.crewRadio.jump,i);
+    const text=pilot.shipWatch.speech?.text;
+    if(i===21)assert.equal(text,[...heard][0]);
+    else if(text){
+      assert.ok(!heard.has(text),'server jump log repeated a line early');
+      heard.add(text);
+    }
+  }
+  assert.ok(heard.size>=5&&heard.size<20);
+  W.observe({...pilot,location:'different'},pilot,{type:'debug-teleport'},{},()=>0);
+  W.observe(pilot,pilot,{type:'scan'},{},()=>0);
+  assert.equal(pilot.crewRadio.jump,21);
+  pilot.interstice={site:{id:'signal'}};
+  W.observe({...pilot,interstice:null},pilot,{type:'receiver',op:'launch'},{},()=>0);
+  assert.equal(pilot.crewRadio.jump,22);
+  delete pilot.interstice;
+  W.observe({...pilot,interstice:{site:{id:'signal'}}},pilot,{type:'exit-interstice'},{},()=>0);
+  assert.equal(pilot.crewRadio.jump,23);
+}
 console.log('Crew comms, duty checks, anomaly reactions, exchanges, cooldowns and jump log passed.');

@@ -7,23 +7,87 @@
 })(function(C,doc){
   const calls={
     survey:{
-      explorer:['I’ll filter out our drive noise. Watch the trace.','Give me a clean pass and I can separate those peaks.'],
-      tactician:['Listening on the return band. Take it slow.'],
-      pilot:['I’ll keep us steady while you take the reading.']
+      explorer:[
+        'I’ll filter out our drive noise. Watch the trace.',
+        'Give me a clean pass and I can separate those peaks.',
+        'See that little wobble? That’s us. I can take it out.',
+        'Let’s see what’s burning out there.',
+        'Give the dim end a look too. Easy to miss a cool one.'
+      ],
+      tactician:['Listening on the return band. Take it slow.','I’ll keep an eye on the sidebands.','Got the bearing. Let’s see what the light tells us.'],
+      pilot:['I’ll keep us steady while you take the reading.','Coasting. Take as long as you need.','I’ll leave the thrusters alone till you’ve got a fix.'],
+      engineer:['I’ve got the array on clean power.','That click on the trace is the heater. I’ll switch it off.','I’ll keep the antenna cold for this one.'],
+      gunner:['Holding the mounts still for your reading.','I’ve got the same patch of sky in my sights.']
     },
     scan:{
-      explorer:['There’s a lot hiding in that light. Let’s see what we can pull out.','I’ve got the spectrum up. Take the peaks one at a time.'],
-      tactician:['I’ll check the weak returns. You work the main band.'],
-      engineer:['I’ll keep the pumps quiet for your scan.']
+      explorer:[
+        'There’s a lot hiding in that light. Let’s see what we can pull out.',
+        'I’ve got the spectrum up. Take the peaks one at a time.',
+        'I’m listening to the sweep on headphones. It’s almost musical.',
+        'I’ll keep the first pass. Sometimes you spot more on the replay.',
+        'You tune. I’ll mark anything that moves against the background.'
+      ],
+      tactician:['I’ll check the weak returns. You work the main band.','I’ve blanked our own beacon on the scope.','I’ll take the far side of the sweep.'],
+      engineer:['I’ll keep the pumps quiet for your scan.','Signal’s coming through clean down here.','Running the sensors off the spare bus. That should cut the hum.','I can hear the array turning through the ceiling.'],
+      pilot:['Holding this angle for the sweep.','I’ll ease off till the readings settle.'],
+      gunner:['I’ve got the other side covered. Take your time.','Keeping the rangefinder off your frequency.']
     },
     mapped:{
-      explorer:['Got it. I’m filing the raw spectrum with the chart.','That’s the last return. I’ll mark the chart.'],
-      tactician:['Sweep complete. I’ll check it against our approach.'],
-      pilot:['Scan’s in. Where to next?']
+      explorer:[
+        'Got it. I’m filing the raw spectrum with the chart.',
+        'That’s the last return. I’ll mark the chart.',
+        'There we go. I can work with that.',
+        'Saved the whole sweep. I’ll go over it again on my break.',
+        'That’s one more entry in the atlas.',
+        'I wish you could see the colours on my screen from up there.'
+      ],
+      tactician:['Sweep complete. I’ll check it against our approach.','Reading’s good. Switching back to watch.','Logged the fix against the ship clock.'],
+      pilot:['Scan’s in. Where to next?','Putting that one on my plot.','Good read. I can take us off hold.','I’ll keep the chart up front.'],
+      engineer:['That’s a clean pass. Bringing the fans back up.','I’ve got a copy down here. Every bit came through.','Putting the array back on normal power.','That did it. We can make noise again.'],
+      gunner:['I can bring the sights back up now.','Got the update on my screen too.'],
+      quartermaster:['Putting a date on that reading. Old charts cost us enough last time.','I’ll file it with the rest of the run.']
     },
     faint:{
-      explorer:['There. Just under the noise. Can you isolate it?','I’m recording this one. Let’s see if it repeats.'],
-      tactician:['Keep us passive. I want to hear it before it hears us.']
+      explorer:['There. Just under the noise. Can you isolate it?','I’m recording this one. Let’s see if it repeats.','I almost wrote that off as static.','Hold on. I want to hear the quiet bit again.'],
+      tactician:['Keep us passive. I want to hear it before it hears us.','Keep the channel open. I’ll listen for a reply.','There’s a rhythm under that hiss.'],
+      engineer:['That noise isn’t coming from my end.','Turning down the gain. Try it now.','Let’s see if that’s still there with the fans off.'],
+      gunner:['I’ll keep a lookout while you pin it down.','Nothing by eye yet. I’m listening.']
+    },
+    isolated:{
+      explorer:['There it is. Sending the source to your scanner.','You got it. I’ve kept the original signal for comparison.','That little ripple was real. Take a look at the local contacts.'],
+      engineer:['That came from outside. I owe the receiver an apology.','I can hear it clearly now, even down here.'],
+      pilot:['Got a local fix. I’ll hold here while you check it out.','There’s our bearing. Your call.'],
+      tactician:['Contact marked. Let’s get a good look before we move in.','Got it on the local plot.'],
+      gunner:['I’ve got the bearing too. Holding fire.','I’ll keep an eye on it from here.']
+    },
+    investigated:{
+      explorer:['I’ll put our notes in order while it’s fresh.','I kept the recording. Someone’s going to ask about this one.'],
+      pilot:['Ready to move on when you are.','I’ll take us off station.'],
+      engineer:['All our kit’s accounted for.','I’ll run a check on the sensors before we leave.'],
+      gunner:['I’ll keep watch until we’re clear.','Mind if I keep an eye on that spot a little longer?'],
+      tactician:['Logging the time and bearing.','I’ve saved the approach track.']
+    },
+    data:{
+      explorer:['I’ve got the data. A station or settlement can pay us for it.','Filed the readings. Let’s find a buyer at the next port.'],
+      quartermaster:['I’ll add the data to our list for the next stop.','Remember to sell those records when we dock.'],
+      engineer:['The only copy is aboard. If we lose the ship, it goes too.','Records are safe on the ship. We can cash them in at port.'],
+      pilot:['Worth putting in somewhere to sell that data.','I’d get those readings to a settlement while we still have them.'],
+      gunner:['One more reason to get this ship home in one piece.']
+    },
+    dock:{
+      pilot:['Nice and easy. I’ll run the shutdown.','That’s us down. Anyone need a hand getting off?','I’ll leave the departure checklist up.'],
+      explorer:['I’m going to see who keeps the local charts.','If you need me, I’ll be catching up on the survey bulletins.'],
+      engineer:['Engines quiet. I’m going to find out what was rattling.','Letting the drive cool. I’ll be by the intake.','If you see a parts counter, I’ve got a short list.'],
+      quartermaster:['I’m going to see what’s going cheap.','I’ll have the manifest ready if anyone asks.'],
+      gunner:['Weapons safe. Someone save me a seat.','I’m locking up the mounts. See you at the hatch.'],
+      medic:['I’ll check what we’re short of before you head out.','If they’ve got fresh fruit here, buy some. Please.']
+    },
+    undock:{
+      pilot:['We’re clear. Where are we headed?','Taking us back to cruise.','That’s the last of the departure checks.'],
+      engineer:['Drive’s warm. You’ve got full control.','Good to hear the engines again.','Back on ship power. All steady here.'],
+      gunner:['Mounts unlocked. I’ve got the rear watch.','I’ll take first watch.'],
+      quartermaster:['Hatches sealed. Nothing left behind.','I’ll finish the count while we’re underway.'],
+      explorer:['I’ve been waiting to get the scopes back out.','Putting the array back on watch.']
     },
     ring:{
       explorer:['{ore}. I’ve marked the peak for another pass.','That’s {ore}. I’ll save the reading.'],
@@ -130,6 +194,8 @@
       ['tactician','I’ve got a second ship. Same transponder. Same crew. Which one are we?','I watched the other one disappear. I think they saw us too.'],
       ['flight_chief','There’s someone on the launch rail waving at me. They haven’t got a suit on.','Shut the hangar cameras off. Please.'],
       [null,'{other}, close your eyes. Can you still see it?','Yes. I can still see it.'],
+      [null,'There’s a hand on the other side of the glass. It’s wearing my ring.','Step back. Don’t touch it.'],
+      [null,'I just heard my mother on the intercom. She’s been dead for years.','Whatever it asks you, don’t answer.'],
       [null,'Captain? Please say something. You’re scaring me.','Your lips were moving the whole time. We couldn’t hear a word.']
     ],
     between:[
@@ -142,6 +208,8 @@
       ['tactician','Our distress call just came back. That’s my voice. I haven’t sent it yet.','Kill the transmitter. I don’t want to hear how it ends.'],
       ['flight_chief','The bay doors are shut. I can see that thing through the doors.','Get off the flight deck. Run.'],
       [null,'There was a star there a second ago. Where did it go?','Captain, please. Pick a star while we still have one.'],
+      [null,'My shadow’s pointing right at it. All the lights are off.','Come away from the window.'],
+      [null,'The clock stopped when we came in. How long have we been here?','Mine’s still going. It’s going the wrong way.'],
       [null,'{other}, tell me that black spot isn’t getting bigger.','I’m trying to look away. I can’t.']
     ],
     casual:[
@@ -190,41 +258,45 @@
     if(!other||!team.some(m=>m.id===first.id))return;
     return {...message(other,first.reply.text),event:first.event,uncanny:first.uncanny};
   }
-  function channel(roll=Math.random){
+  function channel(roll=Math.random,storageKey){
     let quietUntil=0,lastAt=-Infinity,lastSpeaker;
-    const next=new Map(),recent=[],played=new Map();
+    const next=new Map(),previewed=new Set();
     const choose=a=>a[Math.floor(roll()*a.length)];
-    function fresh(lines){
-      const unused=lines.filter(line=>!recent.includes(line));
-      const line=choose(unused.length?unused:lines);
-      recent.unshift(line);recent.length=Math.min(8,recent.length);
-      return line;
+    // Remember templates, not the values substituted into them. Only the
+    // pilot's jump counter comes from the server. No calls during combat
+    // need a network request. A blocked storage API leaves session memory.
+    let heard=new Map();
+    if(storageKey)try{heard=new Map(JSON.parse(localStorage.getItem(storageKey)));}catch{}
+    function remember(jump,...lines){
+      for(const line of lines)if(line)heard.set(line,jump);
+      if(storageKey)try{localStorage.setItem(storageKey,JSON.stringify([...heard]));}catch{}
     }
-    function conversation(team,key,preview){
+    function conversation(team,key,preview,jump){
       if(!team.length||key==='casual'&&team.length<2&&!preview)return;
-      if(key==='casual'&&globalThis.FrontierLife&&roll()<.45){
+      if(!preview&&key==='casual'&&globalThis.FrontierLife&&roll()<.45){
         const chat=FrontierLife.exchange(team,roll);
-        if(chat&&!recent.includes(chat.line)){
-          const msg=message(chat.a,fresh([chat.line]));
+        if(chat&&!heard.has(chat.line)&&!heard.has(chat.response)){
+          remember(jump,chat.line,chat.response);
+          const msg=message(chat.a,chat.line);
           msg.reply={id:chat.other.id,text:chat.response};
           return msg;
         }
       }
       const scripts=conversations[key].filter(([role,line])=>
         (!role||team.some(m=>m.role===role))&&(team.length>1||!line.includes('{other}')));
-      // Cycle through eligible exchanges in each scene before repeating one.
-      const history=played.get(key)||[];
-      let pool=scripts.filter(item=>!history.includes(item));
-      if(!pool.length){
-        pool=scripts.length>1?scripts.filter(item=>item!==history.at(-1)):scripts;
-        history.length=0;
+      const history=preview?previewed:heard;
+      let pool=scripts.filter(([,line,response])=>!history.has(line)&&!history.has(response));
+      if(!pool.length&&preview){
+        const last=[...previewed].at(-1);
+        previewed.clear();
+        pool=scripts.filter(([,line])=>line!==last);
       }
-      const choice=choose(pool);
-      history.push(choice);
-      played.set(key,history);
-      const [role,line,response]=choice;
+      if(!pool.length)return;
+      const [role,line,response]=choose(pool);
       const lead=choose(role?team.filter(m=>m.role===role):team);
       const other=team.length>1?choose(team.filter(m=>m.id!==lead.id)):null;
+      if(preview)previewed.add(line);
+      else remember(jump,line,other&&response);
       const msg=message(lead,line.replace('{other}',()=>name(other)));
       if(other)msg.reply={id:other.id,text:response.replace('{other}',()=>name(lead))};
       return msg;
@@ -247,21 +319,28 @@
         }
       }
       const team=onWatch(s);
+      const jump=s.crewRadio?.jump??0;
+      for(const [line,at] of heard)if(!Number.isSafeInteger(at)||jump-at>=20||at>jump)heard.delete(line);
       let msg;
       if(conversations[key]){
-        msg=conversation(team,key,preview);
+        msg=conversation(team,key,preview,jump);
         if(!msg)return;
       }else{
         const linesByRole=key==='rockScan'&&data.material?calls.find:calls[key];
-        const available=team.filter(m=>key==='jump'?m.id===data.id&&data.text:uncanny||linesByRole?.[m.role]);
+        function fresh(m){
+          if(key==='jump')return m.id===data.id&&data.text&&!heard.has(data.text)?[data.text]:[];
+          return (anomalies[key]||linesByRole?.[m.role]||[]).filter(line=>!heard.has(line));
+        }
+        const available=team.filter(m=>fresh(m).length);
         if(!available.length)return;
         const others=available.filter(m=>m.id!==lastSpeaker);
         const speaker=choose(others.length?others:available);
-        const line=key==='jump'?data.text:fresh(anomalies[key]||linesByRole[speaker.role]);
+        const line=choose(fresh(speaker));
+        remember(jump,line);
         const text=line.replace('{hit}',impact[data.side]||'Hull hit.').replace('{ore}',()=>data.material||'Ore');
         msg=message(speaker,text);
       }
-      lastSpeaker=msg.id;
+      if(!preview)lastSpeaker=msg.id;
       if(key!=='casual'){
         lastAt=now;
         next.set(key,now+(urgent?30000:60000));
@@ -276,13 +355,14 @@
   const chart=doc.querySelector('#chart .system-column');
   let pick=channel(),preference,enabled=true,active,timeout,sortie;
 
-  let current,freeFlight,pending,quietTicks;
+  let current,freeFlight,pending,quietTicks,afterDialog;
   function clearCard(){
     clearTimeout(timeout);
     active?.remove();active=null;
   }
   function dismiss(){
     clearTimeout(pending);pending=null;
+    afterDialog=null;
     clearCard();
   }
   function show(root,msg){
@@ -318,7 +398,7 @@
     const key='frontier.crew-calls.'+name;
     if(preference===key)return;
     preference=key;
-    dismiss();pick=channel();enabled=true;
+    dismiss();pick=channel(Math.random,key+'.history');enabled=true;
     quietTicks=10+Math.floor(Math.random()*10);
     try{enabled=localStorage.getItem(key)!=='0';}catch{}
     updateToggle();
@@ -383,17 +463,33 @@
     },5000);
   }
   function say(s,event,data){
-    if(blocked(chart)||s.interstice||s.portDock||s.home?.docked||s.clanDocked)return;
+    if(s.interstice||event!=='dock'&&(s.portDock||s.home?.docked||s.clanDocked))return;
+    // Docking and local scanner actions can finish under a modal. Listen
+    // for the last dialog to close instead of spending a line behind it.
+    if(enabled&&!doc.hidden&&!sortie&&['dock','undock','isolated','investigated','data'].includes(event)&&doc.querySelector('dialog[open]')){
+      afterDialog={event,data,location:s.location,ship:s.activeShip,until:performance.now()+60000};
+      return;
+    }
+    if(blocked(chart))return;
     show(chart,pick(s,event,data));
   }
+  doc.addEventListener('close',()=>{
+    if(!afterDialog||doc.querySelector('dialog[open]'))return;
+    const saved=afterDialog,live=current();
+    afterDialog=null;
+    if(saved.ship!==live.activeShip||saved.location!==live.location||saved.until<performance.now())return;
+    if(saved.event==='dock'&&!live.portDock&&!live.home?.docked&&!live.clanDocked)return;
+    say(live,saved.event,saved.data);
+  },true);
   function enter(root,run){
     dismiss();
     const s=run.options.state;
+    const sortiePick=run.practice?channel():pick;
     const session={
       say(event,data){
         if(!enabled||doc.hidden||sortie!==session||!s||run.paused||run.mining?.showcase||
            !run.dom.panel.hidden||run.player.hull<=0||run.hail&&run.hail.stage!=='done')return;
-        show(root,pick(s,event,data));
+        show(root,sortiePick(s,event,data));
       },
       close(){
         if(sortie===session){dismiss();sortie=null;}

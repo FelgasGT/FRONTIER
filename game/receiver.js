@@ -110,44 +110,38 @@
       freq:Math.round((4+92*F.random(key+'/freq'))*10)/10,
       x:p.x+d*Math.cos(a),y:p.y+d*Math.sin(a),readings:[]};
   }
-  // Sample small patches at each sensitivity tier rather than enumerating a 1,500 ly disk.
-  const cache=new Map();
-  function candidates(s){
-    const tier=s.radio?.tier??0,key=[s.seed,s.location,tier].join('|');
-    if(cache.has(key))return cache.get(key);
-    const origin=point(s),pool=new Map();
-    function patch(center,r,lo,hi,n){
-      const picks=systems(s,center,r).filter(host=>host.type!=='Rogue system').map(host=>source(s,host)).filter(t=>{
-        const d=F.distance(origin,t);
-        return d>=lo&&d<=hi&&!pool.has(t.id);
-      }).sort((a,b)=>F.random(a.id+'/pick')-F.random(b.id+'/pick'));
-      for(const t of picks.slice(0,n))pool.set(t.id,t);
-    }
-    patch(origin,58,0,50,9);
-    for(let i=1;i<=tier;i++){
-      const lo=arrays[i-1].range,hi=arrays[i].range;
-      const a=F.random(s.seed+'/far/'+s.location+'/'+i)*tau;
-      const d=(lo+hi)*.5;
-      patch({x:origin.x+d*Math.cos(a),y:origin.y+d*Math.sin(a)},38,lo,hi,4);
-    }
-    if(cache.size>=36)cache.delete(cache.keys().next().value);
-    const list=[...pool.values()];
-    cache.set(key,list);
-    return list;
+  // A quiet sky stays quiet across reloads and return trips. On a hit, keep
+  // only the source id so array upgrades cannot move an existing contact.
+  function detect(s){
+    const r=s.radio,key=s.seed+'/radio/'+s.location;
+    if(r?.track||r?.detections?.[s.location]||F.random(key)>=.20)return;
+    const origin=point(s),tier=r?.tier??0;
+    // Sample one reachable patch rather than enumerating a 1,500 ly disk.
+    // The host gives the temporary site a real star within 8 ly for transit.
+    const band=Math.floor(F.random(key+'/band')*(tier+1));
+    const lo=arrays[band-1]?.range??0,hi=arrays[band].range;
+    const a=F.random(key+'/axis')*tau,d=band?(lo+hi)*.5:0;
+    const center={x:origin.x+d*Math.cos(a),y:origin.y+d*Math.sin(a)};
+    const pool=systems(s,center,band?38:58).filter(v=>v.type!=='Rogue system')
+      .map(v=>source(s,v)).filter(t=>F.distance(origin,t)<=hi);
+    const t=pool[Math.floor(F.random(key+'/source')*pool.length)];
+    if(!t||r?.resolved?.includes(t.id)||r?.stories?.[t.kind]||Object.values(r?.detections||{}).includes(t.id))return;
+    ((s.radio??={}).detections??={})[s.location]=t.id;
+    log(s,'Transmission detected at '+F.originFor(s).name+' · Open Scanner → Long range.');
   }
+  function detection(s){
+    const r=s.radio,id=r?.detections?.[s.location];
+    if(!id||s.interstice||r.track||r.resolved?.includes(id))return null;
+    const host=F.recordAt(s.seed,id);
+    if(!host)return null;
+    const t=source(s,host);
+    return r.stories?.[t.kind]||F.distance(point(s),t)>array(s).range?null:t;
+  }
+  const hasDetection=s=>!!detection(s);
   function contacts(s){
     if(s.interstice)return [];
-    const active=s.radio?.track,rows=active?[active]:[];
-    const tier=s.radio?.tier??0,origin=point(s);
-    for(const t of candidates(s)){
-      if(t.id===active?.id||s.radio?.resolved?.includes(t.id)||s.radio?.stories?.[t.kind])continue;
-      if(rows.some(a=>Math.abs(a.freq-t.freq)<3.6))continue;
-      const band=arrays.findIndex(a=>F.distance(origin,t)<=a.range);
-      if(rows.filter(a=>arrays.findIndex(v=>F.distance(origin,a)<=v.range)===band).length>=(band?1:3))continue;
-      rows.push(t);
-      if(rows.length>=3+tier)break;
-    }
-    return rows.sort((a,b)=>a.freq-b.freq);
+    const t=s.radio?.track||detection(s);
+    return t?[t]:[];
   }
   // Bearing only, never velocity. Check the baseline and crossing angle before accepting a fix.
   function reason(s,t,p=point(s)){
@@ -225,17 +219,21 @@
   }
 
   const jobs={
-    civilian:['Relay the packet',45,'The night shift confirms receipt. Your account has been credited.'],
+    civilian:['Copy the packet',45,'The relay releases its last packet for delivery.'],
     distress:['Tow the lifeboat to safety',160,'Six chilled survivors are picked up by a rescue tug.'],
-    military:['Return the code cylinder',205,'A patrol retrieves the cylinder. Your flight record has been sealed.'],
+    military:['Extract the patrol cipher',205,'The cylinder contains the next six patrol routes.'],
     salvage:['Recover 4 machine parts',0,'Four usable machine parts recovered.',20,4],
     mining:['Transfer 8 t of iron–nickel',0,'The hopper releases eight tons of iron–nickel ore.',9,8],
-    science:['Synchronize the atomic clock',240,'The observatory transmits its missing years and pays a recovery fee.'],
+    science:['Synchronize the atomic clock',240,'The observatory transmits the missing years of its record.'],
     ancient:['Extract a fold relic',0,'One fold relic secured in the hold.',26,1],
     returning:['Take the recorder',0,'The recorder has no battery. It is still recording. Keep flying and check the log.'],
     cartographer:['Connect the probe',0,'The probe draws a line between two stars. One is here. The other lies toward home.'],
     organism:['Take a living sample',0,'The sample is sealed in the hold. Mass 1 t. Something taps twice on the glass.']
   };
+  function jobLabel(kind){
+    const [label,pay]=jobs[kind],{value}=ports.contactProfile({kind});
+    return label+(value?' · '+value+' Mr at port':pay?' · +'+pay+' Mr':'');
+  }
   const timeFor=s=>duration-(s.radio?.cultivated?1000:0);
   const dist=['184','93','31','4.2','0'];
   const notes={
@@ -252,8 +250,8 @@
     if(fix.effect==='lens'){
       const pay=sweepKinds.lens.pay;
       (r.lenses??=[]).push(s.location);
-      reward(s,pay);
-      const message='Two images of one star. No light from the mass between us. Lens at '+range+' · +'+pay+' Mr';
+      ports.fileReport(s,ports.contactProfile({kind:'lens'}).reward,pay);
+      const message='Two images of one star. No light from the mass between us. Lens at '+range+' · '+pay+' Mr at port.';
       r.journal=[{kind:'lens',from:F.originFor(s).name,message},...(r.journal||[])].slice(0,24);
       return log(s,message);
     }
@@ -291,6 +289,7 @@
     const moved=(before.location!==s.location||!!before.interstice?.site)&&!s.interstice;
     const fix=moved&&!before.interstice?.site&&parallax(s);
     if(fix)log(s,(sweepKinds[fix.effect]?.hint||'Unresolved cold source')+' · Open Scanner → Parallax sweep.');
+    if(moved&&before.location!==s.location&&['jump','route','exit-interstice'].includes(cmd.type))detect(s);
     const r=s.radio;
     if(!r)return;
     if(moved||s.interstice)delete r.start;
@@ -333,7 +332,7 @@
   function choices(s,id,q){
     if(q.done)return {};
     if(id==='closing'&&q.stage==='alongside')return {
-      listen:['Record the reply · +'+sweepKinds.closing.pay+' Mr','The observatory pays for the recording. It contains two copies of your voice, one still outside the ship.'],
+      listen:['Record the reply · '+sweepKinds.closing.pay+' Mr at port','Two copies of your voice. One is still outside the ship. Recording saved for sale at port.'],
       silence:['Cut the intercom','The knocking moves from the outer hatch to the inner one. After the third knock, the image vanishes.']};
     if(id==='organism'){
       if(q.stage==='quarantine')return storage(s)?{
@@ -378,7 +377,7 @@
       if(!Object.hasOwn(options,cmd.action))return fail('Check the current investigation objective.');
       if(cmd.action==='vent')delete s.cargo.evidence.organism;
       if(cmd.action==='culture')r.cultivated=true;
-      if(id==='closing'&&cmd.action==='listen')reward(s,sweepKinds.closing.pay);
+      if(id==='closing'&&cmd.action==='listen')ports.fileReport(s,ports.contactProfile({kind:id}).reward,sweepKinds.closing.pay);
       q.done=true;q.stage='closed';
       entry(s,id,q,options[cmd.action][1]);
       return {state:s,message:q.notes[0]};
@@ -435,8 +434,10 @@
       const q=r.stories[id]={stage:'flight',jumps:0,notes:[summary]};
       if(id==='cartographer')q.map=[{x:s.interstice.x,y:s.interstice.y,name:kinds[id][1]}];
     }
-    if(pay)reward(s,pay);
-    site.outcome=summary+(pay?'  +'+pay+' Mr':'');
+    const profile=ports.contactProfile(site);
+    if(profile.value)ports.fileReport(s,profile.reward,profile.value);
+    else if(pay)reward(s,pay);
+    site.outcome=summary+(profile.value?' Data aboard · '+profile.value+' Mr at port.':pay?'  +'+pay+' Mr':'');
     r.journal[0].message=site.outcome;
     return log(s,site.outcome);
   }
@@ -471,7 +472,7 @@
     observe(s,next,{type:'jump'});
     return next;
   }
-  return {act,observe,lab,travel,arrays,array,kinds,anomalies,label,jobs,serial,contacts,reason,approach,
+  return {act,observe,lab,travel,arrays,array,kinds,anomalies,label,jobs,jobLabel,serial,contacts,hasDetection,reason,approach,
     previous,parallaxRange,parallax,parallaxLab,sweepKinds,
     suggestions,timeFor,choices,bearing,angle,point,home,sameChart};
 });

@@ -32,7 +32,8 @@ for(const kind of ['lens','closing']){
   assert.ok(mark(after,pick).error);
   if(kind==='lens'){
     assert.equal(after.radio.journal[0].kind,'lens');
-    assert.equal(ports.wallet(after),ports.wallet(s)+R.sweepKinds.lens.pay);
+    assert.equal(ports.wallet(after),ports.wallet(s));
+    assert.equal(after.fieldReports.at(-1).value,R.sweepKinds.lens.pay);
   }else{
     assert.equal(ports.wallet(after),ports.wallet(s));
     let flight=after;
@@ -50,7 +51,8 @@ for(const kind of ['lens','closing']){
     for(const action of ['listen','silence']){
       const resolved=ok(decide(flight,action));
       assert.equal(resolved.radio.stories.closing.done,true);
-      assert.equal(ports.wallet(resolved),ports.wallet(s)+(action==='listen'?R.sweepKinds.closing.pay:0));
+      assert.equal(ports.wallet(resolved),ports.wallet(s));
+      assert.equal(resolved.fieldReports?.at(-1)?.value??0,action==='listen'?R.sweepKinds.closing.pay:0);
       assert.ok(decide(resolved,'listen').error);
       assert.equal(R.parallax({...s,radio:resolved.radio},'effect'),null);
     }

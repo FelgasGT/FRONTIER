@@ -24,10 +24,15 @@
       rows.push({area:'space',...row,...body});
     }
     const done=new Set(s.investigated),resolved=s.faintScans?.includes(star.id);
-    let interference=false;
+    let interference=false,orbitKey;
     for(const signal of F.systemSignals(s.seed,star)){
       if(done.has(signal.id)||(signal.viaEcho&&!s.echoTraces?.includes(signal.id)))continue;
-      if(!resolved&&F.faintSignal(signal)){interference=true;continue;}
+      if(!resolved&&F.faintSignal(signal)){
+        interference=true;
+        // Hold the first free-space source's position while the band is masked.
+        if(!bodies.has(signal.site))orbitKey??=signal.id;
+        continue;
+      }
       const pending=!!s.rescueOffers?.[signal.id];
       const host=bodies.get(signal.site);
       let name=signal.name;
@@ -40,7 +45,7 @@
       add({...signal,source:'local',pending,name});
     }
     // Never reveal the identity, host or number of still-unresolved signals.
-    if(interference)add({id:'faint',kind:'faint',name:'Faint interference',site:'Unresolved band',action:'Isolate signal'});
+    if(interference)add({id:'faint',kind:'faint',orbitKey,name:'Faint interference',site:'Unresolved band',action:'Isolate signal'});
     for(const clue of extras.discoveries||[])add(clue);
     for(const operation of extras.front||[])add({...operation,action:'Open briefing'});
     if(extras.wreck){
@@ -52,7 +57,7 @@
     if(star.type==='Rogue system'&&!s.mawSlain?.includes(star.id))
       add({id:'maw',kind:'maw',name:'Odd biological reading',site:'System center',action:'Inspect reading'});
     if(encounter&&!s.victories?.includes(star.id))
-      add({id:'patrol',kind:'patrol',encounter,name:encounter+' patrol',site:'Patrol route',action:'Inspect patrol'});
+      add({id:'patrol',kind:'patrol',encounter,tracked:s.patrolsTracked?.includes(star.id),name:encounter+' patrol',site:'Patrol route',action:'Inspect patrol'});
     return rows;
   }
   function forBody(rows,key){

@@ -243,8 +243,10 @@ assert.ok(s.discoveries.scar);
 s=play(s,'scar','phase');s=play(s,'scar','lift');
 assert.equal(s.cargo.evidence.scar,1);
 s.home={system:s.location,docked:true};
+const beforeTransmission=s.credits;
 s=play(s,'scar','transmit');
-assert.equal(s.discoveries.scar.reward,850);
+assert.equal(s.credits,beforeTransmission);
+assert.equal(s.fieldReports.at(-1).value,850);
 for(const [id,path] of [['berth',['intercom','admit']],['chorus',['splice','unplug']],['skin',['discard']],['skin',['peel','listenIn']],['scar',['phase','erase']],['scar',['phase','lift','disconnect']]]){
   s=pilot();D.begin(s,id);s.portDock='station';
   for(const action of path)s=play(s,id,action);

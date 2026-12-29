@@ -107,6 +107,8 @@ While you fly, the crew can check in with a portrait, nickname and a short messa
 
 With two or more crew on duty, you’ll sometimes hear them chatting between jobs. Flight reports take priority. Even a lone crewmate can react to a Mirror-Flare or a trip to In-Between. Only the pilot hears the Mirror-Flare’s whisper.
 
+Flight reports, crew calls and casual exchanges wait at least 20 completed jumps before repeating. The crew may go quiet when all appropriate lines have been used. Jump reports follow your pilot save. Local call history stays with this pilot on this device. Simulator sessions and debug previews have separate histories.
+
 Turn the popups on or off under **Pilot & settings → Crew callouts**. This preference is saved per pilot on this device. The messages are private and never go to squad chat.
 
 To try it immediately, enable debug mode on the **Star chart** and select **Trigger crew chatter**. Have two crew on duty to hear both sides of an exchange.

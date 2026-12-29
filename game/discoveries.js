@@ -145,7 +145,7 @@
       at(q.origin,'A navigation beacon blinks in the empty sky. Its identifier belongs to a station that has never been built. Isolate the transmission.',{beacon:'Decode repeating pulse'},'tune'),
       at(q.target,'A second beacon blinks between the pulses of a neutron star. Its keeper reads your jump log backwards, then adds a destination.',{keeper:'Record the next coordinates'},'tune'),
       at(q.source,'Find the keeper’s ship. The windows are lit. Your own face watches from the bridge.',{visit:'Read the black box'},'wreck'),
-      at(q.origin,'The black box contains your approach, twelve years from now. The beacon is asking you to take over.',{light:'Relight the beacon · 380 Mr',quiet:'Erase your route · 220 Mr'}),
+      at(q.origin,'The black box contains your approach, twelve years from now. The beacon is asking you to take over.',{light:'Relight the beacon · 380 Mr at port',quiet:'Erase your route · 220 Mr at port'}),
       at(q.origin,q.lit?'The first distress call is your own. Choose who receives it.':'Your first distress call arrives. It is the recording you just erased. Choose who receives it.',{answer:'Send it back',mute:'Let the call end'})
     ][step];
     if(id==='hunger')return [
@@ -153,26 +153,26 @@
       at(q.target,'Three ships entered the gap. Seven came out. Match the damaged transponder.',{ghost:'Inspect the returning fleet'},'fleet'),
       at(q.target,'Inside the empty hold a voice counts every planet you have visited. It stops one short.',{feed:'Offer 2 t of hull plates',deny:'Refuse the signal'}),
       at(q.source,q.fed?'The hull plates return as a perfect model of your ship. Something is moving inside.':'The ship has started counting on its own. Find the empty patch in the carrier.',{pulse:'Find the last system'},'tune'),
-      at(q.origin,'All the missing stars have come back. In every spectrum there is the same open mouth.',{warn:'Broadcast a warning · 410 Mr',bury:'Seal the record · 240 Mr'})
+      at(q.origin,'All the missing stars have come back. In every spectrum there is the same open mouth.',{warn:'Broadcast a warning · 410 Mr at port',bury:'Seal the record · 240 Mr at port'})
     ][step];
     if(id==='convoy')return [
       at(q.origin,'A freight tug drifts with every airlock open. Fly to its recorder and hold position. Requires a Prospector and 1 t free.',{record:'Launch recorder recovery'},'wreck'),
       at(q.target,'Seven hulls. All seven captains signed the same log in the same handwriting. Approach the highlighted hold with your Prospector.',{inspect:'Fly to the convoy'},'fleet'),
-      at(q.target,'The sealed hold is warm. Something knocks back exactly as you tap the glass.',{burn:'Scuttle the hold',sell:'Sell coordinates · 320 Mr',take:'Recover specimen · 3 t'}),
-      at(q.source,'The beacon is inside the specimen. This is where it wants to be released.',{release:'Open the canister · 650 Mr',contain:'Transmit to quarantine · 420 Mr'})
+      at(q.target,'The sealed hold is warm. Something knocks back exactly as you tap the glass.',{burn:'Scuttle the hold',sell:'Save coordinates · 320 Mr at port',take:'Recover specimen · 3 t'}),
+      at(q.source,'The beacon is inside the specimen. This is where it wants to be released.',{release:'Open the canister · 650 Mr at port',contain:'Transmit to quarantine · 420 Mr at port'})
     ][step];
     if(id==='garden')return [
       at(q.origin,'A green layer above '+q.body+' rises against the wind. Hold the sampler inside the moving cloud band. Reserve 1 t.',{sample:'Seal sample'},'cloud'),
       at(s.home?.system,'Land at your homebase with a laboratory. The sample has begun growing inside the glass.',{analyse:'Sequence the sample'}),
       at(q.target,'The cells contain comet dust. Tune to the strongest organic line in the passing comet.',{dust:'Compare ice core'},'tune'),
-      at(q.source,'This system emitted the spores before its planets formed. Name the family for your discovery record.',{publish:'Publish findings · 550 Mr'},'name')
+      at(q.source,'This system emitted the spores before its planets formed. Name the family for your discovery record.',{publish:'Publish findings · 550 Mr at port'},'name')
     ][step];
     if(id==='mirror')return [
       at(q.origin,'Complete spectrum tuning at the sighting. Isolate the signal behind the sweep.',{trace:'Recover inverted trace'},'tune'),
       at(q.target,'Survey another neutron star or pulsar. Tune the inverted carrier. The interference spells out your departure coordinates.',{compare:'Compare pulses'},'tune'),
       at(q.previous,'An extra planet appears on the return vector. Its landing code belongs to '+(s.home?.planet||'your ship')+'.',{call:'Hail the reflection'},'echo'),
       at(q.previous,'“You’re early. How did you get across?” The voice is yours. A transfer request appears with your signature.',{accept:'Take the prism · 3 t',refuse:'Cut the link'}),
-      at(s.home?.system,'Return the prism to your homebase. The reflected base remains lit even with the lab power off.',{archive:'Archive prism · 600 Mr'})
+      at(s.home?.system,'Return the prism to your homebase. The reflected base remains lit even with the lab power off.',{archive:'Archive prism · 600 Mr at port'})
     ][step];
     if(id==='passenger')return [
       at(q.origin,'A lifeboat answers on a dead channel. Six survivors ask to come aboard. Six free seats required.',{board:'Open the airlock'}),
@@ -256,7 +256,7 @@
       case 'record':q.target=nearby(s,q.origin,'fleet');note='Recorder recovered. Seven freighter transponders share a final position.';break;
       case 'inspect':note='All seven recorders contain the sound of one beating heart.';break;
       case 'burn':end('Seven thermal signatures gone. An eighth retreats into the dark.');break;
-      case 'sell':end('Coordinates sold. The buyer signed with the captain’s name.',320);break;
+      case 'sell':end('Coordinates copied. The buyer’s signature matches your captain’s.',320);break;
       case 'take':q.source=nearby(s,q.target,'source');note='Specimen secured. A homing signal is coming from inside.';break;
       case 'release':end('The canister opened before the signal arrived. The convoy falls silent.',650);break;
       case 'contain':end('Specimen sealed for quarantine. No movement detected.',420);break;
@@ -291,8 +291,16 @@
     }
     if(id==='mirror'&&q.step<2)s.mirrorMission={...s.mirrorMission,stage:q.step+1,...(action==='compare'?{comparison:s.location}:{})};
     if(q.done)q.ending=action;
+    if(pay){
+      if(action==='transfer'||action==='melt'){
+        s.credits=ports.wallet(s)+pay;
+        q.reward=pay;
+      }else{
+        ports.fileReport(s,names[id],pay);
+        note+=' Report saved · '+pay+' Mr at port.';
+      }
+    }
     q.step++;q.notes.push(note);
-    if(pay){s.credits=ports.wallet(s)+pay;q.reward=pay;}
     notify(s,names[id]+' · '+note);
     return {state:s,message:note};
   }

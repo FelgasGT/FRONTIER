@@ -4,12 +4,22 @@ Open **Scanner** beside **Inventory**. It listens from your current system, even
 
 ## Local contacts
 
-- Tune the system spectrum on arrival. The number on **Scanner** counts unresolved contacts. **Faint interference** counts as one return until you isolate it.
+- Tune the system spectrum on arrival. The number on **Scanner** counts unresolved contacts. **Faint interference** counts as one return until you isolate it. Tuning reopens the scanner, selects the first new source and marks every new contact. Choose the investigation action or inspect its location.
 - Select a contact to inspect its location or start its investigation directly. **ORBIT** lists the same contacts beside their hosts. A moon’s signal appears under its parent planet, then beside the moon in the planet view.
-- Open a planet or moon and follow its surface markers. In open space, select the drifting hull, capsule, relay or other object itself. **On board** lists signals inside the ship.
+- Open a planet or moon and follow its surface markers. In open space, select the drifting hull, capsule, relay or other object itself. The location beneath each name identifies the host, including contacts aboard your own ship.
 - Resolving a contact removes it from all three views. A rescue remains available until you decide what to do with the survivors.
 
-Use **Scanner → Long range** to track a transmission beyond this system.
+Contacts are grouped by their purpose. **Rescue** can lead to passengers, **Salvage** to recovered hardware, **Signals** and **Research** to reports, **Security** to patrols and operations, and **Investigations** to ongoing stories. You can reopen unresolved contacts without tuning again.
+
+## Data aboard
+
+Use **Scanner → Data** to review unsold charts and field reports. Intel, flight recorders and scientific readings have an appraised value in Morrows. They take no hold space. Dock at a station or settlement and choose **Data → Sell all data**. This transfers every unsold record to the port and pays you once.
+
+Ship destruction erases unsold data. Your discoveries, survey progress and earned Morrows stay intact. Retreating with the ship intact preserves the records.
+
+## Passive radio watch
+
+On eligible arrivals, the receiver makes a 20% roll keyed to the system. It needs an available source in range. A transmission adds a notification and a **Long range** indicator in the scanner. Open **Scanner → Long range** to tune it. Reloading the same system keeps the same result. A tracked signal takes priority until you resolve or release it.
 
 ## Finding rogue planets
 
@@ -25,14 +35,14 @@ New rogue systems contain a frozen planet (65%), a wandering gas giant with two 
 
 ### Other parallax readings
 
-- **Distorted star field**. Look for an image that splits or bends between exposures. Record the gravitational lens for 95 Mr. Each sightline pays once.
+- **Distorted star field**. Look for an image that splits or bends between exposures. Record the gravitational lens and sell the observation for 95 Mr at port. Each sightline can be recorded once.
 - **Unstable distance**. Isolate the moving reflection, then check **Signal log** after each of your next three jumps. The Approaching Signal draws closer even if you fly away. Resolve it in the log.
 
 ## Orbital objects and debris
 
 Select an object in open space to zoom in and see its available actions. Use **Orbital plane** to return. **ORBIT → Show orbit lines** adds dashed paths for free-moving contacts. A site inside a field follows the host’s orbit. The central reading in rogue systems stays at the center.
 
-**Scanner → Local contacts → Debris fields** lists returns from debris fields and asteroid belts. Open the field and select the marked wreck, capsule or other source, or inspect it directly from the scanner. **Back to field** returns you to the surrounding debris.
+**Scanner → Local contacts** labels returns from debris fields and asteroid belts with the field designation. Open the field and select the marked wreck, capsule or other source, or inspect it directly from the scanner. **Back to field** returns you to the surrounding debris.
 
 Empty debris fields have a 70% chance of an additional signal. Asteroid and proto-belts use 24%. The roll is fixed by location, so reloading cannot reroll a site. New finds outside human traffic are stellar fossils or anomalous dust. This does not change the stored planets or reset completed investigations.
 
@@ -76,7 +86,7 @@ Two readings with Array III or better can resolve a source when they cross at 30
 
 ## Encounters and investigations
 
-Civilian traffic, distress beacons, military bursts and research telemetry pay Morrows. Salvage, mining and ancient sites offer machine parts, iron–nickel or a fold relic. Check your hold before recovery.
+Civilian packets, patrol ciphers and research telemetry go into Data. Rescue tugs pay a bounty when they take survivors aboard. Salvage, mining and ancient sites offer machine parts, iron–nickel or a fold relic. Check your hold before recovery.
 
 Three other carriers start investigations. Reopen them under **Scanner → Signal log** or **Missions → Exploration → Anomalies**. Your homebase can receive incoming calls or handle quarantine. Pilots without a base can dock at Haven.
 
