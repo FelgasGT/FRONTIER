@@ -1121,11 +1121,11 @@ function dropToRing(star,object,bandIndex){
 function openCockpitCombat(){
   if(!state.battle||ShipCombat.active)return;
   const onEnd=result=>{
-    change({type:'combat-resolve',outcome:result.outcome,hull:result.hull,absorbed:result.absorbed,ammo:result.ammo,haggled:result.haggled===true,mercDown:result.mercDown===true,
+    change({type:'combat-resolve',outcome:result.outcome,hull:result.hull,absorbed:result.absorbed,ammo:result.ammo,haggled:result.haggled===true,mercDown:result.mercDown===true,trafficLost:result.trafficLost===true,
       ...(result.captainId?{captainId:result.captainId,captain:result.captain}:{})});
   };
   // In a crew or squadron the helm hosts the fight online and the others join it.
-  if(globalThis.FrontierParty?.fight({state,enemy:state.battle.enemy,enemyClass:state.battle.fauna,ambush:state.battle.ambush||null,scene:combatScene(),onEnd}))return;
+  if(!state.battle.traffic&&globalThis.FrontierParty?.fight({state,enemy:state.battle.enemy,enemyClass:state.battle.fauna,ambush:state.battle.ambush||null,scene:combatScene(),onEnd}))return;
   const captain=globalThis.FrontierCrew?.captainFor(state)||null;
   ShipCombat.open({state,enemy:state.battle.enemy,enemyClass:state.battle.fauna,ambush:state.battle.ambush||null,scene:combatScene(),onEnd,captain,hail:pirateHail(captain)});
 }
@@ -2401,7 +2401,7 @@ function flightKeyHint(key,control){
   if(key.hasAttribute('data-chart-decks'))return 'View your ship’s decks and crew.';
   if(key.hasAttribute('data-receiver'))return Radio.hasDetection(state)?'New transmission · Open Long range.':Radio.parallax(state)?'Unresolved parallax reading · Compare the exposures.':'Inspect local contacts, tune faint signals and triangulate distant transmissions.';
   if(key.hasAttribute('data-inventory'))return 'Inspect your cargo and free space.';
-  if(key.dataset.orbitalMenuToggle==='ports')return 'Browse stations and settlements.';
+  if(key.dataset.orbitalMenuToggle==='ports')return 'Browse stations, settlements and local traffic.';
   if(key.dataset.orbitalMenuToggle==='orbit')return 'Browse orbital bodies and local contacts.';
   const proxy=key.dataset.claudeProxy;
   const local=selected===state.location;
@@ -2968,7 +2968,7 @@ function orbitalMenusMarkup(star,sites,signals,groups){
       icon+'<span><strong title="'+portEscape(site.name)+'">'+
       portEscape(site.name)+'</strong><small>'+(site.largeSettlement?'Large settlement · ':'')+portEscape(label)+'</small></span></button></li>';
   }).join('');
-  const runs=TrafficView.board(star,sites);
+  const runs=TrafficView.board(star);
   const ports=siteRows+(runs?'<li><ul data-civilian-board>'+runs+'</ul></li>':'');
   const eventRows=rows=>rows.map(row=>'<li class="orbit-scan-row'+(row.bodyKey?' attached':'')+'">'+
     '<button type="button" data-orbital-contact="'+portEscape(row.id)+'">'+
@@ -3245,7 +3245,7 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
       ?'<button class="echo-target" type="button" hidden>Trace echo</button>':'';
     return '<section class="orbital-focus">'+canvas.replace('</canvas>','</canvas>'+overlay+echo+detail+moons+ringControls+fuelCallouts+surfaceLabels+pins+fieldTargets+homeMarker+readout+signalLayer)+'</section>';
   }
-  const labels=[...stars,...bodies].map(body=>orbitalTarget(body)).join('');
+  const labels=[...stars,...bodies].map(body=>orbitalTarget(body)).join('')+TrafficView.labels(star);
   return '<section class="orbital-overview">'+canvas.replace('</canvas>','</canvas>'+markers+signalLayer+labels+(flight?'':systemReadout(!orbitalSignal&&!puzzle&&!surveyConsole&&!remoteSurvey)))+'</section>';
 }
 
@@ -3365,7 +3365,7 @@ function orbitalLabelTracker({ctx,width,height},hits,star,enabled){
       if(hit.band)continue;
       // A moon in system view can be only a pixel from its planet.
       const tiny=id.startsWith('moon-')&&hit.r<9.5*ratio;
-      const limit=tiny?4*ratio:Math.max(hit.r+3*ratio,16*ratio);
+      const limit=tiny?4*ratio:Math.max(hit.r+3*ratio,(hit.ship?12:16)*ratio);
       const distance=(px-hit.x)**2+(py-hit.y)**2;
       if(distance<=limit*limit&&distance<best){key=id;best=distance;}
     }
@@ -3391,6 +3391,16 @@ function orbitalLabelTracker({ctx,width,height},hits,star,enabled){
       const x=pointer?.x??hit?.x/ratio,y=pointer?.y??hit?.y/ratio;
       const hidden=!hit||(hovered!==id&&(x<0||x>width||y<0||y>height));
       if(element.hidden!==hidden)element.hidden=hidden;
+      if(hit?.ship&&hit.ship!==label.ship){
+        const {name,token,status,threatened}=hit.ship;
+        const title=(hit.ship.id==='inbound'&&threatened?'SOS · ':'Hail ')+name+' · '+status;
+        if(label.button.firstElementChild.textContent!==title){
+          label.button.firstElementChild.textContent=title;
+          if(label===active)active=null;
+        }
+        label.button.dataset.token=token;
+        label.ship=hit.ship;
+      }
       if(hidden||(!hasBadge&&key!==id))continue;
       const radius=Math.max(16,hit.r/ratio+4);
       if(label.radius!==radius){
@@ -3433,7 +3443,9 @@ function orbitalLabelTracker({ctx,width,height},hits,star,enabled){
   canvas.classList.add('orbital-clickable');
   canvas.onclick=event=>{
     const key=nearest(point(event));
-    if(key)selectOrbitalObject(star,key);
+    const ship=hits.get(key)?.ship;
+    if(ship)ShipHail.open(ship.id,ship.token);
+    else if(key)selectOrbitalObject(star,key);
   };
   return update;
 }
@@ -4407,7 +4419,12 @@ function systemArt(star, surveyed) {
     framing,scale:orbitalScale,zoom:camera.scale,x,y,photo,lines:showOrbitLines,speed:orbitalSpeed}):null;
   if(traffic&&stellarMotionPreference.matches)refreshContactTextures(ctx.canvas,star,contacts);
   const civilians=surveyed&&local&&!approach?TrafficView.prepare(star,{bodies,stations,x,y,planeAngle,
-    scale:orbitalScale,zoom:camera.scale,diskRadius,outerOrbit,photo,still:stellarMotionPreference.matches}):null;
+    scale:orbitalScale,zoom:camera.scale,diskRadius,outerOrbit,photo,still:stellarMotionPreference.matches,
+    markShip(ship,px,py,radius){
+      const key='traffic-'+ship.id;
+      mark(key,px,py,radius);
+      hits.get(key).ship=ship;
+    }}):null;
   const paintOrbitalLayer = (foreground,time=0,guidesOnly=false) => {
     ctx.save();
     ctx.translate(x,y);
@@ -4534,7 +4551,11 @@ function systemArt(star, surveyed) {
         ctx.restore();
       }
     }
-    if(foreground&&civilians)civilians(ctx);
+    if(foreground&&civilians){
+      // Ships may leave the approach or be destroyed between frames.
+      for(const [key,hit] of hits)if(hit.ship)hits.delete(key);
+      civilians(ctx);
+    }
     if(foreground&&!photo&&!approach){
       updateOrbitLabels(time??0);
     }
@@ -7765,7 +7786,7 @@ function renderChart() {
     const hullMax=F.modules.stats(state).hull;
     const hint=maw?'Weak to kinetic fire. Avoid its gullet and target its rear plating.':
       'W/S thrust, A/D turn, Q/E strafe. Aim with the mouse.';
-    signalCard='<div class="combat"><h3>'+ (maw?'The World-Maw':portEscape(battle.enemy||'Active engagement'))+'</h3>'+
+    signalCard='<div class="combat"><h3>'+ (maw?'The World-Maw':portEscape(battle.traffic?.title||battle.enemy||'Active engagement'))+'</h3>'+
       '<div class="battle-meter"><label>Hull <strong>'+battle.hull+'/'+hullMax+'</strong><progress max="'+hullMax+'" value="'+battle.hull+
       '"></progress></label></div><p class="detail-note">'+hint+'</p><div class="actions">'+
       button('Launch into combat','combat-open',star.id,'','class="primary"')+button('Disengage','retreat','')+'</div></div>';
@@ -7845,6 +7866,8 @@ function renderChart() {
       document.querySelector('[data-scoop-camera]')?.focus({preventScroll:true});
       return;
     }
+    const hail=event.target.closest('[data-hail]');
+    if(hail){ShipHail.open(hail.dataset.hail,hail.dataset.token);return;}
     const menuToggle=event.target.closest('[data-orbital-menu-toggle]');
     const menuClose=event.target.closest('[data-orbital-menu-close]');
     if(menuToggle||menuClose){
@@ -7852,6 +7875,7 @@ function renderChart() {
       const open=Boolean(menuToggle)&&$('orbital-menu-'+kind)?.hidden;
       orbitalMenu=open?{system:star.id,kind}:null;
       for(const name of ['orbit','ports'])$('orbital-menu-'+name).hidden=!(open&&kind===name);
+      if(open&&kind==='ports')TrafficView.refreshBoard(withRareStellarDisk(star));
       const controls=[...$('inspect').querySelectorAll('[data-orbital-menu-toggle]')];
       for(const control of controls)control.setAttribute('aria-expanded',String(open&&control.dataset.orbitalMenuToggle===kind));
       paintPlanetList(star);

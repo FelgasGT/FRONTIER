@@ -1418,6 +1418,30 @@ const ShipCombat = (() => {
       cap: { max: def.cap[0], hp: def.cap[0], regen: def.cap[1], flash: 0 },
       ammo: { ...(def.ammo || {}) }, ammoMax: { ...(def.ammo || {}) } };
   }
+  // The same hull and hardpoints seen in the traffic lane, with a defensive fit.
+  // Port patrols also fly faction hulls that aren't in the player shipyard.
+  function trafficCraft(t) {
+    const patrol = t.kind === 'patrol', miner = t.kind === 'miner', rescue = t.mode === 'assist';
+    const id = t.sprite.replace(/-ion$/, '');
+    const frame = Frontier.logistics.hulls.find(h => h?.id === id);
+    const art = fleetHullArt(id) || {
+      src: t.sprite.slice(1) + '.webp', length: t.sprite.endsWith('tollkeeper') ? 310 : 240,
+      shoulders: [[.31, .35], [.69, .35]], nozzles: [[.33, .95], [.67, .95]], flame: '#ffab64',
+    };
+    const pads = miner ? FIGHTERS.mule.turrets : art.shoulders.map((pad, i) => [patrol && !i ? 1 : 0, pad]);
+    const spec = { ...ENEMY_CLASSES.Pirate[patrol ? 1 : 0], ...art, id, name: t.name, L: art.length,
+      mass: frame?.mass || (patrol ? 100 : 115), thrust: frame?.thrust || 20,
+      hp: patrol ? 4.5 : miner ? 1.4 : 2.8, range: patrol ? 460 : 610,
+      turrets: rescue ? pads.slice(0, 1) : pads, fixed: [],
+      intro: t.name + ' is returning fire.' };
+    const ship = enemyCraft('Pirate', spec);
+    ship.npc = true;
+    if (rescue) {
+      Object.assign(ship, { side: 'player', x: -250, y: -70, a: -.75 });
+      for (const w of ship.weapons) w.power *= .6;
+    }
+    return ship;
+  }
   // Some classes never fly alone: a spore mite arrives with its pack, spread out so they do not stack.
   function enemyGroup(kind, cls) {
     return Array.from({ length: cls?.pack || 1 }, (_, i) => {
@@ -1664,8 +1688,17 @@ const ShipCombat = (() => {
     const mining = options.mining || null, arena = options.practice === 'arena';
     const approach = options.approach;
     const kind = approach || mining || arena || options.operation ? null : options.practice === 'dummy' ? 'Dummy' : options.enemy === 'Alien' ? 'Alien' : options.enemy === 'Fauna' ? 'Fauna' : 'Pirate';
+    const traffic = kind === 'Pirate' && !options.practice && !options.net ? options.state?.battle?.traffic : null;
+    const contact = traffic && trafficCraft(traffic);
     let hostiles = [];
-    if (kind === 'Fauna') {
+    if (contact) {
+      if (traffic.mode === 'assist') {
+        const raider = enemyCraft('Pirate', ENEMY_CLASSES.Pirate.find(c => c.id === 'corsair'));
+        Object.assign(raider, { x: 110, y: -270, a: Math.atan2(contact.y - raider.y, contact.x - raider.x),
+          intro: 'Protect ' + contact.name + '. Intercept the Corsair before it destroys the ship.' });
+        hostiles.push(raider);
+      } else hostiles.push(contact);
+    } else if (kind === 'Fauna') {
       const [id, , count] = FAUNA_SPARS.find(([spar]) => spar === options.enemyClass) || FAUNA_SPARS[0];
       const species = id === 'maw' ? 'maw' : 'gnawer';
       hostiles = Array.from({ length: count }, (_, i) => faunaCraft(species, i, count));
@@ -1688,7 +1721,7 @@ const ShipCombat = (() => {
     g = {
       options, fresh, practice: Boolean(options.practice), t: 0, last: performance.now(), frame: 0, paused: false, ended: null, ending: 0,
       player: applyCrew(playerCraft(options.state, options.practice, Boolean(mining)), bonus), hostiles, enemy: hostiles[0] || null,
-      bonus, allies: [],
+      bonus, allies: [], contact,
       shots: [], missiles: [], particles: [], wrecks: [], texts: [], keys: new Set(), pointer: { x: 0, y: 0, sx: 0, sy: 0, down: false },
       zoom: 1, shake: 0, absorbed: 0, autofire: false, spool: 0, spooling: false, hintUntil: 14, respawn: 0, binds: settings().keys,
       dummyLog: [], mining, arena: arena ? { auto: false, wave: 0, next: 3, deaths: 0, best: 0 } : null, crew: arena || options.net ? [] : null, party, gunners: party && !party.guest ? [] : null, pvp: false, nidSeq: 1, ambush: options.ambush || null, props: [], leviathans: [], rocks: [], frags: [], ore: [], haul: {}, pulses: [], charges: [], scan: null, lock: null,
@@ -1717,7 +1750,8 @@ const ShipCombat = (() => {
     if (g.damageControl) ShipWatch.applyDamage(g.player, options.state);
     // A patrol sometimes flies with a wingman, and more often when it sees a mercenary riding escort.
     const wingman = real && !mining ? C?.merc(st) : null;
-    const captain = real && kind === 'Pirate' && !options.ambush && !st.battle?.raid && hostiles.length === 1 ? options.captain : null;
+    const patrol = real && !contact && kind === 'Pirate' && !options.ambush && !st.battle?.raid && hostiles.length === 1;
+    const captain = patrol ? options.captain : null;
     if (captain) {
       const cls = ENEMY_CLASSES.Pirate.find(c => c.id === captain.cls), old = hostiles[0];
       const lead = cls ? enemyCraft('Pirate', cls) : old;
@@ -1730,7 +1764,7 @@ const ShipCombat = (() => {
         intro: 'WANTED: ' + name + ', flying a ' + (cls?.name || 'flagship').toLowerCase() + '. ' + captain.crime + ' Bounty ' + captain.reward + ' Mr.' });
       hostiles[0] = lead; g.enemy = lead; g.captainId = captain.id;
     }
-    if (real && kind === 'Pirate' && !options.ambush && !st.battle?.raid && hostiles.length === 1) {
+    if (patrol) {
       const roll = options.practice ? Math.random() : F0.random(st.seed + '/' + st.location + '/' + (st.victories?.length || 0) + '/wing');
       if (captain || roll < (wingman ? .55 : .28)) {
         const lead = hostiles[0], lighter = ENEMY_CLASSES.Pirate.filter(c => c.hp <= (ENEMY_CLASSES.Pirate.find(x => x.id === lead.cls)?.hp || 3));
@@ -1739,6 +1773,7 @@ const ShipCombat = (() => {
         hostiles.push(extra);
       }
     }
+    if (contact?.side === 'player') g.allies.push(contact);
     // The mercenary on contract flies in on the pilot's wing, in fights and on mining runs alike.
     const hired = real && !approach && !g.operation ? C?.merc(st) : null;
     if (hired) {
@@ -1754,7 +1789,7 @@ const ShipCombat = (() => {
     // A sharp-eyed tactician sees an ambush before it is ready.
     if (g.ambush && g.bonus.stealthDetect) for (const h of g.hostiles) for (const w of h.weapons) w.cooldown += 5 * g.bonus.stealthDetect;
     // Some pirates open a channel before they open fire.
-    if (real && !mining && kind === 'Pirate' && options.hail) g.hail = { ...options.hail, stage: 'demand', haggled: false };
+    if (real && !contact && !mining && kind === 'Pirate' && options.hail) g.hail = { ...options.hail, stage: 'demand', haggled: false };
     if (arena || options.net?.host) Object.assign(g.player, { nid: 1, score: { kills: 0, deaths: 0 } });
     if (party && !party.guest) { g.player.nid = 1; for (const h of g.hostiles) h.nid = ++g.nidSeq; }
     if (options.net) netStart(options.net);
@@ -2911,7 +2946,7 @@ const ShipCombat = (() => {
       if (!near || Math.hypot(near.x - h.x, near.y - h.y) > 1500) { h.fled = true; h.hull = 0; g.lastOut = 'fled'; g.fled = (g.fled || 0) + 1; say(h.captain ? h.tag + ' escaped. The bounty on them will grow.' : h.name + ' jumped away.'); if (h.captain) g.captainOut = 'fled'; Sound.tone(300, 1400, .5, 'sawtooth', .05); }
     }
     for (const a of allies) if (a.hull <= 0 && !a.gone) {
-      if (g.operation) { a.gone=true; boom(a.x,a.y,1); wreck(a,1); continue; }
+      if (g.operation || a === g.contact) { a.gone=true; boom(a.x,a.y,1); wreck(a,1); continue; }
       if (a.bay) { a.gone = true; boom(a.x, a.y, .4); wreck(a, .6); continue; }
       a.gone = true; g.mercDown = true;
       boom(a.x, a.y, clamp(a.L / 200, .5, 1.4)); wreck(a, 1); g.shake = Math.max(g.shake, .6);
@@ -2926,6 +2961,11 @@ const ShipCombat = (() => {
       else if (a.auto && !g.ended && (a.next -= dt) <= 0) { a.wave++; a.best = Math.max(a.best, a.wave - 1); arenaWave(a.wave); a.next = 3; }
     }
     fxStep(dt);
+    // A lost rescue takes priority over a simultaneous Corsair kill or escape.
+    if (!g.ended && g.contact?.side === 'player' && g.contact.hull <= 0) {
+      g.trafficLost = true;
+      endGame(p.hull <= 0 ? 'defeat' : 'retreat');
+    }
     if (g.spooling && !g.ended) {
       g.spool += dt / spoolTime();
 
@@ -3150,6 +3190,8 @@ const ShipCombat = (() => {
   function preyOf(h) {
     if (h.latched && h.latchedOn?.hull > 0) return h.latchedOn;
     if (h.latched) h.latched = null;
+    // Raiders keep pursuing the shipment unless its defender gets in close.
+    if (g.contact?.side === 'player' && live(g.contact) && Math.hypot(g.player.x - h.x, g.player.y - h.y) > 250) return g.contact;
     return nearestPilot(h.x, h.y);
   }
   // A remote pilot's auto weapons: the nearest hostile, or with friendly fire on, the nearest of anyone.
@@ -6590,13 +6632,21 @@ const ShipCombat = (() => {
     if (outcome === 'retreat' && g.spool >= 1) {
       g.jumpExit = { x:p.x, y:p.y, a:p.a };
     }
-    if (outcome === 'retreat') { say(g.spooling || g.spool >= 1 ? 'Jump drive engaged.' : g.mining && g.practice ? 'Mining run ended.' : g.practice ? 'Practice ended.' : 'Jump drive engaged.'); if(g.jumpExit)Sound.play('jumpRelease',{own:true}); }
+    if (g.trafficLost) say(g.contact.name + ' lost. Rescue failed.');
+    else if (outcome === 'retreat') { say(g.spooling || g.spool >= 1 ? 'Jump drive engaged.' : g.mining && g.practice ? 'Mining run ended.' : g.practice ? 'Practice ended.' : 'Jump drive engaged.'); if(g.jumpExit)Sound.play('jumpRelease',{own:true}); }
   }
   const capShip = () => g.hostiles.find(h => h.captain) || { tag: 'The captain', captain: { reward: 0 } };
   const haulText = haul => Object.entries(haul).sort((a, b) => b[1] - a[1]).map(([mineral, n]) => n + ' × ' + mineral).join(', ');
   function showResult() {
     const p = g.player, hull = Math.ceil(Math.max(1, p.hull)) + '/' + p.hullMax, haul = haulText(g.haul);
     const text = g.operation ? [g.ended === 'victory' ? 'Objective complete' : g.ended === 'retreat' ? 'Disengaged' : 'Operation failed', g.operation.title+' · Hull '+hull] : g.party && guest() ? partyResult() : g.arena ? [g.net?.gone ? 'Arena closed' : 'Arena over', g.net?.gone ? g.net.gone + ' ' + arenaSummary() : arenaSummary()]
+      : g.contact ? {
+        victory: g.contact.side === 'player' ? ['Rescue successful', esc(g.contact.name) + ' is clear of the pirates. Hull ' + hull + '.']
+          : ['Target destroyed', esc(g.contact.name) + ' has broken up. Hull ' + hull + '.'],
+        defeat: ['Emergency jump', 'Hull failure. Your ship escaped with 1 hull.'],
+        retreat: g.trafficLost ? ['Rescue failed', esc(g.contact.name) + ' was destroyed. No reward. Hull ' + hull + '.']
+          : ['Disengaged', 'You broke off contact with ' + esc(g.contact.name) + '. Hull ' + hull + '.'],
+      }[g.ended]
       : g.mining && g.practice ? ['Mining run over', (haul ? 'Hauled ' + haul + '. ' : 'Nothing hauled. ') + (g.kills ? 'Gnawers killed: ' + g.kills + '. ' : '') + 'Nothing is saved from the simulator.']
       : g.mining ? {
         retreat: ['Back in orbit', (haul ? 'Hauled ' + haul + '. It loads into the freight hold when you return to the console. ' : 'Nothing hauled. ') + (g.raidKills ? 'Raiders destroyed: ' + g.raidKills + '. ' : '') + 'Hull ' + hull + '.'],
@@ -6637,6 +6687,7 @@ const ShipCombat = (() => {
     result.raidKills = g.raidKills || 0; result.raiders = g.mining?.raiders || 0; result.down = g.player.hull <= 0;
     // Talked out of a fight: tribute paid, a bluff that worked, or a hail ignored.
     if (g.talked) { result.outcome = g.talked.outcome; result.haggled = Boolean(g.talked.haggled); result.hull = g.player.hullStart ?? result.hull; }
+    if (g.trafficLost) result.trafficLost = true;
     result.mercDown = Boolean(g.mercDown);
     if (g.captainId) { result.captainId = g.captainId; result.captain = g.captainOut || null; }
     result.again = again;
@@ -8049,6 +8100,14 @@ const ShipCombat = (() => {
     }
     ctx.restore();
   }
+  function offscreenPointer(ctx, w, h, ship, color, inset) {
+    const c = g.cam, dx = (ship.x - c.x) * c.scale, dy = (ship.y - c.y) * c.scale;
+    if (Math.abs(dx) <= w / 2 && Math.abs(dy) <= h / 2) return;
+    const a = Math.atan2(dy, dx), r = Math.min(w, h) / 2 - inset;
+    ctx.save(); ctx.translate(w / 2 + Math.cos(a) * r, h / 2 + Math.sin(a) * r); ctx.rotate(a);
+    ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(12, 0); ctx.lineTo(-6, -8); ctx.lineTo(-6, 8); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
   function hud(ctx, w, h, showReticle) {
     const p = g.player, e = g.enemy, small = w < 640;
     // An online mining room keeps its code and pilots in sight at the top.
@@ -8104,24 +8163,25 @@ const ShipCombat = (() => {
       const ew = small ? 220 : 300, ex = w / 2 - ew / 2, ey = 14;
       ctx.fillStyle = hudInk('d9'); ctx.fillRect(ex - 8, ey - 6, ew + 16, 70);
       const many = g.hostiles.length > 1 ? '  ·  ' + g.hostiles.filter(x => x.hull > 0).length + ' left' : '';
-      ctx.fillStyle = '#ffb08a'; ctx.fillText(e.name + many + (e.weak ? '  ·  weak to ' + e.weak : ''), ex + 50, ey + 10);
+      ctx.fillStyle = '#ffb08a'; ctx.fillText(e.name + many + (e.weak ? '  ·  weak to ' + e.weak : ''), ex + 50, ey + 10, ew - 50);
       plateDiagram(ctx, e, ex + 20, ey + 32, 40);
       bar(ctx, ex + 50, ey + 18, ew - 50, 6, e.hull / e.hullMax, '#ff6a52');
       if (e.shield) bar(ctx, ex + 50, ey + 30, ew - 50, 6, e.shield.overload > 0 ? 0 : e.shield.hp / e.shield.max, shieldHex(e.shield));
       ctx.fillStyle = hudTone('muted');
       ctx.fillText(FACINGS.map(f => FACING_NAMES[f][0] + ' ' + Math.ceil(e.armor[f].hp)).join('  '), ex + 50, ey + 54);
-    }
-    // Off-screen pointer to the enemy.
-    if (live(e)) {
-      const c = g.cam, sx = w / 2 + (e.x - c.x) * c.scale, sy = h / 2 + (e.y - c.y) * c.scale;
-      if (sx < 0 || sy < 0 || sx > w || sy > h) {
-        const a = Math.atan2(sy - h / 2, sx - w / 2), r = Math.min(w, h) / 2 - 30;
-        const ax = w / 2 + Math.cos(a) * r, ay = h / 2 + Math.sin(a) * r;
-        ctx.save(); ctx.translate(ax, ay); ctx.rotate(a);
-        ctx.fillStyle = '#ff8a6a'; ctx.beginPath(); ctx.moveTo(12, 0); ctx.lineTo(-6, -8); ctx.lineTo(-6, 8); ctx.closePath(); ctx.fill();
-        ctx.restore();
+      if (g.contact?.side === 'player' && !g.ended) {
+        const ship = g.contact, integrity = ship.hull / ship.hullMax;
+        const color = integrity < .35 ? '#ff8264' : '#81e4c4';
+        ctx.fillStyle = hudInk('d9'); ctx.fillRect(ex - 8, ey + 66, ew + 16, 36);
+        ctx.fillStyle = color; ctx.fillText('Protect ' + ship.name, ex, ey + 80, ew - 50);
+        ctx.textAlign = 'right'; ctx.fillText(Math.ceil(integrity * 100) + '%', ex + ew, ey + 80);
+        ctx.textAlign = 'left';
+        bar(ctx, ex, ey + 85, ew, 4, integrity, color);
+        bar(ctx, ex, ey + 92, ew, 3, ship.shield.hp / ship.shield.max, shieldHex(ship.shield));
       }
     }
+    if (live(e)) offscreenPointer(ctx, w, h, e, '#ff8a6a', 30);
+    if (g.contact?.side === 'player' && !g.ended) offscreenPointer(ctx, w, h, g.contact, '#81e4c4', 56);
     // Reticle
     if (showReticle) {
       const { sx, sy } = g.pointer;
@@ -8138,7 +8198,7 @@ const ShipCombat = (() => {
     if (g.message && g.t - g.message.t < 4) {
       ctx.globalAlpha = clamp(4 - (g.t - g.message.t), 0, 1);
       ctx.font = '600 14px system-ui,sans-serif'; ctx.fillStyle = '#ffe2b0';
-      ctx.fillText(g.message.text, w / 2, 112); ctx.globalAlpha = 1;
+      ctx.fillText(g.message.text, w / 2, g.contact?.side === 'player' && !g.ended ? 134 : 112); ctx.globalAlpha = 1;
     }
     if (g.spooling) {
       ctx.fillStyle = hudTone('ink'); ctx.font = '600 12px system-ui,sans-serif';

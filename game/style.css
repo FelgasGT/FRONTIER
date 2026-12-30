@@ -1293,7 +1293,11 @@ body:has(.orbital-photo) { overflow:hidden; }
 .orbit-menu-icon { display:grid; place-items:center; min-height:30px; font-size:1rem; }
 .orbit-menu-moons { color:var(--pan-muted,#a6bad1); white-space:nowrap; }
 .orbit-planet-list [data-civilian-board] { list-style:none; margin:4px 0 0; padding:0; border-top:1px solid var(--pan-trim-soft,#304355); }
-.civilian-run { display:grid; grid-template-columns:52px minmax(0,1fr); gap:6px; align-items:center; padding:4px; font-size:.78rem; }
+.civilian-run.distant { display:grid; grid-template-columns:52px minmax(0,1fr); gap:6px; align-items:center; padding:4px; font-size:.78rem; opacity:.65; }
+.orbit-planet-list .civilian-run b { color:var(--pan-accent,#9efadc); text-transform:uppercase; font-size:.65rem; letter-spacing:.06em; }
+.orbit-planet-list .civilian-run.distress b { color:#ff955c; }
+.orbit-planet-list .civilian-run.distress { border-color:#ff955c80; }
+.orbit-planet-list button.civilian-run:is(:hover,:focus-visible) { border-color:var(--pan-accent,#9efadc); }
 .civilian-run img { width:42px; height:36px; object-fit:contain; transform:rotate(48deg); justify-self:center; }
 .civilian-shortage { margin:0 0 .45rem; border-left:2px solid #ffba68; color:inherit; background:#ffb36a12; padding:.45rem .7rem; font-size:.82rem; }
 .civilian-shortage strong { color:#ffcb86; }

@@ -171,6 +171,7 @@ function combatResolve(state,command){
  }
  // The engineer patches the hull once the shooting stops.
  if(crew.patch>0&&outcome!=='defeat'){const max=F.modules.stats(next).hull,before=next.hullHP;next.hullHP=Math.min(max,next.hullHP+crew.patch);if(next.hullHP>before)extra+=' Your engineer patched '+(next.hullHP-before)+' hull.';}
+ if(state.battle.traffic)return Ports.traffic.finish(next,state.battle.traffic,command,extra,Date.now());
  if(talk){
   if(outcome==='tribute'){const paid=Crew.payTribute(next,command.haggled===true);message='Paid the pirates '+Crew.demandText(paid)+'. They let you go.';}
   else message=outcome==='bluff'?'The pirates thought better of it and broke off.':'The pirates lost interest and moved on.';
@@ -1013,6 +1014,10 @@ async function route(req,res){const url=new URL(req.url,'http://api'),path=url.p
  else if(data.command.type==='port-dock'&&Discoveries.blockDock(s))result={error:Discoveries.hail};
  else if(data.command.type==='derelict')result=Derelicts.act(s,data.command);
  else if(data.command.type==='receiver')result=Radio.act(s,data.command);
+ else if(data.command.type==='traffic'){
+  const prices=['buy','sell'].includes(data.command.op)?await marketPrices(c):{};
+  result=Ports.traffic.act(s,Rings.withRareStellarDisk(await system(c,p,s.location)),data.command,Date.now(),prices);
+ }
  else if(data.command.type==='surface-return')result=Surface.act(s,await system(c,p,s.location),data.command,Ports);
  else if(['front-start','front-end','field-repair'].includes(data.command.type)){
   const here=await system(c,p,s.location);

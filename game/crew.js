@@ -506,7 +506,7 @@
   function hailKey(state){return state.seed+'/'+state.location+'/'+(state.victories?.length||0)+'/hail';}
   function hails(state){
     const b=state.battle;
-    if(!b||b.enemy!=='Pirate'||b.raid||b.ambush)return false;
+    if(!b||b.enemy!=='Pirate'||b.raid||b.ambush||b.traffic)return false;
     const d=demand(state);
     if(!d.credits&&!d.materials.some(Boolean))return false;
     return F.random(hailKey(state))<.55;
@@ -572,7 +572,7 @@
   }
   function captainFor(state,now=Date.now(),week=weekOf(now)){
     const b=state?.battle;
-    if(!b||b.enemy!=='Pirate'||b.raid||b.ambush)return null;
+    if(!b||b.enemy!=='Pirate'||b.raid||b.ambush||b.traffic)return null;
     const zone=zoneOf(state);
     if(!zone)return null;
     for(const cap of wanted(now,week)){

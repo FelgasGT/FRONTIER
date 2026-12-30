@@ -10,7 +10,7 @@
     const encounter=star.encounter;
     if(s.battle){
       const maw=s.battle.fauna==='maw';
-      return [{id:maw?'maw':'patrol',kind:maw?'maw':'patrol',name:maw?'The World-Maw':s.battle.enemy||'Active engagement',
+      return [{id:maw?'maw':'patrol',kind:maw?'maw':'patrol',name:maw?'The World-Maw':s.battle.traffic?.title||s.battle.enemy||'Active engagement',
         site:maw?'System center':'Active engagement',encounter,area:'space',action:'Resume encounter'}];
     }
     const bodies=new Map(),rows=[];

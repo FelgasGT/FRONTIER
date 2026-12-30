@@ -6,6 +6,16 @@ Use **Ports** in a Main Bubble system to see local ships, cargo and expected del
 
 A scheduled reserve shipment can restore stock every half hour. If raiders drive the freighter away the port misses that delivery. The market and Economy show supply estimates. A locality without a trade lane still recovers through the existing economy.
 
+### Hailing traffic
+
+After scanning a Main Bubble system, click a ship in orbit or choose **Hail** from **Ports**. You can talk while docked. Depart to trade or fight. The timer shows how long your contact stays in range. Buying and selling uses cargo space and Morrows, and each ship carries a limited amount per run.
+
+When a freighter calls **SOS**, hail it, its escort or the attacking Corsair. Choose **Defend** and keep the freighter alive until the raider is destroyed. Its hull and shields appear under the enemy readout. A successful rescue earns 140 Mr or 220 Mr for a relief flight, plus standing. Fleeing or losing the freighter pays nothing.
+
+**Attack** targets the ship you hailed. Confirming costs 12 standing on first aggression against that ship on this run and triggers a ten-minute local wanted alert, even if you retreat. Destroying a freighter or cutter can yield up to three units of remaining cargo if your hold has space. The regular pirate patrol and named bounties are separate encounters.
+
+Flight schedules are shared. Each pilot's trades and combat outcomes are tracked separately. Traffic engagements use single-player combat.
+
 ## Finding a front
 
 Open Economy and use War zones or Shortages. Search includes known factions, imports, exports and system names. Select a market for live local intelligence and use Show on chart to travel. Crossed swords identify surveyed systems in conflict areas. The local briefing and Economy have the current scores.

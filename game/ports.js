@@ -15,7 +15,6 @@
     Research:[[1,16,22,24,27,28],[2,4,5,11,14,25,26,28,29]]
   };
   const labels={tourism:'Tourism charter',prisoners:'Prisoner transfer',transport:'Passenger transport'};
-  const traffic=(typeof module==='object'?require('./civilian.js'):globalThis.FrontierTraffic)(F,{sites,profile,focuses,situation,goods});
   const day=86400000;
   const roll=(star,key)=>F.random(star.id+'/port-economy/'+key);
   function region(star){return F.regionName(F.worldPoint(star));}
@@ -75,6 +74,8 @@
   const fuelCharge=amount=>Math.max(1,Math.ceil(amount/10));
   const mergeTradeMaterials=F.logistics.migrateHold;
   const changeGoods=F.logistics.adjustGood;
+  const traffic=(typeof module==='object'?require('./civilian.js'):globalThis.FrontierTraffic)(F,
+    {sites,profile,focuses,situation,goods,wallet,wanted,shiftStanding});
   function serviceQuote(state,site,service){
     if(service==='rearm'){
       // Ports with a repair yard also sell kinetic slugs and missiles.

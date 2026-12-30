@@ -1,0 +1,51 @@
+dialog.ship-hail {
+  --beam:var(--pan-accent,#ffd18c);
+  --line:color-mix(in srgb,var(--beam) 29%,#111);
+  --glass:color-mix(in srgb,var(--beam) 5%,#06090c);
+  --sub:var(--pan-muted,#c5baa4);
+  width:min(580px,94vw);max-height:92dvh;overflow:auto;box-sizing:border-box;
+  background:var(--glass);color:var(--pan-ink,#ffedd3);border:1px solid var(--line);border-radius:10px;
+  padding:0;box-shadow:0 20px 70px #000b;font:14px/1.45 system-ui,sans-serif;
+}
+.ship-hail::backdrop{background:#01030999}
+.ship-hail header,.ship-hail .hail-book,.ship-hail .hail-controls,.ship-hail .hail-order{
+  display:flex;align-items:center;gap:12px;
+}
+.ship-hail header{background:linear-gradient(110deg,color-mix(in srgb,var(--beam) 10%,#000),#080b0f);padding:10px 14px 10px 20px;border-bottom:1px solid var(--line)}
+.ship-hail header span{margin-left:auto;font:600 12px ui-monospace,monospace;color:#86e6c6}
+.ship-hail.distress header span{color:#ff997f}
+.ship-hail header span:before{content:'';display:inline-block;width:6px;height:6px;margin:0 7px 1px 0;background:currentColor;border-radius:100%;box-shadow:0 0 7px currentColor}
+.ship-hail b,.ship-hail section small{font-size:11px;font-weight:750;letter-spacing:1.6px;color:var(--beam);text-transform:uppercase}
+.ship-hail .hail-body{padding:18px 20px}
+.ship-hail section{
+  display:grid;grid-template-columns:112px 1fr 78px;align-items:center;gap:16px;
+  background:radial-gradient(ellipse at 92% 40%,color-mix(in srgb,var(--beam) 7%,transparent),transparent 55%);
+}
+.hail-portrait{width:100%;aspect-ratio:4/5;object-fit:cover;object-position:center 24%;border:1px solid var(--line);border-radius:6px}
+.hail-ship{width:100%;height:111px;object-fit:contain;filter:drop-shadow(3px 6px 6px #0009);transform:rotate(22deg)}
+.ship-hail h2{color:inherit;font:700 22px/1.2 system-ui;margin:2px 0}
+.ship-hail p{margin:10px 0 0;font-size:13px;line-height:1.5}
+.ship-hail .hail-route,.hail-order small{color:var(--sub);font-size:12px;display:block}
+.ship-hail .hail-book{justify-content:space-between;margin:18px 0 5px}
+.ship-hail .hail-order{border-top:1px solid var(--line);padding:10px 0}
+.ship-hail .hail-order div{margin-right:auto}
+.ship-hail .hail-order input{color:inherit;background:#0006;font:600 14px system-ui;width:64px;border:1px solid var(--line);border-radius:5px;height:35px;padding:4px 6px;box-sizing:border-box}
+.ship-hail button{margin:0;padding:8px 13px;border:1px solid var(--line);border-radius:5px;font:650 13px system-ui;background:#ffffff06;color:inherit;cursor:pointer}
+.ship-hail header button{font:20px/1 system-ui;padding:4px 8px}
+.ship-hail .hail-order button{min-width:120px;color:var(--beam);background:color-mix(in srgb,var(--beam) 7%,transparent)}
+.ship-hail button:disabled{opacity:.55;cursor:default}
+.ship-hail .hail-controls{justify-content:flex-end;margin-top:8px;border-top:1px solid var(--line);padding-top:14px}
+.ship-hail .hail-danger{margin-right:auto;color:#ffa18d;border-color:#913e36}
+.ship-hail .hail-help{color:#091317;background:#8ce5ce}
+.ship-hail button:hover:enabled,.ship-hail button:focus-visible{border-color:var(--beam);filter:brightness(1.25)}
+.ship-hail .hail-danger:hover{background:#631f19;color:white}
+.ship-hail .hail-note,.ship-hail .hail-warning,.ship-hail footer:not(:empty){padding:12px 14px;border-radius:4px;color:var(--beam);font-size:13px;background:#0005;margin:12px 0}
+.ship-hail .hail-warning{color:#ffb49c;background:#6c201747}
+.ship-hail footer:not(:empty){margin:0;padding:12px 20px;border-top:1px solid var(--line)}
+@media(max-width:540px){
+  .ship-hail section{grid-template-columns:84px 1fr;gap:12px}
+  .ship-hail .hail-body{padding:12px}
+  .ship-hail .hail-ship{display:none}
+  .ship-hail .hail-order,.ship-hail .hail-controls{flex-wrap:wrap;gap:7px}
+  .ship-hail .hail-order div{width:100%}
+}
