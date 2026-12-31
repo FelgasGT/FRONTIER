@@ -1,0 +1,250 @@
+/* One transparent instrument surround. All readouts and switches remain live.
+   Screen apertures and sight lines are relative to the 1672 x 941 artwork. */
+@media (max-width:959px) {
+  #bridge-mode,.bridge-options {display:none !important}
+}
+@media (min-width:960px) {
+  .bridge-options {margin-bottom:1.6rem}
+  body[data-bridge=industrial]:has(#chart:not([hidden]) .orbit-cockpit) #save-status:not(:empty) {
+    bottom:auto;top:8%;font-size:.8rem;border-radius:4px;
+  }
+  body[data-bridge=industrial] #chart #inspect .system-art:has(> .orbit-cockpit) {
+    --pan-h:39.5%;
+    --pan-top:7.6%;
+    --pan-scope-pct:0px;
+    --glass-gap:color-mix(in srgb,var(--pan-ink) 18%,transparent);
+    --lens:radial-gradient(ellipse at 40% -50%,var(--pan-crt-glow),transparent 80%);
+  }
+
+  body[data-bridge=industrial] #chart #inspect {
+    .system-art > :is(.orbit-cockpit,.orbital-photo-open,.orbital-spectral,.contact-minigame-takeover) {
+      --pan-top:7.6%;
+      --pan-h:39.5%;
+    }
+    .orbit-cockpit {
+      container:bridge / size;
+      --scope-size:min(37cqw,46vh);
+    }
+    .orbit-list-fallback {display:none !important}
+    .claude-frame {background:url("bridge-frame.png") center/100% 100% no-repeat}
+    .claude-frame :is(.claude-rail,.claude-dash) {
+      background:none;box-shadow:none;border:0;pointer-events:auto;
+    }
+    .claude-dash {
+      clip-path:polygon(0 13%,22% 8%,24% 17%,26% 17%,28% 1%,72% 1%,74% 17%,76% 17%,78% 8%,100% 13%,100% 100%,0 100%);
+    }
+    /* Instruments along the top of the windshield */
+    .claude-strips {
+      inset:.85% auto auto 11.45%;width:77.1%;height:4.65%;grid-template-columns:repeat(6,minmax(0,1fr)) 1.03fr;
+      background:none;box-shadow:none;border:0;gap:0;padding:0;align-items:center;
+    }
+    .claude-strip {
+      font:600 clamp(10px,.82cqw,16px)/1.12 "Segoe UI",sans-serif;
+      gap:clamp(2px,.55cqh,8px) 2px;padding:0 .93cqw;border-right:1px solid var(--glass-gap);
+      grid-template-columns:auto minmax(0,1fr);
+    }
+    .claude-strip-hull {--strip:#82e8d8}
+    .claude-strip-power {--strip:#f3c475}
+    .claude-strip-crew {--strip:#76d3c8}
+    .claude-strip :is(output,span),.pan-wallet span {
+      font-size:inherit;color:var(--pan-ink);font-weight:650;letter-spacing:.025em;white-space:nowrap;
+    }
+    .claude-strip output {font-weight:700;letter-spacing:0}
+    .claude-strip b {
+      height:clamp(4px,.78cqh,9px);border-radius:0;transform:skewX(-18deg);background:#d8cab033;
+      mask:repeating-linear-gradient(90deg,black 0 calc(8.33333% - 2px),transparent calc(8.33333% - 2px) 8.33333%);
+    }
+    .claude-strip i {box-shadow:none;border-radius:0}
+    .claude-strip-edit {inset:-3px .2cqw;min-height:0}
+    .pan-wallet {
+      font:600 clamp(10px,.82cqw,16px)/1.05 "Segoe UI",sans-serif;
+      align-items:center;justify-items:center;gap:2px;border:0;
+    }
+    .pan-wallet strong {font-size:1.04em}
+    .strip-icon {width:1.06em;height:1.06em;color:var(--strip,var(--pan-accent));margin-right:.25em}
+    .claude-notify-wrap {inset:1.55% 5.32% auto auto;width:clamp(30px,3.8%,64px);transform:none}
+    .claude-notify,.orbital-photo-open,.bridge-nav {
+      border:1px solid #75654e;border-radius:5px;background:linear-gradient(#2b2926,#0b0b0b);
+      color:var(--pan-heading);box-shadow:inset 0 1px #fff3,0 1px 3px #000;min-height:0;
+      height:clamp(23px,3.6vh,40px);padding:0;pointer-events:auto;
+    }
+    .orbital-photo-open {inset:1.55% 1.45% auto auto;width:clamp(27px,3.25%,54px)}
+    .orbital-photo-open::before {inset:22% 24%}
+    .claude-notify {width:100%;display:flex;justify-content:center;align-items:center;gap:1px}
+    .claude-bell {width:15px;height:15px;position:static}
+    .claude-badge {position:static;transform:none;font-size:10px;padding:0 2px;line-height:14px;min-width:13px;height:auto}
+    .claude-caret,.claude-latest {display:none}
+    .claude-notify:is(:hover,:focus-visible)[aria-expanded=false] .claude-latest {
+      display:block;position:absolute;right:0;top:calc(100% + 15px);width:max-content;max-width:38cqw;
+      padding:8px 12px;border:1px solid var(--pan-trim);background:var(--pan-crt);white-space:normal;
+    }
+    .claude-notify-panel {
+      position:absolute;inset:calc(100% + 6px) 0 auto auto;transform:none;
+      width:min(410px,50cqw);z-index:7;max-height:52cqh;
+    }
+    .bridge-nav {
+      display:flex;align-items:center;justify-content:center;gap:5px;position:absolute;
+      inset:1.55% auto auto 2.1%;width:7%;font:700 clamp(10px,.8cqw,15px)/1 "Segoe UI",sans-serif;
+      text-transform:uppercase;letter-spacing:.12em;
+    }
+    .bridge-nav svg {width:1.4em;height:1.4em;fill:none;stroke:currentColor;stroke-width:1.5}
+    :is(.bridge-nav,.claude-notify,.orbital-photo-open):is(:hover,[aria-expanded=true]) {
+      border-color:var(--pan-accent);color:var(--pan-accent);background:var(--pan-crt);
+    }
+    .cockpit-nav-unit {
+      inset:11% auto auto 5% !important;width:var(--scope-size) !important;height:var(--scope-size) !important;
+    }
+    .cockpit-nav-unit:not(.cockpit-nav-open) {display:none !important}
+    .cockpit-nav-map {bottom:2%;right:3%}
+    .orbital-picture-controls {left:6.5% !important;right:6.5% !important}
+
+    /* Tilt the two side displays with the lip of the console. */
+    .bridge-ship,.orbit-cockpit .cockpit-system-label.split-plate {
+      width:20% !important;height:18.9% !important;position:absolute;
+      border:0;background:var(--lens);box-shadow:none;
+      padding:0 !important;box-sizing:border-box;pointer-events:auto;
+    }
+    .bridge-ship {inset:68.65% auto auto 2.55%;transform:skewY(-5deg) skewX(8deg)}
+    .orbit-cockpit .cockpit-system-label.split-plate {
+      inset:68.65% 2.55% auto auto !important;transform:skewY(5deg) skewX(-8deg) !important;
+      grid-template-rows:37% minmax(0,1fr);gap:0;overflow:hidden;
+    }
+    .plate-current {border-bottom:1px solid var(--glass-gap)}
+    .plate-current [data-current-dock],.split-plate .plate-target {
+      padding:2px .5cqw;line-height:1.14;gap:2px;
+    }
+    .plate-current [data-current-dock] {padding-right:28px;display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;align-content:center}
+    .plate-current [data-current-dock] > * {max-width:100%}
+    .plate-current [data-current-dock] > span {
+      display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.05;font-size:clamp(9px,4cqw,14px);
+    }
+    .plate-current .plate-tools {top:2px;right:3px;gap:0}
+    .plate-target .route-hint {font-weight:500}
+    .plate-target .bridge-select {
+      min-height:0;border:0;text-align:left;background:none;
+      font-size:clamp(11px,4.7cqw,17px);font-weight:500;color:var(--pan-heading);padding:.25em 0;
+    }
+    .plate-target .bridge-select:hover {color:var(--pan-accent);text-decoration:underline}
+    .plate-target {border-top:0;overflow:auto;scrollbar-width:thin;justify-content:safe center}
+    .split-plate .plate-target .cockpit-system-region {font-size:clamp(9px,4cqw,14px)}
+    .plate-current strong,.plate-target .cockpit-system-name {
+      font-size:clamp(13px,min(6.6cqw,12cqh),22px);font-weight:650;color:var(--pan-ink);line-height:1.1;
+    }
+    .split-plate :is(.plate-current small,.cockpit-system-status,.route-heading) {
+      color:var(--pan-accent);letter-spacing:.09em;font-size:clamp(9px,4cqw,14px);line-height:1.15;
+    }
+    .split-plate :is(.cockpit-system-region,.route-hint,.route-fuel,.route-estimate,.route-progress,.plate-current span) {
+      color:var(--pan-ink);font-size:clamp(10px,4.7cqw,15px);
+    }
+    .plate-target .route-action {margin-top:0}
+    .plate-target .route-action .cockpit-jump {
+      color:var(--pan-heading) !important;font-size:clamp(11px,5.25cqw,17px) !important;
+      height:clamp(22px,21cqh,40px);max-height:40px;margin:0 !important;background:linear-gradient(#443019,#201409 65%,#40260e) !important;
+      border:1px solid var(--pan-accent) !important;border-radius:4px !important;
+      box-shadow:inset 0 0 7px var(--pan-accent-glow),0 0 8px var(--pan-accent-glow);
+      text-shadow:0 0 8px var(--pan-accent-glow) !important;
+    }
+    .plate-target .route-action .cockpit-jump:hover:enabled {filter:brightness(1.4)}
+    @container plate (height < 158px) {
+      .plate-current [data-current-dock] {padding-block:0;gap:0}
+      .split-plate.has-route .plate-target {gap:0}
+      .has-route .plate-target .route-progress {gap:0;font-size:10px}
+      .has-route .plate-target .route-action .cockpit-jump {height:20px}
+    }
+    /* Main readout */
+    .orbit-cockpit .cockpit-readout {
+      inset:64.65% auto auto 29.1% !important;width:41.8% !important;height:21.15% !important;
+      padding:1cqh .8cqw !important;border:0;box-shadow:none;background:var(--lens);
+      font-size:clamp(11px,min(1.09cqw,1.74cqh),19px) !important;line-height:1.28 !important;
+      scrollbar-color:var(--pan-trim-soft) transparent;
+    }
+    .bridge-overview {
+      display:grid;align-items:center;grid-template-columns:43% 1fr;gap:1.1cqw;
+      min-height:11.5cqh;margin-bottom:.6cqh;
+    }
+    .bridge-overview:only-child {height:100%}
+    .bridge-overview:has(+ [hidden]:last-child) {height:100%}
+    .bridge-overview header strong[data-long] {font-size:1.2em}
+    .bridge-overview header {
+      align-self:stretch;display:flex;align-items:center;padding-right:.7cqw;gap:.8cqw;
+      border-right:1px solid var(--glass-gap);overflow-wrap:anywhere;
+    }
+    .bridge-overview header svg {
+      width:3.3cqw;flex-shrink:0;stroke:var(--pan-accent);stroke-width:1.5;fill:none;filter:drop-shadow(0 0 4px var(--pan-accent-glow));
+    }
+    .bridge-overview header strong {
+      display:block;font-size:1.8em;line-height:1.1;letter-spacing:.035em;text-transform:uppercase;
+      font-weight:690;color:var(--pan-heading);margin-bottom:.55cqh;
+    }
+    .cockpit-readout .orbital-body-stats {margin:0;gap:0}
+    .cockpit-readout .orbital-body-stats div {
+      background:none;padding:.25cqh 0;border-radius:0;border-bottom:1px solid var(--glass-gap);
+    }
+    .cockpit-readout .orbital-body-stats div:last-child {border-bottom:0}
+    .cockpit-readout .orbital-body-stats dd {font-weight:600}
+    .cockpit-readout .orbital-body-stats dt {color:color-mix(in srgb,var(--pan-ink) 78%,transparent)}
+    .bridge-overview + dl {border-top:1px solid var(--glass-gap);padding:.5cqh 0 .25cqh}
+    .cockpit-readout .front-link {
+      background:none;color:var(--pan-heading);padding:0;border:0;font-size:inherit;font-weight:600;
+    }
+    .cockpit-readout .front-link:hover {color:var(--pan-accent)}
+    .cockpit-readout #system-discovery {font-size:.87em !important;color:var(--pan-muted)}
+    /* Eight narrow rocker switches */
+    .orbit-cockpit .claude-buttons {
+      display:grid;inset:90.2% auto auto 28.1%;width:43.8%;height:6.35%;gap:.28cqw;
+      grid-template-columns:repeat(6,1fr) 1.32fr 1.45fr;grid-template-rows:100%;
+    }
+    .claude-buttons.site-controls {grid-template-columns:1fr}
+    .orbit-cockpit .claude-buttons .claude-key {
+      grid-column:auto;grid-row:auto;
+      min-width:0;min-height:0;gap:0;flex-direction:column;justify-content:center;align-items:center;
+      padding:0;line-height:1.12;font-size:clamp(9px,1.94cqw,15px);font-weight:700;letter-spacing:.02em;
+      border:1px solid #685849;border-radius:4px;color:var(--pan-heading);
+      background:linear-gradient(110deg,#fff1,transparent 30%),linear-gradient(#4c4740,#25221f 17%,#171411 75%,#302923 94%,#0d0b09 95%);
+      box-shadow:inset 0 1px #ffffff42,inset 0 -3px 1px #080604,0 2px 3px #000;
+    }
+    .claude-buttons .claude-key i {
+      width:26%;height:2px;flex:0 0 2px;align-self:center;border-radius:2px;margin:0 0 .68vh;
+    }
+    .orbit-cockpit .claude-buttons .claude-key[aria-disabled=true] {
+      border-color:#373534;color:#a39e94;background:linear-gradient(#24221f,#131210 65%,#1d1b19);
+    }
+    .claude-buttons .claude-key[aria-disabled=true] i {background:#58534c}
+    .orbit-cockpit .claude-buttons .claude-key.ready:is(:hover,:focus-visible,[aria-expanded=true]) {
+      color:var(--pan-accent);border-color:var(--pan-accent);background:var(--pan-btn-hover);
+    }
+    .claude-buttons .claude-key.ready:active {translate:0 2px;box-shadow:inset 0 1px 5px #000}
+    .claude-buttons .scanner-count {
+      position:absolute;top:-.32em;right:16%;line-height:1;font-size:10px;
+      background:var(--pan-accent);color:#110f0b;border-radius:8px;
+    }
+    @container bridge (width < 1100px) {
+      .claude-strip {padding-inline:.6cqw;letter-spacing:0}
+      .claude-strip span {font-size:9px}
+      .claude-strip .strip-icon {display:none}
+      .claude-strip output {font-size:9.5px}
+      .orbit-cockpit .claude-buttons .claude-key {letter-spacing:0;font-size:8.5px}
+    }
+    @container bridge (height < 810px) {
+      .planet-sheet {font-size:clamp(11px,1.58cqh,12px);gap:4px}
+      .planet-title {margin-bottom:3px}
+      .planet-links {gap:3px}
+      .planet-links button {padding-block:3px}
+      .cockpit-readout .planet-sheet .orbital-body-stats div {padding-block:1px}
+      .cockpit-readout .planet-moons button {min-height:21px}
+    }
+    .bridge-transit {
+      display:grid;height:100%;align-content:center;grid-template-columns:1fr auto;
+      align-items:baseline;gap:1cqh;padding-inline:1.2cqw;
+    }
+    .bridge-transit > span {
+      grid-column:1/-1;color:var(--pan-accent);letter-spacing:.13em;font-weight:650;text-transform:uppercase;
+    }
+    .cockpit-readout #jump-cockpit-phase {margin:0;font-size:1.8em !important;font-weight:650}
+    .bridge-transit > div {display:flex;grid-column:1/-1;gap:.45em;margin-top:1cqh}
+    .bridge-transit i {flex:1;background:var(--pan-accent);height:.55em;transform:skewX(-20deg);box-shadow:0 0 6px var(--pan-accent-glow)}
+    .bridge-transit[data-phase=approach] i:nth-child(n+2),
+    .bridge-transit[data-phase=charge] i:nth-child(n+3),
+    .bridge-transit[data-phase=transit] i:last-child {opacity:.16;box-shadow:none}
+  }
+}

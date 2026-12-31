@@ -911,7 +911,8 @@ async function change(command,retryConflict=true,stopJob=null) {
   if (timing) {
     const animateDeparture=(command.type==='jump'||signalJump||siteExit)&&view==='chart'&&!stellarMotionPreference.matches;
     const leadIn=animateDeparture?timing.approach:0;
-    $('save-status').textContent = 'Charging ' + F.drives[drive].name + ' · ' + quote.ly.toFixed(1) + ' LY';
+    if(!animateDeparture||!industrialBridge())
+      $('save-status').textContent = 'Charging ' + F.drives[drive].name + ' · ' + quote.ly.toFixed(1) + ' LY';
     FlightAudio.play('jump-charge',(leadIn+timing.charge)/1000);
     if(animateDeparture){
       // The flight camera can aim between catalogue stars without registering a new star.
@@ -1681,7 +1682,10 @@ function jumpCockpitPhase(phase){
 function updateJumpCockpit(phase){
   const readout=$('jump-cockpit-phase');
   const label=jumpCockpitPhase(phase);
-  if(readout&&readout.textContent!==label)readout.textContent=label;
+  if(readout&&readout.textContent!==label){
+    readout.textContent=label;
+    if(readout.parentElement.classList.contains('bridge-transit'))readout.parentElement.dataset.phase=phase;
+  }
 }
 
 function animateJump(now){
@@ -1765,6 +1769,8 @@ function jumpParticles(id){
   });
 }
 
+// Midway between the overhead gauges (7.6%) and dashboard (60.5%).
+const bridgeHorizon=.34;
 function paintOrbitalWarp(approach) {
   const art=$('system-art');
   if(!art)return;
@@ -1774,8 +1780,8 @@ function paintOrbitalWarp(approach) {
   ctx.save();
   ctx.globalCompositeOperation='screen';
   const flash=Math.min(1,approach.progress*approach.duration/310);
+  const x=width/2,y=height*(industrialBridge()?bridgeHorizon:.44);
   if(flash<1){
-    const x=width/2,y=height*.44;
     const span=Math.max(width,height);
     const radius=span*(.025+flash*.76);
     const glow=ctx.createRadialGradient(x,y,0,x,y,Math.max(1,radius));
@@ -1792,7 +1798,6 @@ function paintOrbitalWarp(approach) {
     ctx.stroke();
   }
   if(strength>0&&!stellarMotionPreference.matches){
-    const x=width/2,y=height*.44;
     const field=approach.warpField??=jumpParticles(approach.system.id);
     // Integrate the speed envelope in seconds to avoid frantic motion on short hops.
     const t=approach.progress;
@@ -2266,9 +2271,34 @@ const cockpitMapMedia=matchMedia('(min-width:960px)');
 let cockpitLayout=cockpitLayouts.saved();
 let claudeNotifyOpen=false,claudeOpenUnread=0;
 const cockpitPicker=$('cockpit-layout-select');
+const bridgePicker=$('bridge-mode');
+const bridgeKey='frontier.bridge-mode';
+let bridgeNavOpen=false;
+function industrialBridge(){
+  return document.body.dataset.bridge==='industrial';
+}
+function applyBridge(){
+  try{bridgePicker.value=localStorage.getItem(bridgeKey)==='current'?'current':'industrial';}catch{}
+  document.body.dataset.bridge=cockpitMapMedia.matches?bridgePicker.value:'current';
+  for(const key of document.querySelectorAll('#profile [data-action=bridge-design]')){
+    key.setAttribute('aria-pressed',String(key.dataset.value===bridgePicker.value));
+  }
+}
+applyBridge();
+bridgePicker.addEventListener('change',()=>{
+  try{localStorage.setItem(bridgeKey,bridgePicker.value);}catch{}
+  bridgeNavOpen=false;
+  applyBridge();
+  if(serverReady&&view==='chart')renderChart();
+});
 cockpitLayouts.apply(cockpitLayout);
 cockpitPicker.value=cockpitLayout;
 window.addEventListener('storage',event=>{
+  if(event.key===bridgeKey){
+    applyBridge();
+    if(serverReady&&view==='chart')renderChart();
+    return;
+  }
   if(event.key!=='frontier.cockpit-layout')return;
   cockpitLayout=cockpitLayouts.saved();
   cockpitPicker.value=cockpitLayout;
@@ -2289,8 +2319,8 @@ function fuelRising(fraction){
   return !!job&&job.location===state.location&&job.fuel>0&&fraction<1&&
     now>=job.startedAt&&now<job.endsAt&&F.thermalReading(state,now).ejectAt==null;
 }
-function claudeStripReadings(){
-  const stats=F.modules.stats(state),fuel=shownFuel();
+function claudeStripReadings(stats=F.modules.stats(state)){
+  const fuel=shownFuel();
   const hp=Math.max(0,Math.round(state.hullHP??stats.hull));
   const held=logistics.used(state),room=stats.slots;
   const heat=Math.round(F.thermalReading(state,harvestNow()).heat);
@@ -2333,7 +2363,9 @@ function claudeStripsMarkup(){
       ?'<button type="button" class="claude-strip-edit" data-action="debug-open-fuel" aria-label="Set fuel in Debug Mode" title="Debug: set fuel"></button>':'')+'</div>').join('')+wallet+'</div>';
 }
 function updateClaudeStrips(){
-  const r=claudeStripReadings();
+  const stats=F.modules.stats(state);
+  if(industrialBridge())BridgeStatus.refresh(state,stats);
+  const r=claudeStripReadings(stats);
   const balance=String(FrontierPorts.wallet(state));
   for(const wallet of document.querySelectorAll('.pan-wallet strong')){
     if(wallet.dataset.balance===balance)continue;
@@ -2545,9 +2577,31 @@ function claudeCockpitMarkup(menus,count){
     '<i class="claude-dash"></i><i class="claude-console"></i></div>'+claudeNotifyMarkup()+claudeStripsMarkup()+claudeButtonsMarkup(menus,count);
 }
 
+// The retractable scope hosts the same interactive chart as Panoramic.
+function bridgeNavToggle(){
+  return '<button type="button" class="bridge-nav" data-bridge-nav aria-controls="cockpit-nav-display" aria-expanded="'+bridgeNavOpen+'" title="Local navigation chart">'+
+    '<svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M17 7l-3 7-7 3 3-7z"/></svg>Nav</button>';
+}
+function setBridgeNav(open){
+  const key=document.querySelector('[data-bridge-nav]');
+  if(!key)return;
+  bridgeNavOpen=open;
+  key.setAttribute('aria-expanded',String(open));
+  bindCockpitNav(key.parentElement.querySelector('.cockpit-nav-unit'));
+  if(open)renderMap();
+}
+document.addEventListener('click',event=>{
+  if(event.target.closest('[data-bridge-nav]'))setBridgeNav(!bridgeNavOpen);
+  if(event.target.closest('[data-bridge-select]')){setBridgeNav(true);mapSurface.focus({preventScroll:true});}
+});
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&bridgeNavOpen&&!event.defaultPrevented)setBridgeNav(false);
+});
 function bindCockpitNav(nav){
-  nav.classList.add('cockpit-nav-open');
-  nav.querySelector('.cockpit-nav-slot').inert=false;
+  const open=!industrialBridge()||bridgeNavOpen;
+  nav.classList.toggle('cockpit-nav-open',open);
+  nav.inert=!open;
+  nav.querySelector('.cockpit-nav-slot').inert=!open;
 }
 function restoreChartPanel(){
   if(mapSurface.parentElement!==chartMapPanel)chartMapPanel.prepend(mapSurface);
@@ -2569,7 +2623,10 @@ function syncCockpitMap(){
   $('chart').classList.toggle('cockpit-map-stowed',wide&&!docked);
 }
 cockpitMapMedia.addEventListener('change',()=>{
+  const wasIndustrial=industrialBridge();
+  applyBridge();
   if(view!=='chart'||!serverReady)return;
+  if(wasIndustrial!==industrialBridge()){renderChart();return;}
   if(state.interstice&&!flight){syncIntersticeMap();return;}
   syncCockpitMap();
   renderMap();
@@ -2809,7 +2866,9 @@ function locationPlate(system,controls,status,region){
   const destination=remote?status+
     '<span class="cockpit-name-row"><button type="button" class="cockpit-system-name" data-copy-system title="Copy '+system+'">'+
     '<span>'+system+'</span></button>'+(controls.bookmark||'')+'</span>'+region+destinationDetails(controls):
-    state.interstice?'<span class="interstice-route"></span>'+(controls.jump||''):progress?'':'<small class="route-heading">Destination</small><span class="route-hint">Select a system on the map</span>';
+    state.interstice?'<span class="interstice-route"></span>'+(controls.jump||''):progress?'':'<small class="route-heading">Destination</small>'+
+      (industrialBridge()&&controls.nav?'<button type="button" class="bridge-select" data-bridge-select>Choose a system ↗</button>':
+        '<span class="route-hint">Select a system on the map</span>');
   return '<div class="cockpit-system-label split-plate'+(progress?' has-route':'')+'">'+current+
     '<div class="plate-target'+(remote?' remote':'')+'" aria-label="Selected system">'+destination+progress+'</div></div>';
 }
@@ -2819,13 +2878,17 @@ function cockpitConsole(name,content,controls={}) {
   const system=portEscape(name);
   const status=controls.status?'<small class="cockpit-system-status">'+controls.status+'</small>':'';
   const region=controls.region?'<small class="cockpit-system-region">'+controls.region+'</small>':'';
+  const industrial=industrialBridge();
+  if(!controls.nav)bridgeNavOpen=false;
+  const ship=industrial?'<aside class="bridge-ship">'+BridgeStatus.markup(state)+'</aside>':'';
   const frameClass=controls.fitted?'orbit-cockpit cockpit-nav-frame':'orbit-cockpit';
   const menus=controls.orbitalMenus;
   const fallback=menus?'<div class="orbit-list-fallback">'+orbitalMenuButton(menus,'orbit')+orbitalMenuButton(menus,'ports')+'</div>':'';
   const console='<div class="'+frameClass+'"'+attributes+'>'+claudeCockpitMarkup(menus,controls.contactCount)+fallback+cockpitStatusMarkup()+cockpitFuelMarkup(controls.fuelCost)+'<div class="cockpit-console-base">'+
     '<div class="cockpit-frame-art" aria-hidden="true"><i></i><i></i><i></i></div>'+
     '<aside class="cockpit-screen cockpit-readout" aria-label="Cockpit readout">'+content+'</aside>'+
-    locationPlate(system,controls,status,region)+
+    ship+locationPlate(system,controls,status,region)+
+    (industrial&&controls.nav?bridgeNavToggle():'')+
     (controls.nav?'<div class="cockpit-nav-unit"><div class="cockpit-nav-track"><div class="cockpit-nav-carriage">'+
       '<div class="cockpit-nav-art" aria-hidden="true"></div>'+
       '<div id="cockpit-nav-display" class="cockpit-nav-slot" aria-label="Cockpit navigation" inert></div>'+
@@ -3059,7 +3122,9 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
       (flight.signal?'<strong>'+Radio.kinds[flight.signal.kind][1]+' · </strong>':'')+
       '<small>'+flight.ly.toFixed(1)+' ly</small>';
     return '<div class="system-art"><canvas id="system-art" role="img" aria-label="View from the cockpit during jump"></canvas>'+
-      cockpitConsole(systemName(star),readout,cockpitContext)+'</div>';
+      cockpitConsole(systemName(star),industrialBridge()?
+        '<div class="bridge-transit" data-phase="'+flight.phase+'"><span>'+portEscape(F.drives[F.modules.stats(state).drive].name)+'</span>'+
+        readout+'<div aria-hidden="true"><i></i><i></i><i></i><i></i></div></div>':readout,cockpitContext)+'</div>';
   }
   const collection=scoopScene(star.id);
   const collectionView=cockpit=>'<div class="system-art scoop-camera"><canvas id="system-art" role="img" aria-label="Fuel collection flight"></canvas>'+cockpit+
@@ -3075,18 +3140,21 @@ function orbitalPanel(star,surveyed,quote,bookmark,surveyConsole,signalLayer,rem
   const classification=surveyed?F.systemClassification(star):'';
   // Early Stolen Fire charts stored only the white dwarf's mass.
   const legacyDonor=star.mass===star.primaryMass&&!star.donorMass&&F.novaDonor(star);
-  const systemReadout=(nav=false)=>cockpitConsole(systemName(star),orbitalStats([
+  const intel=surveyed&&star.planets?FleetOps.intel(star):'';
+  const overview=industrialBridge()?'<div class="bridge-overview"><header><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="13"/><path d="M24 1v6m0 34v6M1 24h6m34 0h6M8 8l4 4m24 24 4 4M8 40l4-4m24-24 4-4"/></svg>'+
+    '<div><strong'+(systemName(star).length>10?' data-long':'')+'>'+portEscape(systemName(star))+'</strong>'+portEscape(region)+'</div></header>':'';
+  const systemReadout=(nav=false)=>cockpitConsole(systemName(star),overview+orbitalStats([
     '<div class="system-owner-row" hidden><dt><span aria-hidden="true">⌂</span> Owned by</dt><dd id="system-owners" data-system="'+star.id+'"></dd></div>',
     orbitalStat('◈','System mass',star.type==='Rogue system'?(star.mass*332946).toLocaleString('en-US',{maximumSignificantDigits:4})+' M⊕':mass(legacyDonor?{mass:star.mass+legacyDonor.mass}:star)+' M☉'),
     surveyed&&star.rogueKind&&orbitalStat('◇','Free-floating body',({frozen:'Frozen world',wandering_giant:'Wandering gas giant',geothermal:'Geothermal world'})[star.rogueKind]),
-    surveyed&&star.planets&&FleetOps.intel(star),
+    !overview&&intel,
     surveyed&&orbitalStat('✦','Primary',stellarDisplayType(star.type)+(StellarGroups.name(star)?' · '+StellarGroups.name(star):'')),
     surveyed&&star.lightEcho&&orbitalStat('∿','Transient','Light echo'),
     classification&&orbitalStat('✧','Classification',portEscape(classification)),
     ...groups.map(([label,indices])=>(label==='Planets'||indices.length>0)&&orbitalStat(label==='Planets'?'●':'⁙',label,indices.length)),
     surveyed&&star.disk&&orbitalStat('⊚','Disk',star.type==='Hypergiant'?'Dusty ejecta rings':star.diskRadiusAu&&star.type==='Protostar'?'Protoplanetary':star.disk==='asteroid-belt'?'Asteroid belt':'Debris'),
     starCloud&&orbitalStat('☁','Nebula',starCloud.type),
-  ]) + (starCloud?'<small class="readout-cloud">'+starCloud.effectsSummary+'</small>':'') + (!orbitalFocus&&surveyed?'<small id="system-discovery" data-system="'+star.id+'" hidden></small>':''),{...cockpitControls,nav});
+  ]) + (overview?'</div>'+orbitalStats([intel]):'') + (starCloud?'<small class="readout-cloud">'+starCloud.effectsSummary+'</small>':'') + (!orbitalFocus&&surveyed?'<small id="system-discovery" data-system="'+star.id+'" hidden></small>':''),{...cockpitControls,nav});
   const sites=surveyed?FrontierPorts.sites(state.seed,star,state.warFront):[];
   const settled=new Set(sites.filter(site=>site.body&&site.category!=='space_station').map(site=>site.body));
   function orbitalTarget(body,focusedMoon=false){
@@ -3645,18 +3713,20 @@ function animateFocusedStellarActivity(art,x,y,radius,key,body,surface,animate=a
 
 function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,previewDiskPalette) {
   const {ctx,width,height}=art;
+  const industrial=industrialBridge()&&ctx.canvas.id==='system-art'&&!orbitalPhoto;
   if(object.note){
-    const r=Math.min(width,height)*.21;
+    const r=Math.min(width,height)*(industrial?.18:.21);
+    const y=height*(industrial?bridgeHorizon:.44);
     if(object.key==='oddity-dyson'&&star.type==='Black hole')
-      bendBlackHoleLight(ctx,width*.5,height*.44,r*1.35,star.type);
+      bendBlackHoleLight(ctx,width*.5,y,r*1.35,star.type);
     const draw=time=>{
       if(object.site){
         const detailed=StellarPlasma.enabled&&!StellarPlasma.failed;
-        FrontierOddities.station(ctx,width*.5,height*(detailed ? .405 : .44),r*(detailed ? .82 : .55),object.site.subtype,time);
+        FrontierOddities.station(ctx,width*.5,industrial?y:height*(detailed ? .405 : .44),r*(detailed ? .82 : .55),object.site.subtype,time);
       }
       else if(object.key==='oddity-dyson'){
         const dark=star.type==='Black hole';
-        FrontierOddities.shell(ctx,width*.5,height*.44,r*1.40,time??0,dark,(ctx,radius)=>{
+        FrontierOddities.shell(ctx,width*.5,y,r*1.40,time??0,dark,(ctx,radius)=>{
           const model=StellarPlasma.prepare(radius*.16,star.type,star.id);
           if(dark&&!model)disc(ctx,0,0,radius*.14,'#03050a');
           else if(dark)paintCompactMotion(ctx,0,0,star.type,star.id,time??0,radius*.85,false);
@@ -3667,7 +3737,7 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
             disc(ctx,0,0,radius*.16,core);
           }
         });
-      }else FrontierOddities.fracture(ctx,width*.5,height*.44,r,object.key,time??0);
+      }else FrontierOddities.fracture(ctx,width*.5,y,r,object.key,time??0);
     };
     if(stellarMotionPreference.matches||(object.site&&!StellarPlasma.enabled))draw(0);
     else animate(art,draw);
@@ -3697,7 +3767,7 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
       const {activity}=track(time);
       const label=activity>.5?'Near perihelion · Gas and dust tails':activity>.02?'Developing coma':'Outer system · Dormant nucleus';
       if(status&&status.textContent!==label)status.textContent=label;
-      paintComet(ctx,width*.43,height*.46,Math.min(width,height)*.06,object,star.id,-.28,time,activity);
+      paintComet(ctx,width*.43,height*(industrial?bridgeHorizon:.46),Math.min(width,height)*.06,object,star.id,-.28,time,activity);
     };
     if(stellarMotionPreference.matches)draw(0);
     else animate(art,draw);
@@ -3741,7 +3811,7 @@ function paintFocusedOrbitalObject(art,star,object,animate=animateOrbitalLayer,p
   const isPlanet=object.key?.startsWith('body-');
   const panel=ctx.canvas.parentElement;
   const windPair=object.type==='Symbiotic binary';
-  const framed=(isPlanet||windPair||F.binaryKinds[star.systemKind]||object.key?.startsWith('moon-'))&&ctx.canvas.id==='system-art'&&!orbitalPhoto;
+  const framed=industrial||(isPlanet||windPair||F.binaryKinds[star.systemKind]||object.key?.startsWith('moon-'))&&ctx.canvas.id==='system-art'&&!orbitalPhoto;
   const top=framed?(panel.querySelector('.claude-rail')?.offsetHeight||height*.06):0;
   const bottom=framed?height-(panel.querySelector('.claude-dash')?.offsetHeight||height*.26):height;
   const x=width/2,y=framed?(top+bottom)/2:height*(panoramic?.40:.48);
@@ -4256,7 +4326,8 @@ function systemArt(star, surveyed) {
   const x=width/2+camera.x*width;
   const local = star.id===state.location;
   const classified=classifiedAt(star.id);
-  const centerY=F.binaryKinds[star.systemKind]&&!photo?.39:.44;
+  const narrowView=industrialBridge()&&!photo;
+  const centerY=narrowView?bridgeHorizon:F.binaryKinds[star.systemKind]&&!photo?.39:.44;
   const y=height*(centerY+camera.y);
   const size = approach
     ? orbitalJumpScale(approach)
@@ -4315,7 +4386,7 @@ function systemArt(star, surveyed) {
     Math.max(aphelion*(Math.abs(Math.sin(planeAngle))+.22),outerOrbit*projectedHeight,
     starRadius*(reflecting?8.7:bipolar?4.25:star.lightEcho?3.8:1.9),nursery?companionRise+starRadius*1.35:
     star.companions.length&&star.systemKind!=='close_binary'&&!eclipsing?companionRise+18:0);
-  const framing = Math.min(5,width*.44/halfWidth,height*(binary&&!photo?.315:.37)/halfHeight);
+  const framing = Math.min(5,width*.44/halfWidth,height*(narrowView?.244:binary&&!photo?.315:.37)/halfHeight);
   const visualSize=size*camera.scale;
   const orbitalScale = framing*visualSize;
   const compactMode=compactMotionType(star.type);
@@ -7442,7 +7513,7 @@ function paintIntersticeArt(){
     return;
   }
   backdrop(ctx,width,height,480,'in-between',.34);
-  const draw=time=>paintLightEater(ctx,width*.5,height*.45,Math.min(width,height)*.23,time);
+  const draw=time=>paintLightEater(ctx,width*.5,height*(industrialBridge()?bridgeHorizon:.45),Math.min(width,height)*.23,time);
   if(stellarMotionPreference.matches)draw(0);
   else animateOrbitalLayer(art,draw);
 }
@@ -9015,7 +9086,10 @@ function renderProfile() {
   for(const [id] of tabs)$('profile-'+id).hidden=id!==profileTab;
   if(profileTab==='display'){
     const active=StellarPlasma.enabled?'plasma':'classic';
-    $('profile-display').innerHTML='<h3>Star rendering</h3>'+
+    $('profile-display').innerHTML='<div class="bridge-options"><h3>Cockpit</h3>'+
+      '<div class="profile-tabs">'+Array.from(bridgePicker.options,option=>
+        button(option.textContent.split(' · ').pop(),'bridge-design',option.value,'','aria-pressed="'+option.selected+'"')).join('')+'</div></div>'+
+      '<h3>Star rendering</h3>'+
       '<p>Choose how stars, planets, moons, smaller bodies and stations look on this device.</p>'+
       '<div class="profile-tabs">'+['plasma','classic'].map(mode=>button(mode==='plasma'?'Plasma':'Classic','star-renderer',mode,'','aria-pressed="'+(mode===active)+'"')).join('')+'</div>'+
       (StellarPlasma.failed&&StellarPlasma.enabled?'<p>WebGL 2 unavailable. Using Classic.</p>':'');
@@ -9423,6 +9497,11 @@ document.addEventListener('click', async event => {
     missionTab=value;
     renderMissions();
     document.querySelector('#missions [data-action=mission-tab][aria-pressed=true]')?.focus({preventScroll:true});
+    return;
+  }
+  if(action==='bridge-design'){
+    bridgePicker.value=value;
+    bridgePicker.dispatchEvent(new Event('change'));
     return;
   }
   if(action==='star-renderer'){

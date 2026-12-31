@@ -1,0 +1,81 @@
+.bridge-status {
+  container-type:size;
+  width:100%;height:100%;min-width:0;min-height:0;
+  display:grid;grid-template-columns:44% minmax(0,1fr);align-items:center;
+  overflow:hidden;color:var(--pan-ink,#fff1d2);text-align:left;
+  font-family:"Segoe UI",system-ui,sans-serif;
+  --scope:#8eece5;
+  --alarm:#ff956b;
+}
+.bridge-schematic {
+  width:min(41cqw,94cqh);aspect-ratio:1;justify-self:center;isolation:isolate;
+  position:relative;display:grid;place-items:center;
+  color:var(--scope);
+  background:
+    repeating-linear-gradient(90deg,transparent 0 4cqw,#8eebff0d 4cqw calc(4cqw + 1px)),
+    repeating-linear-gradient(0deg,transparent 0 4cqw,#8eebff0d 4cqw calc(4cqw + 1px)),
+    radial-gradient(ellipse,#15677969,transparent 72%);
+}
+.bridge-status .bridge-schematic img {
+  position:absolute;display:block;width:60%;height:78%;object-fit:contain;
+  filter:drop-shadow(0 0 1px #baf9ff) drop-shadow(0 0 5px #54dce931);
+}
+.bridge-schematic svg {
+  position:absolute;inset:0;width:100%;height:100%;stroke:currentColor;
+  opacity:.88;filter:drop-shadow(0 0 3px #4bd7dc4a);
+}
+.bridge-fiducials { stroke-width:1;opacity:.5 }
+.bridge-shield { stroke:#85baff;stroke-width:1.75 }
+.bridge-schematic::after {
+  content:"";position:absolute;inset:8% 15% auto;height:12%;
+  background:linear-gradient(transparent,#85e7ff15);
+  border-bottom:1px solid #c9fcff85;pointer-events:none;
+  opacity:0;animation:bridge-read 9s linear infinite;
+}
+@keyframes bridge-read {
+  0%,32%,100% {opacity:0}
+  6%,26% {opacity:.68}
+  32%,100% {transform:translateY(600%)}
+}
+.bridge-diagnostics {
+  min-width:0;margin-inline:3cqw 4cqw;font-size:clamp(11px,min(5.2cqw,12cqh),22px);
+  line-height:1.18;font-weight:450;
+}
+.bridge-status .bridge-condition,.bridge-status .bridge-diagnostics strong {
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;
+}
+.bridge-status .bridge-condition {
+  font-size:clamp(9px,min(3.55cqw,8.5cqh),15px);font-weight:650;
+  letter-spacing:.12em;text-transform:uppercase;color:var(--scope);
+}
+.bridge-condition::before {
+  content:"";display:inline-block;width:.46em;height:.46em;margin:0 .65em .12em .15em;
+  border-radius:50%;background:currentColor;box-shadow:0 0 6px currentColor;
+}
+.bridge-status .bridge-condition.has-alert,.bridge-status .bridge-meter.is-low dd {color:var(--alarm)}
+.bridge-status .bridge-condition.has-alert {letter-spacing:.03em}
+.bridge-status .bridge-diagnostics strong {
+  font-size:1.31em;font-weight:650;line-height:1.2;color:var(--pan-accent,#ffd28d);
+  margin:1cqh 0 3.1cqh;
+}
+.bridge-status .bridge-diagnostics dl {display:block;margin:0;padding:0}
+.bridge-status .bridge-meter {
+  display:flex;align-items:baseline;justify-content:space-between;
+  border-top:1px solid #a1deea32;padding:2.1cqh 0;
+}
+.bridge-status .bridge-meter:last-child {padding-bottom:0}
+.bridge-status .bridge-meter dt,.bridge-status .bridge-meter dd {
+  margin:0;padding:0;font:inherit;font-variant-numeric:tabular-nums;text-transform:none;
+  color:inherit;white-space:nowrap;letter-spacing:normal;
+}
+.bridge-status .bridge-meter dt {opacity:.82}
+.bridge-status .bridge-meter dd {font-weight:600}
+.bridge-status .bridge-meter dd span {font-weight:400;opacity:.58}
+@container (width < 185px){
+  .bridge-status .bridge-condition {letter-spacing:.03em}
+  .bridge-status .bridge-diagnostics {margin-inline:2cqw 1cqw;font-size:10px}
+  .bridge-status .bridge-condition::before {margin-right:.35em}
+}
+@media(prefers-reduced-motion:reduce){
+  .bridge-schematic::after {animation:none}
+}
